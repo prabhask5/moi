@@ -639,7 +639,7 @@ fn domain_look(s: &Session<'_>) -> Standing {
     }
     match pieces.wildcards.iter().find(|w| w.domain == *domain) {
         Some(crate::cloudflare::pieces::Wildcard { theirs: true, said: Some(said), .. }) => {
-            let zone = crate::daemon::zone::Zone::load(s.host.as_ref());
+            let zone = crate::daemon::zone::load(s.host.as_ref());
             standing.set.push(format!(
                 "{wildcard} is yours, as you said on {}; moi leaves it. `moi init domain --ask-catch-all` asks again",
                 crate::monitors::day(&zone, *said)
@@ -725,7 +725,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 ),
             })
             .yes(format!(
-                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add <container>`, which asks who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
+                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add`, which asks which app and who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
             ))
             .undo("`moi init domain` and type another domain, or `none`.");
             match s.answer(&question) {
@@ -802,7 +802,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 }
                 s.changed(change);
                 s.tell(&format!(
-                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `moi route add <container>` gives one app a public name, after asking who may open it."
+                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `moi route add` gives one app a public name, after asking which app and who may open it."
                 ));
             }
             None => {
@@ -1150,7 +1150,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                     "so that they are connected again when they are made again",
                 )
                 .after(names(&all))
-                .undo(crate::undo::command(crate::undo::Action::All(
+                .undo(crate::undo::command(crate::undo::Action::all(
                     done.iter()
                         .map(|name| crate::undo::Action::ConfigRemove {
                             section: "network".into(),
@@ -1258,8 +1258,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if (on && !s.change) || s.found.backup_paths.is_empty() {
         return Ok(());
     }
-    let open =
-        "nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup` at a terminal";
+    let open = "nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go";
     if s.flags.backup_dir.is_none() && (s.flags.yes || !s.answered()) {
         // where archives go has no default that is right on any server
         if !on {
@@ -1506,7 +1505,25 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
                     "backups are off, so nothing left over that holds data was offered for removal: `moi clean` shows it all".to_string()
                 });
             }
-            let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, s.out);
+            // one question for each thing nobody uses, as `moi doctor` asks (4M, 4H of QA pass 4): each
+            // unused secret, then each leftover that is not data
+            crate::secret::offer_unused(host.as_ref(), &loaded.paths, &state.archive(), &db);
+            let done = crate::clean::offer_each(&host, &config, &state, &db, "moi init", s.out);
+            // data goes only after a whole backup and its group's name typed, which is `moi clean`'s
+            let data: Vec<u64> = crate::clean::survey(&host, &config, &state, Some(&db))
+                .items
+                .iter()
+                .filter(|i| i.class == crate::clean::Class::Data)
+                .map(crate::clean::Item::bytes)
+                .collect();
+            if !data.is_empty() {
+                s.leave_open(format!(
+                    "{} of data left over ({}): `moi clean` at a terminal asks, {}with the name of its group typed",
+                    super::count(data.len(), "directory", "directories"),
+                    crate::audit::human(data.iter().sum()),
+                    if backed_up { "" } else { "after a whole backup, " }
+                ));
+            }
             if !done.failed.is_empty() {
                 s.leave_open(format!(
                     "{} could not be removed: `moi clean` says why and asks again",

@@ -1458,10 +1458,7 @@ fn route_test_follows_a_name_from_outside_to_its_container_and_says_where_it_sto
     s.fixture.add_command("systemctl is-active --quiet moi-tunnel.service", 3, "");
     let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
     assert_eq!(code, 1, "{out}");
-    assert!(
-        out.contains("moi-tunnel.service does not run. On this server, sudo systemctl start moi-tunnel starts it"),
-        "{out}"
-    );
+    assert!(out.contains("moi-tunnel.service does not run. `moi ssh up` starts it again"), "{out}");
     // a name on the LAN has two stages
     let (code, out) = s.moi(&["route", "test", "bazarr.home"]);
     assert_eq!(code, 0, "{out}");
@@ -1972,6 +1969,29 @@ fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
     assert!(!file.contains(DOKPLOY_TASK), "a task's name changes with every update: {file}");
 }
 
+/// 4A of QA pass 4: a route keyed by a swarm service's name is its tasks' route. moi looked for a
+/// container of that name, found none, and took the route away ten minutes later, every time.
+#[test]
+fn a_route_to_a_swarm_service_stays_while_a_task_of_it_runs() {
+    let s = Server::open("routes-swarm-service-stays");
+    dokploy_unpublished(&s);
+    s.keep();
+    assert!(s.file().contains(r#""host":"dokploy.home""#), "{}", s.file());
+    for _ in 0..3 {
+        s.fixture.advance(std::time::Duration::from_secs(11 * 60));
+        let kept = s.keep();
+        assert!(kept.removed.is_empty(), "{kept:?}");
+    }
+    assert!(s.file().contains(r#""host":"dokploy.home""#), "{}", s.file());
+    let changes = s.host.changes().take();
+    assert!(!changes.iter().any(|c| c.what.starts_with("route dokploy.home") && c.after.is_none()), "{changes:?}");
+    // the one test of whether a route's container is this one
+    assert!(lan::container_matches("dokploy", DOKPLOY_TASK, "dokploy"));
+    assert!(lan::container_matches(DOKPLOY_TASK, DOKPLOY_TASK, "dokploy"));
+    assert!(!lan::container_matches("dokploy", "dokploy-postgres", ""));
+    assert!(!lan::container_matches("", "", ""));
+}
+
 #[test]
 fn route_add_takes_a_swarm_services_name_or_one_of_its_tasks() {
     for (test, wanted, name) in
@@ -2032,7 +2052,7 @@ fn an_app_that_lists_no_name_of_the_house_gets_none_and_the_owner_is_shown_the_l
     let kept = s.keep();
     assert!(!s.file().contains("Host(`homepage.home`)"), "{}", s.file());
     assert!(
-        kept.problems.iter().any(|p| p.contains(
+        kept.waiting.iter().any(|p| p.contains(
             "Homepage answers only to the names in HOMEPAGE_ALLOWED_HOSTS (dashboard.lan, 192.168.1.20:3000), and homepage.home is not among them"
         )),
         "{kept:?}"
@@ -2293,7 +2313,7 @@ fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
     assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(
-        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit adguard.home --port <port>"),
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit adguard.home --port` with that port, on this server, leads the name there"),
         "{list}"
     );
 }
@@ -2372,6 +2392,11 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
     s.fixture.answer("y");
     let (_, fixed) = s.moi(&["doctor", "--fix"]);
     assert!(s.fixture.asked().iter().any(|q| q.contains("Put it right?")), "{fixed}");
+    // each undo is the whole command with the value it has now (sweep 8 of QA pass 4)
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains("`moi route edit adguard.home --port 80`"), "{asked}");
+    assert!(asked.contains(&format!("`moi route edit {NAME} --health /status`")), "{asked}");
+    assert!(!asked.contains("<the old value>"), "{asked}");
     let book = s.book();
     assert_eq!(book.ports.get("adguard"), Some(&80), "the no kept it: {fixed}");
     assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "{fixed}");
@@ -2397,6 +2422,47 @@ fn a_name_the_daemons_look_takes_away_is_in_moi_log_under_its_job() {
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("the daemon's job routes changed route outline.home"), "{log}");
     assert!(log.contains("outline is to have no name at home"), "{log}");
+}
+
+/// 4AO of QA pass 4: a question that waits for the owner is no failure of the routes job, is said in
+/// the journal once, and is on the screen as a question.
+#[test]
+fn a_question_waiting_for_the_owner_is_no_failure_and_is_said_once() {
+    let s = Server::open("routes-daemon-waiting");
+    hand_made(&s, &["seerr.home"]);
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    // the service, whose lines go to the journal
+    s.fixture.set_env("JOURNAL_STREAM", "8:12345");
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), s.loaded()).unwrap();
+    let said = |s: &Server| {
+        s.fixture
+            .journal_entries()
+            .iter()
+            .flatten()
+            .filter(|(k, v)| k == "MESSAGE" && v.contains("waiting for you: seerr.home is answered already"))
+            .count()
+    };
+    for _ in 0..2 {
+        assert!(daemon.trigger("routes"));
+        let ran = daemon.tick().unwrap();
+        let (_, outcome) = ran.iter().find(|(name, _)| name == "routes").unwrap();
+        assert_eq!(outcome.status, "ok", "{outcome:?}");
+        assert!(outcome.message.contains("1 waiting for you (`moi doctor` asks)"), "{outcome:?}");
+    }
+    assert_eq!(
+        said(&s),
+        1,
+        "{:?}",
+        s.fixture.journal_entries().iter().flatten().filter(|(_, v)| v.contains("routes")).collect::<Vec<_>>()
+    );
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    assert!(
+        facts.waiting.iter().any(|w| w.what == "1 question about names, asked by" && w.command == "moi doctor"),
+        "{:?}",
+        facts.waiting
+    );
 }
 
 /// Supabase's gateway as seen on a real server without its storage service: every path the gateway
@@ -2597,7 +2663,7 @@ fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothi
         )),
         "{out}"
     );
-    assert_eq!(s.fixture.asked().len(), asked, "{out}");
+    assert!(!s.fixture.asked()[asked..].iter().any(|q| q.contains("Let moi's route answer in its place?")), "{out}");
     // without a flag every setting is asked, and each question's Now says what is there
     for _ in 0..12 {
         s.fixture.answer("");
@@ -2718,11 +2784,14 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     hand_made(&s, &["seerr.home"]);
     let kept = s.keep();
     assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
-    // the daemon never asks: it keeps a problem that names the command that does
+    // the daemon never asks: what waits for the owner names the command that does, and is no
+    // problem: the routes job does not fail on it (4AO of QA pass 4)
     assert!(
-        kept.problems.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
+        kept.waiting.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
         "{kept:?}"
     );
+    assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(kept.summary().ends_with("; 1 waiting for you (`moi doctor` asks)"), "{}", kept.summary());
     // without a terminal nothing is taken
     let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
     assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");
@@ -2742,7 +2811,7 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     // the daemon's next look keeps it, and has nothing more to say
     let kept = s.keep();
     assert!(
-        s.file().contains("Host(`seerr.home`)") && !kept.problems.iter().any(|p| p.contains("seerr.home")),
+        s.file().contains("Host(`seerr.home`)") && !kept.waiting.iter().any(|p| p.contains("seerr.home")),
         "{kept:?}"
     );
     let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
@@ -2752,7 +2821,39 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     // old rule is never in the way again, and moi's route is put back over it
     s.host.remove_file(&Path::new(DYNAMIC).join(FILE)).unwrap();
     let kept = s.keep();
-    assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(!kept.waiting.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+}
+
+/// 4C of QA pass 4: a name another route answers is asked about once by `moi doctor` at a terminal
+/// (dokploy.home was lost, and only `moi route edit` would ask); without one it is said, with where.
+#[test]
+fn moi_doctor_asks_once_whether_mois_route_takes_a_names_place() {
+    let s = Server::open("routes-doctor-take-over");
+    hand_made(&s, &["seerr.home"]);
+    s.keep();
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(
+        out.contains("Names: seerr.home is answered by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi doctor` at a terminal asks once whether moi's route takes its place."),
+        "{out}"
+    );
+    // a no at a terminal: nothing taken, and not asked again
+    s.fixture.answer("n");
+    s.moi(&["doctor"]);
+    let asked = s.fixture.asked().len();
+    assert!(s.fixture.asked().last().unwrap().contains("Let moi's route answer in its place?"));
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    s.fixture.answer("y");
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(!s.fixture.asked()[asked..].iter().any(|q| q.contains("Let moi's route answer in its place?")), "{out}");
+    assert!(!out.contains("seerr.home is answered"), "{out}");
+    // a yes on another server: moi's route answers it
+    let s = Server::open("routes-doctor-take-over-yes");
+    hand_made(&s, &["seerr.home"]);
+    s.keep();
+    s.fixture.answer("y");
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(out.contains("Names: seerr.home is answered by moi's route now, to seerr."), "{out}");
     assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
 }
 
@@ -2794,12 +2895,68 @@ fn the_apps_dokploy_deploys_are_left_to_dokploy_and_dokploy_itself_is_not() {
         &json!({"name": "dokploy-postgres", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
     ));
 
+    // as Docker describes a service, whose networks are ids (4C of QA pass 4): Dokploy's own is not
+    // Dokploy's app, and an app is, also when the snapshot kept only the network's id
+    let networks = docker.networks().unwrap();
+    let services = docker.services().unwrap();
+    let mut by_id: Vec<&str> = services
+        .iter()
+        .filter(|s| cestmoi::dokploy::deployed_on(s, &networks))
+        .map(|s| s["Spec"]["Name"].as_str().unwrap())
+        .collect();
+    by_id.sort_unstable();
+    assert_eq!(
+        by_id,
+        [
+            "compass-ui-a5b6",
+            "dokploy-beacon-c7d8",
+            "shelfmark-app-p9q1",
+            "shelfmark-redis-m3n4",
+            "stencil-planner-x7k2"
+        ]
+    );
+    let kept = json!({"name": "blog-x1", "replicas": 1, "networks": [{"name": "dd05c6a85493"}]});
+    assert!(cestmoi::dokploy::deployed_on(&kept, &networks) && !cestmoi::dokploy::deployed(&kept));
+
     // `moi monitors list` says nothing of them, and a service once
     let config = cestmoi::config::load(host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
         .unwrap()
         .config;
     let left = cestmoi::monitors::left_out(&config, &docker);
     assert!(left.iter().all(|(c, _)| !deployed.iter().any(|d| c.contains(d.as_str()))), "{left:?}");
+}
+
+/// 4A of QA pass 4, the one-time repair: a route of moi's to a Dokploy app (its service's name, as
+/// moi wrote it before) goes once, with Dokploy's reason, and is never written again.
+#[test]
+fn a_route_of_mois_to_a_dokploy_app_goes_once_with_dokploys_reason() {
+    let s = Server::open("routes-dokploy-app-goes");
+    s.keep();
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let db = s.db();
+    let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+    let opened = routes::open(&cx, &Docker::new(s.host.clone()), false).unwrap();
+    let entry: routes::Entry = serde_json::from_value(json!({
+        "name": "compass-ui.home", "public": false, "container": "compass-ui-a5b6",
+        "to": {"container": {"name": "compass-ui-a5b6", "port": 80}}, "app": "compass-ui-a5b6", "who": "anyone",
+    }))
+    .unwrap();
+    opened.proxy.put(&entry.route()).unwrap();
+    assert!(s.file().contains("compass-ui.home"), "{}", s.file());
+    s.host.changes().take();
+    let kept = s.keep();
+    assert_eq!(kept.removed, ["compass-ui.home"]);
+    let changes = s.host.changes().take();
+    let gone = changes.iter().find(|c| c.what.starts_with("route compass-ui.home")).expect("the change");
+    assert_eq!(gone.why, "compass-ui-a5b6: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy");
+    assert_eq!(gone.before.as_deref(), Some("compass-ui.home → compass-ui-a5b6"));
+    for _ in 0..2 {
+        s.fixture.advance(std::time::Duration::from_secs(11 * 60));
+        let kept = s.keep();
+        assert!(kept.removed.is_empty(), "{kept:?}");
+        assert!(!s.file().contains("compass-ui"), "{}", s.file());
+    }
 }
 
 /// V of QA pass 3, for a label: a container's label that answers a name moi routes, leading
@@ -2858,4 +3015,36 @@ fn a_label_that_answers_a_name_moi_routes_is_asked_about_and_a_yes_puts_mois_rou
     assert!(doubles(&s, true).is_empty());
     assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
     assert!(s.book().off.contains(&"seerr".to_string()));
+}
+
+/// Sweep 8 of QA pass 4: `route edit` of a public name with `--homepage` said "`moi route edit <that
+/// name> --homepage yes|no`". It names the app's own name at home, written out.
+#[test]
+fn homepage_on_a_public_name_names_the_apps_name_at_home() {
+    let s = Server::open("routes-public-homepage");
+    s.keep();
+    let db = s.db();
+    let mut book = Book::load(&db);
+    let home = book.names.iter().find(|e| !e.public && !e.container.is_empty()).expect("a name at home").clone();
+    book.names.push(routes::Entry { name: "requests.example.com".into(), public: true, ..home.clone() });
+    book.save(&db);
+    let (code, out) = s.moi(&["route", "edit", "requests.example.com", "--homepage", "no"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains(&format!("`moi route edit {} --homepage no` changes the card of {}", home.name, home.container)),
+        "{out}"
+    );
+    assert!(!out.contains('<'), "{out}");
+}
+
+/// Sweep 8 of QA pass 4: without a terminal, `route add` with no container said "`moi route add
+/// <container>`". It names each command whole, for the containers with a page.
+#[test]
+fn route_add_without_a_container_names_each_command_whole() {
+    let s = Server::open("routes-add-which");
+    s.keep();
+    let (code, out) = s.moi(&["route", "add", "--name", "books.example.com", "--yes"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("which container gets the name? `moi route add "), "{out}");
+    assert!(!out.contains("<container>"), "{out}");
 }

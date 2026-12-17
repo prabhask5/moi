@@ -165,6 +165,102 @@ fn the_archive_is_written_before_anything_is_removed() {
     assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{changes:#?}");
 }
 
+/// 4M of QA pass 4: `moi doctor` asks about each thing left over, one at a time, with its size; a yes
+/// archives and removes it as a change with its undo, a no is kept and never asked again.
+#[test]
+fn each_leftover_is_asked_about_once_with_its_size_and_a_no_is_kept() {
+    let server = server::named("zero").open("clean-offer-each");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    // the old image: yes; the build cache: no
+    server.fixture.answer("y");
+    server.fixture.answer("n");
+    let mut out = Vec::new();
+    let done = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked = server.fixture.asked();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        first.starts_with("registry.example/old-tool:1 (250 MB)") && first.ends_with("Remove it? [y/N]"),
+        "{first}"
+    );
+    // its date is local, with the zone's name
+    assert!(first.contains("made 2025-06-15 15:06 UTC"), "{first}");
+    assert_eq!(done.removed, ["registry.example/old-tool:1"], "{text}");
+    assert!(done.failed.is_empty(), "{:?}", done.failed);
+    assert!(text.contains("Removed 1 left over"), "{text}");
+    let changes = server.host.changes().since(0);
+    let change = changes.iter().find(|c| c.what == "registry.example/old-tool:1").expect("the removal is a change");
+    assert!(change.why.contains("`moi doctor`"), "{change:#?}");
+    assert!(change.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{change:#?}");
+    // asked again: the cache was kept, and the image is gone
+    let again = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut Vec::new());
+    assert!(again.removed.is_empty());
+    assert_eq!(server.fixture.asked().len(), 2, "nothing more was asked");
+    // `moi clean` shows the cache as the owner's own now
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    assert!(found.kept.iter().any(|k| k.contains("build cache")), "{:?}", found.kept);
+}
+
+/// 4M of QA pass 4: `moi init` ends with the same questions as `moi doctor`, one for each leftover,
+/// and a yes there is said to be init's.
+#[test]
+fn init_asks_about_each_leftover_as_doctor_does() {
+    let server = server::named("zero").open("clean-init-each");
+    let _ = config(&server, "[server]\nname = \"box\"\n");
+    let _ = state(&server);
+    server.fixture.answer("y");
+    server.fixture.answer("n");
+    let mut out = Vec::new();
+    let _ = cestmoi::cli::execute(&cestmoi::cli::parse(&["init", "cleanup"]).unwrap(), server.host.clone(), &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked: Vec<String> =
+        server.fixture.asked().iter().map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(
+        asked.iter().any(|a| a.starts_with("registry.example/old-tool:1 (250 MB)") && a.ends_with("Remove it? [y/N]")),
+        "{asked:#?}\n{text}"
+    );
+    assert!(!asked.iter().any(|a| a.contains("marked [x]")), "never the list of `moi clean`: {asked:#?}");
+    // a change of init's run, with init's reason and an undo
+    let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains(
+            "registry.example/old-tool:1: left over, 250 MB → gone; because you said yes to removing it in `moi init`"
+        ),
+        "{text}"
+    );
+}
+
+/// 4S of QA pass 4: one image already gone (removed between the list and the yes) made the whole
+/// cleanup remove nothing. Now it is said to be gone already, and the rest goes.
+#[test]
+fn an_item_gone_before_the_yes_is_said_so_and_the_rest_is_removed() {
+    let server = server::named("zero").open("clean-gone-already");
+    // the engine no longer knows the old image: it answers its inspect and its removal with 404
+    let image = format!("/images/sha256%3A{}", server::id("registry.example/old-tool:1"));
+    std::fs::write(
+        common::scratch_path("clean-gone-already-case").join("docker/fail"),
+        format!("GET {image} 404 No such image\nDELETE {image} 404 No such image\n"),
+    )
+    .unwrap();
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    server.fixture.answer("y");
+    let mut out = Vec::new();
+    let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);
+    let text = String::from_utf8(out).unwrap();
+    assert!(done.failed.is_empty(), "{:?}\n{text}", done.failed);
+    assert!(text.contains("registry.example/old-tool:1 is gone already: nothing to do"), "{text}");
+    // the build cache, the other item, was removed, with its archive
+    assert!(done.removed.iter().any(|r| r.contains("build cache")), "{:?}\n{text}", done.removed);
+    let archive = done.archive.clone().expect(&text);
+    // what puts it back is moi's own command, never one to type after sudo
+    assert!(!text.contains("sudo tar"), "{text}");
+    assert!(text.contains("`moi archive` lists it") && text.contains("`moi undo "), "{text}");
+    assert!(server.host.exists(&archive));
+}
+
 #[test]
 fn nothing_is_removed_when_the_archive_cannot_be_written() {
     let mut build = server::named("cron");

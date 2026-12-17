@@ -379,19 +379,23 @@ pub fn display_time(rfc3339: &str) -> String {
     rfc3339.get(..16).map_or_else(|| rfc3339.to_string(), |s| s.replace('T', " "))
 }
 
-/// `2026-11-26T17:00:00Z` as the server's clock shows it, with its zone said: `2026-11-26 17:00 UTC`, or
-/// `2026-11-26 12:00 (17:00 UTC)` where the server keeps another zone (G of QA pass 3: `moi log`'s
-/// times said no zone, and were UTC while the owner's clock said otherwise).
+/// `2026-11-26T17:00:00Z` as the server's clock shows it, with its zone's name: `2026-11-26 12:00 EST`
+/// (G of QA pass 3, 4D of QA pass 4: a person reads local time, with the zone said).
 pub fn display_time_in(zone: &crate::daemon::zone::Zone, rfc3339: &str) -> String {
     let Some(at) = crate::host::parse_rfc3339(rfc3339) else { return display_time(rfc3339) };
-    let at = crate::host::unix_seconds(at);
-    if zone.offset_at(at) == 0 {
-        return format!("{} UTC", display_time(rfc3339));
-    }
-    let local = zone.to_local(at);
-    let (y, m, d) = crate::host::civil_from_days(local.div_euclid(86_400));
-    let hm = |t: i64| format!("{:02}:{:02}", t.rem_euclid(86_400) / 3600, t.rem_euclid(86_400) % 3600 / 60);
-    format!("{y:04}-{m:02}-{d:02} {} ({} UTC)", hm(local), hm(at))
+    zone.stamp(crate::host::unix_seconds(at))
+}
+
+/// An RFC 3339 time as a person on this server reads it near now: `21:05 EST`, `yesterday 18:15 EST`,
+/// `tomorrow 03:30 EST`, else the date (4D of QA pass 4).
+pub fn near(host: &dyn crate::host::Host, rfc3339: &str) -> String {
+    let Some(at) = crate::host::parse_rfc3339(rfc3339) else { return display_time(rfc3339) };
+    crate::daemon::zone::load(host).near(crate::host::unix_seconds(at), crate::host::unix_seconds(host.now()))
+}
+
+/// An RFC 3339 time as a person on this server reads it, with the date: `2026-11-26 12:00 EST`.
+pub fn local(host: &dyn crate::host::Host, rfc3339: &str) -> String {
+    display_time_in(&crate::daemon::zone::load(host), rfc3339)
 }
 
 const MANIFEST: &str = "snapshot/files.manifest.tsv";

@@ -37,6 +37,12 @@ pub const APP: &str = "devbox";
 /// Where devbox keeps its host configuration.
 pub const CONFIG: &str = "/etc/devbox/devbox.toml";
 
+/// The server's time zone ([`crate::daemon::zone::load`]: devbox's reader), for what devbox's types
+/// say with a time (a ban, a rate limit).
+pub fn zone(host: &dyn crate::host::Host) -> devbox_core::zone::Zone {
+    crate::daemon::zone::load(host)
+}
+
 /// Whether the devbox integration is on: `[devbox] enabled`, or by itself where devbox is set up.
 pub fn enabled(host: &dyn Host, config: &Config) -> bool {
     config.devbox.enabled.unwrap_or_else(|| host.exists(Path::new(CONFIG)))
@@ -293,7 +299,7 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// `2 devices: iPhone (devbox, server), Mac (server)`; empty without one.
+    /// `2 devices: "iPhone" (devbox, server), "Mac" (server)`; empty without one.
     pub fn devices_line(&self) -> String {
         match self.devices.len() {
             0 => String::new(),
@@ -302,7 +308,8 @@ impl Seen {
                 if n == 1 { "device" } else { "devices" },
                 self.devices
                     .iter()
-                    .map(|(name, reaches)| format!("{name} ({})", reaches.join(", ")))
+                    // quoted: a device's name ("devbox up") must not read as a command (4AI)
+                    .map(|(name, reaches)| format!("\"{name}\" ({})", reaches.join(", ")))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -577,10 +584,21 @@ impl Manager for MoiFirewall {
 /// The changes devbox itself made on this server and kept in its own file (`devbox_core::kept`, the
 /// daily update among them; what `moi devbox` changes is moi's run's and kept with moi's): `moi log`
 /// shows them beside moi's own, read from there, never copied into moi's.
+/// devbox's own record of its changes, with each command in it as it is typed here: devbox's daily update
+/// runs as `devbox` and says `` `devbox update --release v2.0.0` ``, which is `moi devbox …` on a server
+/// of moi's (4K of QA pass 4).
 pub fn kept_changes(host: &dyn Host) -> Vec<crate::talk::Kept> {
     let system = DevboxHost(host);
     let file = devbox_core::kept::file(&Paths::from_env(&system));
-    devbox_core::kept::read(&system, &file)
+    let mut kept = devbox_core::kept::read(&system, &file);
+    for entry in &mut kept {
+        let change = &mut entry.change;
+        for text in [&mut change.undo, &mut change.before, &mut change.after].into_iter().flatten() {
+            *text = render::retyped(text, "moi devbox");
+        }
+        change.why = render::retyped(&change.why, "moi devbox");
+    }
+    kept
 }
 
 /// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.
@@ -843,7 +861,7 @@ impl Cx<'_> {
             cx: self,
             args,
             updates,
-            manager: self.manager()?,
+            manager: self.manager(!args.flags.dry_run)?,
             mine: false,
             ran: false,
             db: self.state.open_db(self.host.as_ref())?,
@@ -947,7 +965,7 @@ impl Cx<'_> {
                 plan.stop = Some(why);
             } else {
                 plan.lines.push(format!("left to you: {}", record_left(self.host.as_ref(), name)));
-                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
+                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one, and Enter there leaves the record to you"));
             }
             return Ok(Some((api, plan)));
         }
@@ -1066,19 +1084,23 @@ impl Cx<'_> {
         }
     }
 
-    fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
+    /// The firewall that lets devbox's ports in; `ask`: whether `INPUT` may be asked for (`up`).
+    fn manager(&self, ask: bool) -> Result<Arc<dyn Manager>, Error> {
         use crate::firewall::ports::{self, Charge};
         match ports::in_charge(self.host.as_ref(), Some(self.config)) {
             Charge::Nobody => {
                 return Err(Error::Usage(
-                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again. Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml, then devbox's own instructions".to_string(),
+                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again.".to_string(),
                 ));
             }
-            Charge::Moi if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") => {
-                return Err(Error::Usage(format!(
-                    "devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, then `moi devbox up` again. Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml, then devbox's own instructions",
-                    self.config.firewall.chains, self.config.firewall.rules_v4
-                )));
+            // asked at a terminal, for `up` only: `down` has nothing of devbox's in moi's file to take out
+            Charge::Moi if crate::firewall::input::missing(self.host.as_ref(), self.config) => {
+                let what = ("devbox's ports (SSH, the editor)", ", then `moi devbox up` again");
+                if !ask {
+                    return Err(Error::Usage(crate::firewall::input::refusal(what.0, what.1)));
+                }
+                let taken = crate::firewall::input::ensure(self.host, self.paths, self.config, self.state, what)?;
+                return Ok(Arc::new(MoiFirewall { ports: ports::ports(self.host, &taken, self.state, true)? }));
             }
             _ => {}
         }
@@ -1434,7 +1456,7 @@ pub fn down(
         paths: Paths::from_env(&DevboxHost(cx.host.as_ref())),
         delete_vm: false,
         dry_run,
-        firewall_manager: Some(cx.manager()?),
+        firewall_manager: Some(cx.manager(false)?),
     };
     // said before devbox's question: what moi has of the devbox in Beszel goes with it
     let metrics = crate::beszel::with_devbox(cx.host, cx.config);

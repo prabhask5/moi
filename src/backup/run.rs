@@ -250,7 +250,7 @@ pub fn run(
         return Err(Error::Usage("backups are not configured: on this server, moi init backup asks where they go (`moi backup --dry-run` shows what would be covered)".to_string()));
     };
     let started = host::unix_seconds(host.now());
-    let zone = Zone::load(host.as_ref());
+    let zone = crate::daemon::zone::load(host.as_ref());
     let mut log = Log {
         host,
         zone: zone.clone(),

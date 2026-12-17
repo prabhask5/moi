@@ -537,7 +537,7 @@ pub(super) fn firewall(doc: &mut Doc<'_>) {
     let in_charge = v.text("firewall/in-charge.txt");
     if !in_charge.trim().is_empty() {
         doc.line(format!(
-            "**In charge: {}.** moi applies no rules of its own on this server and closes nothing there; what it needs it opens in that firewall (`moi firewall status`, `moi firewall open <port>`, `moi firewall close <port>`).",
+            "**In charge: {}.** moi applies no rules of its own on this server and closes nothing there; what it needs it opens in that firewall (`moi firewall status`; `moi firewall open` and `moi firewall close` with the port).",
             in_charge.trim()
         ));
         for port in v.lines("firewall/opened-by-moi.txt") {

@@ -332,7 +332,7 @@ pub fn in_charge(host: &dyn Host, config: Option<&Config>) -> Charge {
 /// Why moi's own rules are not applied on a server whose firewall is another's.
 pub fn left_alone(charge: Charge) -> String {
     format!(
-        "{name} is in charge of this server's firewall: moi leaves its rules as they are and applies no rules of its own beside them (a packet moi's rules let in would still be refused by {name}). The ports moi needs it lets in through {name} itself: `moi firewall status` lists them, `moi firewall open <port>` and `moi firewall close <port>` change them",
+        "{name} is in charge of this server's firewall: moi leaves its rules as they are and applies no rules of its own beside them (a packet moi's rules let in would still be refused by {name}). The ports moi needs it lets in through {name} itself: `moi firewall status` lists them, and `moi firewall open` and `moi firewall close` with the port change them (`moi firewall open 8080/tcp`)",
         name = charge.name()
     )
 }

@@ -294,12 +294,20 @@ impl Context<'_> {
     /// Put every setting moi keeps right, in the monitor as Kuma has it: nothing else of it changes.
     fn update(&mut self, kuma: &mut Kuma, id: i64, want: &Desired) -> Result<(), String> {
         let mut monitor = kuma.monitor(id)?;
+        // a monitor that becomes a push monitor gets its token, and moi remembers it
+        let mut token = None;
+        if want.kind == Kind::Push && monitor["pushToken"].as_str().is_none_or(str::is_empty) {
+            let made = self.push_token(&want.owner)?;
+            monitor["pushToken"] = json!(made);
+            token = Some(made);
+        }
         let no_address = monitor["url"].as_str().is_none_or(str::is_empty);
         let mut set = |key: &str, value: Value| {
             if monitor[key] != value {
                 monitor[key] = value;
             }
         };
+        set("type", json!(want.kind.as_str()));
         set("name", json!(want.name));
         set("interval", json!(want.interval));
         set("maxretries", json!(want.retries));
@@ -336,7 +344,12 @@ impl Context<'_> {
         if let Some(notifications) = self.notifications() {
             set("notificationIDList", notifications);
         }
-        kuma.edit_monitor(&monitor)
+        kuma.edit_monitor(&monitor)?;
+        if let Some(token) = token {
+            let now = host::unix_seconds(self.host.now());
+            bind(self.db, &want.owner, id, Some(&token), now).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// The whole description of a monitor that is about to be deleted, and a summary of its
@@ -512,6 +525,7 @@ pub fn apply(
                     kuma.delete(id)?;
                     unbind(db, owner).map_err(|e| e.to_string())?;
                     super::absent::forget(db, owner);
+                    super::names::forget(db, owner);
                     report.deleted += 1;
                 }
                 (Action::Replace, Some(id), want) => {

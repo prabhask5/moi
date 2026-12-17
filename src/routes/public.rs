@@ -382,8 +382,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         // a port the owner names is where the page is, also where no page was found by asking: it
         // is written down, and the name on the LAN follows it
         // a swarm task's name stands for its service, whose tasks the owner may name instead
-        let task_of =
-            |s: &super::lan::Seen, wanted: &str| s.task && s.container.split('.').next() == wanted.split('.').next();
+        let task_of = |s: &super::lan::Seen, wanted: &str| {
+            s.task
+                && (super::lan::container_matches(wanted, &s.container, &s.service)
+                    || s.service == wanted.split('.').next().unwrap_or_default())
+        };
         if let (Some(wanted), Some(port)) = (&asked.container, asked.port)
             && let Some(one) = seen.iter().find(|s| (s.container == *wanted || task_of(s, wanted)) && s.to.is_none())
         {
@@ -397,9 +400,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         let wanted = match &asked.container {
             Some(container) => container.clone(),
             None if asked.yes || !host.at_terminal() => {
-                return stop(
-                    "which container gets the name? `moi route add <container>` (`moi route list` shows them)",
-                );
+                // each command whole, for the containers with a page (sweep 8 of QA pass 4: "<container>")
+                let commands: Vec<String> =
+                    with_page.iter().map(|s| format!("`moi route add {}`", s.container)).collect();
+                return stop(if commands.is_empty() {
+                    "which container gets the name? None here has a web page moi found: `moi route list` says why for each".to_string()
+                } else {
+                    format!("which container gets the name? {}", commands.join(", "))
+                });
             }
             None => {
                 let list: Vec<&str> = with_page.iter().map(|s| s.container.as_str()).collect();
@@ -434,7 +442,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     format!("{} cannot get a name, though you said its page is on port {port}: {why}", one.container)
                 }
                 None => format!(
-                    "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
+                    "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {}` with `--port` and that port names it",
                     one.container, one.container
                 ),
             });
@@ -686,7 +694,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             None => format!("{default_health} is {app}'s own health path, and leads to a part of it that runs here."),
         })
         .yes(format!(
-            "Uptime Kuma's monitor opens https://{name}<path>; with only you let in, that one path is open to everybody, so that the monitor reaches it."
+            "Uptime Kuma's monitor opens that path on https://{name}; with only you let in, that one path is open to everybody, so that the monitor reaches it."
         ));
         typed(host.as_ref(), asked, &question, &default_health)
     });
@@ -805,7 +813,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     format!("`moi route edit {name} --health {}`", e.health)
                 }
                 _ if offer.key => format!("`moi route edit {name} --health-key none`"),
-                _ => format!("`moi route edit {name} --health <path>`"),
+                Some(_) => format!("`moi route edit {name} --health none`"),
+                // a new name: nothing is saved before the yes
+                None => format!(
+                    "none needed: nothing is saved before your yes, and `moi route remove {name}` takes the name away"
+                ),
             });
             let agreed = !asked.yes
                 && host.at_terminal()
@@ -1615,7 +1627,16 @@ fn make(
                     format!("its paths of {name} are no longer to be open to everybody"),
                 )
                 .before(format!("no sign-in for {}", old.addresses.join(", ")))
-                .undo(format!("`moi route edit {name} --public …` opens them again")),
+                .undo(format!(
+                    "`moi route edit {name} --public {}` opens them again",
+                    route
+                        .open
+                        .iter()
+                        .flat_map(|open| open.addresses.iter())
+                        .map(|address| address.split_once('/').map_or("/".to_string(), |(_, path)| format!("/{path}")))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )),
             );
         }
     }
@@ -1672,7 +1693,8 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                 why.clone(),
             )
             .before(format!("{name} → the app, over HTTPS"))
-            .undo("`moi route add` makes it again".to_string()),
+            // one whole command, as the record's line has it (4Q of QA pass 4)
+            .undo(format!("`moi route add --name {name}` makes it again, with its sign-in and record")),
         );
     }
     if let Some(route) = pieces.route(name).cloned() {

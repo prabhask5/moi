@@ -177,6 +177,15 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             for line in &kept.problems {
                 log.error(&format!("routes: {line}"), &job);
             }
+            // what waits for the owner is said once, when it is new, and is no failure (4AO)
+            let said_before: Vec<String> = db
+                .setting(crate::routes::lan::WAITING)
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            for line in kept.waiting.iter().filter(|line| !said_before.contains(line)) {
+                log.info(&format!("routes: waiting for you: {line}"), &job);
+            }
+            db.set_setting(crate::routes::lan::WAITING, &serde_json::to_string(&kept.waiting).unwrap_or_default());
             if let Some(line) = &kept.homepage {
                 log.info(&format!("routes: {line}"), &job);
             }
@@ -300,6 +309,9 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
     Outcome { status, message, duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX) }
 }
 
+/// How long a push that failed waits before each new try, in seconds.
+const PUSH_AGAIN: [u64; 2] = [10, 30];
+
 /// One scheduled run of a check: recorded, pushed to its monitor, written to the journal.
 fn check(core: &Arc<Core>, check: &Arc<dyn checks::Check>) -> Result<(String, String), Error> {
     let db = core.state.open_db(core.host.as_ref())?;
@@ -311,7 +323,15 @@ fn check(core: &Arc<Core>, check: &Arc<dyn checks::Check>) -> Result<(String, St
         Status::Down => log.warn(&line, &[("check", &result.name)]),
     }
     if result.monitor.is_some() {
-        let pushed = checks::push(&core.host, &core.config, &db, &result);
+        let mut pushed = checks::push(&core.host, &core.config, &db, &result);
+        // Uptime Kuma not up yet (after a boot it answered 502): tried again, not lost (4AH)
+        for wait in PUSH_AGAIN {
+            if !pushed.starts_with("push failed") {
+                break;
+            }
+            core.host.sleep(std::time::Duration::from_secs(wait));
+            pushed = checks::push(&core.host, &core.config, &db, &result);
+        }
         // a monitor that cannot be reached is worth a line; "not bound yet" is a state
         if pushed.starts_with("push failed") {
             log.warn(&pushed, &[("check", &result.name)]);
@@ -391,6 +411,7 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
             log.warn(&format!("audit: {} gaps (moi audit)", audit.gaps()), &[("job", "daily")]);
         }
         // which stacks of the boot list run, for the next boot
+        crate::boot::started_outside(host, &core.config, &db);
         crate::boot::record(host, &core.config, &db);
         Ok(message)
     })();
@@ -441,6 +462,7 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let (report, commit) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
     // the snapshot follows a change once things are quiet: a stack the owner stopped is recorded here,
     // so that the next boot leaves it stopped
+    crate::boot::started_outside(host, &core.config, &db);
     crate::boot::record(host, &core.config, &db);
     let mut message = match &commit {
         Some(entry) => format!("{} files changed: {}", report.changed.len(), entry.subject),
@@ -670,6 +692,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     // this boot is dealt with, whatever came of it: a restart of the service must not do it again
     if let Some(id) = boot_id(host.as_ref()) {
         let db = core.state.open_db(host.as_ref())?;
+        crate::boot::boot_done(host, &db);
         db.conn()
             .execute("INSERT INTO settings (key, value) VALUES ('daemon.boot_id', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [id])
             .map_err(|e| Error::Db(e.to_string()))?;
@@ -732,13 +755,48 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let items = verify::verify(host, &core.config, &core.paths, &core.state, &db)?;
+    // no boot to judge: a look again at what the last one left, taking off what is back (4B)
+    if verify::pending(&db).is_none() {
+        let before = verify::last(&db).map(|b| b.failed.len()).unwrap_or_default();
+        verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
+        let after = verify::last(&db).map(|b| b.failed.len()).unwrap_or_default();
+        return Ok((
+            "ok".to_string(),
+            format!(
+                "looked again: {after} of what was not back since the boot is still not, {} back since",
+                before - after
+            ),
+        ));
+    }
     let failed: Vec<&verify::Item> = items.iter().filter(|i| !i.ok).collect();
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
+    // still starting: nothing is recorded, nobody is alerted, and it is looked at again (4AH)
+    let settling = verify::settling(host.as_ref(), &db);
+    if let Some(elapsed) = settling.filter(|_| !failed.is_empty()) {
+        let back = items.len() - failed.len();
+        let still: Vec<&str> = failed.iter().map(|i| i.what.as_str()).collect();
+        return Ok((
+            "settling".to_string(),
+            format!(
+                "{}: {back} of {} back; still starting: {}",
+                verify::starting(elapsed),
+                items.len(),
+                still.join("; ")
+            ),
+        ));
+    }
     for item in &failed {
         log.warn(&format!("verify: ✗ {} → {}", item.what, item.hint), &[("job", "verify")]);
     }
     let summary = if failed.is_empty() {
-        format!("verify OK: all {} checks passed after boot", items.len())
+        match settling {
+            Some(elapsed) => format!(
+                "back after the reboot in {}: all {} checks passed",
+                crate::screen::draw::took(u64::try_from(elapsed).unwrap_or(0) * 1000),
+                items.len()
+            ),
+            None => format!("verify OK: all {} checks passed after boot", items.len()),
+        }
     } else {
         format!("verify FAILED: {} of {} checks, first: {}", failed.len(), items.len(), failed[0].what)
     };

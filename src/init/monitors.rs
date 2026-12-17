@@ -333,7 +333,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         .yes(format!(
             "moi signs in to it and makes {MONITORS_MADE}. Monitors that are there stay as they are; where one of yours watches the same thing, moi asks before it touches it"
         ))
-        .undo("`moi uninstall` offers to delete every monitor moi makes (each carries the tag `moi`), and `moi monitors manual <name>` makes one yours");
+        .undo("`moi uninstall` offers to delete every monitor moi makes (each carries the tag `moi`); `moi monitors list` names each, and `moi monitors manual` with its name makes one yours");
         match s.confirm(&question, true) {
             Some(true) => {
                 // an address Docker does not keep is looked up each time, by the container
@@ -378,8 +378,14 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         s.say(&format!(
             "Uptime Kuma runs here (the container {container}), but moi cannot reach it: it has no address on a network of this server's. moi installs no second one."
         ));
+        let connect = match &loaded.config.network.shared {
+            Some(network) => {
+                format!("connect it to the shared network (`docker network connect {network} {container}`)")
+            }
+            None => "`moi init network` names the network your apps share; connect it to that".to_string(),
+        };
         s.leave_open(format!(
-            "the Uptime Kuma in the container {container} cannot be reached by moi: connect it to the shared network (`docker network connect <network> {container}`), then `moi init monitors`"
+            "the Uptime Kuma in the container {container} cannot be reached by moi: {connect}, then `moi init monitors`"
         ));
         return Ok(false);
     }
@@ -911,7 +917,7 @@ fn sender_domain(
                 provider.password
             ))
             .yes("moi uses it in this run only and keeps it nowhere")
-            .undo(format!("none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and `moi secret unset` forgets it here"));
+            .undo(format!("none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and moi keeps it nowhere"));
             match crate::talk::ask_line(s.host.as_ref(), &question).filter(|k| !k.is_empty()) {
                 Some(key_typed) => Access::Key(key, key_typed),
                 None => return Ok(()),
@@ -1188,7 +1194,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
                 "it is kept in Uptime Kuma's notification, where Uptime Kuma signs in to {} with it",
                 provider.host
             ))
-            .undo(format!("none from moi: the key is yours, made at {}; deleted there, it stops working at once, and `moi secret unset` forgets it here", provider.name));
+            .undo(format!("none from moi: the key is yours, made at {}; deleted there, it stops working at once, and moi keeps it nowhere", provider.name));
             let Some(password) = secret(s, flags.email_key_file.as_ref(), &question)? else {
                 return Ok(Branch::NotNow);
             };

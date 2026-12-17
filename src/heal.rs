@@ -160,7 +160,7 @@ impl Healer {
     /// fixed it.
     pub fn healthy_again(&self) -> Vec<String> {
         let now = host::unix_seconds(self.host.now());
-        let zone = Zone::load(self.host.as_ref());
+        let zone = crate::daemon::zone::load(self.host.as_ref());
         let mut said = Vec::new();
         self.update_repairs(|repairs| {
             for open in repairs.iter_mut().filter(|r| r.told && r.fixed.is_none()) {

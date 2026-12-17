@@ -90,7 +90,8 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
         });
         workloads.push((name, mounts.collect()));
     }
-    for service in view.services().iter().filter(|s| !crate::dokploy::deployed(s)) {
+    let networks = view.networks();
+    for service in view.services().iter().filter(|s| !crate::dokploy::deployed_on(s, &networks)) {
         let mounts = service["mounts"].as_array().into_iter().flatten().map(|m| {
             let text = |key: &str| m[key].as_str().unwrap_or_default().to_string();
             (text("type"), text("source"), text("destination"))

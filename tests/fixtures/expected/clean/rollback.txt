@@ -3,7 +3,7 @@ Left over on box: what is not moi's, not the system's and not a running app's.
 Marked for removal (720 MB)
   images nothing uses
     1 [x] untagged 8eb24cc056ec  120 MB
-          no container, compose project or swarm service uses it; untagged: what a newer build or pull left behind; made 2025-06-15 15:06
+          no container, compose project or swarm service uses it; untagged: what a newer build or pull left behind; made 2025-06-15 15:06 UTC
   build cache
     2 [x] Docker's build cache  600 MB
           the next build makes again what it needs

@@ -194,8 +194,8 @@ left open:
     example.com` (`--domain none` for
     none)
   nothing on this server is backed up:
-    `moi init --backup-dir <directory>`,
-    or `moi init backup` at a terminal
+    `moi init backup` at a terminal asks
+    where the backups go
   moi has no Uptime Kuma login, so it
     made no monitors: `moi monitors
     sync` at a terminal asks for it
@@ -462,8 +462,8 @@ left open:
     example.com` (`--domain none` for
     none)
   nothing on this server is backed up:
-    `moi init --backup-dir <directory>`,
-    or `moi init backup` at a terminal
+    `moi init backup` at a terminal asks
+    where the backups go
   moi has no Uptime Kuma login, so it
     made no monitors: `moi monitors
     sync` at a terminal asks for it

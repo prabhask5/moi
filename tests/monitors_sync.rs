@@ -258,7 +258,8 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     assert_eq!(s.mine("service:dokploy")["name"], "Docker: Dokploy");
     assert_eq!(s.mine("container:homepage")["name"], "Docker: Homepage");
     let postgres = s.mine("service:dokploy-postgres");
-    assert_eq!(postgres["docker_container"], "dokploy-postgres.1.70129bcd5327002b39f022e98");
+    // a swarm service's is a push monitor: no task's name in it (4AK of QA pass 4)
+    assert_eq!(postgres["type"], "push");
     if version.starts_with('2') {
         assert_eq!(jellyfin["conditions"], json!([]));
     }
@@ -449,6 +450,28 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     );
     assert!(asked.ends_with("Keep \"snap\" as its name? [Y/n]"), "{asked}");
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+    // 4Q of QA pass 4: a name goes with its monitor. Deleted in Uptime Kuma, the one moi makes in its
+    // place has moi's name, and the log says why with the rename that gives it back
+    let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
+    assert_eq!(code, 0, "{out}");
+    let named = s.mine("freshness:snapshot")["id"].as_i64().unwrap();
+    // moi's own name finds it too, as `monitors list` shows it beside the owner's
+    let (_, out) = s.moi(&["monitors", "manual", "Server Snapshot"]);
+    assert!(out.contains("\"Nightly snapshot\" is a push monitor"), "found by moi's name: {out}");
+    let (code, out) = s.moi(&["monitors", "rename", "Server Snapshot", "Nightly snapshot 2"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["monitors", "rename", "Server Snapshot", "Nightly snapshot"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.mine("freshness:snapshot")["id"], json!(named));
+    s.kuma.state().monitors.remove(&named);
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!((code, report(&out)), (0, "1 created"), "{out}");
+    assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+    let (_, log) = s.moi(&["log", "Nightly snapshot"]);
+    let log = log.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(log.contains("the monitor you named was deleted in Uptime Kuma"), "{log}");
+    assert!(log.contains("undo: `moi monitors rename \"Server Snapshot\" \"Nightly snapshot\"`"), "{log}");
+    s.nothing_to_do();
 }
 
 #[test]
@@ -603,7 +626,7 @@ fn a_paused_monitor_of_a_container_that_is_gone_is_asked_about_at_a_terminal_and
     let question = asked.last().unwrap();
     assert!(question.trim_start().starts_with("The monitor \"Docker: Watchtower\" in Uptime Kuma\n"), "{question}");
     assert!(
-        question.contains("The container watchtower has been gone since 08:21 (13:21 UTC). Delete its monitor now (its history goes), or wait until 7 days are up (Dec 18)?"),
+        question.contains("The container watchtower has been gone since 08:21 EST. Delete its monitor now (its history goes), or wait until 7 days are up (Dec 18)?"),
         "{question}"
     );
     assert!(s.kuma.state().monitors.contains_key(&id), "Enter keeps it");
@@ -826,8 +849,10 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 1);
     assert!(out.contains("failed: Docker: AdGuard Home: Uptime Kuma has no docker host \"local\" and its container does not mount /var/run/docker.sock"), "{out}");
-    // every container moi watches, Dokploy's among them (`Docker: <App>`)
-    assert_eq!(report(&out), "2 created, 37 failed", "{out}");
+    // every container moi watches, Dokploy's among them (`Docker: <App>`); Dokploy's own two are swarm
+    // services, push monitors that need no docker host, and are made (4AK of QA pass 4)
+    assert_eq!(report(&out), "4 created, 35 failed", "{out}");
+    assert!(out.contains("monitor \"Docker: Dokploy\": no monitor → push monitor"), "{out}");
     assert!(s.kuma.state().docker_hosts.is_empty());
     // a docker host of that name that already exists is used as it is
     s.kuma
@@ -835,7 +860,7 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
         .docker_hosts
         .push(json!({ "id": 7, "name": "local", "dockerDaemon": "tcp://10.0.0.1:2375", "dockerType": "tcp" }));
     let (code, out) = s.moi(&["monitors", "sync"]);
-    assert_eq!((code, report(&out)), (0, "37 created"));
+    assert_eq!((code, report(&out)), (0, "35 created"));
     assert_eq!(s.mine("container:adguard")["docker_host"], 7);
 }
 
@@ -1417,7 +1442,14 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     }
     // `moi doctor` at a terminal asks about each: a yes deletes the drill's, Enter keeps watchtower's
     let before = s.fixture.asked().len();
-    // atlas's three heal rules are asked first (Enter: as they are)
+    // atlas's leftovers are asked first (4M of QA pass 4; Enter keeps each), then its three heal rules
+    // (Enter: as they are)
+    let (_, clean) = s.moi(&["clean", "--json"]);
+    let clean: Value = serde_json::from_str(&clean).unwrap();
+    let leftovers = clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data").count();
+    for _ in 0..leftovers {
+        s.fixture.answer("");
+    }
     for answer in ["", "", "", "y", ""] {
         s.fixture.answer(answer);
     }

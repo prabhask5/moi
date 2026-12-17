@@ -656,9 +656,10 @@ fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about()
     assert_eq!(found[0].by, "devbox's own route file, from before moi routed devbox's editor");
     let line = found[0].line();
     assert!(line.ends_with("`moi doctor` at a terminal asks which one stays"), "{line}");
-    // the routes job and `moi route list` say it
+    // the routes job and `moi route list` say it: as what waits for the owner's answer, never as a failure
+    // of the job (4AO of QA pass 4)
     let kept = s.with(|cx, docker| routes::lan::keep(cx, docker, false));
-    assert!(kept.problems.contains(&line), "{kept:?}");
+    assert!(kept.waiting.contains(&line) && !kept.problems.contains(&line), "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(flat(&list).contains(&format!("answered twice: {}", flat(&line))), "{list}");
     let (_, json) = s.moi(&["route", "list", "--json"]);
@@ -739,4 +740,41 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
 /// The text with every run of white space one space: a change's line is wrapped to the terminal.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Sweep 8 of QA pass 4: `moi certificate status` without one said "`moi route edit <name> --at-home
+/// direct`". It names a public name of this server's, or says there is none yet.
+#[test]
+fn without_a_certificate_status_names_a_public_name_of_this_servers() {
+    let s = Server::open("house-cert-status");
+    let db = s.db();
+    let mut book = cestmoi::routes::Book::load(&db);
+    book.names.retain(|e| !e.public);
+    book.save(&db);
+    let lines = certificate::status(&db, 0);
+    assert!(lines[0].contains("there is no public name yet (`moi route add` makes one)"), "{lines:?}");
+    book.names.push(cestmoi::routes::Entry {
+        name: "books.example.com".into(),
+        public: true,
+        container: "audiobookshelf".into(),
+        to: cestmoi::proxy::To::Container { name: "audiobookshelf".into(), port: 80 },
+        app: "Audiobookshelf".into(),
+        who: cestmoi::routes::Who::Me,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    });
+    book.save(&db);
+    let lines = certificate::status(&db, 0);
+    assert!(
+        lines[0].contains("`moi route edit books.example.com --at-home direct` makes books.example.com one that is"),
+        "{lines:?}"
+    );
 }

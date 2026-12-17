@@ -628,7 +628,7 @@ fn a_homepage_that_runs_is_used_where_it_is_and_gets_moi_s_cards_at_once() {
         flat(&out).contains("Homepage runs here (the container dash): moi uses it where it is, with its own settings"),
         "{out}"
     );
-    assert!(flat(&out).contains("Homepage (the container dash) shows 3 apps"), "{out}");
+    assert!(flat(&out).contains("Homepage (the container dash) shows 3 cards of moi's. A card follows its app's name at home. `moi route edit "), "{out}");
     // nothing was installed, and nothing of Homepage's but its cards was written
     assert!(!server.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")));
     assert!(!server.host.exists(Path::new("/opt/services/homepage")));
@@ -638,7 +638,7 @@ fn a_homepage_that_runs_is_used_where_it_is_and_gets_moi_s_cards_at_once() {
     );
     assert!(file(&server).contains("container: sonarr"));
     assert_eq!(enabled(&server), Some(true));
-    assert_eq!(standing(&server, Answers::default()).set, ["Homepage (the container dash) shows 3 apps"]);
+    assert_eq!(standing(&server, Answers::default()).set, ["Homepage (the container dash) shows 3 cards of moi's"]);
 }
 
 #[test]

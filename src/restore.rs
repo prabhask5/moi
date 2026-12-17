@@ -90,6 +90,11 @@ pub struct Run<'a> {
     /// What the running phase did (or, in a dry run, would do): commands run, files put back.
     acted: usize,
     written: usize,
+    /// The command lines the running phase ran (or would run), for its change's before.
+    commands: Vec<String>,
+    /// The running phase: its way back is written as it goes, so a restore killed halfway can still
+    /// be undone up to where it stopped (sweep 5 of QA pass 4).
+    phase: String,
     /// The way back from the running phase, for `moi restore --undo <phase>`: each file it wrote, with
     /// the `.pre-moi` copy of what was there (none: it was not there), and what else it did.
     way_back: WayBack,
@@ -103,6 +108,42 @@ pub struct WayBack {
     pub files: Vec<(String, Option<String>)>,
     /// What else it did, undone in the opposite order after the files.
     pub actions: Vec<crate::undo::Action>,
+}
+
+/// What a phase finds on this machine, in words, from its way back: the files of this machine's it
+/// replaces, named, those it adds, and the commands it runs (4T of QA pass 4: every phase's before was
+/// "as this machine was"). A dry run names the same, from what is there now.
+fn phase_before(way_back: &WayBack, written: usize, commands: &[String]) -> String {
+    let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let replaced: Vec<&str> =
+        way_back.files.iter().filter(|(_, copy)| copy.is_some()).map(|(path, _)| path.as_str()).collect();
+    let added = way_back.files.len() - replaced.len();
+    let mut parts = Vec::new();
+    if !replaced.is_empty() {
+        let shown: Vec<&str> = replaced.iter().take(3).copied().collect();
+        let more = replaced.len().saturating_sub(shown.len());
+        parts.push(format!(
+            "this machine's own {} ({}{}), which the old server's {}",
+            if replaced.len() == 1 { "file" } else { "files" },
+            shown.join(", "),
+            if more > 0 { format!(" and {more} more") } else { String::new() },
+            if replaced.len() == 1 { "replaces" } else { "replace" }
+        ));
+    }
+    if added > 0 {
+        parts.push(format!("{} of the old server's not here", count(added, "file", "files")));
+    }
+    if way_back.files.is_empty() && written > 0 {
+        parts.push(format!("{} of the old server's not put back", count(written, "file", "files")));
+    }
+    if let Some(first) = commands.first() {
+        let more = commands.len() - 1;
+        parts.push(format!(
+            "before `{first}`{}",
+            if more > 0 { format!(" and {}", count(more, "more command", "more commands")) } else { String::new() }
+        ));
+    }
+    if parts.is_empty() { "as this machine was".to_string() } else { parts.join("; ") }
 }
 
 /// Where the way back from each phase is kept.
@@ -253,6 +294,8 @@ impl<'a> Run<'a> {
             warnings: 0,
             acted: 0,
             written: 0,
+            commands: Vec::new(),
+            phase: String::new(),
             way_back: WayBack::default(),
         })
     }
@@ -265,13 +308,26 @@ impl<'a> Run<'a> {
     pub fn way_back(&mut self, action: crate::undo::Action) {
         if !self.dry() {
             self.way_back.actions.push(action);
+            self.keep_way_back();
         }
+    }
+
+    /// Write the running phase's way back down as it stands now.
+    fn keep_way_back(&self) {
+        if self.phase.is_empty() {
+            return;
+        }
+        let file = Path::new(WAY_BACK).join(format!("{}.json", self.phase));
+        let _ = self.host.create_dir_all(Path::new(WAY_BACK), 0o700);
+        let _ =
+            self.host.write(&file, serde_json::to_string_pretty(&self.way_back).unwrap_or_default().as_bytes(), 0o600);
     }
 
     /// A file the running phase wrote outside [`Run::restore_path`], with the copy of what was there.
     pub fn wrote(&mut self, path: &Path, copy: Option<&Path>) {
         if !self.dry() {
             self.way_back.files.push((path.display().to_string(), copy.map(|c| c.display().to_string())));
+            self.keep_way_back();
         }
     }
 
@@ -317,6 +373,7 @@ impl<'a> Run<'a> {
     }
 
     pub fn act_cmd(&mut self, cmd: Cmd) -> bool {
+        self.commands.push(cmd.line());
         if self.dry() {
             self.say(&format!("    [dry-run] {}", cmd.line()));
             self.acted += 1;
@@ -415,6 +472,16 @@ impl<'a> Run<'a> {
             return 0;
         }
         if self.dry() {
+            // what would replace a file of this machine's, for the phase's before (never written)
+            for (from, _) in &entries {
+                if let Ok(relative) = from.strip_prefix(&self.files) {
+                    let target = Path::new("/").join(relative);
+                    let exists = self.host.symlink_metadata(&target).is_ok();
+                    if !(exists && keep_existing) {
+                        self.way_back.files.push((target.display().to_string(), exists.then(String::new)));
+                    }
+                }
+            }
             self.say(&format!(
                 "    [dry-run] restore {path} ({} {}{})",
                 entries.len(),
@@ -461,6 +528,7 @@ impl<'a> Run<'a> {
                     target.display().to_string(),
                     (exists && self.host.exists(&kept)).then(|| kept.display().to_string()),
                 ));
+                self.keep_way_back();
                 self.host.write(&target, &content, mode)
             };
             match done {
@@ -484,6 +552,7 @@ impl<'a> Run<'a> {
     fn phase_done(&mut self, phase: &str) {
         let (acted, written) = (std::mem::take(&mut self.acted), std::mem::take(&mut self.written));
         let way_back = std::mem::take(&mut self.way_back);
+        let commands = std::mem::take(&mut self.commands);
         if acted == 0 && written == 0 {
             return;
         }
@@ -512,11 +581,11 @@ impl<'a> Run<'a> {
                 if self.options.yes { "`moi restore --yes`" } else { "you said yes to the phase" }
             ),
         )
-        .before("as this machine was")
+        .before(phase_before(&way_back, written, &commands))
         .after(after.join(", "))
         .undo(undo_text(phase));
         if written > 0 {
-            change = change.copy("<file>.pre-moi, next to each file it replaced");
+            change = change.copy("a copy of each file it replaced, next to it, with .pre-moi at the end of its name");
         }
         if self.dry() {
             change.why =
@@ -642,12 +711,14 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         )
         .now(format!("this machine runs {}, the old server ran {}.", run.system.name, run.old_system.name))
         .yes("moi goes through the phases, asking before each, as said above: what fits here comes back, the rest is listed.")
-        .undo(undo_text("<phase>"));
+        .undo("none needed now: each phase that runs prints its own whole undo, such as `moi restore --undo storage`");
         if !run.dry() && !run.confirm(&question, true) {
             run.say("stopped: nothing was changed on this machine");
             return Ok(run.warnings);
         }
     }
+    // the phases that warned, for the command that runs them again
+    let mut warned_in: Vec<&str> = Vec::new();
     for phase in phases {
         let what = PHASES.iter().find(|(name, _)| *name == phase).map_or("", |(_, what)| what);
         run.say("");
@@ -666,6 +737,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         }
         let task = crate::ui::current().task(&format!("restore: {phase}"));
         let before = run.warnings;
+        run.phase = phase.to_string();
         match phase {
             "preflight" => system::preflight(&mut run),
             "packages" => system::packages(&mut run),
@@ -691,6 +763,9 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             _ => {}
         }
         let warned = run.warnings - before;
+        if warned > 0 {
+            warned_in.push(phase);
+        }
         task.end(warned == 0, &format!("{warned} warnings, said above"));
         run.phase_done(phase);
     }
@@ -704,7 +779,9 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         )
     } else {
         format!(
-            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --from <phase>` runs a phase again"
+            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --only {}` runs {} again",
+            warned_in.join(","),
+            if warned_in.len() == 1 { "that phase" } else { "those phases" }
         )
     };
     run.say(&ending);

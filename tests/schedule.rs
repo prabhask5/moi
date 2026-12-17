@@ -17,7 +17,7 @@ fn show(secs: i64) -> String {
 
 /// America/New_York, as the atlas fixture has it.
 fn new_york() -> Zone {
-    Zone::load(&FixtureHost::open(&common::fixture_dir("atlas")).unwrap())
+    cestmoi::daemon::zone::load(&FixtureHost::open(&common::fixture_dir("atlas")).unwrap())
 }
 
 /// A TZif file with only the rule for the future.
@@ -85,7 +85,7 @@ fn what_is_not_a_zone_file_is_utc() {
     assert!(Zone::parse(b"not a zone file").is_none());
     assert!(Zone::parse(b"").is_none());
     // the minimal fixture has no zone data at all
-    let zone = Zone::load(&common::minimal());
+    let zone = cestmoi::daemon::zone::load(&common::minimal());
     assert_eq!(zone, Zone::utc());
     assert_eq!(zone.offset_at(at("2026-07-01T00:00:00Z")), 0);
     // version 1 files (32-bit times, no rule): the last offset stays

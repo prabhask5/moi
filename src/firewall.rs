@@ -10,6 +10,7 @@
 
 pub mod file;
 mod firewalld;
+pub mod input;
 pub mod ports;
 pub mod ufw;
 
@@ -486,7 +487,7 @@ pub fn apply_guarded(
         // tried twice before the owner is told: it is urgent, and stopping it loses nothing
         if !(stop_timer().is_ok_and(|o| o.status == 0) || stop_timer().is_ok_and(|o| o.status == 0)) {
             return Err(Error::Usage(format!(
-                "the rules are applied, but the timer that would put the old ones back could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, or the old rules come back within a minute"
+                "the rules are applied, but the timer that would put the old ones back could not be stopped ({ROLLBACK_UNIT}.timer): the old rules come back when it fires, within a minute, and `moi firewall apply` then applies these again"
             )));
         }
     }

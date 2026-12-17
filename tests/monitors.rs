@@ -219,8 +219,8 @@ fn desired_monitors_follow_the_config() {
             ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 1),
             ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 1),
             ("adguard:dns", "AdGuard DNS", Kind::Dns, 60, 0),
-            ("service:dokploy", "Docker: Dokploy", Kind::Docker, 60, 1),
-            ("service:dokploy-postgres", "Docker: Dokploy Postgres", Kind::Docker, 60, 1),
+            ("service:dokploy", "Docker: Dokploy", Kind::Push, 60, 1),
+            ("service:dokploy-postgres", "Docker: Dokploy Postgres", Kind::Push, 60, 1),
         ]
     );
     // AdGuard is asked on the server's LAN address for a name out there
@@ -229,8 +229,8 @@ fn desired_monitors_follow_the_config() {
         (adguard.hostname.as_deref(), adguard.dns_server.as_deref()),
         (Some("google.com"), Some("192.168.7.10"))
     );
-    // Dokploy's two services follow the container of their running task; its applications are not moi's
-    assert_eq!(wanted.rows[8].container.as_deref(), Some("dokploy.1.95aca2b6ec54770bef3e7fc04"));
+    // Dokploy's two services are push monitors, named after no task; its applications are not moi's
+    assert_eq!((wanted.rows[8].owner.as_str(), wanted.rows[8].container.as_deref()), ("service:dokploy", None));
     assert!(!wanted.rows.iter().any(|d| d.owner.contains("stencil") || d.owner.contains("dokploy-beacon")));
     // one docker monitor per container that is meant to keep running; swarm tasks belong to their service
     let containers: Vec<&Desired> = wanted.rows.iter().filter(|d| d.owner.starts_with("container:")).collect();
@@ -480,6 +480,23 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     let wanted = s.wanted();
     let row = wanted.rows.iter().find(|d| d.owner == "route:database.example.com").expect("a monitor is wanted");
     assert_eq!((row.name.as_str(), row.kind), ("Database", Kind::Push));
+    // what `moi route add` says of it is this push monitor, never "no monitor" (4Q of QA pass 4)
+    let entry = Book::load(&s.db()).names[0].clone();
+    let says = cestmoi::routes::monitor_words(&entry, None);
+    assert!(says.starts_with("a push monitor in Uptime Kuma"), "{says}");
+    assert!(!says.contains("no monitor"), "{says}");
+
+    // 4Q of QA pass 4: `route edit --who anyone` said "a monitor in Uptime Kuma on https://…" and left the
+    // push monitor as it was. Open to everybody, it is asked as a visitor asks it: the same monitor, an
+    // http one now, changed in place with its history
+    let mut book = Book::load(&s.db());
+    book.names[0].who = Who::Anyone;
+    book.save(&s.db());
+    let rows: Vec<Desired> = s.wanted().rows.into_iter().filter(|d| d.owner == "route:database.example.com").collect();
+    assert_eq!(rows[0].kind, Kind::Http, "{rows:?}");
+    let plan = Case::new(rows).plan(vec![mine(9, "Database", "push", "route:database.example.com")]);
+    let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
+    assert_eq!((step.action, step.detail.as_str()), (Action::Update, "type push → http"));
 
     // once the owner removed it, its monitor goes, and the reason says it was the owner's removal
     let case = Case::new(Vec::new());
@@ -489,15 +506,59 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     assert!(step.why.starts_with("you removed the public name database.example.com"), "{}", step.why);
 }
 
+/// 4AL of QA pass 4: the owner stopped a container with a public name, and the name's monitor
+/// alerted. Its monitor is paused with the container's, never deleted, and watches again when it runs.
+#[test]
+fn a_public_names_monitor_is_paused_while_its_container_is_stopped() {
+    let s = server("monitors-public-stopped");
+    Book {
+        names: vec![Entry {
+            name: "media.example.com".into(),
+            public: true,
+            container: "jellyfin".into(),
+            to: To::Container { name: "jellyfin".into(), port: 8096 },
+            app: "Jellyfin".into(),
+            who: Who::Me,
+            health: "/health".into(),
+            open: Vec::new(),
+            blocked: Vec::new(),
+            only: Vec::new(),
+            keyword: None,
+            over: false,
+            problem: None,
+            task: false,
+            home: None,
+            key: false,
+        }],
+        ..Book::default()
+    }
+    .save(&s.db());
+    assert!(s.wanted().rows.iter().any(|d| d.owner == "route:media.example.com"), "wanted while jellyfin runs");
+    let (id, mut jellyfin) = inspect_of("jellyfin");
+    jellyfin["State"]["Running"] = false.into();
+    jellyfin["State"]["Status"] = "exited".into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &jellyfin.to_string());
+    let wanted = s.wanted();
+    assert!(!wanted.rows.iter().any(|d| d.owner == "route:media.example.com"));
+    assert!(wanted.stopped.contains("route:media.example.com"), "{:?}", wanted.stopped);
+    // the plan pauses it: never a deletion, which would lose its history
+    let mut case = Case::new(Vec::new());
+    case.stopped.insert("route:media.example.com".to_string());
+    let plan = case.plan(vec![mine(9, "Media", "http", "route:media.example.com")]);
+    let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
+    assert_eq!(step.action, Action::Pause);
+    assert!(step.why.starts_with("the container behind the public name media.example.com is stopped"), "{}", step.why);
+}
+
 #[test]
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![
-        row("service:dokploy", "Docker: Dokploy", Kind::Docker, 60),
+        row("service:dokploy", "Docker: Dokploy", Kind::Push, 60),
         row("devbox:dns", "Devbox DNS Record", Kind::Push, 600),
     ]);
     let mut record = mine(3, "Cloudflare DDNS", "push", "devbox:dns");
     record.interval = Some(600);
-    let plan = case.plan(vec![mine(2, "Dokploy", "docker", "service:dokploy"), record]);
+    let plan = case.plan(vec![mine(2, "Dokploy", "push", "service:dokploy"), record]);
     assert_eq!(
         brief(&plan),
         [
@@ -561,28 +622,35 @@ fn a_container_without_a_restart_policy_gets_no_monitor_and_two_of_one_name_diff
     assert_eq!(names, ["Docker: Host Logs", "Docker: Host Logs container"]);
 }
 
+/// 4AK of QA pass 4: a swarm service is watched by a push monitor, which the services check feeds
+/// from the service's tasks: a task replaced (a boot, an update) is no 404 and no down. A docker
+/// monitor moi had for it becomes a push monitor in place, with its name and history.
 #[test]
-fn a_service_without_a_running_task_or_in_an_update_points_nowhere_new() {
+fn a_swarm_service_is_a_push_monitor_fed_by_its_tasks_and_changed_in_place() {
     let s = server("monitors-desired-service");
-    let services: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(common::fixture_dir("atlas").join("docker/services.json")).unwrap())
-            .unwrap();
-    let mut updating = services.clone();
-    updating[0]["UpdateStatus"] = serde_json::json!({ "State": "updating" });
-    s.fixture.set_docker("/services", &updating.to_string());
     let wanted = s.wanted();
-    let dokploy = wanted.rows.iter().find(|d| d.owner == "service:dokploy").unwrap();
-    assert_eq!(dokploy.container, None, "being updated: the monitor stays on what it had");
-    assert!(wanted.rows.iter().find(|d| d.owner == "service:dokploy-postgres").unwrap().container.is_some());
-
-    s.fixture.set_docker("/services", &services.to_string());
+    for owner in ["service:dokploy", "service:dokploy-postgres"] {
+        let row = wanted.rows.iter().find(|d| d.owner == owner).unwrap();
+        assert_eq!((row.kind, &row.container), (Kind::Push, &None), "{owner}");
+    }
+    // the task is replaced: nothing of the monitor follows its name
     let (id, mut task) = inspect_of("dokploy.1.95aca2b6ec54770bef3e7fc04");
-    task["State"]["Running"] = false.into();
+    task["Name"] = "/dokploy.1.0123456789abcdef01234567".into();
     s.fixture.set_docker(&format!("/containers/{id}/json"), &task.to_string());
-    let wanted = s.wanted();
-    assert_eq!(wanted.rows.iter().find(|d| d.owner == "service:dokploy").unwrap().container, None, "no running task");
-    // the service itself is still there: its monitor is wanted, and Kuma says what is true
-    assert!(wanted.judged("service:dokploy"));
+    let again = s.wanted();
+    assert_eq!(
+        again.rows.iter().find(|d| d.owner == "service:dokploy"),
+        wanted.rows.iter().find(|d| d.owner == "service:dokploy")
+    );
+    // the docker monitor moi made before is changed in place
+    let case = Case::new(vec![row("service:dokploy", "Docker: Dokploy", Kind::Push, 60)]);
+    let plan = case.plan(vec![mine(3, "Docker: Dokploy", "docker", "service:dokploy")]);
+    assert_eq!(brief(&plan), [(Action::Update, "Docker: Dokploy", "type docker → push")]);
+    let step = &plan.steps[0];
+    assert_eq!(step.kuma_id, Some(3), "the same monitor");
+    assert!(step.why.starts_with("a swarm service's task is renamed at every boot and update"), "{}", step.why);
+    assert_eq!(step.after.as_deref(), Some("a push monitor, with its name and history"));
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
 }
 
 // ------------------------------------------------------------------ the planner
@@ -644,6 +712,8 @@ struct Case {
     unjudged: Vec<&'static str>,
     /// The containers that are on the server, stopped or not.
     there: std::collections::BTreeSet<String>,
+    /// The public names whose container is stopped.
+    stopped: std::collections::BTreeSet<String>,
 }
 
 impl Case {
@@ -660,11 +730,17 @@ impl Case {
             absences: Default::default(),
             unjudged: Vec::new(),
             there: Default::default(),
+            stopped: Default::default(),
         }
     }
 
     fn plan(&self, monitors: Vec<KumaMonitor>) -> Plan {
-        let wanted = Wanted { rows: self.rows.clone(), unjudged: self.unjudged.clone(), there: self.there.clone() };
+        let wanted = Wanted {
+            rows: self.rows.clone(),
+            unjudged: self.unjudged.clone(),
+            there: self.there.clone(),
+            stopped: self.stopped.clone(),
+        };
         monitors::plan(&self.config, &wanted, &inventory_of(monitors), &self.bindings, &self.absences, &[])
     }
 }
@@ -736,7 +812,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
 }
 
 #[test]
-fn a_type_is_never_changed_and_a_pause_of_the_owner_stays() {
+fn a_type_is_changed_in_place_and_a_pause_of_the_owner_stays() {
     let mut case = Case::new(vec![
         row("devbox", "Devbox", Kind::Http, 60),
         row("container:jellyfin", "Jellyfin", Kind::Docker, 60),
@@ -744,18 +820,22 @@ fn a_type_is_never_changed_and_a_pause_of_the_owner_stays() {
     let wrong = mine(1, "Devbox", "ping", "devbox");
     let mut paused = mine(2, "Jellyfin", "docker", "container:jellyfin");
     paused.active = false;
+    // a monitor of moi's of another type is put right in place, keeping its name, history and alerts
+    // (4AK of QA pass 4); one the owner paused stays paused
     let plan = case.plan(vec![wrong.clone(), paused.clone()]);
-    assert_eq!(brief(&plan), [], "nothing changes");
-    assert_eq!(plan.warnings.len(), 1);
-    assert!(
-        plan.warnings[0].starts_with("\"Devbox\" is moi's (devbox) and a ping monitor, where moi wants a http monitor"),
-        "{:?}",
-        plan.warnings
-    );
+    assert_eq!(brief(&plan), [(Action::Update, "Devbox", "type ping → http")]);
+    assert_eq!(plan.steps[0].kuma_id, Some(1), "the same monitor");
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
     // moi resumes what it paused itself, and only that
     case.bindings = vec![Binding { paused_by_moi: true, ..bound("container:jellyfin", 2) }];
     let plan = case.plan(vec![wrong, paused]);
-    assert_eq!(brief(&plan), [(Action::Resume, "Jellyfin", "the container jellyfin is back")]);
+    assert_eq!(
+        brief(&plan),
+        [
+            (Action::Update, "Devbox", "type ping → http"),
+            (Action::Resume, "Jellyfin", "the container jellyfin is back")
+        ]
+    );
 }
 
 #[test]

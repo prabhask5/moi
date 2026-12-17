@@ -429,24 +429,107 @@ fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Re
     Ok(())
 }
 
-/// What the owner does when the login to the hub is not at hand: a superuser of the hub's database,
-/// made from this server, sets a new password (Beszel's documentation, User accounts).
-fn login_steps(container: &str, ending: &str) -> Steps {
-    Steps::new(
+/// When the owner's login to the hub is not at hand: a superuser of the hub's database sets a new
+/// password for their user on the hub's admin page (Beszel's documentation, User accounts). moi makes
+/// it itself after a yes, from the address and the password the owner types (hidden, twice); the
+/// password goes to the hub through Docker's API and is never shown, kept or recorded.
+fn superuser(s: &mut Session<'_>, container: &str, ending: &str) -> Result<(), Error> {
+    let admin = format!("http://{container}.{ending}/_/");
+    let as_it_is = "moi asks for your login as it is, next.";
+    let question = Question::yes_no(
         "If you do not have your login to Beszel's hub at hand",
-        "moi signs in with what you type, at once, and keeps it only if the hub takes it",
-        "the hub says why it refused; nothing is kept, and `moi init beszel` asks again",
+        "Make a superuser of the hub's database now, to set a new password with?",
+        as_it_is,
     )
-    .why("moi signs in to the hub by itself each time it adds or pauses a system, with the login you sign in to its page with")
-    .step(format!(
-        "On this server, make yourself a superuser of the hub's database: `docker exec {container} /beszel superuser upsert you@example.com <a new password>` (your address, and a password of your choice)."
+    .now(format!(
+        "the hub in the container {container} has users already, and moi signs in to it with your login. A superuser of its database, made from this server, can set a new password for your user on the hub's admin page ({admin})."
     ))
-    .at("Open the hub's admin page, its address followed by /_/, and sign in as that superuser:", format!("http://{container}.{ending}/_/"))
-    .careful(
-        "Open the collection users, open your own user, set a new password, and save.",
-        "the superuser and your login to Beszel's page are separate: change the password of your user in users, not the superuser's",
-    )
-    .step("Come back here and type your email address and that new password.")
+    .yes(format!(
+        "moi asks for your email address and a password of your choice, typed hidden and twice, and makes that superuser in the container {container} itself. The password is never shown and never kept."
+    ))
+    .undo("none from moi: the superuser is the hub's own, and the hub's admin page deletes it under Superusers");
+    if s.confirm(&question, false) != Some(true) {
+        return Ok(());
+    }
+    let none = "no superuser is made, and moi asks for your login as it is.";
+    let address = Question::text("The superuser's email address", "Email address:", none)
+        .yes("you sign in to the hub's admin page with it.")
+        .undo("none needed: nothing is made until the password is typed twice");
+    let address = match s.answer(&address) {
+        Reply::Said(said) => Some(said.trim().to_string()).filter(|a| a.contains('@') && !a.contains(' ')),
+        _ => None,
+    };
+    let Some(address) = address else {
+        s.tell(&format!("That is not an email address: {none}"));
+        return Ok(());
+    };
+    let typed = |s: &mut Session<'_>, title: &str, prompt: &str, yes: &str| {
+        let question = Question::secret(title.to_string(), prompt.to_string(), none.to_string()).yes(yes.to_string());
+        match s.answer(&question) {
+            Reply::Said(said) => Some(said).filter(|p| !p.is_empty()),
+            _ => None,
+        }
+    };
+    let Some(password) = typed(
+        s,
+        "The superuser's password",
+        "Password:",
+        "a password of your choice; asked again next, to be sure of it. It is never shown and never kept.",
+    ) else {
+        return Ok(());
+    };
+    if typed(s, "The superuser's password, again", "Password again:", "the same password once more.").as_deref()
+        != Some(password.as_str())
+    {
+        s.tell(&format!("The two passwords differ: {none}"));
+        return Ok(());
+    }
+    let docker = Docker::new(Arc::clone(s.host));
+    let made = docker
+        .exec(
+            container,
+            &["/beszel", "superuser", "upsert", &address, &password],
+            &crate::docker::ExecOptions::default(),
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|out| {
+            if out.success() {
+                Ok(())
+            } else {
+                Err(format!("it ended with {}: {}", out.exit_code, String::from_utf8_lossy(&out.stderr).trim()))
+            }
+        });
+    if let Err(why) = made {
+        // whatever the hub said, the password stays out of it
+        s.tell(&format!("The hub did not make the superuser ({}): {none}", why.replace(&password, "…")));
+        return Ok(());
+    }
+    s.changed(
+        Change::new(
+            Place::Beszel,
+            format!("a superuser {address} of the hub's database"),
+            "you said yes, to set a new password for your user",
+        )
+        .after("a superuser, with the password you typed (moi does not keep it)")
+        .undo("none from moi: the hub's admin page deletes it under Superusers"),
+    );
+    s.tell(&format!("Done: {address} is a superuser of the hub's database."));
+    s.tell(
+        &Steps::new(
+            "Your new password, on the hub's admin page",
+            "moi signs in with what you type, at once, and keeps it only if the hub takes it",
+            "the hub says why it refused; nothing is kept, and `moi init beszel` asks again",
+        )
+        .why("moi signs in to the hub by itself each time it adds or pauses a system, with the login you sign in to its page with")
+        .at(format!("Open the hub's admin page and sign in as {address}, with the password you just typed:"), admin)
+        .careful(
+            "Open the collection users, open your own user, set a new password, and save.",
+            "the superuser and your login to Beszel's page are separate: change the password of your user in users, not the superuser's",
+        )
+        .step("Come back here and type your email address and that new password.")
+        .render(crate::talk::width()),
+    );
+    Ok(())
 }
 
 /// Step two: a login. A new hub gets its first user here, through the call its own first page makes,
@@ -525,7 +608,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(false);
     }
     if typing(s) && file.is_none() {
-        s.tell(&login_steps(&container, &ending).render(crate::talk::width()));
+        superuser(s, &container, &ending)?;
     }
     let now = match &refused {
         Some(why) => format!("the hub in the container {container} does not take the login moi has ({why})."),
@@ -728,7 +811,7 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
             .yes(format!(
                 "moi gives it a public name in {domain} (asked next, like metrics.{domain}): first Cloudflare's sign-in, which lets in your email address alone, then the record at Cloudflare and the route in your proxy to the container {container}. Nobody else can open it."
             ))
-            .undo("`moi route remove <name>` takes it away at once.");
+            .undo("none needed now: the change that makes the name says the whole command that takes it away");
             match s.confirm(&question, false) {
                 None => {
                     s.leave_open("whether Beszel is reached from outside your home: `moi init beszel` at a terminal asks (or `--beszel-name`)");
@@ -743,7 +826,9 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
                         format!("it is {proposed}"),
                     )
                     .yes(format!("a name in {domain}, for Beszel alone"))
-                    .undo("`moi route remove <name>` takes it away at once.");
+                    .undo(format!(
+                        "`moi route remove {proposed}` takes it away at once (with the name you type, if another)"
+                    ));
                     match s.answer(&question) {
                         Reply::Said(answer) if !answer.is_empty() => Some(answer),
                         Reply::Said(_) | Reply::Default => Some(proposed),

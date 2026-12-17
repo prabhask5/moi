@@ -508,7 +508,7 @@ impl Run<'_> {
     fn import(&mut self, docker: &Docker, db: &Database, container: &str) {
         if self.dry() {
             self.say(&format!(
-                "    [dry-run] {}: if its data directory is empty, load its newest dump (<backup>/db/{}.sql.gz)",
+                "    [dry-run] {}: if its data directory is empty, load its newest dump ({}.sql.gz, in db/ of the newest backup the data phase brings back)",
                 db.name, db.name
             ));
             return;
@@ -1271,7 +1271,7 @@ fn open_in_charge(
         "moi opens each in {}: what answered on them from outside on the old server answers here too.",
         charge.name()
     ))
-    .undo("`moi firewall close <port>` closes one again.");
+    .undo(let_in.iter().map(|port| format!("`moi firewall close {port}`")).collect::<Vec<_>>().join(", "));
     let answer = run.prompt(&question);
     if answer != "yes" {
         run.warn(&format!("the ports stay closed. To open them later, on this server: {}", commands()));
@@ -1413,7 +1413,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     )
     .now("this machine runs with the firewall rules it has now; the old server's are in /etc/moi.")
     .yes("moi saves the rules in place, then applies the old server's. Over SSH it asks you to confirm afterwards, and puts the saved rules back by itself when you don't, so a wrong rule cannot lock you out.")
-    .undo("`moi firewall restore <saving>` puts back the rules in place now: the apply names its saving, and over SSH they come back by themselves unless you confirm");
+    .undo("none needed now: the apply's change says the whole command, with its saving, that puts back the rules in place now; over SSH they come back by themselves unless you confirm");
     if run.prompt(&question) != "yes" {
         run.info("the firewall was not changed: on this server, `moi firewall apply` when you are ready");
         return;

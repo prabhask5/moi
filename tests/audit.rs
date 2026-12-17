@@ -658,8 +658,9 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
         "{file}"
     );
     // asked again: neither the kept group nor the one said no to
-    let _ = audit_at_terminal(&s, &["y"], &["audit"]);
-    assert_eq!(s.fixture.asked().len(), 2, "nothing more was asked");
+    let _ = audit_at_terminal(&s, &["n", "n"], &["audit"]);
+    let etc = s.fixture.asked().iter().filter(|q| q.contains("Custom files in")).count();
+    assert_eq!(etc, 2, "nothing more was asked about /etc");
     // the undo
     let out = audit_at_terminal(&s, &[], &["audit", "--forget", "/etc/homelab"]);
     assert!(out.contains("out of the backup from the next one on: /etc/homelab/tuning.conf"), "{out}");
@@ -671,10 +672,49 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     let out = audit_at_terminal(&s, &[], &["audit", "--forget", "/etc/sysctl.d"]);
     assert!(out.contains("`moi audit` at a terminal asks about these again: /etc/sysctl.d/"), "{out}");
     let before = s.fixture.asked().len();
-    let _ = audit_at_terminal(&s, &["n", "n"], &["audit"]);
+    let _ = audit_at_terminal(&s, &["n", "n", "n", "n"], &["audit"]);
     assert!(
         s.fixture.asked()[before..].iter().any(|q| q.contains("Custom files in /etc/sysctl.d")),
         "{:#?}",
         s.fixture.asked()
     );
+}
+
+/// Sweep 2 of QA pass 4: the audit said "close gaps in /etc/moi/moi.toml". A large directory outside
+/// the backup is asked about at a terminal: kept in the backup, or declared replaceable; either is a
+/// change, and `moi audit --forget` takes it back.
+#[test]
+fn a_large_directory_outside_the_backup_is_asked_about_and_forget_takes_it_back() {
+    let s = server("audit-large-offer");
+    // no to the custom file in /etc; then the two directories atlas has outside the backup: keep the
+    // first, the second is replaceable
+    let out = audit_at_terminal(&s, &["n", "y", "n", "y"], &["audit"]);
+    let asked: Vec<String> =
+        s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    let large: Vec<&String> =
+        asked.iter().filter(|q| q.contains("/home/alex/projects") || q.contains("/var/lib/private-app/data")).collect();
+    assert_eq!(large.len(), 3, "{asked:#?}");
+    assert!(
+        large[0].contains("Now: /home/alex/projects holds 1.2 GB and is not in the backup")
+            && large[0].ends_with("Keep it in the backup? [y/N]"),
+        "{}",
+        large[0]
+    );
+    assert!(large[2].ends_with("Is it data you could get again (media, downloads, a cache)? [y/N]"), "{}", large[2]);
+    assert!(out.contains("2 large director(ies) settled"), "{out}");
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let loaded = cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+        .unwrap()
+        .config;
+    assert!(loaded.backup.paths.iter().any(|p| p == "/home/alex/projects"), "{config}");
+    assert!(loaded.data.fungible.iter().any(|p| p == "/var/lib/private-app/data"), "{config}");
+    let file = s.host.read_to_string(&s.state.audit()).unwrap();
+    assert!(!file.contains("Close gaps in `/etc/moi/moi.toml`"), "{file}");
+    // the undo
+    let out = audit_at_terminal(&s, &[], &["audit", "--forget", "/var/lib/private-app/data"]);
+    assert!(out.contains("/var/lib/private-app/data (data.fungible)"), "{out}");
+    let loaded = cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+        .unwrap()
+        .config;
+    assert!(!loaded.data.fungible.iter().any(|p| p == "/var/lib/private-app/data"));
 }

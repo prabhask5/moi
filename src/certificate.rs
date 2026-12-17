@@ -601,9 +601,14 @@ pub fn status(db: &Db, now: i64) -> Vec<String> {
     let record = kept(db);
     let mut lines = Vec::new();
     match record.days_left(now) {
-        None => lines.push(
-            "no certificate: no name is answered at home with this server's own address (`moi route edit <name> --at-home direct` makes one that is)".to_string(),
-        ),
+        // a public name of this server's, written out: never one to fill in (sweep 8 of QA pass 4)
+        None => lines.push(match crate::routes::Book::load(db).names.iter().find(|e| e.public) {
+            Some(entry) => format!(
+                "no certificate: no name is answered at home with this server's own address (`moi route edit {} --at-home direct` makes {} one that is)",
+                entry.name, entry.name
+            ),
+            None => "no certificate: no name is answered at home with this server's own address, and there is no public name yet (`moi route add` makes one)".to_string(),
+        }),
         Some(days) => lines.push(format!(
             "certificate for {}: until {} ({days} days), from Let's Encrypt; the daemon renews it before it ends",
             record.names.join(", "),

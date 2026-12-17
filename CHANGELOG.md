@@ -3,7 +3,72 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
-## Unreleased
+## 0.9.13
+
+Fixes from the fourth pass over a real server, on devbox-core 0.9.15. Every time a person reads is
+local with the zone's name, no command moi prints has a value to fill in, what the owner stops is not
+a failure, and what nobody uses is asked about once.
+
+### Breaking
+
+- **Times a person reads are local with the zone's name** (`12:00 EST`) in `moi status`, the screen,
+  `moi log`, the checks' messages, `moi audit`, `moi clean`, `moi context share`, the route lists and
+  devbox's lines. UTC is left only in `--json` and the machine's logs.
+- **A swarm service moi watches is a push monitor** fed by the services check from its tasks, so a
+  task renamed by a boot or an update is no 404; moi's monitor of another type is changed in place,
+  with its name and history.
+- **A container stopped cleanly is no failure**: its last health result no longer counts, and a public
+  name's monitor is paused with it.
+- **After a boot, for up to ten minutes, what is not back yet is starting, not down**: checks push
+  up with "starting after a reboot", the screen shows ○, and the boot's verification alerts once.
+- **`moi doctor`'s parts table says a working part's problems** ("works, 1 problem: …").
+- **`moi ssh status --json`** adds `other_names` (another name of the account, not moi's).
+- **`moi boot remove` asks** whether the restart policy becomes `no` and whether to stop the stack,
+  where it did both.
+
+### New
+
+- `moi archive [clean [--older-than 14d] [--dry-run]]`, and `moi devbox archive`: what was kept
+  before something was removed or replaced, and emptying it after `delete` is typed.
+- `moi doctor` and `moi init` ask, once each, about every thing left over that nobody uses and
+  every secret nothing uses: archived first, each a change with its undo; a no is remembered.
+- `moi audit` asks about each large directory outside the backup: keep it, or declare it data that
+  can be had again; `--forget` takes either back.
+- `moi doctor --fix` asks itself whether to set the links bucket of `moi context share` up again.
+- `moi ssh connect` ends with the undo to paste on the computer.
+- `moi monitors rename`, `manual` and `managed` find a monitor by moi's own name too.
+- Where moi's firewall does not own INPUT, `moi firewall open`, `moi devbox up` and `moi doctor --fix`
+  show the rules INPUT has and ask whether moi's firewall may own it, with those rules; a yes applies
+  as any firewall change does (rolled back over SSH unless confirmed), and its undo is `moi undo`.
+- `moi init beszel`, without the login at hand, offers to make a superuser of the hub's database:
+  the address, and a password typed hidden twice, never shown or kept.
+- `moi ssh up --user`, `--no-browser` / `--browser`, `--passwords` / `--keys-only` choose what `[ssh]`
+  holds; moi writes them into its block.
+- Sharing CONTEXT.md, the devbox integration and moi's own firewall, switched off, are asked about
+  where a command needs them, and a yes switches them on as a change with its undo.
+
+### Fixed
+
+- Routes to a swarm service stay while a task of it runs; Dokploy's apps are Dokploy's also where
+  their networks are ids, and `moi doctor` asks once whether moi's route takes a name's place.
+- A yes to setting the links bucket up again does it, and shares.
+- A question that waits for the owner is no failure of the routes job.
+- `moi clean` goes on when an item is gone before the yes, and says so.
+- No message sends the owner to run `sudo` for what moi does.
+- A name the owner gave a monitor goes with the monitor.
+- A public name behind the sign-in without a health path says its push monitor; after a route
+  change moi reads Kuma with its login where Kuma's file cannot be read.
+- A container removed while stopped has its monitors looked at within seconds.
+- `moi log` shows devbox's own changes with `moi devbox …` commands.
+- Restore names what each phase replaces, writes its way back as it goes, and names the phases
+  that warned; the distribution's own package sets are the system's.
+- The devbox line follows asleep or awake; device names are quoted.
+- An undo that puts back several things at once is kept and works (it was never stored); a file
+  changed twice in a second keeps both copies, and its undo puts back the right one.
+- No message names a setting to edit in moi.toml, or a value to fill in between `<` and `>`.
+- Homepage counts the cards of moi's.
+
+## 0.9.12
 
 Fixes from the third pass over a real server, on the way to 1.0.0. moi leaves Dokploy's apps to
 Dokploy, keeps a stack the owner stopped stopped, and every change it makes names a moi command as

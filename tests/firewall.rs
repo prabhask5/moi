@@ -24,6 +24,11 @@ fn server(test: &str) -> Server {
     Server { host: fixture.clone(), fixture }
 }
 
+/// Text with its line breaks and indentation as single spaces, for what a question wraps.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 const SAVED_V4: &str = "/var/lib/moi/archive/firewall/2026-11-26T170000Z.v4.rules";
 const SAVED_V6: &str = "/var/lib/moi/archive/firewall/2026-11-26T170000Z.v6.rules";
 
@@ -39,6 +44,10 @@ impl Server {
             Err(e) if e.exit_code() == 1 => (1, String::from_utf8(out).unwrap()),
             Err(e) => (e.exit_code(), e.to_string()),
         }
+    }
+
+    fn read(&self, path: &str) -> String {
+        self.host.read_to_string(Path::new(path)).unwrap()
     }
 
     fn edit(&self, path: &str, edit: impl FnOnce(String) -> String) {
@@ -448,11 +457,40 @@ fn a_firewall_moi_does_not_manage_is_left_alone() {
         (code, err.as_str()),
         (
             2,
-            "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
+            "moi's own firewall is switched off (firewall.manage = false), and nothing was changed: `moi firewall apply` at a terminal asks whether to switch it on"
         )
     );
     assert_eq!(s.firewall_commands(), Vec::<String>::new());
     assert!(!s.daemon().jobs().iter().any(|j| j.name == "firewall"));
+}
+
+/// Nobody edits moi.toml (QA pass 4): with no firewall in charge, `apply` asks whether moi's own is;
+/// a no changes nothing, and a yes switches it on, as a change with its undo, and applies.
+#[test]
+fn with_no_firewall_in_charge_apply_asks_whether_mois_own_is_and_a_yes_applies() {
+    let s = server("firewall-switch");
+    s.edit("/etc/moi/moi.toml", |t| t.replace("manage = true", "manage = false"));
+    s.fixture.answer("n");
+    let (code, err) = s.moi(&["firewall", "apply"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(s.read("/etc/moi/moi.toml").contains("manage = false"));
+    assert_eq!(s.firewall_commands(), Vec::<String>::new());
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["firewall", "apply"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert!(
+        asked.iter().all(|q| q.starts_with("\nmoi's own firewall, switched off\n")
+            && q.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains("over SSH an apply is rolled back unless you confirm it")),
+        "{asked:?}"
+    );
+    assert!(s.read("/etc/moi/moi.toml").contains("manage = true"));
+    assert!(s.firewall_commands().iter().any(|c| c.starts_with("iptables-restore")), "{:?}", s.firewall_commands());
+    let (_, log) = s.moi(&["log", "firewall.manage"]);
+    assert!(log.contains("firewall.manage in /etc/moi/moi.toml") && log.contains("`moi undo "), "{log}");
 }
 
 // ------------------------------------------------------------------ boot
@@ -520,6 +558,9 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
                 && l.ends_with(" stopped by you: left stopped after a boot")),
         "{listed}"
     );
+    // the command under the list names a directory of the list, never "<dir>" (sweep 8 of QA pass 4)
+    let first = listed.lines().next().unwrap().split_whitespace().next().unwrap().to_string();
+    assert!(listed.contains(&format!("`moi boot remove {first}` takes that one off")), "{listed}");
     let (code, out) = s.moi(&["boot", "remove", "/opt/services/old-wiki"]);
     assert_eq!(code, 0, "{out}");
     // it is under `/opt/services/**`: moi leaves it, by `boot.leave`
@@ -531,6 +572,84 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     let (code, out) = s.moi(&["boot", "add", "/opt/services/old-wiki"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.config().boot.leave.is_empty());
+}
+
+/// 4O of QA pass 4: `moi boot remove` also stopped the stack and set its restart policy to `no`,
+/// without saying it would. It changes only what moi brings up at boot, then asks about each of the
+/// two, and says what Docker still does after a no.
+#[test]
+fn boot_remove_changes_the_boot_list_and_asks_before_stopping_or_changing_the_policy() {
+    let s = server("boot-remove-asks");
+    let posts = |s: &Server| -> Vec<String> {
+        s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect()
+    };
+    // no to both: the list only
+    s.fixture.answer("n");
+    s.fixture.answer("n");
+    let (code, out) = s.moi(&["boot", "remove", "/opt/services/dozzle"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(
+        asked[0].contains("dozzle (unless-stopped)")
+            && asked[0].ends_with("so that Docker does not start it at boot either? [y/N] "),
+        "{}",
+        asked[0]
+    );
+    assert!(asked[1].ends_with("Stop it now too? [y/N] "), "{}", asked[1]);
+    assert!(posts(&s).is_empty(), "nothing was stopped or changed in Docker: {:?}", posts(&s));
+    let (_, log) = s.moi(&["log", "-n", "1"]);
+    assert!(log.contains("Docker still starts dozzle at boot (its restart policy)"), "{log}");
+    s.moi(&["boot", "add", "/opt/services/dozzle"]);
+    // yes to both
+    s.fixture.answer("y");
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["boot", "remove", "/opt/services/dozzle"]);
+    assert_eq!(code, 0, "{out}");
+    let posts = posts(&s);
+    assert!(posts.iter().any(|p| p.starts_with("POST /containers/dozzle/update")), "{posts:?}");
+    assert!(posts.iter().any(|p| p.starts_with("POST /containers/dozzle/stop")), "{posts:?}");
+}
+
+/// 4AM of QA pass 4: a stack the owner starts after the boot is the owner's start, not one that came
+/// back with the boot: `moi verify` does not name it, and `moi log` has the start as a change.
+#[test]
+fn a_stack_started_after_the_boot_is_the_owners_start_and_a_change() {
+    let s = server("boot-owner-started");
+    let config = s.config();
+    let mut daemon = s.daemon();
+    let db =
+        cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir)).open_db(s.host.as_ref()).unwrap();
+    cestmoi::boot::record(&s.host, &config, &db);
+    boot_outcome(&mut daemon).expect("the first start since the machine booted");
+    assert!(cestmoi::boot::came_back(&s.host, &db).is_empty());
+    // minutes later, the owner starts it
+    let mut list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    list.as_array_mut().unwrap().push(serde_json::json!({
+        "Id": "FAKEoldwiki", "Names": ["/old-wiki"], "State": "running",
+        "Labels": { "com.docker.compose.project.working_dir": "/opt/services/old-wiki" },
+    }));
+    s.fixture.set_docker("/containers/json", &list.to_string());
+    assert!(cestmoi::boot::came_back(&s.host, &db).is_empty(), "not the boot's");
+    s.host.changes().take();
+    cestmoi::boot::started_outside(&s.host, &config, &db);
+    let changes = s.host.changes().take();
+    let started = changes.iter().find(|c| c.what == "the stack /opt/services/old-wiki").expect("the change");
+    assert_eq!(
+        (started.before.as_deref(), started.why.as_str()),
+        (Some("stopped"), "started outside moi: by you, or by a program of yours")
+    );
+    assert_eq!(
+        started.undo.as_deref(),
+        Some("`moi boot remove /opt/services/old-wiki` keeps it stopped after a boot, and asks whether to stop it now")
+    );
+    // said once: the record follows what runs
+    cestmoi::boot::record(&s.host, &config, &db);
+    cestmoi::boot::started_outside(&s.host, &config, &db);
+    assert!(s.host.changes().take().is_empty());
 }
 
 /// NN of QA pass 3: a DDNS stack the owner had retired came back and fought moi over the records it
@@ -814,4 +933,117 @@ fn a_container_docker_could_not_start_at_boot_is_started_again() {
         "{:?}",
         s.fixture.docker_requests()
     );
+}
+
+/// moi's own firewall without INPUT among its chains, as a server set up so would be: the rules files
+/// hold none of INPUT's rules.
+fn without_input(s: &Server) {
+    s.edit("/etc/moi/moi.toml", |t| t.replace("chains = [\"INPUT\", \"DOCKER-USER\"]", "chains = [\"DOCKER-USER\"]"));
+    for file in ["/etc/moi/firewall/rules4.txt", "/etc/moi/firewall/rules6.txt"] {
+        s.edit(file, |t| t.lines().filter(|l| !l.starts_with("-A INPUT")).map(|l| format!("{l}\n")).collect());
+    }
+}
+
+/// The owner's rule (QA pass 4): nobody adds INPUT to firewall.chains by hand. `moi firewall open` at a
+/// terminal asks, naming the rules INPUT has; a yes takes them into the rules files as they are, adds
+/// INPUT to firewall.chains and applies over SSH with the rollback timer first, as a change whose undo
+/// is one moi command, which puts both files and firewall.chains back.
+#[test]
+fn a_port_without_input_asks_and_a_yes_takes_the_chain_with_its_rules_and_the_way_back() {
+    let s = server("firewall-input-yes");
+    without_input(&s);
+    let (rules4, rules6) = (s.read("/etc/moi/firewall/rules4.txt"), s.read("/etc/moi/firewall/rules6.txt"));
+    s.fixture.set_env("SSH_CONNECTION", "203.0.113.5 50000 192.0.2.10 22");
+    rollback_timer(&s, 0);
+    // INPUT taken (and confirmed over SSH), then the port let in (and confirmed again)
+    for answer in ["y", "yes", "yes"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&["firewall", "open", "8080"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert!(
+        asked[0].starts_with("\nThe INPUT chain, for port 8080\n")
+            && flat(&asked[0]).contains("The rules this server has in INPUT now, which it needs there: IPv4: -P INPUT ACCEPT; -A INPUT -i lo -j ACCEPT;")
+            && flat(&asked[0]).contains("-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT")
+            && flat(&asked[0]).contains("IPv6: -P INPUT ACCEPT; -A INPUT -i lo -j ACCEPT; -A INPUT -j DROP")
+            && flat(&asked[0]).contains("over SSH a timer that puts them back unless you say you can still reach the server")
+            && asked[0].ends_with("Let moi's firewall own INPUT, with these rules? [y/N] "),
+        "{asked:?}"
+    );
+    assert!(asked[1].contains("Can you still reach the server, and keep the rules?"), "{asked:?}");
+    // the way back was armed before any rule changed
+    let commands = s.firewall_commands();
+    let at = |needle: &str| {
+        commands.iter().position(|c| c.starts_with(needle)).unwrap_or_else(|| panic!("{needle}: {commands:?}"))
+    };
+    assert!(at("systemd-run") < at("iptables-restore --noflush"), "{commands:?}");
+    assert_eq!(s.config().firewall.chains, ["DOCKER-USER", "INPUT"]);
+    let now = s.read("/etc/moi/firewall/rules4.txt");
+    assert!(
+        now.contains("-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n")
+            && now.contains("--dport 8080 -m comment --comment \"moi: owner\" -j ACCEPT")
+            && now.contains("-A DOCKER-USER -j DROP"),
+        "{now}"
+    );
+    // INPUT's rules, as they were, are what was applied: SSH stays let in
+    assert!(s.restored("iptables").iter().any(|input| input.contains("-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT")));
+    // the change, with its undo of one moi command
+    let (_, log) = s.moi(&["log", "INPUT"]);
+    let log = flat(&log);
+    assert!(log.contains("the INPUT chain, in firewall.chains in /etc/moi/moi.toml"), "{log}");
+    let code =
+        log.split("`moi undo ").nth(1).and_then(|rest| rest.get(..8)).unwrap_or_else(|| panic!("{log}")).to_string();
+    let (status, out) = s.moi(&["undo", &code, "--yes"]);
+    assert_eq!(status, 0, "{out}");
+    assert_eq!(s.config().firewall.chains, ["DOCKER-USER"]);
+    assert_eq!((s.read("/etc/moi/firewall/rules4.txt"), s.read("/etc/moi/firewall/rules6.txt")), (rules4, rules6));
+}
+
+#[test]
+fn not_confirmed_over_ssh_input_is_not_taken_and_everything_is_as_it_was() {
+    let s = server("firewall-input-unconfirmed");
+    without_input(&s);
+    let (config, rules4) = (s.read("/etc/moi/moi.toml"), s.read("/etc/moi/firewall/rules4.txt"));
+    s.fixture.set_env("SSH_CONNECTION", "203.0.113.5 50000 192.0.2.10 22");
+    rollback_timer(&s, 0);
+    s.fixture.answer("y");
+    s.fixture.answer("no");
+    let (code, err) = s.moi(&["firewall", "open", "8080"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("the firewall rules there were before are back in place"), "{err}");
+    assert!(err.contains("moi's firewall does not own INPUT, as before"), "{err}");
+    assert!(
+        s.firewall_commands().contains(&format!("iptables-restore {SAVED_V4}")),
+        "the rules in force were put back"
+    );
+    assert_eq!((s.read("/etc/moi/moi.toml"), s.read("/etc/moi/firewall/rules4.txt")), (config, rules4));
+}
+
+#[test]
+fn without_a_terminal_a_port_without_input_names_doctor_and_changes_nothing() {
+    let s = server("firewall-input-no-terminal");
+    without_input(&s);
+    let config = s.read("/etc/moi/moi.toml");
+    let (code, err) = s.moi(&["firewall", "open", "8080"]);
+    assert_eq!(code, 2);
+    assert_eq!(
+        err,
+        "for port 8080, moi's firewall needs the INPUT chain, where a port to this server is let in, and it does not own it: nothing was changed. `moi doctor --fix` at a terminal shows the rules INPUT has and asks whether moi's firewall may own it, then `moi firewall open 8080` again"
+    );
+    assert!(!err.contains("moi.toml"));
+    assert_eq!(s.read("/etc/moi/moi.toml"), config);
+    // doctor says so; with --fix at a terminal it asks, and a no changes nothing
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(flat(&out).contains("firewall: nothing is let in for "), "{out}");
+    // (atlas's leftovers are asked first: Enter keeps each)
+    let (_, clean) = s.moi(&["clean", "--json"]);
+    let clean: serde_json::Value = serde_json::from_str(&clean).unwrap();
+    for _ in clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data") {
+        s.fixture.answer("");
+    }
+    s.fixture.answer("n");
+    let (_, out) = s.moi(&["doctor", "--fix"]);
+    assert!(s.fixture.asked().iter().any(|q| q.contains("Let moi's firewall own INPUT, with these rules?")), "{out}");
+    assert_eq!(s.read("/etc/moi/moi.toml"), config);
 }

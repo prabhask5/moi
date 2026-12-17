@@ -10,7 +10,6 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::config::{Config, Offsite};
-use crate::daemon::zone::Zone;
 use crate::error::Error;
 use crate::host::{self, Cmd, CmdOutput, Host};
 use crate::state::StateDir;
@@ -170,7 +169,7 @@ fn not_this_time(host: &dyn Host, age: i64, min_hours: u64, next: i64) -> String
     } else {
         format!("at most once every {min_hours} h")
     };
-    let zone = crate::daemon::zone::Zone::load(host);
+    let zone = crate::daemon::zone::load(host);
     format!("the last upload was {age} h ago; {how_often}, next after {}", crate::monitors::clock(&zone, next))
 }
 
@@ -294,7 +293,7 @@ pub fn run(
         "--keep-monthly",
         monthly.as_str(),
     ];
-    let zone = Zone::load(host.as_ref());
+    let zone = crate::daemon::zone::load(host.as_ref());
     // 1970-01-01 was a Thursday
     let weekday = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
         [usize::try_from(zone.to_local(now).div_euclid(86_400).rem_euclid(7)).unwrap_or(0)];

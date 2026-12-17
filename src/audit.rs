@@ -8,6 +8,7 @@
 mod config;
 mod coverage;
 pub mod etc;
+pub mod large;
 mod misc;
 mod placement;
 mod reboot;
@@ -135,6 +136,9 @@ pub struct Audit {
     pub hostname: String,
     /// RFC 3339.
     pub generated: String,
+    /// The same, as a person here reads it: local, with the zone's name.
+    #[serde(skip)]
+    pub generated_local: String,
     pub sections: Vec<Section>,
     /// The custom files in `/etc` a restore would not put back, for the question at a terminal.
     #[serde(skip)]
@@ -186,9 +190,8 @@ impl Audit {
         let h = "#".repeat(heading);
         let mut out = format!(
             "{h} Coverage & reboot audit — {}\n_Generated {}. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. \
-             Close gaps in `/etc/moi/moi.toml` (`[backup]`, `[data] fungible`, `[restore]`) or explain them with `moi notes`._\n",
-            self.hostname,
-            crate::state::history::display_time(&self.generated) + " UTC"
+             At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._\n",
+            self.hostname, self.generated_local
         );
         for section in &self.sections {
             out.push_str(&format!("\n{h}# {}\n", section.title));
@@ -370,6 +373,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
         etc_in_backup,
         hostname: view.hostname(),
         generated: host::format_rfc3339(host.now()),
+        generated_local: crate::state::history::local(host.as_ref(), &host::format_rfc3339(host.now())),
         sections: vec![
             reboot::section(&view, config),
             coverage::large(&view, &identity, &live),

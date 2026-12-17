@@ -44,6 +44,9 @@ const CATCH_UP: i64 = 300;
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 /// How long after a container started the shared network is looked at.
 const NETWORK_SETTLE: i64 = 5;
+/// How soon after a container stops, starts or is removed its monitors are looked at: a stop of the owner's pauses
+/// them before Uptime Kuma's retries alert, and a start watches again (4AL of QA pass 4).
+const MONITORS_SOON: i64 = 15;
 /// Seconds before a look at Cloudflare that could not reach it is tried again.
 const CLOUDFLARE_AGAIN: i64 = 60;
 /// How long a network card that a heal rule watches may send nothing before the rule has a look.
@@ -130,11 +133,20 @@ impl std::fmt::Debug for Work {
     }
 }
 
+/// A job's last run as `schedule_runs` keeps it: when, its status, what it said, how long it took.
+type LastRun = (i64, Option<String>, Option<String>, Option<i64>);
+
+/// How soon a boot that is still settling is verified again.
+const VERIFY_AGAIN: i64 = 60;
+
+/// How often what a boot left not back is looked at again.
+const LOOK_AGAIN: i64 = 300;
+
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outcome {
     /// `up`/`down` for a check, `ok`/`failed` for other jobs; `skipped` for a self-test that waited for
-    /// a backup.
+    /// a backup; `settling` for a verification of a boot that is still starting.
     pub status: String,
     pub message: String,
     pub duration_ms: u64,
@@ -286,7 +298,7 @@ impl Daemon {
         state.ensure(host.as_ref())?;
         let config = Arc::new(loaded.config);
         let core = Arc::new(Core {
-            zone: Zone::load(host.as_ref()),
+            zone: crate::daemon::zone::load(host.as_ref()),
             host,
             config,
             paths: loaded.paths.clone(),
@@ -315,16 +327,26 @@ impl Daemon {
     fn remember_last_runs(&mut self) {
         let Ok(db) = self.core.state.open_db(self.core.host.as_ref()) else { return };
         for job in self.jobs.iter_mut().filter(|job| job.last.is_none()) {
-            let found: Option<(i64, Option<String>)> = db
+            // what it said and how long it took, as the run before the daemon's start left them (4D of QA
+            // pass 4); a row from before they were kept says when it ran, never nothing
+            let found: Option<LastRun> = db
                 .conn()
-                .query_row("SELECT last_run, last_status FROM schedule_runs WHERE job = ?1", [&job.name], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
+                .query_row(
+                    "SELECT last_run, last_status, last_message, last_duration_ms FROM schedule_runs WHERE job = ?1",
+                    [&job.name],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
                 .ok();
-            if let Some((at, Some(status))) = found {
+            if let Some((at, Some(status), message, duration)) = found {
                 job.last = Some((
                     at,
-                    Outcome { status, message: "before the daemon last started".to_string(), duration_ms: 0 },
+                    Outcome {
+                        status,
+                        message: message
+                            .filter(|m| !m.is_empty())
+                            .unwrap_or_else(|| "before the daemon last started".to_string()),
+                        duration_ms: duration.and_then(|d| u64::try_from(d).ok()).unwrap_or(0),
+                    },
                 ));
             }
         }
@@ -370,7 +392,7 @@ impl Daemon {
         state.ensure(host.as_ref())?;
         let previous = std::mem::take(&mut self.jobs);
         self.core = Arc::new(Core {
-            zone: Zone::load(host.as_ref()),
+            zone: crate::daemon::zone::load(host.as_ref()),
             host,
             config: Arc::new(loaded.config),
             paths: loaded.paths,
@@ -567,6 +589,7 @@ impl Daemon {
             // from here until it has been verified, this boot is held to what ran before it
             if let Some(id) = &this_boot {
                 crate::restore::verify::expect_verification(&db, id);
+                crate::restore::verify::start_settling(&db, self.started);
             }
         }
         self.jobs.push(boot);
@@ -610,6 +633,12 @@ impl Daemon {
             && let Some(job) = self.jobs.iter_mut().find(|j| j.name == "network" && !j.running)
         {
             job.next = job.next.min(now + NETWORK_SETTLE);
+        }
+        if event.kind == "container"
+            && matches!(event.action.as_str(), "die" | "start" | "destroy")
+            && let Some(job) = self.jobs.iter_mut().find(|j| j.name == "monitors" && !j.running)
+        {
+            job.next = job.next.min(now + MONITORS_SOON);
         }
         for job in &mut self.jobs {
             if let Work::Heal(rule, why) = &mut job.work
@@ -714,6 +743,19 @@ impl Daemon {
         {
             job.next = job.next.min(now + CLOUDFLARE_AGAIN);
         }
+        // a boot that is still settling is looked at again in a minute, until all is back or its
+        // time is up: then one verification, and one alert for what did not come back (4AH)
+        if job.name == "verify" && outcome.status == "settling" {
+            job.next = now + VERIFY_AGAIN;
+        }
+        // what the boot's verification found not back is looked at again, until it is (4B)
+        if job.name == "verify"
+            && job.next == i64::MAX
+            && let Ok(db) = core.state.open_db(core.host.as_ref())
+            && crate::restore::verify::last(&db).is_some_and(|boot| !boot.failed.is_empty())
+        {
+            job.next = now + LOOK_AGAIN;
+        }
         // changes seen while the snapshot was being taken want another one
         if job.name == "snapshot" {
             job.next = self.changes.due_at().unwrap_or(i64::MAX);
@@ -721,9 +763,17 @@ impl Daemon {
         let db = core.state.open_db(core.host.as_ref())?;
         db.conn()
             .execute(
-                "INSERT INTO schedule_runs (job, last_run, last_status) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(job) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status",
-                (&job.name, now, &outcome.status),
+                "INSERT INTO schedule_runs (job, last_run, last_status, last_message, last_duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(job) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status,
+                 last_message = excluded.last_message, last_duration_ms = excluded.last_duration_ms",
+                (
+                    &job.name,
+                    now,
+                    &outcome.status,
+                    &outcome.message,
+                    i64::try_from(outcome.duration_ms).unwrap_or(i64::MAX),
+                ),
             )
             .map_err(db_err)?;
         job.last = Some((now, outcome));
@@ -855,12 +905,8 @@ impl Daemon {
             .iter()
             .take(3)
             .map(|(at, name)| {
-                format!(
-                    "{name} {}",
-                    crate::state::history::display_time(&host::format_rfc3339(
-                        std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(**at).unwrap_or(0))
-                    ))
-                )
+                // `systemctl status moi` is read by a person: local, with the zone's name
+                format!("{name} {}", self.core.zone.near(**at, self.now()))
             })
             .collect();
         format!("{} jobs, {running} running; next: {}", self.jobs.len(), upcoming.join(", "))
@@ -870,6 +916,12 @@ impl Daemon {
     pub fn run(mut self) -> Result<(), Error> {
         let host = Arc::clone(&self.core.host);
         let log = Logger::new(Arc::clone(&host), "moi").with_masker(self.core.masker.clone());
+        // one-time work of QA pass 4 (4G): the sign-in's second name an older moi made without its mark
+        if let Some(settings) = crate::ssh::settings_of(host.as_ref(), &self.core.config)
+            && let Ok(db) = self.core.state.open_db(host.as_ref())
+        {
+            crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
+        }
         let (events, inbox) = mpsc::channel::<Event>();
         let shared = Arc::new(Mutex::new(self.status()));
         // the CLI's side door

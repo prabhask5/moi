@@ -864,7 +864,7 @@ pub(super) fn survey(
                 Action::Tree(path.clone()),
             );
             item.size = Some(crate::backup::run::tree_size(h, Path::new(&path)));
-            item.note = format!("last changed {}", super::when(latest_change(h, &path)));
+            item.note = format!("last changed {}", super::when(survey.zone.as_ref(), latest_change(h, &path)));
             survey.items.push(item);
         }
     }

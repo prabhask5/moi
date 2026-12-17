@@ -11,6 +11,7 @@
     + create devbox: images:ubuntu/26.04/cloud, 3 CPU, 5GiB memory, 60GiB disk, 10.77.0.10 on incusbr0, memory saved on sleep (6GiB of disk), not started with the host, user dev with 1 SSH key(s)
  5. Provision the VM
     + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.0.0, as on this host) and its timer, agent instructions
+    ~ the VM's time zone: UTC, as its image came → America/New_York, the host's
     + let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key
     no GitHub token on this host: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`
  6. Dotfiles
@@ -66,7 +67,7 @@
                   address among customers (CGNAT) and no forwarding can
                   work: ask the provider for a public address.
     left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current
-      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` at a terminal asks for one ([devbox] dns = "off" in moi.toml: never)
+      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` at a terminal asks for one, and Enter there leaves the record to you
     if the internet address on your router's status page is not 203.0.113.7, or is between 100.64.0.0 and 100.127.255.255, your provider shares one address among several homes (CGNAT) and no forwarding reaches this server: ask them for a public IPv4 address
     the port counts as open once a connection from the internet reaches the gateway, which `moi devbox status` shows; `moi devbox doctor` checks both from outside, and `moi devbox ssh status` shows the host key your computers pin
 12. Monitors
@@ -75,4 +76,4 @@
 13. Verify
     ask https://code.example.com/__devbox/health through the public path, as a browser would
 
-19 changes.
+20 changes.

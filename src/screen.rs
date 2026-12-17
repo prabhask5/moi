@@ -297,6 +297,8 @@ fn services(
         out.push(Service { name: name.to_string(), state, says, at });
     };
     let good = |ok: bool| if ok { State::Good } else { State::Bad };
+    // a run during a boot's settling: neither good nor bad yet (4AH)
+    let starting = |run: &Run| run.message.starts_with("starting after a reboot");
     if config.checks.services.common.enabled {
         let containers = Docker::new(Arc::clone(host)).with_timeout(DISK_TIMEOUT).containers(false);
         let checked = latest.get("services");
@@ -304,8 +306,18 @@ fn services(
             Err(_) => add("containers", State::Bad, "Docker does not answer".to_string(), None),
             Ok(running) => {
                 // the sites have a line of their own below
-                let state = checked.map_or(State::Unknown, |run| good(run.up || !apps_failing(&run.message)));
-                add("containers", state, format!("{} running", running.len()), None);
+                let state = checked.map_or(State::Unknown, |run| {
+                    if starting(run) { State::Unknown } else { good(run.up || !apps_failing(&run.message)) }
+                });
+                // never a ✗ without its reason (4AN): the check's own word comes with the count
+                let says = match (state, checked) {
+                    (State::Bad, Some(run)) => format!("{} running; {}", running.len(), complaint(&run.message)),
+                    (State::Unknown, Some(run)) if starting(run) => {
+                        format!("{} running; {}", running.len(), run.message.split(": ").next().unwrap_or_default())
+                    }
+                    _ => format!("{} running", running.len()),
+                };
+                add("containers", state, says, None);
             }
         }
     }
@@ -389,7 +401,9 @@ fn services(
         let says = if told.places.is_empty() { format!("{} is told", told.sentence()) } else { told.sentence() };
         add("alerts", state, says, None);
     }
-    if let Some(boot) = verify::last(db) {
+    if let Some(elapsed) = verify::settling(host.as_ref(), db) {
+        add("last boot", State::Unknown, verify::starting(elapsed), None);
+    } else if let Some(boot) = verify::last(db) {
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, None);
     }
@@ -425,15 +439,18 @@ fn services(
         } else {
             format!("{state} · {devices}")
         };
+        // each problem is a line of its own among the problems, in its own words: this line says how
+        // the devbox is, asleep being as fine as awake (4AI of QA pass 4: verify called an asleep
+        // devbox a failure for "1 problem" it did not name)
         let wrong = wrong + seen.bans.len();
-        let how = how.as_str();
+        let how = match wrong {
+            0 => how,
+            n => format!("{how}; {} below", draw::count(n, "problem", "problems")),
+        };
         match running {
-            _ if wrong > 0 => {
-                add("devbox", State::Bad, format!("{how}, {}", draw::count(wrong, "problem", "problems")), None)
-            }
-            Some(true) => add("devbox", State::Good, how.to_string(), None),
-            Some(false) => add("devbox", State::Resting, how.to_string(), None),
-            None => add("devbox", State::Unknown, how.to_string(), None),
+            Some(true) => add("devbox", State::Good, how, None),
+            Some(false) => add("devbox", State::Resting, how, None),
+            None => add("devbox", State::Unknown, how, None),
         }
     }
     // Beszel, as the daemon's last look found it: the hub, the agent and the relay in one line; a
@@ -456,7 +473,12 @@ fn services(
         // one line for the tunnel: SSH comes in through it, and whatever else it carries
         let shown = if name == "ssh" { "tunnel" } else { name.as_str() };
         match latest.get(&name) {
-            Some(run) => add(shown, good(run.up), if run.up { "ok" } else { "failing" }.to_string(), None),
+            Some(run) if starting(run) => {
+                add(shown, State::Unknown, run.message.split(": ").next().unwrap_or_default().to_string(), None);
+            }
+            Some(run) => {
+                add(shown, good(run.up), if run.up { "ok".to_string() } else { complaint(&run.message) }, None);
+            }
             None => add(shown, State::Unknown, "not checked yet".to_string(), None),
         }
     }
@@ -723,6 +745,17 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         let what = draw::count(updates, "update", "updates");
         add(if upgrade.is_empty() { what } else { format!("{what}, with") }, upgrade);
     }
+    // what the routes job found waiting for the owner's word (4AO of QA pass 4)
+    let names: Vec<String> =
+        db.setting(crate::routes::lan::WAITING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    if !names.is_empty() {
+        add(format!("{} about names, asked by", draw::count(names.len(), "question", "questions")), "moi doctor");
+    }
+    // moi's archive, once it has grown past what is worth a look (4N of QA pass 4)
+    let archive = crate::archive::total(&crate::archive::entries(host, state, None));
+    if crate::archive::too_big(host, state, archive) {
+        add(format!("{} in moi's archive, emptied with", crate::archive::size_words(archive)), "moi archive clean");
+    }
     let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
     if gaps > 0 {
         add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");
@@ -850,9 +883,10 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
             }
             // an address the gateway's SSH server has banned: devices behind it cannot get in
             if crate::devbox::enabled(host.as_ref(), config) {
+                let zone = crate::devbox::zone(host.as_ref());
                 for ban in crate::devbox::seen(host, config, db).bans {
                     all.push(Problem {
-                        what: format!("devbox's SSH has banned {}", ban.sentence()),
+                        what: format!("devbox's SSH has banned {}", ban.sentence(&zone)),
                         since: None,
                         command: format!("moi devbox ssh unban {}", ban.address),
                     });
@@ -961,7 +995,7 @@ pub fn show(host: &dyn Host, style: crate::ui::Style) -> String {
     let facts = read(host);
     let live = live(host, facts.as_ref());
     let facts = facts.unwrap_or_else(|| Facts { server: host::short_hostname(host), ..Facts::default() });
-    draw::screen(&facts, &live, &Zone::load(host), style)
+    draw::screen(&facts, &live, &crate::daemon::zone::load(host), style)
 }
 
 /// `19:40`, `yesterday 19:40`, `Dec 5 19:40`.

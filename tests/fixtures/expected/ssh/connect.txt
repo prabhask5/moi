@@ -42,8 +42,8 @@ On each computer that should reach the server with `ssh atlas`
   3. It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh
      atlas` and `# <<< moi ssh atlas`) and the server's key to
      ~/.ssh/known_hosts_atlas; a computer without an SSH key gets one
-     (~/.ssh/id_ed25519). To undo: delete that block and
-     ~/.ssh/known_hosts_atlas.
+     (~/.ssh/id_ed25519). The command at the very end undoes it, pasted the
+     same way.
   4. If this computer is not let in yet, its last line is a `moi ssh
      authorize '…'`: run that on the server.
   5. Then type `ssh atlas`.
@@ -87,7 +87,8 @@ On Windows
        ssh.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0
   7. Show this computer's key:
      type $env:USERPROFILE\.ssh\id_ed25519.pub
-  8. On the server, run `moi ssh authorize '<that whole line>'`.
+  8. On the server, type moi ssh authorize, a space and a single quote ('),
+     paste that whole line, type another single quote and press Enter.
   9. Then type `ssh atlas`. Or use WSL (Windows Subsystem for Linux) and the
      command above, as on Linux.
   Then:       `ssh atlas` opens a browser at Cloudflare's sign-in for
@@ -104,3 +105,12 @@ On Windows
               exactly as shown. `That account does not have access.` at the
               sign-in: the address typed is not the one let in (`moi ssh
               status` on the server names it).
+
+To undo it on a computer, paste this there: it takes out exactly what the command above wrote (the key, if it made one, stays).
+(
+touch ~/.ssh/config
+sed '/^# >>> moi ssh atlas$/,/^# <<< moi ssh atlas$/d' ~/.ssh/config > ~/.ssh/config.moi-new
+cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new
+rm -f ~/.ssh/known_hosts_atlas
+echo 'Removed: ssh atlas no longer goes to this server from here'
+)

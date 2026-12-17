@@ -56,7 +56,10 @@ fn a_stand_in_for_a_pinned_program_is_checked_as_the_real_one_is() {
     assert!(!host.exists(&TOOL.path()));
     // a value that is not `<url> <sha256>`
     fixture.set_env("MOI_PINNED_TOOL", "https://stand-in.example.com/tool");
-    assert_eq!(TOOL.install(&host).unwrap_err(), "MOI_PINNED_TOOL must be `<url> <sha256>`");
+    assert_eq!(
+        TOOL.install(&host).unwrap_err(),
+        "MOI_PINNED_TOOL must be an address and its SHA-256, with a space between"
+    );
     // the right one: in the real program's place, runnable
     fixture.set_env(
         "MOI_PINNED_TOOL",

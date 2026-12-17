@@ -256,7 +256,7 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
             )
             .before("enabled: Ubuntu's news fetched for the login message")
             .after("disabled and stopped, and the failure of motd-news.service forgotten")
-            .undo(format!("`moi init login` and answer no, or `moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)")),
+            .undo("`moi init login` and answer no, or `moi uninstall`, switches it on again"),
         );
     }
     if !news {
@@ -363,7 +363,7 @@ pub fn remove(host: &dyn Host) -> Result<Option<String>, String> {
     match host.remove_file(Path::new(SCRIPT)) {
         Ok(()) => Ok(Some("removed moi's screen from the login; the system's own text is back".to_string())),
         Err(e) => Err(format!(
-            "the system's own text is back, but {SCRIPT} could not be removed: {e}. `sudo rm {SCRIPT}` removes it"
+            "the system's own text is back, but {SCRIPT} could not be removed: {e}. `moi init login` and a no tries again"
         )),
     }
 }

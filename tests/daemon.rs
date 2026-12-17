@@ -171,11 +171,16 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
     assert_eq!(names(&daemon.tick().unwrap()), ["check:resources", "check:storage", "check:services", "monitors"]);
     // a run that starts late does not push the schedule back: still on the five-minute grid
     s.fixture.advance(Duration::from_secs(317));
-    assert_eq!(daemon.tick().unwrap().len(), 4);
+    // (and the boot's verification, which found the fixture's daemon not running: while the boot
+    // settles it looks again each minute, up to ten minutes after it — 4AH of QA pass 4)
+    let ran = daemon.tick().unwrap();
+    assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "monitors", "verify"]);
     assert_eq!(daemon.jobs()[0].next, start + 900);
     // ticks that passed while nothing could run are skipped, not made up for
     s.fixture.advance(Duration::from_secs(3 * 3600));
-    assert_eq!(daemon.tick().unwrap().len(), 4);
+    // (the verification looks again at what is still not back since the boot, once, as 4B wants)
+    let ran = daemon.tick().unwrap();
+    assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "monitors", "verify"]);
     assert_eq!(daemon.tick().unwrap(), []);
     let next = daemon.jobs()[0].next;
     assert_eq!(((next - start) % 300, next > start + 3 * 3600 + 617), (0, true));
@@ -460,15 +465,15 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let (code, out) = s.moi(&["status"]);
     assert_eq!(
         (code, out.as_str()),
-        (
-            1,
-            "daemon: not running: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it\n"
-        )
+        (1, "daemon: not running: nothing reports to Uptime Kuma, and no backups run. `moi doctor --fix` starts it\n")
     );
     s.daemon().tick().unwrap();
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 1);
-    assert!(out.contains("  check:resources    last up at 2026-11-26 17:00 UTC\n"), "{out}");
+    // the last run, local with the zone's name, with what it said: kept for the next daemon too (4D)
+    assert!(out.contains("  check:resources    up at 12:00 EST"), "{out}");
+    assert!(out.contains(": OK: RAM 38%, swap 2%, CPU 48C\n"), "{out}");
+    assert!(!out.contains("UTC"), "{out}");
 
     // the service, as systemd would start it
     s.fixture.set_env("NOTIFY_SOCKET", "/run/systemd/notify");
@@ -478,13 +483,11 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let asked = (0..200).find_map(|_| {
         std::thread::sleep(Duration::from_millis(25));
         daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
-            // jobs run on threads of their own: wait for all three checks, in whatever order they finish
-            // (what a job did before the daemon started is remembered: wait for this daemon's own runs)
+            // jobs run on threads of their own: wait for all three checks and systemd's two notices
+            // (what a job did before the daemon started is remembered, message and all)
             .filter(|status| {
-                (0..3).all(|job| {
-                    status["jobs"][job]["last"].is_object()
-                        && status["jobs"][job]["last"]["message"] != "before the daemon last started"
-                })
+                (0..3).all(|job| status["jobs"][job]["last"].is_object() && status["jobs"][job]["running"] == false)
+                    && s.fixture.notifications().len() >= 2
             })
     });
     let status = asked.expect("the daemon answers on its socket and has run its checks");
@@ -500,10 +503,20 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines[0], format!("daemon: running since 2026-11-26 17:00 UTC (moi {})", env!("CARGO_PKG_VERSION")));
-    assert_eq!(lines[1], "  check:resources    up: OK: RAM 38%, swap 2%, CPU 48C");
-    assert_eq!(lines[2], "                     next 2026-11-26 17:05 UTC");
+    assert_eq!(lines[0], format!("daemon: running since 12:00 EST (moi {})", env!("CARGO_PKG_VERSION")));
+    assert!(lines[1].starts_with("  check:resources    up at 12:00 EST"), "{out}");
+    assert!(lines[1].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
+    assert_eq!(lines[2], "                     next 12:05 EST");
     assert_eq!(lines[7], "  daily              not run yet");
+    assert_eq!(lines[8], "                     next tomorrow 05:00 EST");
+    // every job says when it runs: a job with no time of its own, what starts it
+    assert!(
+        out.contains(
+            "  snapshot           not run yet\n                     runs after the next change on the server\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("UTC"), "{out}");
     let (_, json) = s.moi(&["status", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
@@ -793,7 +806,8 @@ fn a_changed_file_runs_its_rule_and_what_the_rule_says_joins_the_services_messag
     daemon.file_changed(Path::new("/etc/dokploy/traefik/traefik.yml"));
     assert_ne!(next(&daemon, "snapshot"), i64::MAX, "a change under /etc also means a snapshot");
     daemon.tick().unwrap();
-    s.fixture.advance(Duration::from_secs(300));
+    // past the ten minutes a boot settles in, when a message is no longer "starting after a reboot"
+    s.fixture.advance(Duration::from_secs(900));
     let ran = daemon.tick().unwrap();
     // exactly what service-check.sh section 4f printed for the same guard output
     assert_eq!(
@@ -1049,8 +1063,10 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    // the owner has never synced: the daemon does not start creating monitors on its own
-    assert!(!change(&mut daemon).contains("monitors"));
+    // the owner has never synced: the daemon does not start creating monitors on its own. (A container
+    // removed brings the look forward, 4Q of QA pass 4: it looks, and makes nothing)
+    let said = change(&mut daemon);
+    assert!(!said.contains("created"), "{said}");
     assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
     assert_eq!((kuma.changes(), logins(&kuma)), (Vec::<String>::new(), 0));
     // the screen says what the daemon last found, and asks nothing itself
@@ -1334,7 +1350,7 @@ fn every_repair_the_owner_wants_to_hear_of_is_a_down_with_its_note_then_an_up_th
     assert!(up[0].starts_with("up All "), "{}", up[0]);
     assert!(
         up[0].ends_with(
-            " checks OK; gluetun healthy again, 5 min after moi restarted gluetun with qbittorrent and sabnzbd at 12:00 (17:00 UTC)"
+            " checks OK; gluetun healthy again, 5 min after moi restarted gluetun with qbittorrent and sabnzbd at 12:00 EST"
         ),
         "{}",
         up[0]
@@ -1365,7 +1381,7 @@ fn a_repair_that_works_sends_no_down_and_is_in_moi_status_until_moi_log_shows_it
     let (_, status) = s.moi(&["status"]);
     assert!(
         status.contains(
-            "repaired by itself: gluetun at 12:00 (17:00 UTC): moi restarted gluetun with qbittorrent and sabnzbd. `moi log gluetun` says why\n"
+            "repaired by itself: gluetun at 12:00 EST: moi restarted gluetun with qbittorrent and sabnzbd. `moi log gluetun` says why\n"
         ),
         "{status}"
     );
@@ -1416,4 +1432,28 @@ fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
         cestmoi::talk::stored(&db, Some("moi"), 10).unwrap().iter().filter(|k| k.change.what == "moi").count(),
         1
     );
+}
+
+/// 4AL of QA pass 4: a container that stops (the owner's `docker stop`) or starts again has its
+/// monitors looked at within seconds, so a stop pauses them before Uptime Kuma's retries alert.
+#[test]
+fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
+    let s = server("daemon-monitors-soon");
+    let mut daemon = s.daemon();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let first = next(&daemon, "monitors");
+    assert!(first > now + 15, "the first look is later: {first}");
+    daemon.docker_event(&docker_event("container", "die", "dozzle"));
+    assert_eq!(next(&daemon, "monitors"), now + 15);
+    // an event that changes nothing about running does not move it
+    let mut other = s.daemon();
+    other.docker_event(&docker_event("container", "exec_start: true", "dozzle"));
+    assert_eq!(next(&other, "monitors"), first);
+    other.docker_event(&docker_event("container", "start", "dozzle"));
+    assert_eq!(next(&other, "monitors"), now + 15);
+    // 4Q of QA pass 4: a stopped container removed sends no "die": `moi status` still said it was
+    // stopped until the next look. Its removal brings the look forward too
+    let mut removed = s.daemon();
+    removed.docker_event(&docker_event("container", "destroy", "dozzle"));
+    assert_eq!(next(&removed, "monitors"), now + 15);
 }

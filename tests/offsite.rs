@@ -181,10 +181,7 @@ fn at_most_one_upload_per_interval() {
     let (code, lines) = s.offsite();
     assert_eq!(code, 0);
     // the first upload was at 12:00 by the fixture's clock: twenty hours later is 08:00
-    assert_eq!(
-        lines[0],
-        "not this time: the last upload was 19 h ago; once a day at most, next after 08:00 (13:00 UTC)"
-    );
+    assert_eq!(lines[0], "not this time: the last upload was 19 h ago; once a day at most, next after 08:00 EST");
     assert_eq!(uploads(&s), 1);
     // twenty hours after the first one it uploads again
     s.fixture.advance(Duration::from_secs(3600));
@@ -498,7 +495,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // no repository named
     assert_eq!(
         s.moi(&["pull"]),
-        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `moi pull --repository <address>`".to_string())
+        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys)".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
     s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");
@@ -508,7 +505,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(code, 0, "{out}");
     assert!(
         out.starts_with(&format!(
-            "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
+            "the moi state of atlas from 2026-11-26 03:41 EST (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
         )),
         "{out}"
     );

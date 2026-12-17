@@ -363,7 +363,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     let log = moi_with_overlay(&overlay, &["log"]);
     assert_eq!(
         text(&log.stdout),
-        "2026-11-26 12:00 (17:00 UTC)  snapshot: changed: /opt/services/outline/.env\n2026-11-26 12:00 (17:00 UTC)  snapshot: initial snapshot of atlas\n"
+        "2026-11-26 12:00 EST  snapshot: changed: /opt/services/outline/.env\n2026-11-26 12:00 EST  snapshot: initial snapshot of atlas\n"
     );
     let log = moi_with_overlay(&overlay, &["log", "-n", "1", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&log.stdout).unwrap_or_else(|e| panic!("{e}"));

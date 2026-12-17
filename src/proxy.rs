@@ -436,11 +436,13 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
                 return Ok(name.clone());
             }
             let ours: Vec<&str> = networks(proxy).into_iter().map(|(network, _)| network).collect();
-            Err(Error::Unreachable(format!(
-                "{name} shares no network with {proxy_name} (which is on {}): connect it to one (docker network connect {} {name})",
-                if ours.is_empty() { "none".to_string() } else { ours.join(", ") },
-                ours.first().copied().unwrap_or("<network>"),
-            )))
+            Err(Error::Unreachable(match ours.first() {
+                Some(first) => format!(
+                    "{name} shares no network with {proxy_name} (which is on {}): connect it to one (docker network connect {first} {name})",
+                    ours.join(", ")
+                ),
+                None => format!("{name} shares no network with {proxy_name}, which is on none: connect both to one network of Docker's"),
+            }))
         }
     }
 }

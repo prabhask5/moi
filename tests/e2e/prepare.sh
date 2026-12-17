@@ -13,6 +13,14 @@ case $manager in
   apt) thrice apt-get update -q ;;
   zypper) thrice zypper --non-interactive refresh ;;
   pacman)
+    # the image lists one mirror (mirrors.kernel.org), and every retry met the same timeout: several,
+    # in other places, and pacman takes the next where one fails
+    cat > /etc/pacman.d/mirrorlist <<'MIRRORS'
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
+Server = https://ftp.fau.de/archlinux/$repo/os/$arch
+Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
+MIRRORS
     # a rolling system is brought up to date as a whole before anything is installed (never
     # `pacman -Sy <package>`); a new kernel needs a boot before its modules can be loaded
     if [ ! -e /root/.updated ]; then

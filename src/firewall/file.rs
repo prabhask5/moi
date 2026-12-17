@@ -126,10 +126,7 @@ impl RulesFile {
         apply: bool,
     ) -> Result<Self, crate::error::Error> {
         if !config.firewall.chains.iter().any(|chain| chain == "INPUT") {
-            return Err(crate::error::Error::Usage(format!(
-                "a port to this server is a rule in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}",
-                config.firewall.chains, config.firewall.rules_v4
-            )));
+            return Err(crate::error::Error::Usage(super::input::refusal("the ports moi lets in", "")));
         }
         Ok(Self { host, config: config.clone(), state, apply })
     }

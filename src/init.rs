@@ -585,7 +585,7 @@ pub fn daemon(host: &dyn Host) -> Daemon {
             let since = match stamp.as_slice() {
                 [_, day, time, ..] => {
                     let clock: String = time.chars().take(5).collect();
-                    let today = crate::daemon::zone::Zone::load(host);
+                    let today = crate::daemon::zone::load(host);
                     let now = crate::host::unix_seconds(host.now());
                     let (y, m, d) = crate::host::civil_from_days(today.to_local(now).div_euclid(86_400));
                     Some(if *day == format!("{y:04}-{m:02}-{d:02}") { clock } else { format!("{day} {clock}") })
@@ -606,11 +606,46 @@ pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
     let host = s.host.as_ref();
     match daemon(host) {
         Daemon::Runs | Daemon::Unknown => {}
-        Daemon::Masked => s.leave_open(format!(
-            "moi's daemon is masked, so init leaves it stopped: {STOPPED_MEANS}. `sudo systemctl unmask moi && sudo systemctl start moi` starts it"
+        // masking is the owner's decision: asked at a terminal, never answered by --yes (sweep 2 of QA
+        // pass 4: init told the owner to unmask and start it themselves)
+        Daemon::Masked if no_start => s.leave_open(format!(
+            "moi's daemon is masked and stays stopped, as --no-start said: {STOPPED_MEANS}. `moi init` without --no-start asks whether to start it"
         )),
+        Daemon::Masked => {
+            let question = crate::talk::Question::yes_no(
+                "moi's daemon (moi.service)",
+                "Unmask it and start it?",
+                format!("it stays masked and stopped: {STOPPED_MEANS}; `moi init` asks again."),
+            )
+            .now(format!("moi.service is masked: systemd starts it neither now nor at boot, so {STOPPED_MEANS}."))
+            .yes("moi unmasks it and starts it, and it starts at every boot again.")
+            .undo("`moi uninstall` removes the service; nothing in moi masks it again.");
+            if s.remove(&question, true) != Some(true) {
+                s.leave_open(format!("moi's daemon is masked, so it stays stopped: {STOPPED_MEANS}. `moi init` at a terminal asks whether to start it"));
+                return;
+            }
+            match systemctl(host, &["unmask", "moi.service"]).and_then(|()| systemctl(host, &["enable", "--now", "moi.service"])) {
+                Ok(()) => {
+                    crate::talk::changed(
+                        host,
+                        crate::talk::Change::new(crate::talk::Place::Server, "moi's daemon (moi.service)", "your yes in `moi init`")
+                            .before("masked, stopped")
+                            .after("running, and started at every boot")
+                            .undo(crate::undo::command(crate::undo::Action::Unit {
+                                unit: "moi.service".into(),
+                                active: Some(false),
+                                enabled: Some(false),
+                            })),
+                    );
+                    s.tell("moi's daemon runs: checks report to Uptime Kuma from now on.");
+                }
+                Err(why) => s.leave_open(format!(
+                    "moi's daemon is masked and could not be started ({why}): {STOPPED_MEANS}. `moi doctor --fix` tries again"
+                )),
+            }
+        }
         Daemon::Stopped(_) if no_start => s.leave_open(format!(
-            "moi's daemon stays stopped, as --no-start said: {STOPPED_MEANS}. `sudo systemctl start moi` starts it"
+            "moi's daemon stays stopped, as --no-start said: {STOPPED_MEANS}. `moi init` without --no-start starts it"
         )),
         Daemon::Stopped(since) => {
             let since = since.map(|at| format!(" since {at}")).unwrap_or_default();

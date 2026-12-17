@@ -38,9 +38,14 @@ const INITIAL: &str = "/var/log/installer/initial-status.gz";
 /// A package of the system's base install: Essential, or of priority required or important (the set
 /// debootstrap installs), or one the installer recorded.
 fn of_the_base(stanza: &str, initial: &BTreeSet<String>) -> bool {
+    let name = field(stanza, "Package");
     field(stanza, "Essential") == "yes"
         || matches!(field(stanza, "Priority"), "required" | "important")
-        || initial.contains(field(stanza, "Package"))
+        || initial.contains(name)
+        // the distribution's own sets, which its installer picks (`ubuntu-server`, `ubuntu-standard`,
+        // Debian's tasks): Ubuntu's server installer keeps no record of what it installed (4T of QA
+        // pass 4: restore listed them as packages the owner chose)
+        || (field(stanza, "Section") == "metapackages" && (name.starts_with("ubuntu-") || name.starts_with("task-")))
 }
 
 /// The names in the installer's record of what it installed.

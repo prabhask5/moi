@@ -103,7 +103,7 @@ fn found(cx: &Cx, check: &str, said: &str) -> String {
             stmt.query_map([check], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()
         })
         .unwrap_or_default();
-    let zone = crate::daemon::zone::Zone::load(host);
+    let zone = crate::daemon::zone::load(host);
     match runs.first() {
         None => found,
         Some((at, status)) if status == "up" => {
@@ -209,7 +209,11 @@ fn failing(container: &serde_json::Value) -> bool {
     let crashed = status == "exited"
         && (state["OOMKilled"].as_bool() == Some(true)
             || !matches!(state["ExitCode"].as_i64().unwrap_or(0), 0 | 130 | 137 | 143));
-    state["Health"]["Status"] == "unhealthy" || matches!(status, "restarting" | "dead") || crashed
+    // a health result is about a container that runs: one stopped cleanly keeps its last one, which
+    // says nothing now (4AJ of QA pass 4: Dozzle, stopped by its owner, was "exited, unhealthy")
+    (status == "running" && state["Health"]["Status"] == "unhealthy")
+        || matches!(status, "restarting" | "dead")
+        || crashed
 }
 
 impl Services {
@@ -262,6 +266,11 @@ impl Services {
             if let Some((running, wanted)) = counts.filter(|(running, wanted)| running != wanted) {
                 bad.entry(name, &format!("swarm {running}/{wanted}"));
             }
+        }
+        // the services moi watches with a push monitor of their own (4AK of QA pass 4: a docker
+        // monitor named a task, which every boot and update renames): their replicas, from here
+        if cx.mode == super::Mode::Record {
+            crate::monitors::push_services(cx, &services);
         }
         // 2. does each app answer, and does it report problems
         for (check, failure) in settings.http.iter().zip(side_by_side(&settings.http, |check| http_check(cx, check))) {

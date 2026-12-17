@@ -42,6 +42,23 @@ pub const WATCHDOG: &str = "watchdog";
 /// The swarm services whose monitor follows the running task (ARCHITECTURE.md § Monitors, "Dokploy").
 const SERVICES: [&str; 2] = ["dokploy", "dokploy-postgres"];
 
+/// The services check's word on the swarm services moi watches ([`SERVICES`]), to their push
+/// monitors: up while every task it wants runs.
+pub fn push_services(cx: &crate::checks::Cx, services: &[(String, Option<(u64, u64)>)]) {
+    let Ok(db) = cx.state.open_db(cx.host.as_ref()) else { return };
+    for name in SERVICES {
+        let Some((_, counts)) = services.iter().find(|(service, _)| service == name) else { continue };
+        let (status, message) = match counts {
+            Some((running, wanted)) if running == wanted && *wanted > 0 => {
+                ("up", format!("swarm {running}/{wanted} running"))
+            }
+            Some((running, wanted)) => ("down", format!("swarm {running}/{wanted} running")),
+            None => ("up", "running (Docker does not count its tasks)".to_string()),
+        };
+        let _ = push(&cx.host, &cx.config, &db, &format!("service:{name}"), status, &message);
+    }
+}
+
 /// The description of a monitor of moi's: the owner key in it is how moi finds the monitor again.
 pub fn description(owner: &str) -> String {
     format!("Managed by moi ({owner})")
@@ -324,6 +341,10 @@ pub struct Wanted {
     /// The owner keys of the containers and services that are on this server, running or not: one that
     /// is not wanted but there is stopped, not removed.
     pub there: BTreeSet<String>,
+    /// The public names whose container is there and stopped: their monitors are paused with it, never
+    /// deleted, and watch again when it runs (4AL of QA pass 4: a stop of the owner's alerted for its
+    /// public name).
+    pub stopped: BTreeSet<String>,
 }
 
 impl Wanted {
@@ -502,6 +523,16 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     let name_of = |c: &serde_json::Value| c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
     let label = |c: &serde_json::Value, key: &str| c["Config"]["Labels"][key].as_str().unwrap_or_default().to_string();
     wanted.there.extend(containers.iter().map(|c| format!("container:{}", name_of(c))));
+    // a public name whose container the owner stopped: its monitor is paused with the container's
+    for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+        let behind: Vec<&serde_json::Value> =
+            containers.iter().filter(|c| crate::routes::lan::is_container(&entry.container, c)).collect();
+        if !behind.is_empty() && !behind.iter().any(|c| c["State"]["Running"].as_bool() == Some(true)) {
+            let owner = entry.monitor();
+            out.retain(|d| d.owner != owner);
+            wanted.stopped.insert(owner);
+        }
+    }
     if containers.iter().any(|c| c["Config"]["Image"].as_str().is_some_and(|image| image.contains("adguardhome"))) {
         match crate::lan::look(host).map(|lan| lan.address.to_string()) {
             Some(address) => out.push(Desired {
@@ -520,20 +551,16 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
             wanted.there.extend(
                 services.iter().filter_map(|s| s["Spec"]["Name"].as_str()).map(|name| format!("service:{name}")),
             );
+            // a swarm service is never a docker monitor: Kuma would ask Docker for a task, whose name
+            // changes with every boot and update (4AK of QA pass 4). The services check counts its
+            // tasks and reports to a push monitor ([`push_services`])
             for name in SERVICES {
-                let Some(service) = services.iter().find(|s| s["Spec"]["Name"] == name) else { continue };
-                let updating = service["UpdateStatus"]["State"].as_str().is_some_and(|state| state != "completed");
-                let mut running = containers
-                    .iter()
-                    .filter(|c| label(c, "com.docker.swarm.service.name") == name && c["State"]["Running"] == true);
-                // one running task and no update under way: that container is the service
-                let container = match (running.next(), running.next()) {
-                    (Some(task), None) if !updating => Some(name_of(task)),
-                    _ => None,
-                };
+                if !services.iter().any(|s| s["Spec"]["Name"] == name) {
+                    continue;
+                }
                 let owner = format!("service:{name}");
                 let title = fixed_name(&owner).unwrap_or(name);
-                out.push(Desired { container, ..Desired::new(owner, title, Kind::Docker, 60, 1) });
+                out.push(Desired::new(owner, title, Kind::Push, 60, 1));
             }
         }
         Err(_) => wanted.unjudged.push("service:"),
@@ -888,7 +915,7 @@ impl Gone {
 
     /// The question at a terminal: the default is to wait for the seven days, or to keep it paused.
     pub fn question(&self, host: &dyn Host) -> crate::talk::Question {
-        let zone = crate::daemon::zone::Zone::load(host);
+        let zone = crate::daemon::zone::load(host);
         let now = host::unix_seconds(host.now());
         let (since, until) = self.since_and_until(now);
         let it = what(&self.owner);
@@ -931,18 +958,9 @@ fn capitalised(text: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-/// A moment as the time of day: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another zone.
+/// A moment as the local time of day, with the zone's name: `09:31 EST`.
 pub fn clock(zone: &crate::daemon::zone::Zone, at: i64) -> String {
-    let hm = |t: i64| {
-        let seconds = t.rem_euclid(86_400);
-        format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
-    };
-    // devbox says its times in UTC: a local time says the UTC one beside it, so the two read alike
-    if zone.offset_at(at) == 0 {
-        format!("{} UTC", hm(at))
-    } else {
-        format!("{} ({} UTC)", hm(zone.to_local(at)), hm(at))
-    }
+    zone.clock(at)
 }
 
 /// A moment as the local day: `Dec 18`.
@@ -1251,13 +1269,31 @@ pub fn plan(
     };
     for want in &wanted.rows {
         if let Some(m) = chosen.get(want.owner.as_str()) {
-            // a type cannot be changed in place without losing what the monitor is
+            // another type: changed in place, so that its name, its history and its alerts stay (4AK of
+            // QA pass 4: a swarm service's docker monitor becomes a push monitor)
             if m.kind != want.kind.as_str() {
-                plan.left.push(format!("monitor \"{}\" of another type than moi wants in", m.name));
-                plan.warnings.push(format!(
-                    "\"{}\" is moi's ({}) and a {} monitor, where moi wants a {} monitor: the type of a monitor cannot be changed in place, so nothing is changed. Delete it in Uptime Kuma and moi makes it again",
-                    m.name, want.owner, m.kind, want.kind.as_str()
+                let why = if want.owner.starts_with("service:") {
+                    "a swarm service's task is renamed at every boot and update, so a docker monitor asks Docker for a container that is gone; the services check counts its tasks and reports here instead".to_string()
+                } else {
+                    format!("moi watches {} with a {} monitor now", what(&want.owner), want.kind.as_str())
+                };
+                let made = step(
+                    Action::Update,
+                    m,
+                    &want.owner,
+                    format!("type {} → {}", m.kind, want.kind.as_str()),
+                    Some(want),
+                )
+                .said(
+                    why,
+                    Some(format!("a {} monitor", m.kind)),
+                    Some(format!("a {} monitor, with its name and history", want.kind.as_str())),
+                )
+                .undone(format!(
+                    "`moi monitors manual \"{}\"` hands it to you: moi then keeps it as you set it",
+                    m.name
                 ));
+                plan.steps.push(made);
                 continue;
             }
             let differs = differences(config, m, want, inventory);
@@ -1393,6 +1429,13 @@ pub fn plan(
                 );
             }
         };
+        if wanted.stopped.contains(*owner) {
+            let why = format!(
+                "the container behind {it} is stopped and not set to start again: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when the container runs"
+            );
+            hold(Held::Stopped, 0, why);
+            continue;
+        }
         if owner.starts_with("route:") {
             // a public name has its monitor while it is there: only `moi route remove` takes it away
             let why = format!("you removed {it} with `moi route remove`, so its monitor goes with it");
@@ -1931,7 +1974,7 @@ pub fn paused(host: &dyn Host, db: &Db) -> Vec<Paused> {
     let absences = absent::read(db, &boot(host)).unwrap_or_default();
     let held: BTreeMap<String, String> =
         db.setting(HELD).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    let zone = crate::daemon::zone::Zone::load(host);
+    let zone = crate::daemon::zone::load(host);
     let now = host::unix_seconds(host.now());
     bindings(db)
         .unwrap_or_default()

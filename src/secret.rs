@@ -171,12 +171,8 @@ fn with_value(src: &str, layout: &Layout, name: &str, value: &str) -> Result<Str
         return Ok(format!("{}{entry}{}", &src[..span.start], &src[span.end..]));
     }
     let last_entry = layout.entries.values().map(|s| line_end(src, s.end)).max();
+    // no entry and no header: the file is new or holds only comments
     let Some(at) = last_entry.max(layout.header_end) else {
-        if !layout.entries.is_empty() {
-            return Err(Error::Usage(
-                "secrets.toml keeps its secrets without a [secrets] header: add this one by hand".to_string(),
-            ));
-        }
         let gap = match src {
             "" => "",
             s if s.ends_with("\n\n") => "",
@@ -223,6 +219,112 @@ pub fn unset(host: &dyn Host, paths: &Paths, name: &str) -> Result<bool, Error> 
     let text = format!("{}{}", &src[..start], &src[end..]);
     write(host, paths, &text)?;
     Ok(true)
+}
+
+/// Take a secret out of `secrets.toml`, its value kept first in a file of moi's archive that only root
+/// reads (`<archive>/secrets/<name>-<time>`), which `moi secret set <name> --from-file` reads back.
+/// Returns that file.
+pub fn retire(host: &dyn Host, paths: &Paths, archive: &Path, name: &str) -> Result<std::path::PathBuf, Error> {
+    retire_to(host, paths, &kept_file(host, archive, name), name)
+}
+
+/// The file in `archive` that [`retire`] keeps the value of `name` in, named now (so the question
+/// before it can say the whole command that puts it back).
+pub fn kept_file(host: &dyn Host, archive: &Path, name: &str) -> std::path::PathBuf {
+    let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
+    archive.join("secrets").join(format!("{name}-{stamp}"))
+}
+
+/// [`retire`], keeping the value in `file`.
+///
+/// # Errors
+/// As [`retire`].
+pub fn retire_to(host: &dyn Host, paths: &Paths, file: &Path, name: &str) -> Result<std::path::PathBuf, Error> {
+    check_name(name)?;
+    let src = read(host, paths)?.unwrap_or_default();
+    let layout = parse(&src, paths)?;
+    let Some(span) = layout.entries.get(name) else {
+        return Err(Error::Usage(format!("{name} is not in {}: nothing to remove", paths.secrets.display())));
+    };
+    let line = &src[span.clone()];
+    let value = toml::from_str::<toml::Table>(line)
+        .ok()
+        .and_then(|table| table.get(name).and_then(|v| v.as_str().map(str::to_string)))
+        .ok_or_else(|| Error::Usage(format!("the value of {name} could not be read: it stays as it is")))?;
+    let dir = file.parent().unwrap_or(file);
+    host.create_dir_all(dir, 0o700).map_err(|e| Error::host(format!("create {}", dir.display()), e))?;
+    host.write(file, format!("{value}\n").as_bytes(), 0o600)
+        .and_then(|()| host.set_mode(file, 0o600))
+        .map_err(|e| Error::host(format!("write {}", file.display()), e))?;
+    unset(host, paths, name)?;
+    Ok(file.to_path_buf())
+}
+
+/// The secrets the owner kept when asked whether to remove them (`moi doctor`).
+const UNUSED_KEPT: &str = "secrets.unused.kept";
+
+/// `moi doctor` at a terminal (4H of QA pass 4): one question for each secret nothing in the
+/// configuration uses. A yes keeps its value in the archive and removes it, as a change whose undo puts
+/// it back; a no is remembered, and it is not asked about again.
+pub fn offer_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::state::db::Db) -> usize {
+    if !host.at_terminal() {
+        return 0;
+    }
+    let Ok(entries) = list(host, paths) else { return 0 };
+    let mut kept: Vec<String> =
+        db.setting(UNUSED_KEPT).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default();
+    let mut removed = 0;
+    let asked: Vec<&Entry> =
+        entries.iter().filter(|e| e.state == State::Set && e.used_by.is_empty() && !kept.contains(&e.name)).collect();
+    for entry in asked {
+        let name = &entry.name;
+        let file = kept_file(host, archive, name);
+        let question = Question::yes_no(
+            format!("The secret {name}"),
+            "Remove it?",
+            "it stays in secrets.toml, and moi does not ask about it again (`moi secret list` still says unused).",
+        )
+        .now(format!("{name} is in {}, and nothing in moi's configuration uses it.", paths.secrets.display()))
+        .yes(format!(
+            "moi keeps its value in {}, a file only root reads, then removes it from secrets.toml.",
+            file.display()
+        ))
+        .undo(format!("`moi secret set {name} --from-file {}` puts it back from that file.", file.display()));
+        match crate::talk::ask_yes_no(host, &question, false) {
+            Some(true) => match retire_to(host, paths, &file, name) {
+                Ok(file) => {
+                    removed += 1;
+                    crate::talk::changed(
+                        host,
+                        Change::new(
+                            Place::Server,
+                            format!("the secret {name} in {}", paths.secrets.display()),
+                            "nothing used it, and you said yes in `moi doctor`",
+                        )
+                        .before("stored, unused")
+                        .after(format!("removed; its value kept in {} (root only)", file.display()))
+                        .copy(file.display().to_string())
+                        .undo(format!("`moi secret set {name} --from-file {}`", file.display())),
+                    );
+                }
+                Err(e) => {
+                    crate::talk::changed(
+                        host,
+                        Change::new(Place::Server, format!("the secret {name}"), "you said yes in `moi doctor`")
+                            .before("stored, unused")
+                            .after(format!("left as it was: {e}"))
+                            .undo("none needed: nothing changed"),
+                    );
+                }
+            },
+            Some(false) => {
+                kept.push(name.clone());
+                db.set_setting(UNUSED_KEPT, &kept.join("\n"));
+            }
+            None => break,
+        }
+    }
+    removed
 }
 
 /// Where a secret's value is.
@@ -330,7 +432,7 @@ pub fn howto(key: &str) -> Option<String> {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }
         "backup.offsite.repository" => {
-            "The restic repository's URL. For Cloudflare R2: s3:https://<account ID>.r2.cloudflarestorage.com/<bucket> (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
+            "The restic repository's URL. For Cloudflare R2: s3:https:// followed by your account ID, .r2.cloudflarestorage.com/ and the bucket's name (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
         }
         "backup.offsite.password" => {
             "The restic repository's password, chosen when the repository was made (`restic init`). It is on your recovery card (`moi recovery-card`); without it no backup can be read.".to_string()
@@ -345,7 +447,7 @@ pub fn howto(key: &str) -> Option<String> {
             "Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Account Analytics → Read (moi reads R2's usage to stay inside the free tier)".to_string()
         }
         "context.share.endpoint" => {
-            "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
+            "The bucket's S3 address. For Cloudflare R2: https:// followed by your account ID and .r2.cloudflarestorage.com (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
         }
         "context.share.access_key_id" | "context.share.secret_access_key" => {
             format!("Keys for the bucket CONTEXT.md is shared from. {r2_keys}")

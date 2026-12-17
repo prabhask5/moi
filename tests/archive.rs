@@ -1,0 +1,124 @@
+//! `moi archive` and `moi archive clean` (ARCHITECTURE.md § The archive; 4N of QA pass 4): what
+//! moi kept, grouped, with its date, size and the undo that needs it; a dry run; a removal limited
+//! by age; `delete` typed for the whole of it; and an undo whose copy is gone saying why.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use cestmoi::cli;
+use cestmoi::host::{FixtureHost, Host};
+use cestmoi::talk::{self, Change, Place};
+use cestmoi::undo::{self, Action};
+
+fn run(host: &Arc<dyn Host>, args: &[&str]) -> (Result<(), String>, String) {
+    let mut out = Vec::new();
+    let done = cli::execute(&cli::parse(args).unwrap(), Arc::clone(host), &mut out).map_err(|e| e.to_string());
+    (done, String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch("archive")).unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    // a route file moi replaced on Nov 1, and a file a change rewrote on Nov 20, kept for its undo
+    let route = Path::new("/var/lib/moi/archive/routes/1793528100-dokploy");
+    host.create_dir_all(route, 0o700).unwrap();
+    host.write(&route.join("homelab.yml"), &[b'x'; 3000], 0o600).unwrap();
+    let copy = Path::new("/var/lib/moi/archive/undo/2026-11-20T101500Z/etc/example.conf");
+    host.create_dir_all(copy.parent().unwrap(), 0o700).unwrap();
+    host.write(copy, b"before\n", 0o644).unwrap();
+    let action = Action::File { path: "/etc/example.conf".into(), copy: Some(copy.display().to_string()) };
+    let code = undo::code(&action);
+    talk::changed(
+        host.as_ref(),
+        Change::new(Place::Server, "/etc/example.conf", "an example")
+            .before("before")
+            .after("after")
+            .undo(undo::command(action)),
+    );
+    run(&host, &["config", "check"]).0.unwrap();
+
+    // the list: grouped, local times with the zone, sizes, and the undo that needs each
+    let (done, list) = run(&host, &["archive"]);
+    done.unwrap();
+    assert!(list.starts_with("moi's archive holds 3 KiB in 2 things:\n"), "{list}");
+    assert!(list.contains("\nRoute files and proxy rules moi replaced:\n  /var/lib/moi/archive/routes/1793528100-dokploy (3 KiB, 2026-11-01 05:15 EST)\n    needed by no undo of moi's\n"), "{list}");
+    assert!(list.contains(&format!("\nFiles a change of moi's rewrote, kept for `moi undo`:\n  /var/lib/moi/archive/undo/2026-11-20T101500Z (1 KiB, 2026-11-20 05:15 EST)\n    needed by `moi undo {code}`\n")), "{list}");
+    assert!(!list.contains("UTC"), "{list}");
+    // moi status shows its size, with the commands that list and empty it
+    let (_, status) = run(&host, &["status"]);
+    assert!(
+        status.contains("archive: 3 KiB in 2 things (`moi archive` lists them, `moi archive clean` empties it)\n"),
+        "{status}"
+    );
+    let (_, json) = run(&host, &["--json", "archive"]);
+    let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(doc["entries"].as_array().unwrap().len(), 2, "{json}");
+    assert_eq!(doc["entries"][1]["needed_by"][0], format!("`moi undo {code}`"), "{json}");
+
+    // a dry run shows what would go and removes nothing
+    let (_, dry) = run(&host, &["archive", "clean", "--dry-run"]);
+    assert!(dry.contains("Would remove from moi's archive, 3 KiB:\n"), "{dry}");
+    assert!(dry.contains(&format!("    stops working: `moi undo {code}`\n")), "{dry}");
+    assert!(dry.ends_with("Nothing removed: a dry run.\n"), "{dry}");
+    assert!(host.exists(route) && host.exists(copy));
+
+    // older than two weeks: only the route file; a wrong word removes nothing, then delete does
+    fixture.answer("yes");
+    fixture.answer("delete");
+    let (done, out) = run(&host, &["archive", "clean", "--older-than", "14d"]);
+    done.unwrap();
+    assert!(out.contains("To remove from moi's archive kept more than 2 weeks ago, 3 KiB:\n"), "{out}");
+    assert!(out.contains("  you typed yes, not delete: nothing is removed yet\n"), "{out}");
+    assert!(out.contains("✓ removed 1 of 1 from moi's archive, freeing 3 KiB\n"), "{out}");
+    assert!(!host.exists(route) && host.exists(copy));
+    let asked = fixture.asked();
+    assert!(asked.iter().any(|q| q.contains("Type delete to remove them")), "{asked:?}");
+
+    // without delete typed, nothing goes
+    let (_, out) = run(&host, &["archive", "clean"]);
+    assert!(out.ends_with("Nothing removed.\n"), "{out}");
+    assert!(host.exists(copy));
+
+    // all of it; the removal is a change in `moi log` that cannot be undone
+    fixture.answer("delete");
+    let (done, out) = run(&host, &["archive", "clean"]);
+    done.unwrap();
+    assert!(out.contains("✓ removed 1 of 1 from moi's archive, freeing 1 KiB\n"), "{out}");
+    assert!(!host.exists(copy));
+    let (_, log) = run(&host, &["log", "archive"]);
+    assert!(log.contains("removed for good"), "{log}");
+    assert!(log.contains(&format!("none: removed for good; this no longer works: `moi undo {code}`")), "{log}");
+    let (_, list) = run(&host, &["archive"]);
+    assert_eq!(list, "moi's archive is empty.\n");
+
+    // the undo whose copy went says why, instead of failing on a missing file
+    let (done, _) = run(&host, &["undo", &code, "--yes"]);
+    let why = done.unwrap_err();
+    assert!(why.contains(&format!("{code} cannot be undone: its copy (/var/lib/moi/archive/undo/2026-11-20T101500Z) was removed for good by `moi archive clean`")), "{why}");
+    assert!(why.contains("there is nothing to put back"), "{why}");
+}
+
+/// Before moi kept anything there is no state directory: the archive is empty, said so, and never an
+/// error about a database (seen running `moi archive` against the atlas fixture).
+#[test]
+fn a_server_without_moi_s_state_has_an_empty_archive() {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("archive-no-state"))
+            .unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    assert!(!host.exists(Path::new("/var/lib/moi/moi.db")));
+    let (done, out) = run(&host, &["archive"]);
+    assert!(done.is_ok(), "{done:?}");
+    assert_eq!(out, "moi's archive is empty: moi has kept nothing on this server yet.\n");
+    let (done, out) = run(&host, &["archive", "--json"]);
+    assert!(done.is_ok() && out.contains("\"entries\""), "{done:?} {out}");
+}

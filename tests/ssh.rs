@@ -239,6 +239,47 @@ fn a_dry_run_on_a_fresh_account_says_everything_and_changes_nothing() {
     assert!(out.starts_with("moi ssh up — the name is not known yet (Cloudflare Tunnel, behind Cloudflare Access)\n  STOP    token        `moi ssh up` needs a Cloudflare API token"), "{out}");
 }
 
+/// Sweep 8 of QA pass 4: with two domains in the account, `ssh up` said "`moi ssh up --hostname
+/// ssh.<one of them>`". It names each choice as a whole command.
+#[test]
+fn with_two_domains_ssh_up_names_each_choice_whole() {
+    let s = fresh("ssh-plan-two-zones");
+    s.world();
+    s.api.state().zones.push("example.org".to_string());
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("choose with `moi ssh up --hostname ssh.example.com` or `moi ssh up --hostname ssh.example.org`"),
+        "{out}"
+    );
+    assert!(!out.contains('<'), "{out}");
+}
+
+/// Nobody edits moi.toml (QA pass 4): what `[ssh]` holds besides the name is chosen with `up`'s flags,
+/// written into moi's own block, and a later `up` without them keeps it.
+#[test]
+fn ups_flags_choose_the_login_and_the_terminal_and_moi_writes_them_down() {
+    let s = fresh("ssh-up-flags");
+    s.world();
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["ssh", "up", "--yes", "--no-browser", "--passwords"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("write the settings this run chose into [ssh] in moi.toml"), "{out}");
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(config.contains("browser = false\nkeys_only = false\n"), "{config}");
+    assert_eq!(config.matches("[ssh]").count(), 1, "moi's block is written again, never twice: {config}");
+    // what was chosen stays: nothing to do without the flags
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("[ssh] is in moi.toml"), "{out}");
+    // and the defaults come back with theirs
+    let (code, out) = s.moi(&["ssh", "up", "--yes", "--browser", "--keys-only"]);
+    assert_eq!(code, 0, "{out}");
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(!config.contains("browser = false") && !config.contains("keys_only = false"), "{config}");
+}
+
 #[test]
 fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     let s = fresh("ssh-up-fresh");
@@ -976,7 +1017,8 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.fixture.asked().last().unwrap().ends_with("Turn password logins on again? [y/N] "));
-    assert!(out.contains("sshd stays on keys only: `sudo rm /etc/ssh/sshd_config.d/00-moi-keys-only.conf`, then `sudo systemctl reload ssh` (sshd on some systems), turn passwords on again"), "{out}");
+    assert!(out.contains("sshd stays on keys only: `moi ssh down` asks again whether to turn passwords on"), "{out}");
+    assert!(!out.contains("sudo"), "{out}");
     assert!(s.host.exists(Path::new(KEYS_ONLY)));
     // … and with a yes they are on again (cloudflared went with the tunnel: in place again)
     s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
@@ -1017,7 +1059,11 @@ fn password_logins_stay_where_turning_them_off_is_not_moi_s_to_do() {
     sshd("", "");
     let config = s.read("/etc/moi/moi.toml");
     s.write("/etc/moi/moi.toml", &config.replace("[ssh]\n", "[ssh]\nkeys_only = false\n"), 0o644);
-    assert!(plan().contains("left as it is ([ssh] keys_only = false)"), "{}", plan());
+    assert!(
+        plan().contains("left as it is (`moi ssh up --passwords` chose so; `moi ssh up --keys-only` turns them off)"),
+        "{}",
+        plan()
+    );
 }
 
 #[test]
@@ -1068,9 +1114,31 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
     let (_, status) = s.moi(&["ssh", "status"]);
     assert!(
-        status.contains("  account    me: moi's second name for your account, for the terminal in a browser"),
+        status.contains("  account    Cloudflare's sign-in logs in as me, an alias moi made for your account (the same user); `moi ssh down` removes it"),
         "{status}"
     );
+    // 4G of QA pass 4: a name of the same account made before moi marked its own is named too, as not
+    // moi's, which `moi ssh down` leaves
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    s.write("/etc/passwd", &format!("{passwd}owner.alex:x:1000:1000:owner:/home/owner:/bin/bash\n"), 0o644);
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(
+        status.contains("  account    owner.alex: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it"),
+        "{status}"
+    );
+    // one-time work of QA pass 4 (4G): the sign-in's name, made by an older moi without its mark, is
+    // marked as moi's (on `moi doctor` and the daemon's start); the owner's other name is left alone
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    let unmarked =
+        passwd.replace("me:x:1000:1000:owner, signing in through Cloudflare Access (moi):", "me:x:1000:1000:owner:");
+    s.write("/etc/passwd", &unmarked, 0o644);
+    s.fixture.add_command("usermod -c owner, signing in through Cloudflare Access (moi) me", 0, "");
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
+    assert!(cestmoi::ssh::mark_old_alias(s.host.as_ref(), &db, "owner"));
+    assert_eq!(s.ran("usermod").len(), 1, "only me, never owner.alex");
+    // marked, it is not marked again
+    s.write("/etc/passwd", &passwd, 0o644);
+    assert!(!cestmoi::ssh::mark_old_alias(s.host.as_ref(), &db, "owner"));
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
     let s = fresh("ssh-browser-owner-ca");
     s.world();
@@ -1172,6 +1240,19 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(run(), said, "the key it made is used again");
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
     assert!(!home.join(".ssh/config.moi-new").exists());
+    // 4U of QA pass 4: the undo is a command to paste too, which takes out exactly what this wrote
+    let undo =
+        out.split("(the key, if it made one, stays).\n").nth(1).expect("the undo command").trim_end().to_string();
+    assert!(undo.starts_with('(') && undo.ends_with(')'), "{undo}");
+    let done = std::process::Command::new("sh").arg("-c").arg(&undo).env("HOME", &home).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "Removed: ssh atlas no longer goes to this server from here\n");
+    assert_eq!(
+        std::fs::read_to_string(home.join(".ssh/config")).unwrap(),
+        "Compression yes\nHost *\n  ServerAliveInterval 30\n"
+    );
+    assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
+    assert!(!home.join(".ssh/known_hosts_atlas").exists() && home.join(".ssh/id_ed25519").exists());
     // without cloudflared: it says what to install and writes nothing (the subshell ends, not the terminal)
     let bare = common::scratch("ssh-connect-bare");
     let done = std::process::Command::new("sh")

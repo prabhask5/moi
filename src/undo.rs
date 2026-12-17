@@ -95,8 +95,16 @@ pub enum Action {
     /// A setting moi keeps in `moi.db` (what it asks again, what it remembers of the owner's answers)
     /// set back to how it was (`None`: it was not there).
     Setting { key: String, value: Option<String>, means: String },
-    /// Each of these, in order.
-    All(Vec<Action>),
+    /// Each of these, in order. (A struct variant: with the tag `do`, serde cannot write a bare list,
+    /// and a list's undo had no code of its own.)
+    All { all: Vec<Action> },
+}
+
+impl Action {
+    /// Each of `all`, in order, as one undo.
+    pub fn all(all: Vec<Action>) -> Action {
+        Action::All { all }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,28 +157,39 @@ pub fn file(path: impl AsRef<Path>, copy: Option<&Path>) -> String {
 /// back: in `<state>/archive/undo/<time>/<path>`. A file that is not there gets the undo that takes the
 /// new one away.
 pub fn keep_copy(host: &dyn Host, archive: &Path, path: &Path) -> String {
-    match host.read(path) {
-        Ok(bytes) => {
-            let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
-            let copy = archive.join("undo").join(stamp).join(path.strip_prefix("/").unwrap_or(path));
-            let kept = copy.parent().map_or(Ok(()), |dir| host.create_dir_all(dir, 0o700)).and_then(|()| {
-                let mode = host.metadata(path).map(|m| m.mode & 0o7777).unwrap_or(0o600);
-                host.write(&copy, &bytes, mode)
-            });
-            match kept {
-                Ok(()) => file(path, Some(&copy)),
-                Err(_) => file(path, None),
-            }
-        }
-        Err(_) => file(path, None),
-    }
+    command(copied(host, archive, path))
+}
+
+/// [`keep_copy`]'s way back as an action, for an undo that does more than put one file back
+/// ([`Action::all`]).
+pub fn copied(host: &dyn Host, archive: &Path, path: &Path) -> Action {
+    let copy = host.read(path).ok().and_then(|bytes| {
+        let copy = fresh(host, archive, path);
+        let mode = host.metadata(path).map(|m| m.mode & 0o7777).unwrap_or(0o600);
+        copy.parent()
+            .map_or(Ok(()), |dir| host.create_dir_all(dir, 0o700))
+            .and_then(|()| host.write(&copy, &bytes, mode))
+            .ok()
+            .map(|()| copy)
+    });
+    Action::File { path: path.display().to_string(), copy: copy.map(|c| c.display().to_string()) }
+}
+
+/// Where a copy of `path` is kept now: `<archive>/undo/<time>/<path>`, or with `.2`, `.3` … where a
+/// copy of the same second is there already (two changes to one file in a second each keep theirs).
+fn fresh(host: &dyn Host, archive: &Path, path: &Path) -> std::path::PathBuf {
+    let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
+    let first = archive.join("undo").join(stamp).join(path.strip_prefix("/").unwrap_or(path));
+    std::iter::once(first.clone())
+        .chain((2..).map(|n| std::path::PathBuf::from(format!("{}.{n}", first.display()))))
+        .find(|copy| !host.exists(copy))
+        .unwrap_or(first)
 }
 
 /// [`keep_copy`] for a file moi has already written: `before` is its text before the write, kept in
 /// the archive, and the undo puts it back.
 pub fn keep_text(host: &dyn Host, archive: &Path, path: &Path, before: &str) -> String {
-    let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
-    let copy = archive.join("undo").join(stamp).join(path.strip_prefix("/").unwrap_or(path));
+    let copy = fresh(host, archive, path);
     let kept = copy.parent().map_or(Ok(()), |dir| host.create_dir_all(dir, 0o700)).and_then(|()| {
         let mode = host.metadata(path).map(|m| m.mode & 0o7777).unwrap_or(0o600);
         host.write(&copy, before.as_bytes(), mode)
@@ -353,7 +372,7 @@ impl Action {
             }
             Action::ConfigSet { section, key, value: None } => format!("takes {section}.{key} out of moi.toml again"),
             Action::Setting { means, .. } => means.clone(),
-            Action::All(all) => all.iter().map(Action::describe).collect::<Vec<_>>().join("; "),
+            Action::All { all } => all.iter().map(Action::describe).collect::<Vec<_>>().join("; "),
         }
     }
 
@@ -375,7 +394,7 @@ impl Action {
             Action::KumaDefault { notification, on } => {
                 Action::KumaDefault { notification: notification.clone(), on: !on }
             }
-            Action::All(all) => Action::All(all.iter().rev().map(Action::inverse).collect::<Option<Vec<_>>>()?),
+            Action::All { all } => Action::all(all.iter().rev().map(Action::inverse).collect::<Option<Vec<_>>>()?),
             _ => return None,
         })
     }
@@ -500,7 +519,7 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
             Some(value) => cx.db.set_setting(key, value),
             None => cx.db.unset_setting(key),
         },
-        Action::All(all) => {
+        Action::All { all } => {
             for one in all {
                 run(cx, one)?;
             }
@@ -522,12 +541,18 @@ pub fn local(host_arc: &Arc<dyn Host>, archive: &Path, action: &Action) -> Resul
     match action {
         Action::File { path, copy } => {
             let path = Path::new(path);
-            // what is there now is kept too, so this is undone the same way
+            // the copy is read first: what is there now is kept too, so this is undone the same way, and
+            // that keeping must not be what is put back
+            let kept = match copy {
+                Some(copy) => Some((
+                    host.read(Path::new(copy)).map_err(|e| format!("cannot read the copy {copy}: {e}"))?,
+                    host.metadata(Path::new(copy)).map(|m| m.mode & 0o7777).unwrap_or(0o644),
+                )),
+                None => None,
+            };
             let again = keep_copy(host, archive, path);
-            match copy {
-                Some(copy) => {
-                    let bytes = host.read(Path::new(copy)).map_err(|e| format!("cannot read the copy {copy}: {e}"))?;
-                    let mode = host.metadata(Path::new(copy)).map(|m| m.mode & 0o7777).unwrap_or(0o644);
+            match kept {
+                Some((bytes, mode)) => {
                     host.write(path, &bytes, mode).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
                 }
                 None => {
@@ -619,7 +644,7 @@ pub fn local(host_arc: &Arc<dyn Host>, archive: &Path, action: &Action) -> Resul
             };
             ran(host, cmd)?;
         }
-        Action::All(all) => {
+        Action::All { all } => {
             for one in all {
                 local(host_arc, archive, one)?;
             }

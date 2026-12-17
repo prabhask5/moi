@@ -352,7 +352,7 @@ fn firewall(host: &dyn Host, observed: &mut Observed) {
     if charge.theirs() {
         observed.firewall = Some(vec![
             format!("# {} runs here and is in charge of the firewall: moi leaves its rules alone", charge.name()),
-            "# and opens what it needs in it (`moi firewall status`, `moi firewall open <port>`).".to_string(),
+            "# and opens what it needs in it (`moi firewall status`; `moi firewall open` with the port).".to_string(),
             "manage = false".to_string(),
         ]);
         return;

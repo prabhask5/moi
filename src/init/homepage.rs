@@ -110,9 +110,10 @@ pub fn look(s: &Session<'_>) -> Standing {
         Some(true) => {
             let record = cards::Record::load(&db);
             match (&record.homepage, &record.problem) {
-                (Some(container), None) => standing
-                    .set
-                    .push(format!("Homepage (the container {container}) shows {}", count(record.cards.len(), "app"))),
+                (Some(container), None) => standing.set.push(format!(
+                    "Homepage (the container {container}) shows {} of moi's",
+                    count(record.cards.len(), "card")
+                )),
                 (Some(container), Some(why)) => {
                     standing.set.push(format!("Homepage (the container {container})"));
                     standing.missing.push(format!(
@@ -411,9 +412,17 @@ fn sync(s: &mut Session<'_>, docker: &Docker) -> Result<(), Error> {
         }
         (None, None) => {}
         (None, Some(container)) => {
+            // the cards moi keeps, which are not all Homepage shows (4Q of QA pass 4: "9 apps" of 20), and a
+            // name of this server's written out: never one to fill in
+            let away = routes::Book::load(&db).names.iter().find(|e| !e.public).map_or_else(String::new, |e| {
+                format!(
+                    " `moi route edit {} --homepage no` takes its card away for good, and so on for each name.",
+                    e.name
+                )
+            });
             s.tell(&format!(
-                "Homepage (the container {container}) shows {}. A card follows its app's name at home; `moi route edit <name> --homepage no` takes one away for good.",
-                count(synced.cards, "app")
+                "Homepage (the container {container}) shows {} of moi's. A card follows its app's name at home.{away}",
+                count(synced.cards, "card")
             ));
         }
     }
@@ -484,7 +493,7 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                     Change::new(Place::Server, format!("Homepage in {}", homepage::DIR), why)
                         .before(format!("the container {} ran from {}", homepage::CONTAINER, homepage::DIR))
                         .copy(keep.display().to_string())
-                        .undo(crate::undo::command(crate::undo::Action::All(vec![
+                        .undo(crate::undo::command(crate::undo::Action::all(vec![
                             crate::undo::Action::Moved {
                                 now: keep.display().to_string(),
                                 was: homepage::DIR.to_string(),
