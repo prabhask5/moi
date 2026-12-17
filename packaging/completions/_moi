@@ -1075,11 +1075,16 @@ _arguments "${_arguments_options[@]}" : \
             (up)
 _arguments "${_arguments_options[@]}" : \
 '--hostname=[The public host name that answers SSH (default\: \`\[ssh\] hostname\`, else \`ssh.<your domain>\`)]:HOSTNAME:_default' \
+'--user=[Who logs in over SSH (default\: \`\[ssh\] user\`, else who ran it through sudo)]:USER:_default' \
 '--inner=[Used by moi itself\: apply the way in into this record (the unit behind the rollback timer)]:DIR:_files' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print the plan without changing anything]' \
 '--yes[Don'\''t ask before applying the plan]' \
+'--browser[The sign-in in front of the name opens a terminal in the browser too (the default)]' \
+'--no-browser[No terminal in the browser\: only \`ssh\` from a computer]' \
+'--keys-only[Password logins off once a key can log in (the default)]' \
+'--passwords[Password logins stay as they are]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \

@@ -6124,13 +6124,17 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh__subcmd__up)
-            opts="-q -h -V --hostname --dry-run --yes --inner --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --hostname --dry-run --yes --user --browser --no-browser --keys-only --passwords --inner --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --hostname)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --user)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

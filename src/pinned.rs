@@ -90,7 +90,7 @@ impl Pinned {
             (Some(url), Some(sum), None) if sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()) => {
                 Ok(Some((url.to_string(), sum.to_ascii_lowercase())))
             }
-            _ => Err(format!("{variable} must be `<url> <sha256>`")),
+            _ => Err(format!("{variable} must be an address and its SHA-256, with a space between")),
         }
     }
 

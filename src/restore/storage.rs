@@ -161,12 +161,14 @@ pub(super) fn storage(run: &mut Run<'_>) {
     }
 
     // the fstab as it is stays next to the new one
+    let mut fstab_kept = None;
     if !run.dry()
         && let Ok(current) = run.host.read(Path::new("/etc/fstab"))
     {
         let kept = format!("/etc/fstab.pre-moi.{}", crate::host::unix_seconds(run.host.now()));
         if run.host.write(Path::new(&kept), &current, 0o644).is_ok() {
             run.wrote(Path::new("/etc/fstab"), Some(Path::new(&kept)));
+            fstab_kept = Some(kept);
         }
     }
     let old_fstab = run.host.read_to_string(&run.files.join("etc/fstab")).unwrap_or_default();
@@ -239,7 +241,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
             }
         }
         if run.dry() {
-            run.say(&format!("    [dry-run] would ask which device holds {target} here (formatting only after typing FORMAT <device>)"));
+            run.say(&format!("    [dry-run] would ask which device holds {target} here (formatting only after FORMAT and the device\'s name are typed)"));
             continue;
         }
         let answer = loop {
@@ -334,6 +336,8 @@ pub(super) fn storage(run: &mut Run<'_>) {
     }
     run.act(&["systemctl", "daemon-reload"]);
     if !run.act(&["mount", "-a"]) {
-        run.warn("`mount -a` failed for some lines of /etc/fstab: `findmnt --verify` names them; the fstab as it was is /etc/fstab.pre-moi.<time>");
+        let before = fstab_kept
+            .map_or_else(|| "there was none before".to_string(), |kept| format!("the fstab as it was is {kept}"));
+        run.warn(&format!("`mount -a` failed for some lines of /etc/fstab: `findmnt --verify` names them; {before}"));
     }
 }

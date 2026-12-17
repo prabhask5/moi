@@ -613,9 +613,35 @@ fn nothing_is_stored_when_setting_up_does_not_finish_and_nothing_is_asked_when_i
     let off = not_set_up("share-setup-off", "[context.share]\nenabled = false\n");
     assert_eq!(
         off.moi(&["context", "share"]).unwrap_err(),
-        "context share: switched off ([context.share] enabled = false in moi.toml)"
+        "context share: sharing CONTEXT.md is switched off (context.share.enabled = false), and nothing was changed: `moi context share` at a terminal asks whether to switch it on"
     );
     assert!(quiet.fixture.asked().is_empty() && off.fixture.asked().is_empty());
+}
+
+/// Nobody edits moi.toml (QA pass 4): sharing switched off is asked about at a terminal, and a yes
+/// switches it on as a change whose undo is one `moi undo`; a no changes nothing.
+#[test]
+fn sharing_switched_off_is_asked_about_and_a_yes_switches_it_on() {
+    let off = not_set_up("share-switch", "[context.share]\nenabled = false\n");
+    off.fixture.answer("n");
+    let err = off.moi(&["context", "share"]).unwrap_err();
+    assert!(err.ends_with("`moi context share` at a terminal asks whether to switch it on"), "{err}");
+    assert_eq!(off.text(MOI_TOML), "[context.share]\nenabled = false\n");
+    // a yes; the section names no bucket, so it is set up as a first share's is
+    off.answers(&["y", ACCOUNT, "", "FAKEnewkeyid", "FAKEnewsecret000"]);
+    let said = off.moi(&["context", "share"]);
+    assert!(
+        said.as_ref()
+            .is_ok_and(|out| out.starts_with(&format!("https://{ACCOUNT}.r2.cloudflarestorage.com/moi-share/ctx/"))),
+        "{said:?}"
+    );
+    let asked = off.fixture.asked();
+    assert!(
+        asked.iter().any(|q| q.contains("sharing CONTEXT.md, switched off") && q.ends_with("Switch it on? [y/N] ")),
+        "{asked:?}"
+    );
+    let text = off.text(MOI_TOML);
+    assert!(text.contains("bucket = \"moi-share\"") && !text.contains("enabled = false"), "{text}");
 }
 
 #[test]

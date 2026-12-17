@@ -255,6 +255,31 @@ fn with_two_domains_ssh_up_names_each_choice_whole() {
     assert!(!out.contains('<'), "{out}");
 }
 
+/// Nobody edits moi.toml (QA pass 4): what `[ssh]` holds besides the name is chosen with `up`'s flags,
+/// written into moi's own block, and a later `up` without them keeps it.
+#[test]
+fn ups_flags_choose_the_login_and_the_terminal_and_moi_writes_them_down() {
+    let s = fresh("ssh-up-flags");
+    s.world();
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["ssh", "up", "--yes", "--no-browser", "--passwords"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("write the settings this run chose into [ssh] in moi.toml"), "{out}");
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(config.contains("browser = false\nkeys_only = false\n"), "{config}");
+    assert_eq!(config.matches("[ssh]").count(), 1, "moi's block is written again, never twice: {config}");
+    // what was chosen stays: nothing to do without the flags
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("[ssh] is in moi.toml"), "{out}");
+    // and the defaults come back with theirs
+    let (code, out) = s.moi(&["ssh", "up", "--yes", "--browser", "--keys-only"]);
+    assert_eq!(code, 0, "{out}");
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(!config.contains("browser = false") && !config.contains("keys_only = false"), "{config}");
+}
+
 #[test]
 fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     let s = fresh("ssh-up-fresh");
@@ -1034,7 +1059,11 @@ fn password_logins_stay_where_turning_them_off_is_not_moi_s_to_do() {
     sshd("", "");
     let config = s.read("/etc/moi/moi.toml");
     s.write("/etc/moi/moi.toml", &config.replace("[ssh]\n", "[ssh]\nkeys_only = false\n"), 0o644);
-    assert!(plan().contains("left as it is ([ssh] keys_only = false)"), "{}", plan());
+    assert!(
+        plan().contains("left as it is (`moi ssh up --passwords` chose so; `moi ssh up --keys-only` turns them off)"),
+        "{}",
+        plan()
+    );
 }
 
 #[test]

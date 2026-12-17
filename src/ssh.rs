@@ -224,6 +224,19 @@ impl Plan {
     pub fn changes(&self) -> usize {
         self.steps.iter().filter(|s| s.action == Action::Change).count()
     }
+
+    /// Settings the command line chose (`--user`, `--no-browser`, `--passwords`) that `[ssh]` does not
+    /// say yet: moi's block is written again, with them.
+    pub fn record_again(&mut self) {
+        if !self.settings.recorded {
+            return;
+        }
+        self.settings.recorded = false;
+        for step in self.steps.iter_mut().filter(|s| s.name == "records") {
+            step.action = Action::Change;
+            step.text = "write the settings this run chose into [ssh] in moi.toml; snapshot and CONTEXT.md".to_string();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -724,7 +737,7 @@ fn browser(host: &dyn Host, settings: &Settings, email: &str) -> Result<Option<S
 /// What moi's drop-in for the terminal in a browser says.
 pub fn access_drop_in() -> String {
     format!(
-        "# Written by `moi ssh up`; removed by `moi ssh down`. Cloudflare Access signs a short-lived certificate for each\n# terminal opened in a browser; `[ssh] browser = false` in moi.toml leaves this out.\nTrustedUserCAKeys {ACCESS_CA}\n"
+        "# Written by `moi ssh up`; removed by `moi ssh down`. Cloudflare Access signs a short-lived certificate for each\n# terminal opened in a browser; `moi ssh up --no-browser` leaves this out.\nTrustedUserCAKeys {ACCESS_CA}\n"
     )
 }
 
@@ -824,7 +837,7 @@ fn sshd_step(host: &dyn Host, plan: &mut Plan) {
     let kept = if !sshd.takes_passwords() {
         Some("moi turns off passwords only; with a public name this is worth fixing in sshd's own settings".to_string())
     } else if !plan.settings.keys_only {
-        Some("left as it is ([ssh] keys_only = false)".to_string())
+        Some("left as it is (`moi ssh up --passwords` chose so; `moi ssh up --keys-only` turns them off)".to_string())
     } else {
         sshd.needs_passwords(host, &plan.settings.user).map(|why| format!("not turned off: {why}"))
     };
@@ -1080,7 +1093,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
             format!("the terminal in the browser at https://{hostname}/ logs in with a short-lived certificate Cloudflare Access signs"),
         )
         .after("sshd trusts certificates from Cloudflare Access for this name (reloaded; open sessions stayed)")
-        .undo("`moi ssh down`, or `[ssh] browser = false` in moi.toml and `moi ssh up`"),
+        .undo("`moi ssh up --no-browser` takes the terminal in the browser away again; `moi ssh down` takes all of it away"),
     );
     Ok(Some(format!(
         "a terminal in the browser: open https://{hostname}/ and sign in with the code Cloudflare e-mails you"
@@ -1148,8 +1161,14 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
         text.push('\n');
     }
     let quote = |s: &str| toml::Value::String(s.to_string()).to_string();
+    // what `--no-browser` and `--passwords` chose; the defaults are not written
+    let chosen = format!(
+        "{}{}",
+        if settings.browser { "" } else { "browser = false\n" },
+        if settings.keys_only { "" } else { "keys_only = false\n" }
+    );
     text.push_str(&format!(
-        "\n{BLOCK_BEGIN}\n[ssh]\nhostname = {}\nalias = {}\nuser = {}\n{BLOCK_END}\n",
+        "\n{BLOCK_BEGIN}\n[ssh]\nhostname = {}\nalias = {}\nuser = {}\n{chosen}{BLOCK_END}\n",
         quote(&settings.hostname),
         quote(&settings.alias),
         quote(&settings.user)
@@ -1162,7 +1181,14 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
             format!("[ssh] in {config_path}"),
             "moi's daemon, check and monitor follow what is set up for SSH",
         )
-        .after(format!("hostname {}, alias {}, user {}", settings.hostname, settings.alias, settings.user))
+        .after(format!(
+            "hostname {}, alias {}, user {}, {}, {}",
+            settings.hostname,
+            settings.alias,
+            settings.user,
+            if settings.browser { "a terminal in the browser" } else { "no terminal in the browser" },
+            if settings.keys_only { "keys only" } else { "password logins as they are" }
+        ))
         .undo("`moi ssh down` takes it out with the rest"),
     );
     Ok(Vec::new())
@@ -1703,7 +1729,7 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
     record.hostname.clone_from(&plan.settings.hostname);
     record.passwords_closed = true;
     save(host, archive, &record)?;
-    let text = "# Written by `moi ssh up`; removed by `moi ssh down`. `[ssh] keys_only = false` in moi.toml keeps passwords.\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n";
+    let text = "# Written by `moi ssh up`; removed by `moi ssh down`. `moi ssh up --passwords` keeps passwords.\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n";
     let done = host
         .create_dir_all(file.parent().unwrap_or(Path::new("/")), 0o755)
         .and_then(|()| host.write(file, text.as_bytes(), 0o644))
@@ -1734,7 +1760,7 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
             Place::Server,
             format!("sshd: password logins ({SSHD_DROP_IN})"),
             format!(
-                "{} has a public name now, and a key may log in as {}, so nobody is locked out ([ssh] keys_only)",
+                "{} has a public name now, and a key may log in as {}, so nobody is locked out (`moi ssh up --passwords` keeps them)",
                 plan.settings.hostname, plan.settings.user
             ),
         )
@@ -1989,7 +2015,7 @@ pub fn authorize(host: &dyn Host, user: &str, key: &str, name: Option<&str>) -> 
         account.get(5),
     ) else {
         return Err(Error::Usage(format!(
-            "there is no user {user} on this machine ([ssh] user in moi.toml says who logs in)"
+            "there is no user {user} on this machine: `moi ssh up --user` with the name of a user here says who logs in"
         )));
     };
     let dir = Path::new(home).join(".ssh");

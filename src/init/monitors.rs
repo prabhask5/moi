@@ -378,8 +378,14 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         s.say(&format!(
             "Uptime Kuma runs here (the container {container}), but moi cannot reach it: it has no address on a network of this server's. moi installs no second one."
         ));
+        let connect = match &loaded.config.network.shared {
+            Some(network) => {
+                format!("connect it to the shared network (`docker network connect {network} {container}`)")
+            }
+            None => "`moi init network` names the network your apps share; connect it to that".to_string(),
+        };
         s.leave_open(format!(
-            "the Uptime Kuma in the container {container} cannot be reached by moi: connect it to the shared network (`docker network connect <network> {container}`), then `moi init monitors`"
+            "the Uptime Kuma in the container {container} cannot be reached by moi: {connect}, then `moi init monitors`"
         ));
         return Ok(false);
     }

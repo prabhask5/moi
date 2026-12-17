@@ -283,7 +283,7 @@ pub fn plan(
                 ));
             }
             plan.say(format!("left to you: the DNS record of {name} stays yours, because moi did not make it: it is {is}; it should be {should}, DNS only (not proxied), and follow this server's address"));
-            plan.say("  moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)");
+            plan.say("  moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks, and Enter there leaves it to you");
             return plan;
         }
     }

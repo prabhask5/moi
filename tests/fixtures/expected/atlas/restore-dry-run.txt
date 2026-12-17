@@ -54,7 +54,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
 
   ── /mnt/storage   (old: LABEL=storage  ext4  defaults,nofail)
      old device: /dev/sda1  4000 GB  EXAMPLE HD04USB400
-    [dry-run] would ask which device holds /mnt/storage here (formatting only after typing FORMAT <device>)
+    [dry-run] would ask which device holds /mnt/storage here (formatting only after FORMAT and the device's name are typed)
     [dry-run] systemctl daemon-reload
     [dry-run] mount -a
   would change restore phase storage: before `systemctl daemon-reload` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (map the old mounts to this machine's disks; fstab); undo: `moi restore --undo storage` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
@@ -145,7 +145,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
   stack database
     [dry-run] docker compose -p database --project-directory /opt/services/database -f /opt/services/database/docker-compose.yml --env-file /opt/services/database/.env pull -q --ignore-pull-failures
     [dry-run] docker compose -p database --project-directory /opt/services/database -f /opt/services/database/docker-compose.yml --env-file /opt/services/database/.env up -d db
-    [dry-run] supabase-db: if its data directory is empty, load its newest dump (<backup>/db/supabase-db.sql.gz)
+    [dry-run] supabase-db: if its data directory is empty, load its newest dump (supabase-db.sql.gz, in db/ of the newest backup the data phase brings back)
     [dry-run] docker compose -p database --project-directory /opt/services/database -f /opt/services/database/docker-compose.yml --env-file /opt/services/database/.env up -d
     [dry-run] restore /opt/services/ddns (2 files, keeping what is there)
   stack ddns
@@ -173,7 +173,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
   stack outline
     [dry-run] docker compose -p outline --project-directory /opt/services/outline -f /opt/services/outline/docker-compose.yml --env-file /opt/services/outline/.env pull -q --ignore-pull-failures
     [dry-run] docker compose -p outline --project-directory /opt/services/outline -f /opt/services/outline/docker-compose.yml --env-file /opt/services/outline/.env up -d postgres
-    [dry-run] outline-postgres: if its data directory is empty, load its newest dump (<backup>/db/outline-postgres.sql.gz)
+    [dry-run] outline-postgres: if its data directory is empty, load its newest dump (outline-postgres.sql.gz, in db/ of the newest backup the data phase brings back)
     [dry-run] docker compose -p outline --project-directory /opt/services/outline -f /opt/services/outline/docker-compose.yml --env-file /opt/services/outline/.env up -d
     [dry-run] restore /opt/services/monitoring/scrutiny (1 file, keeping what is there)
   stack scrutiny
@@ -191,13 +191,13 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
   stack yams
     [dry-run] docker compose -p yams --project-directory /opt/yams -f /opt/yams/docker-compose.yml --env-file /opt/yams/.env pull -q --ignore-pull-failures
     [dry-run] docker compose -p yams --project-directory /opt/yams -f /opt/yams/docker-compose.yml --env-file /opt/yams/.env up -d bookorbit-db
-    [dry-run] bookorbit-db: if its data directory is empty, load its newest dump (<backup>/db/bookorbit-db.sql.gz)
+    [dry-run] bookorbit-db: if its data directory is empty, load its newest dump (bookorbit-db.sql.gz, in db/ of the newest backup the data phase brings back)
     [dry-run] docker compose -p yams --project-directory /opt/yams -f /opt/yams/docker-compose.yml --env-file /opt/yams/.env up -d
     [dry-run] docker swarm init
     [dry-run] create overlay network dokploy-network
     [dry-run] create service dokploy (dokploy/dokploy:v0.31.0)
     [dry-run] create service dokploy-postgres (postgres:16)
-    [dry-run] dokploy-postgres: if its data directory is empty, load its newest dump (<backup>/db/dokploy-postgres.sql.gz)
+    [dry-run] dokploy-postgres: if its data directory is empty, load its newest dump (dokploy-postgres.sql.gz, in db/ of the newest backup the data phase brings back)
     [dry-run] create service shelfmark-redis-m3n4 (redis:8)
 WARN: these services ran images that were built on the old server and exist nowhere else — deploy them again from where they were built (Dokploy: open each application and redeploy): compass-ui-a5b6 dokploy-beacon-c7d8 shelfmark-app-p9q1 stencil-planner-x7k2
 

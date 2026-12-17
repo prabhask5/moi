@@ -705,6 +705,21 @@ pub enum SshCommand {
         /// Don't ask before applying the plan
         #[arg(long)]
         yes: bool,
+        /// Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)
+        #[arg(long)]
+        user: Option<String>,
+        /// The sign-in in front of the name opens a terminal in the browser too (the default)
+        #[arg(long, overrides_with = "no_browser")]
+        browser: bool,
+        /// No terminal in the browser: only `ssh` from a computer
+        #[arg(long)]
+        no_browser: bool,
+        /// Password logins off once a key can log in (the default)
+        #[arg(long, overrides_with = "passwords")]
+        keys_only: bool,
+        /// Password logins stay as they are
+        #[arg(long)]
+        passwords: bool,
         /// Used by moi itself: apply the way in into this record (the unit behind the rollback timer)
         #[arg(long, hide = true, value_name = "DIR")]
         inner: Option<PathBuf>,
@@ -2375,10 +2390,34 @@ fn context_share(
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if !loaded.config.context.share.enabled {
         if share::setup::has_section(host.as_ref(), &cli.paths()) {
-            return Err(Error::Share("switched off ([context.share] enabled = false in moi.toml)".to_string()));
-        }
-        // the first share sets its bucket up; there is nothing to list or revoke before it
-        if !cli.json && !revoke && !list {
+            let switch = Switch {
+                section: "context.share",
+                key: "enabled",
+                what: "sharing CONTEXT.md",
+                off: "`moi context share` makes no link",
+                on: "`moi context share` makes links to CONTEXT.md again, in the bucket it names; where it names none, moi asks for the bucket and its keys first",
+                command: "moi context share",
+            };
+            let asked = if cli.json {
+                Err(Error::Usage(format!(
+                    "{} is switched off (context.share.enabled = false), and nothing was changed: `moi context share` at a terminal, without --json, asks whether to switch it on",
+                    switch.what
+                )))
+            } else {
+                asked_to_switch(&host, &cli.paths(), &switch)
+            };
+            asked.map_err(|e| match e {
+                Error::Usage(why) => Error::Share(why),
+                other => other,
+            })?;
+            // a section with its bucket and keys is switched on; one without them is set up, as a first
+            // share's is, which writes it whole
+            loaded = match set_switch(&host, &cli.paths(), &switch) {
+                Ok(()) => crate::config::load(host.as_ref(), &cli.paths())?,
+                Err(_) => share::setup::run(&host, &cli.paths(), &loaded, true, out)?,
+            };
+        } else if !cli.json && !revoke && !list {
+            // the first share sets its bucket up; there is nothing to list or revoke before it
             loaded = share::setup::run(&host, &cli.paths(), &loaded, false, out)?;
         }
     }
@@ -3587,6 +3626,37 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 }
             }
         }
+        // the INPUT chain, where a port to this server is let in, on a server whose firewall is moi's own
+        // but leaves it out: said, and with --fix at a terminal asked, never sent to moi.toml
+        if let Some(config) = config.as_ref()
+            && crate::firewall::input::missing(host.as_ref(), config)
+        {
+            let what = if crate::devbox::enabled(host.as_ref(), config) {
+                "devbox's ports (SSH, the editor)"
+            } else {
+                "the ports moi lets in"
+            };
+            if fix && host.at_terminal() && !cli.json {
+                let state = StateDir::new(PathBuf::from(&config.state.dir));
+                match crate::firewall::input::ensure(&host, &paths, config, &state, (what, "")) {
+                    Ok(_) => {
+                        let _ = writeln!(
+                            out,
+                            "firewall: moi's firewall owns INPUT now, with the rules it had: it can let {what} in"
+                        );
+                        fixed = true;
+                    }
+                    Err(why) => {
+                        let _ = writeln!(out, "firewall: {why}");
+                    }
+                }
+            } else {
+                let _ = writeln!(
+                    out,
+                    "firewall: nothing is let in for {what}: moi's firewall does not own the INPUT chain, where a port to this server is let in. `moi doctor --fix` at a terminal shows the rules INPUT has and asks whether moi's firewall may own it"
+                );
+            }
+        }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
@@ -3616,6 +3686,73 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// A part of moi switched off in `moi.toml` (`enabled = false`) that a command needs.
+struct Switch {
+    section: &'static str,
+    key: &'static str,
+    /// What it is: "the devbox integration".
+    what: &'static str,
+    /// What being off means now.
+    off: &'static str,
+    /// What switching it on does.
+    on: &'static str,
+    /// The command that asks, typed as the owner types it.
+    command: &'static str,
+}
+
+/// Nobody edits `moi.toml`: a part switched off that a command needs is asked about at a terminal; a
+/// yes switches it on, as a change whose undo is one `moi undo`. Without a terminal, or after a no,
+/// the error names the command that asks.
+fn switch_on(host: &Arc<dyn Host>, paths: &crate::config::Paths, switch: &Switch) -> Result<(), Error> {
+    asked_to_switch(host, paths, switch)?;
+    set_switch(host, paths, switch)
+}
+
+/// [`switch_on`]'s question: `Ok` after a yes.
+fn asked_to_switch(host: &Arc<dyn Host>, paths: &crate::config::Paths, switch: &Switch) -> Result<(), Error> {
+    let Switch { section, key, what, off, on, command } = switch;
+    let stays = format!(
+        "{what} is switched off ({section}.{key} = false), and nothing was changed: `{command}` at a terminal asks whether to switch it on"
+    );
+    if !host.at_terminal() {
+        return Err(Error::Usage(stays));
+    }
+    let question = crate::talk::Question::yes_no(
+        format!("{what}, switched off"),
+        "Switch it on?",
+        format!("it stays off, and nothing runs. `{command}` asks again."),
+    )
+    .now(format!("{section}.{key} = false in {}: {off}.", paths.config.display()))
+    .yes(format!("moi sets {section}.{key} to true in {}: {on}.", paths.config.display()))
+    .undo(crate::undo::LISTED);
+    if crate::talk::ask_yes_no(host.as_ref(), &question, false) != Some(true) {
+        return Err(Error::Usage(stays));
+    }
+    Ok(())
+}
+
+/// [`switch_on`]'s change: `section.key` true in `moi.toml`, kept only where the file still loads.
+fn set_switch(host: &Arc<dyn Host>, paths: &crate::config::Paths, switch: &Switch) -> Result<(), Error> {
+    let Switch { section, key, what, .. } = switch;
+    crate::init::edit::apply(host.as_ref(), paths, |text| crate::init::edit::set(text, section, key, "true"))?;
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("{section}.{key} in {}", paths.config.display()),
+            format!("you said yes to switching {what} on"),
+        )
+        .before("false")
+        .after("true")
+        .undo(crate::undo::command(crate::undo::Action::ConfigSet {
+            section: (*section).to_string(),
+            key: (*key).to_string(),
+            value: Some("false".to_string()),
+        })),
+    );
+    Ok(())
 }
 
 /// `moi doctor` at a terminal: each monitor moi paused, and whether to delete it now. Only those are
@@ -3946,7 +4083,16 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
         let mut wanted = Port::parse(port)
             .ok_or_else(|| Error::Usage(format!("`{port}` is not a port: write it as 8080, 8080/tcp or 53/udp")))?;
         wanted.from.clone_from(from);
-        let door = ports::ports(&host, config, &state, true)?;
+        // moi's own firewall without INPUT: asked for at a terminal (opening only; nothing of moi's is
+        // in a chain it does not own, so there is nothing to close)
+        let taken = if matches!(command, FirewallCommand::Open { .. }) {
+            let what = format!("port {port}");
+            let then = format!(", then `moi firewall open {port}` again");
+            crate::firewall::input::ensure(&host, &loaded.paths, config, &state, (&what, &then))?
+        } else {
+            config.clone()
+        };
+        let door = ports::ports(&host, &taken, &state, true)?;
         let change = if matches!(command, FirewallCommand::Open { .. }) {
             door.allow(BY_HAND, &wanted)?
         } else {
@@ -4004,10 +4150,24 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
         return match command {
             FirewallCommand::Status => Ok(()),
             _ if theirs => Err(Error::Usage(ports::left_alone(standing.in_charge))),
-            _ => Err(Error::Usage(
-                "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
-                    .to_string(),
-            )),
+            _ => {
+                // nobody's firewall is in charge: whether moi's own is, is asked, never left to an edit
+                let switch = Switch {
+                    section: "firewall",
+                    key: "manage",
+                    what: "moi's own firewall",
+                    off: "no firewall is in charge of this server, and moi applies no rules",
+                    on: "moi applies the chains in firewall.chains from its rules files (written by `moi init` from the rules in force), now and after every boot; over SSH an apply is rolled back unless you confirm it",
+                    command: if matches!(command, FirewallCommand::Diff) {
+                        "moi firewall diff"
+                    } else {
+                        "moi firewall apply"
+                    },
+                };
+                switch_on(&host, &cli.paths(), &switch)?;
+                // the configuration as it is now, with moi's firewall in charge
+                firewall(cli, command, host, out)
+            }
         };
     }
     match command {
@@ -5376,12 +5536,20 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     use devbox_core::commands;
     use devbox_core::metrics::Setting;
     use devbox_core::setup::{SecretString, UpOptions};
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
-        return Err(Error::Usage(
-            "the devbox integration is switched off ([devbox] enabled = false in moi.toml): set it to true there to use `moi devbox`".to_string(),
-        ));
+        let switch = Switch {
+            section: "devbox",
+            key: "enabled",
+            what: "the devbox integration",
+            off: "moi leaves devbox alone, and `moi devbox` runs nothing",
+            on: "`moi devbox` runs devbox's commands with moi's firewall, monitors and records",
+            command: "moi devbox up",
+        };
+        switch_on(&host, &cli.paths(), &switch)?;
+        loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     }
+    let loaded = loaded;
     // nothing set up yet: only `up` makes sense, and says what it would do
     if !matches!(command, DevboxCommand::Up(_)) && !host.exists(Path::new(devbox::CONFIG)) {
         let domain = loaded.config.cloudflare.domain.as_deref().unwrap_or("example.com");
@@ -5634,7 +5802,25 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
 
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::ssh;
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    // what `up`'s flags chose, for this run and, once it is set up, in moi's [ssh] block
+    let mut chose = false;
+    if let SshCommand::Up { user, browser, no_browser, keys_only, passwords, inner: None, .. } = command {
+        let ssh = &mut loaded.config.ssh;
+        if let Some(user) = user.as_ref().filter(|u| ssh.user.as_ref() != Some(*u)) {
+            ssh.user = Some(user.clone());
+            chose = true;
+        }
+        if (*browser || *no_browser) && ssh.browser == *no_browser {
+            ssh.browser = !*no_browser;
+            chose = true;
+        }
+        if (*keys_only || *passwords) && ssh.keys_only == *passwords {
+            ssh.keys_only = !*passwords;
+            chose = true;
+        }
+    }
+    let loaded = loaded;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
@@ -5655,7 +5841,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
         }
     };
     match command {
-        SshCommand::Up { hostname, dry_run, yes, inner } => {
+        SshCommand::Up { hostname, dry_run, yes, inner, .. } => {
             // the unit behind the rollback timer: the way in only, into the record it was given
             if let Some(archive) = inner {
                 let agreed = ssh::load(host.as_ref(), archive).is_some_and(|r| r.agreed);
@@ -5668,7 +5854,10 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 return Ok(());
             }
             let asking = if *dry_run { ssh::Asking::Nobody } else { ssh::Asking::Owner };
-            let plan = ssh::plan(&cx, hostname.as_deref(), asking)?;
+            let mut plan = ssh::plan(&cx, hostname.as_deref(), asking)?;
+            if chose {
+                plan.record_again();
+            }
             if cli.json && *dry_run {
                 print_json(
                     out,
@@ -6142,7 +6331,7 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                         format!("it stays {full}."),
                     )
                     .now(format!("devices on your home network reach {container} as {full}."))
-                    .yes(format!("the name becomes <typed>.{ending}; {full} stops answering."))
+                    .yes(format!("the name becomes what you type, then .{ending}; {full} stops answering."))
                     // the new name is not known yet: the change that follows names the whole command
                     .undo("none needed now: the change that renames it says the whole command, with the new name, that gives the old one back"),
                 );

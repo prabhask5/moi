@@ -1263,7 +1263,7 @@ fn without_a_managed_firewall_moi_refuses_and_says_what_to_do() {
     assert_eq!(code, 2, "{out}");
     assert!(
         out.contains("no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off)")
-            && out.contains("Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml")
+            && !out.contains("moi.toml")
             && !out.contains("`devbox "),
         "{out}"
     );
@@ -1963,15 +1963,18 @@ fn the_updates_monitor_is_a_push_row_once_devbox_is_set_up() {
 }
 
 #[test]
-fn without_input_among_mois_chains_moi_refuses_and_says_what_to_do() {
+fn without_input_among_mois_chains_moi_names_the_question_that_asks_for_it() {
     let s = server("devbox-firewall-no-input");
     let config =
         s.read("/etc/moi/moi.toml").replace("chains = [\"INPUT\", \"DOCKER-USER\"]", "chains = [\"DOCKER-USER\"]");
     s.write("/etc/moi/moi.toml", &config, 0o644);
     let (code, out) = s.up();
     assert_eq!(code, 2, "{out}");
+    // nobody edits moi.toml: without a terminal, doctor --fix is named, which asks (QA pass 4)
     assert!(
-        out.contains("devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own"),
+        out.contains("for devbox's ports (SSH, the editor), moi's firewall needs the INPUT chain")
+            && out.contains("`moi doctor --fix` at a terminal shows the rules INPUT has and asks whether moi's firewall may own it, then `moi devbox up` again")
+            && !out.contains("moi.toml"),
         "{out}"
     );
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")), "nothing was set up");
@@ -2081,6 +2084,26 @@ fn an_uncovered_devbox_is_a_gap_and_an_undeclared_disk_a_question() {
     );
 }
 
+/// Nobody edits moi.toml (QA pass 4): the integration switched off is asked about at a terminal; a
+/// yes switches it on, as a change whose undo switches it off again.
+#[test]
+fn the_integration_switched_off_is_asked_about_and_a_yes_switches_it_on() {
+    let s = server("devbox-switch");
+    assert_eq!(s.up().0, 0);
+    let base = s.read("/etc/moi/moi.toml");
+    s.write("/etc/moi/moi.toml", &format!("{base}\n[devbox]\nenabled = false\n"), 0o644);
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["devbox", "status"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert!(asked.last().is_some_and(|q| q.starts_with("\nthe devbox integration, switched off\n")), "{asked:?}");
+    assert!(devbox::enabled(s.host.as_ref(), &config_of(&s)));
+    let (_, log) = s.moi(&["log", "devbox.enabled"]);
+    let code = log.split("`moi undo ").nth(1).and_then(|r| r.split('`').next()).unwrap_or_else(|| panic!("{log}"));
+    assert_eq!(s.moi(&["undo", code, "--yes"]).0, 0);
+    assert!(!devbox::enabled(s.host.as_ref(), &config_of(&s)), "the undo switches it off again");
+}
+
 #[test]
 fn the_integration_is_on_by_itself_where_devbox_is_and_can_be_switched_off() {
     let s = server("devbox-config");
@@ -2092,7 +2115,10 @@ fn the_integration_is_on_by_itself_where_devbox_is_and_can_be_switched_off() {
     assert!(!devbox::enabled(s.host.as_ref(), &config_of(&s)));
     let (code, out) = s.moi(&["devbox", "status"]);
     assert_eq!(code, 2);
-    assert!(out.contains("switched off ([devbox] enabled = false"), "{out}");
+    assert!(
+        out.contains("the devbox integration is switched off (devbox.enabled = false), and nothing was changed: `moi devbox up` at a terminal asks whether to switch it on"),
+        "{out}"
+    );
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
     assert!(!s.host.exists(Path::new("/var/lib/moi/state/snapshot/devbox")), "switched off: nothing recorded");
     // what is not a setting is refused
@@ -2418,7 +2444,7 @@ const UP_AT_A_TERMINAL: [&str; 6] = ["devbox", "up", "--domain", "example.com", 
 #[test]
 fn a_record_that_is_not_mois_is_left_alone_without_an_answer_and_up_goes_on() {
     let theirs = serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "192.0.2.1", "proxied": true, "ttl": 1, "comment": "ddns" });
-    let stays = "    left to you: the DNS record of devbox.example.com stays yours, because moi did not make it: it is A 192.0.2.1, proxied, comment \"ddns\"; it should be A 203.0.113.7, DNS only (not proxied), and follow this server's address\n      moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)\n";
+    let stays = "    left to you: the DNS record of devbox.example.com stays yours, because moi did not make it: it is A 192.0.2.1, proxied, comment \"ddns\"; it should be A 203.0.113.7, DNS only (not proxied), and follow this server's address\n      moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks, and Enter there leaves it to you\n";
     // --yes and a dry run: not asked, nothing changed at Cloudflare, and `up` goes on
     let (s, api) = with_cloudflare("devbox-dns-foreign-yes");
     api.add(theirs.clone());
@@ -2723,7 +2749,7 @@ fn up_asks_for_a_cloudflare_token_where_it_needs_one_and_keeps_the_one_that_work
     let why = "the token cannot see the zone of devbox.example.com: it needs Zone → DNS → Edit, with that zone among its Zone Resources";
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains(&format!("    left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current\n      moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)\n")), "{plan}");
+    assert!(plan.contains(&format!("    left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current\n      moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one, and Enter there leaves the record to you\n")), "{plan}");
     assert!(s.fixture.asked().is_empty(), "a dry run asks nothing");
     // at a terminal: the steps that give the stored token the permission (its value stays), then a choice
     s.keep_the_settings();

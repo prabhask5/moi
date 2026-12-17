@@ -37,6 +37,15 @@ a failure, and what nobody uses is asked about once.
 - `moi doctor --fix` asks itself whether to set the links bucket of `moi context share` up again.
 - `moi ssh connect` ends with the undo to paste on the computer.
 - `moi monitors rename`, `manual` and `managed` find a monitor by moi's own name too.
+- Where moi's firewall does not own INPUT, `moi firewall open`, `moi devbox up` and `moi doctor --fix`
+  show the rules INPUT has and ask whether moi's firewall may own it, with those rules; a yes applies
+  as any firewall change does (rolled back over SSH unless confirmed), and its undo is `moi undo`.
+- `moi init beszel`, without the login at hand, offers to make a superuser of the hub's database:
+  the address, and a password typed hidden twice, never shown or kept.
+- `moi ssh up --user`, `--no-browser` / `--browser`, `--passwords` / `--keys-only` choose what `[ssh]`
+  holds; moi writes them into its block.
+- Sharing CONTEXT.md, the devbox integration and moi's own firewall, switched off, are asked about
+  where a command needs them, and a yes switches them on as a change with its undo.
 
 ### Fixed
 
@@ -54,6 +63,9 @@ a failure, and what nobody uses is asked about once.
 - Restore names what each phase replaces, writes its way back as it goes, and names the phases
   that warned; the distribution's own package sets are the system's.
 - The devbox line follows asleep or awake; device names are quoted.
+- An undo that puts back several things at once is kept and works (it was never stored); a file
+  changed twice in a second keeps both copies, and its undo puts back the right one.
+- No message names a setting to edit in moi.toml, or a value to fill in between `<` and `>`.
 - Homepage counts the cards of moi's.
 
 ## 0.9.12

@@ -585,7 +585,7 @@ impl<'a> Run<'a> {
         .after(after.join(", "))
         .undo(undo_text(phase));
         if written > 0 {
-            change = change.copy("<file>.pre-moi, next to each file it replaced");
+            change = change.copy("a copy of each file it replaced, next to it, with .pre-moi at the end of its name");
         }
         if self.dry() {
             change.why =
@@ -711,7 +711,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         )
         .now(format!("this machine runs {}, the old server ran {}.", run.system.name, run.old_system.name))
         .yes("moi goes through the phases, asking before each, as said above: what fits here comes back, the rest is listed.")
-        .undo(undo_text("<phase>"));
+        .undo("none needed now: each phase that runs prints its own whole undo, such as `moi restore --undo storage`");
         if !run.dry() && !run.confirm(&question, true) {
             run.say("stopped: nothing was changed on this machine");
             return Ok(run.warnings);

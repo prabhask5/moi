@@ -694,7 +694,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             None => format!("{default_health} is {app}'s own health path, and leads to a part of it that runs here."),
         })
         .yes(format!(
-            "Uptime Kuma's monitor opens https://{name}<path>; with only you let in, that one path is open to everybody, so that the monitor reaches it."
+            "Uptime Kuma's monitor opens that path on https://{name}; with only you let in, that one path is open to everybody, so that the monitor reaches it."
         ));
         typed(host.as_ref(), asked, &question, &default_health)
     });

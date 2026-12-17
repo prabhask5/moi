@@ -508,7 +508,7 @@ impl Run<'_> {
     fn import(&mut self, docker: &Docker, db: &Database, container: &str) {
         if self.dry() {
             self.say(&format!(
-                "    [dry-run] {}: if its data directory is empty, load its newest dump (<backup>/db/{}.sql.gz)",
+                "    [dry-run] {}: if its data directory is empty, load its newest dump ({}.sql.gz, in db/ of the newest backup the data phase brings back)",
                 db.name, db.name
             ));
             return;
