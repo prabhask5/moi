@@ -157,7 +157,7 @@ What changed in this run (7 changes):
       `moi undo e8b8446c` takes /etc/moi/secrets.toml away again (into moi's archive)
     - the shared network (network.shared in /etc/moi/moi.toml): none → homelab; because `--yes`
       takes what moi proposes; undo: `moi init network` chooses again
-    - the history of this server in /var/lib/moi/state: none → a first snapshot: 161 files of its
+    - the history of this server in /var/lib/moi/state: none → a first snapshot: 162 files of its
       setup; because the first `moi init`: every later change of the server is told from this one;
       undo: `moi uninstall` asks whether the history goes too
     - the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running:

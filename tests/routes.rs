@@ -2024,23 +2024,11 @@ fn dokploy_unpublished(s: &Server) {
     s.gone(&format!("{DYNAMIC}/dokploy.yml"));
 }
 
-/// The owner gives Dokploy its name at home himself: a swarm service gets none from moi by itself
-/// (moi 0.9.14, `deployers`), and one the owner asked for stays.
-fn dokploy_named_by_the_owner(s: &Server) {
-    // by its service's name, which outlives its tasks (exit 1: this server cannot reach the overlay
-    // network the proxy reaches it on)
-    let (code, out) = s.moi(&["route", "edit", "dokploy", "--on"]);
-    assert!(code <= 1 && out.contains("is to have its name at home again"), "{code}: {out}");
-    assert!(s.book().on.contains(&"dokploy".to_string()), "the service, not the task: {:?}", s.book().on);
-}
-
 #[test]
 fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
     let s = Server::open("routes-swarm-service");
     dokploy_unpublished(&s);
-    s.keep();
-    assert!(!s.file().contains(r#""host":"dokploy.home""#), "not by itself: {}", s.file());
-    dokploy_named_by_the_owner(&s);
+    // a deployer is an app like any other: its name at home by itself (moi 0.9.14)
     s.keep();
     let file = s.file();
     assert!(file.contains(r#""host":"dokploy.home","to":{"container":{"name":"dokploy","port":3000}}"#), "{file}");
@@ -2053,7 +2041,6 @@ fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
 fn a_route_to_a_swarm_service_stays_while_a_task_of_it_runs() {
     let s = Server::open("routes-swarm-service-stays");
     dokploy_unpublished(&s);
-    dokploy_named_by_the_owner(&s);
     s.keep();
     assert!(s.file().contains(r#""host":"dokploy.home""#), "{}", s.file());
     for _ in 0..3 {

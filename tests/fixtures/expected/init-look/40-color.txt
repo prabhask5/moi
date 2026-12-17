@@ -278,7 +278,7 @@ What changed in this run (7 changes):
       network` chooses again
     - the history of this server in
       /var/lib/moi/state: none → a first
-      snapshot: 161 files of its setup;
+      snapshot: 162 files of its setup;
       because the first `moi init`:
       every later change of the server
       is told from this one; undo: `moi
