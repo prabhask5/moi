@@ -11,7 +11,16 @@ versions
 again=0
 case $manager in
   apt) thrice apt-get update -q ;;
-  zypper) thrice zypper --non-interactive refresh ;;
+  zypper)
+    # The image's repositories name one CDN (cdn.opensuse.org), which was unreachable for minutes
+    # (`Curl error (22)`, 2026-12-17, all tries). libzypp takes the first baseurl of a repository
+    # that answers, so openSUSE's mirror redirector is given as a second.
+    for repo in /etc/zypp/repos.d/*.repo; do
+      grep -q '^baseurl=http://cdn.opensuse.org/' "$repo" || continue
+      grep -q '^baseurl=https://download.opensuse.org/' "$repo" && continue
+      sed -n 's|^baseurl=http://cdn.opensuse.org/|baseurl=https://download.opensuse.org/|p' "$repo" >> "$repo"
+    done
+    thrice zypper --non-interactive refresh ;;
   pacman)
     # a rolling system is brought up to date as a whole before anything is installed (never
     # `pacman -Sy <package>`); a new kernel needs a boot before its modules can be loaded
