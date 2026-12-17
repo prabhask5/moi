@@ -487,7 +487,7 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     hub.serve(&server.fixture, HUB);
     hub.add_system("nas", "192.0.2.7", "up");
     hub.add_system("old-agent", "/beszel_socket/beszel.sock", "paused");
-    answers(&server, &["y", EMAIL, "FAKE-owner-pw", ""]);
+    answers(&server, &["y", "", EMAIL, "FAKE-owner-pw", ""]);
     let (out, open) = run(&server, Answers::default(), false, false);
     let asked = server.fixture.asked();
     let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
@@ -496,12 +496,13 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
         "{first}"
     );
     assert!(first.contains("moi uses that hub where it is"), "{first}");
-    assert!(asked[1].starts_with("\nYour login to Beszel's hub\n"), "{asked:?}");
-    assert!(asked[1].contains("has users already"), "{asked:?}");
+    // the way to a forgotten password is asked about before the login (Enter: no), and is never a
+    // command for the owner to type
+    assert!(asked[1].starts_with("\nIf you do not have your login to Beszel's hub at hand\n"), "{asked:?}");
+    assert!(!flat(&out).contains("docker exec") && !asked.iter().any(|q| q.contains("docker exec")), "{out}");
+    assert!(asked[2].starts_with("\nYour login to Beszel's hub\n"), "{asked:?}");
+    assert!(asked[2].contains("has users already"), "{asked:?}");
     assert_eq!(server.fixture.asked_secret().len(), 1);
-    // the way to a forgotten password is shown before the login is asked for
-    assert!(flat(&out).contains("If you do not have your login to Beszel's hub at hand"), "{out}");
-    assert!(flat(&out).contains("`docker exec metrics-hub /beszel superuser upsert"), "{out}");
     // nothing installed, no first user made, nothing of the owner's written
     assert!(!server.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")), "{out}");
     assert!(!server.host.exists(Path::new(install::DIR)));
@@ -526,7 +527,7 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     common::write_config(&wrong.fixture, BASE, Some("[secrets]\n"));
     machine(&wrong);
     hub.serve(&wrong.fixture, HUB);
-    answers(&wrong, &["y", EMAIL, "FAKE-wrong-pw"]);
+    answers(&wrong, &["y", "", EMAIL, "FAKE-wrong-pw"]);
     let (out, open) = run(&wrong, Answers::default(), false, false);
     assert!(flat(&out).contains("That login does not work"), "{out}");
     assert_eq!(open, ["no login to Beszel's hub, so moi cannot add this server to it: `moi init beszel` asks again"]);
@@ -649,7 +650,7 @@ fn a_hub_that_refuses_the_login_is_said_and_the_new_one_is_asked_for() {
             "Beszel's hub does not take the login moi has, so moi cannot keep this server in it: `moi init beszel` at a terminal asks for the new one"
         ]
     );
-    answers(&server, &[EMAIL, "FAKE-new-pw", ""]);
+    answers(&server, &["", EMAIL, "FAKE-new-pw", ""]);
     run(&server, Answers::default(), false, false);
     let asked = server.fixture.asked();
     assert!(
@@ -658,6 +659,52 @@ fn a_hub_that_refuses_the_login_is_said_and_the_new_one_is_asked_for() {
     );
     assert_eq!(config(&server).beszel.password.unwrap().expose(), "FAKE-new-pw");
     assert_eq!(hub.systems().len(), 1);
+}
+
+/// The owner's rule (QA pass 4): moi runs what it can. Without the login at hand, a yes makes the
+/// superuser that sets a new one: the address, and the password typed hidden twice, go to the hub
+/// through Docker, and the password is never shown, kept or recorded.
+#[test]
+fn without_the_login_at_hand_moi_makes_the_superuser_and_never_shows_its_password() {
+    let (server, hub) = set_up("beszel-superuser", &|_| {});
+    hub.state().users[0].1 = "FAKE-new-pw".to_string();
+    let password = "FAKE-super-pw-4d1";
+    let line = format!("/beszel superuser upsert {EMAIL} {password}");
+    let canned = common::scratch_path("beszel-superuser-case")
+        .join("docker/exec/beszel")
+        .join(format!("{}.out", cestmoi::host::FixtureHost::command_key(&line)));
+    std::fs::create_dir_all(canned.parent().unwrap()).unwrap();
+    std::fs::write(&canned, "Successfully saved superuser\n").unwrap();
+    // yes; the address; the password twice; then the owner's login with the new password
+    answers(&server, &["y", EMAIL, password, password, EMAIL, "FAKE-new-pw", ""]);
+    let (out, open) = run(&server, Answers::default(), false, false);
+    let asked = server.fixture.asked();
+    let question = flat(&asked.iter().find(|q| q.contains("Make a superuser")).cloned().unwrap_or_default());
+    assert!(
+        question.contains("Make a superuser of the hub's database now, to set a new password with?")
+            && question.contains("typed hidden and twice")
+            && question.contains("The password is never shown and never kept"),
+        "{asked:?}"
+    );
+    // both passwords hidden, and the login's
+    assert_eq!(server.fixture.asked_secret().len(), 3);
+    assert!(
+        server.fixture.docker_sent().iter().any(|(_, body)| String::from_utf8_lossy(body).contains(password)),
+        "made through Docker's API"
+    );
+    assert!(flat(&out).contains(&format!("Done: {EMAIL} is a superuser of the hub's database.")), "{out}");
+    assert!(flat(&out).contains("Open the hub's admin page and sign in as"), "{out}");
+    assert!(open.is_empty(), "{open:?}");
+    assert_eq!(config(&server).beszel.password.unwrap().expose(), "FAKE-new-pw");
+    // the password is nowhere: not printed, not in the questions, not in moi log, not in a file of moi's
+    let (_, log) = moi(&server, &["log"]);
+    assert!(flat(&log).contains(&format!("a superuser {EMAIL} of the hub's database")), "{log}");
+    for (what, text) in [("output", out.as_str()), ("moi log", log.as_str()), ("the questions", &asked.join("\n"))] {
+        assert!(!text.contains(password), "{what} shows the password: {text}");
+    }
+    for file in ["/etc/moi/moi.toml", "/etc/moi/secrets.toml"] {
+        assert!(!read(&server, file).contains(password), "{file}");
+    }
 }
 
 // ------------------------------------------------------------------------------------- the devbox
