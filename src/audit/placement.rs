@@ -77,9 +77,12 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
         s.info(format!("Docker data root `{root}` is on {}", disk_class(view, &root)));
     }
     let states = view.container_states();
-    // (name, mounts as (type, source, destination)) of running containers and of swarm services
+    // (name, mounts as (type, source, destination)) of running containers; what another tool deploys
+    // (every Swarm service among it) is that tool's to place
     let mut workloads: Vec<(String, Vec<Mount>)> = Vec::new();
-    for c in view.containers().iter().filter(|c| !crate::dokploy::deployed(c)) {
+    let containers = view.containers();
+    let deployers = crate::deployers::Deployers::of(&containers);
+    for c in containers.iter().filter(|c| deployers.by(c).is_none()) {
         let name = c["name"].as_str().unwrap_or_default().to_string();
         if states.get(&name).is_some_and(|state| state != "running") {
             continue;
@@ -89,14 +92,6 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             (text("type"), if text("type") == "volume" { text("name") } else { text("source") }, text("destination"))
         });
         workloads.push((name, mounts.collect()));
-    }
-    let networks = view.networks();
-    for service in view.services().iter().filter(|s| !crate::dokploy::deployed_on(s, &networks)) {
-        let mounts = service["mounts"].as_array().into_iter().flatten().map(|m| {
-            let text = |key: &str| m[key].as_str().unwrap_or_default().to_string();
-            (text("type"), text("source"), text("destination"))
-        });
-        workloads.push((service["name"].as_str().unwrap_or_default().to_string(), mounts.collect()));
     }
     let docker_root = if root.is_empty() { "/var/lib/docker" } else { root.as_str() };
     let mut rows = Vec::new();

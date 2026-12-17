@@ -39,13 +39,14 @@ open to everybody, with no sign-in in front (Cloudflare Access) and no line in i
   https://metrics.example.com/api/4/status
 
 without a name:
-  compass-ui-a5b6.1.92a3925352edf88002c619712: Dokploy's: left to Dokploy (it deploys and routes it)
-  dokploy-beacon-c7d8.1.02f066bdfb2ff8281061b1bdb: Dokploy's: left to Dokploy (it deploys and routes it)
-  dokploy.1.95aca2b6ec54770bef3e7fc04: dokploy.home is answered already by Dokploy's application dokploy (/etc/dokploy/traefik/dynamic/dokploy.yml)
+  compass-ui-a5b6.1.92a3925352edf88002c619712: deployed by Swarm (moi never deploys a Swarm service): left to it
+  dokploy-beacon-c7d8.1.02f066bdfb2ff8281061b1bdb: deployed by Swarm (moi never deploys a Swarm service): left to it
+  dokploy-postgres.1.70129bcd5327002b39f022e98: deployed by Swarm (moi never deploys a Swarm service): left to it
+  dokploy.1.95aca2b6ec54770bef3e7fc04: dokploy.home is answered already by a route of the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy) (/etc/dokploy/traefik/dynamic/dokploy.yml)
   jellyfin: jellyfin.home is answered already by a route moi did not make (label of jellyfin)
   qbittorrent: it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)
   sabnzbd: it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)
-  shelfmark-app-p9q1.1.e8331589c27aaeb94b5b55795: Dokploy's: left to Dokploy (it deploys and routes it)
-  shelfmark-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1: Dokploy's: left to Dokploy (it deploys and routes it)
-  stencil-planner-x7k2.1.fa4b3671df183a27496e06d22: Dokploy's: left to Dokploy (it deploys and routes it)
-  uptime-kuma: uptime.home is answered already by Dokploy's application uptime-kuma (/etc/dokploy/traefik/dynamic/uptime-kuma.yml)
+  shelfmark-app-p9q1.1.e8331589c27aaeb94b5b55795: deployed by Swarm (moi never deploys a Swarm service): left to it
+  shelfmark-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1: deployed by Swarm (moi never deploys a Swarm service): left to it
+  stencil-planner-x7k2.1.fa4b3671df183a27496e06d22: deployed by Swarm (moi never deploys a Swarm service): left to it
+  uptime-kuma: uptime.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/uptime-kuma.yml): `moi route edit uptime.home` at a terminal asks whether moi's route takes its place

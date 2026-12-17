@@ -1462,9 +1462,6 @@ pub struct Routes {
     /// The user of Nginx Proxy Manager moi writes its routes as, where that is the proxy.
     pub npm_user: Option<String>,
     pub npm_password: Option<Secret>,
-    /// The API key moi takes a domain off one of Dokploy's applications with, after a yes in
-    /// `moi route add` (ARCHITECTURE.md § Routes (A name Dokploy serves)).
-    pub dokploy_api_key: Option<Secret>,
 }
 
 /// The ending of LAN names unless `[routes] ending` says another.
@@ -1495,11 +1492,19 @@ pub fn lan_ending(s: &str) -> Result<(), String> {
 
 impl Routes {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        // a key moi took a domain off another tool's app with, before 0.9.14: a file that still names
+        // it loads, and is told (the 1.0 cleanup removes even that)
+        if t.has("dokploy_api_key") {
+            cx.warn(
+                &t.span_of("dokploy_api_key"),
+                &t.key("dokploy_api_key"),
+                "is no longer used: moi takes no domain off another tool's apps (`moi doctor` offers to remove the secret it names)",
+            );
+        }
         let this = Self {
             ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
             npm_user: t.string_opt(cx, "npm_user"),
             npm_password: t.secret(cx, "npm_password", true),
-            dokploy_api_key: t.secret(cx, "dokploy_api_key", true),
         };
         t.finish(cx);
         this
@@ -1595,10 +1600,6 @@ pub struct Kuma {
     pub notifications: Vec<String>,
     /// Group monitor a monitor goes into when moi creates it; empty = none.
     pub group: String,
-    /// One Kuma `docker` monitor per container, and for Dokploy's two services.
-    pub containers: bool,
-    /// Kuma docker host to use or create.
-    pub docker_host: String,
     /// The push monitor that says the daily snapshot ran.
     pub freshness: bool,
     /// Base URL for pushes; empty = `url`.
@@ -1620,6 +1621,15 @@ impl Kuma {
         if enabled && !t.has("url") && !t.has("container") {
             t.missing(cx, "url");
         }
+        // docker monitors, before 0.9.14: a file that still names their settings loads, and is told
+        for (key, why) in [
+            ("containers", "Server Internal Services covers every container"),
+            ("docker_host", "moi makes no docker monitors, which were its only use"),
+        ] {
+            if t.has(key) {
+                cx.warn(&t.span_of(key), &t.key(key), format!("is no longer used: {why}"));
+            }
+        }
         let this = Self {
             enabled,
             url: t.checked(cx, "url", http_url),
@@ -1628,8 +1638,6 @@ impl Kuma {
             password: t.secret(cx, "password", true),
             notifications: t.strings_or(cx, "notifications", &[]),
             group: t.string_or(cx, "group", ""),
-            containers: t.bool_or(cx, "containers", true),
-            docker_host: t.string_or(cx, "docker_host", "local"),
             freshness: t.bool_or(cx, "freshness", true),
             push_base: t
                 .checked(cx, "push_base", |s| if s.is_empty() { Ok(()) } else { http_url(s) })

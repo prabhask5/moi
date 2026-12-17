@@ -248,8 +248,6 @@
         "expect_watchdog": false
       },
       "kuma": {
-        "containers": true,
-        "docker_host": "local",
         "enabled": true,
         "freshness": true,
         "group": "",

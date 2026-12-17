@@ -54,7 +54,6 @@ services:
       UPTIME_KUMA_DB_TYPE: sqlite
     volumes:
       - ./data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - shared
     labels:

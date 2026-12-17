@@ -508,6 +508,67 @@ fn moi_undo_lists_a_change_and_puts_it_back_once() {
     assert!(again.unwrap_err().to_string().contains(&format!("{code} was undone")));
 }
 
+/// moi 0.9.14: an undo kept before, which gave a domain back to an application in Dokploy through its
+/// API, is of a kind moi no longer has. `moi undo` lists it as one that can no longer be run, and
+/// `moi undo CODE` says what it did, that it can no longer be run and where the domain is given back,
+/// and changes nothing.
+#[test]
+fn an_undo_that_gave_a_domain_back_to_dokploy_can_no_longer_be_run() {
+    use std::sync::Arc;
+
+    use cestmoi::cli;
+    use cestmoi::host::{FixtureHost, Host};
+    use cestmoi::state::StateDir;
+    let fixture = FixtureHost::open(&common::fixture_dir("atlas"))
+        .unwrap()
+        .with_overlay(&common::scratch("talk-undo-retired"))
+        .unwrap();
+    let host: Arc<dyn Host> = Arc::new(fixture);
+    let code = "a1b2c3d4";
+    let state = StateDir::new("/var/lib/moi");
+    state.ensure(host.as_ref()).unwrap();
+    state
+        .open_db(host.as_ref())
+        .unwrap()
+        .conn()
+        .execute(
+            "INSERT INTO undos (code, action, time) VALUES (?1, ?2, 1764000000)",
+            [
+                code,
+                r#"{"do":"dokploy-domain","name":"books.example.com","application":"bookorbit-x1y2","domain":"dom-1"}"#,
+            ],
+        )
+        .unwrap();
+    talk::changed(
+        host.as_ref(),
+        Change::new(Place::Server, "the domain books.example.com", "moi routed it")
+            .before("Dokploy's application bookorbit-x1y2")
+            .after("moi's route")
+            .undo(format!("`moi undo {code}`")),
+    );
+    let run = |args: &[&str]| {
+        let mut out = Vec::new();
+        let done = cli::execute(&cli::parse(args).unwrap(), Arc::clone(&host), &mut out);
+        (done, String::from_utf8(out).unwrap())
+    };
+    let (done, _) = run(&["config", "check"]);
+    done.unwrap();
+    let (done, list) = run(&["undo"]);
+    done.unwrap();
+    assert!(list.contains(&format!("`moi undo {code}` can no longer be run")), "{list}");
+    let before = host.changes().since(0).len();
+    let (done, out) = run(&["undo", code, "--yes"]);
+    let said = done.unwrap_err().to_string();
+    assert_eq!(
+        said,
+        format!(
+            "{code} gave the domain books.example.com back to the application bookorbit-x1y2 in Dokploy, through Dokploy's API. Since 0.9.14 moi takes nothing off another tool and gives nothing back, so it can no longer be run: the domain is given back in Dokploy's own page"
+        ),
+        "{out}"
+    );
+    assert_eq!(host.changes().since(0).len(), before);
+}
+
 /// A sample of the right kind for a `{…}` in an undo's text, by the words just before it.
 fn sample(before: &str, inside: &str) -> &'static str {
     let flag = before.split_whitespace().last().unwrap_or_default();

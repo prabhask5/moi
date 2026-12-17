@@ -198,7 +198,7 @@ fn every_container_with_a_page_gets_a_name_on_the_lan() {
         assert!(kept.added.iter().any(|n| n == name), "{name}: {kept:?}");
         assert!(s.file().contains(&format!("Host(`{name}`)")), "{name}");
     }
-    // what Dokploy or a label serves already is not moi's to take
+    // what another tool's route or a label serves already is not moi's to take
     for name in ["uptime.home", "jellyfin.home"] {
         assert!(!s.file().contains(name), "{name}");
     }
@@ -210,7 +210,10 @@ fn every_container_with_a_page_gets_a_name_on_the_lan() {
     // the short list leaves out what has no page, and says why of the rest
     let (_, short) = s.moi(&["route", "list"]);
     assert!(!short.contains("no web page was found"), "{short}");
-    assert!(short.contains("  uptime-kuma: uptime.home is answered already by Dokploy's application"), "{short}");
+    assert!(
+        short.contains("  uptime-kuma: uptime.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/uptime-kuma.yml)"),
+        "{short}"
+    );
     // the second look changes nothing
     let before = s.file();
     let again = s.keep();
@@ -1066,108 +1069,71 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
     assert!(s.api.tunnel("moi-atlas").is_none(), "{out}");
 }
 
-/// Dokploy's API as the test plays it: one project with the application `database`, whose domain
-/// database.example.com goes, with its router in the proxy, when it is deleted with the key `KEY`.
-fn played_dokploy(overlay: PathBuf, deleted: Arc<Mutex<Vec<String>>>) -> HttpHandler {
-    const KEY: &str = "FAKE-dokploy-key";
-    Arc::new(move |_, raw| {
-        let request = String::from_utf8_lossy(raw).to_string();
-        let line = request.lines().next().unwrap_or_default().to_string();
-        let reply = |status: &str, body: Value| {
-            let body = body.to_string();
-            format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            )
-            .into_bytes()
-        };
-        if !request.lines().any(|l| l.eq_ignore_ascii_case(&format!("x-api-key: {KEY}"))) {
-            return reply("401 Unauthorized", json!({ "message": "Unauthorized" }));
-        }
-        if line.starts_with("GET /api/project.all ") {
-            return reply(
-                "200 OK",
-                json!([{ "name": "supabase", "environments": [{ "applications": [
-                    { "applicationId": "app-1", "appName": "database", "name": "Supabase" }
-                ], "compose": [] }] }]),
-            );
-        }
-        if line.starts_with("GET /api/domain.byApplicationId?applicationId=app-1 ") {
-            return reply(
-                "200 OK",
-                json!([{ "domainId": "dom-7", "host": "database.example.com", "port": 8000, "https": true, "path": "/" }]),
-            );
-        }
-        if line.starts_with("POST /api/domain.delete ") && request.contains("\"dom-7\"") {
-            deleted.lock().unwrap().push("dom-7".to_string());
-            let file = overlay.join("etc/dokploy/traefik/dynamic/database.yml");
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, "http:\n  routers: {}\n").unwrap();
-            return reply("200 OK", json!(true));
-        }
-        reply("404 Not Found", json!({ "message": "not found" }))
-    })
+/// What moi says when a name is answered by the route of a tool that deploys apps (here a route to a
+/// Swarm service, in the directory of the container dokploy, which mounts the Docker socket and it).
+const LEFT_TO_THE_TOOL: &str = "maps.example.com is answered by a route of Swarm (moi never deploys a Swarm service) (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name`";
+
+/// The tool's route for its app compass-ui-a5b6 (a Swarm service), as such a tool writes it.
+fn tool_route(s: &Server) {
+    s.write(
+        "/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml",
+        "http:\n  routers:\n    compass-ui-a5b6-router-websecure-7:\n      rule: Host(`maps.example.com`)\n      service: compass-ui-a5b6-service-7\n      entryPoints:\n        - websecure\n  services:\n    compass-ui-a5b6-service-7:\n      loadBalancer:\n        servers:\n          - url: http://compass-ui-a5b6:8080\n        passHostHeader: true\n",
+        0o644,
+    );
 }
 
+/// moi 0.9.14, rule C: moi takes no domain off another tool's apps. On a name another tool's route
+/// answers, `moi route add` says which route and which tool, and at a terminal shows the steps to take
+/// in that tool; it makes nothing until the name is free, and goes on once it is.
 #[test]
-fn a_name_dokploy_serves_is_taken_off_its_application_after_a_question() {
-    let add = ["route", "add", "supabase-envoy", "--name", "database", "--email", EMAIL, "--yes"];
-    // a no: the steps by hand, and a later leaves it Dokploy's
-    let s = Server::open("routes-public-dokploy-no");
+fn a_name_another_tools_route_answers_is_left_to_it_with_the_steps_and_taken_once_it_is_free() {
+    let add = ["route", "add", "compass-ui-a5b6", "--name", "maps", "--port", "8080", "--email", EMAIL, "--yes"];
+    // without a terminal: refused, and nothing made
+    let s = Server::open("routes-public-tool-refused");
     s.public();
-    let deleted = Arc::new(Mutex::new(Vec::new()));
-    s.fixture.set_http_at("127.0.0.1:3000", played_dokploy(s.overlay.clone(), deleted.clone()));
-    for answer in ["n", "later"] {
-        s.fixture.answer(answer);
-    }
+    tool_route(&s);
     let (code, out) = s.moi(&add);
-    assert_eq!(code, 2, "{out}");
-    assert!(out.ends_with("or give this app another name"), "{out}");
+    assert_eq!((code, out.as_str()), (2, LEFT_TO_THE_TOOL));
+    assert!(!s.file().contains("maps.example.com"));
+    assert_eq!(s.api.changes(), Vec::<String>::new());
+    // at a terminal: the steps, and `later` makes nothing
+    let s = Server::open("routes-public-tool-later");
+    s.public();
+    tool_route(&s);
+    s.fixture.answer("later");
+    let (code, out) = s.moi(&add);
+    assert_eq!((code, out.as_str()), (2, LEFT_TO_THE_TOOL));
     let asked: Vec<String> =
         s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    assert!(asked[0].contains("Take database.example.com off the application database? [y/N]"), "{asked:?}");
-    assert!(asked[1].contains("In Dokploy: take database.example.com off the application database"), "{asked:?}");
-    assert!(
-        asked[1].contains("At database.example.com, click the bin icon, then Delete Domain to confirm."),
-        "{asked:?}"
-    );
-    assert!(deleted.lock().unwrap().is_empty());
-    // a yes: the key is asked for, tried, kept, and the domain deleted; then the name is moi's
-    let s = Server::open("routes-public-dokploy-yes");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("maps.example.com, answered by another tool"), "{asked:?}");
+    assert!(asked[0].contains("Take maps.example.com off it"), "{asked:?}");
+    assert!(asked[0].ends_with("Enter when it is done, or type later:"), "{asked:?}");
+    assert!(!asked[0].to_lowercase().contains("dokploy's"), "no tool is named from moi's code: {asked:?}");
+    assert!(!s.file().contains("maps.example.com"));
+    assert_eq!(s.api.changes(), Vec::<String>::new());
+    // Enter once the owner took the domain off in the tool: the name is free, and moi goes on
+    let s = Server::open("routes-public-tool-freed");
     s.public();
-    let deleted = Arc::new(Mutex::new(Vec::new()));
-    s.fixture.set_http_at("127.0.0.1:3000", played_dokploy(s.overlay.clone(), deleted.clone()));
-    for answer in ["y", "FAKE-wrong-key", "FAKE-dokploy-key"] {
-        s.fixture.answer(answer);
-    }
+    tool_route(&s);
+    let host = Arc::clone(&s.host);
+    s.fixture.answer_then("", move || {
+        host.remove_file(Path::new("/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml")).unwrap();
+    });
     let (code, out) = s.moi(&add);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(*deleted.lock().unwrap(), ["dom-7"]);
-    let asked: Vec<String> =
-        s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    assert!(asked[1].contains("Generate New Key"), "{asked:?}");
-    assert!(asked[2].contains("The one typed does not work: Dokploy refuses the key (HTTP 401)"), "{asked:?}");
-    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    assert!(config.contains("dokploy_api_key = \"secret:dokploy_api_key\""), "{config}");
-    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        said.contains("Dokploy - domain database.example.com of the application Supabase (project supabase): Host database.example.com, Container Port 8000, HTTPS on → gone"),
-        "{out}"
-    );
-    assert!(s.file().contains("database.example.com"), "moi's route answers it now");
+    assert!(s.file().contains("maps.example.com"), "moi's route answers it now");
 }
 
 #[test]
 fn a_name_that_is_taken_is_refused_or_asked_about() {
     let s = Server::open("routes-public-taken");
     s.public();
-    // a name a Dokploy application serves is Dokploy's
-    let (code, out) = s.moi(&["route", "add", "supabase-envoy", "--name", "database", "--email", EMAIL, "--yes"]);
-    assert_eq!(code, 2, "{out}");
-    assert_eq!(
-        out,
-        "database.example.com is served by Dokploy's application database (/etc/dokploy/traefik/dynamic/database.yml): the name is Dokploy's. Take the domain off the application there, or give this app another name; `moi route add` at a terminal on this server offers to take it off"
-    );
+    // a name another tool's route answers is that tool's
+    tool_route(&s);
+    let (code, out) =
+        s.moi(&["route", "add", "compass-ui-a5b6", "--name", "maps", "--port", "8080", "--email", EMAIL, "--yes"]);
+    assert_eq!((code, out.as_str()), (2, LEFT_TO_THE_TOOL));
     // a name with a record for something else: said what it is, and refused
     s.api.add(json!({ "type": "A", "name": NAME, "content": "203.0.113.7", "proxied": false, "ttl": 300 }));
     let (code, out) = s.add_at_a_terminal(&[]);
@@ -1959,10 +1925,23 @@ fn dokploy_unpublished(s: &Server) {
     s.gone(&format!("{DYNAMIC}/dokploy.yml"));
 }
 
+/// The owner gives Dokploy its name at home himself: a swarm service gets none from moi by itself
+/// (moi 0.9.14, `deployers`), and one the owner asked for stays.
+fn dokploy_named_by_the_owner(s: &Server) {
+    // by its service's name, which outlives its tasks (exit 1: this server cannot reach the overlay
+    // network the proxy reaches it on)
+    let (code, out) = s.moi(&["route", "edit", "dokploy", "--on"]);
+    assert!(code <= 1 && out.contains("is to have its name at home again"), "{code}: {out}");
+    assert!(s.book().on.contains(&"dokploy".to_string()), "the service, not the task: {:?}", s.book().on);
+}
+
 #[test]
 fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
     let s = Server::open("routes-swarm-service");
     dokploy_unpublished(&s);
+    s.keep();
+    assert!(!s.file().contains(r#""host":"dokploy.home""#), "not by itself: {}", s.file());
+    dokploy_named_by_the_owner(&s);
     s.keep();
     let file = s.file();
     assert!(file.contains(r#""host":"dokploy.home","to":{"container":{"name":"dokploy","port":3000}}"#), "{file}");
@@ -1975,6 +1954,7 @@ fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
 fn a_route_to_a_swarm_service_stays_while_a_task_of_it_runs() {
     let s = Server::open("routes-swarm-service-stays");
     dokploy_unpublished(&s);
+    dokploy_named_by_the_owner(&s);
     s.keep();
     assert!(s.file().contains(r#""host":"dokploy.home""#), "{}", s.file());
     for _ in 0..3 {
@@ -2680,7 +2660,10 @@ fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothi
     assert!(health < who, "{asked}");
 }
 
-/// A route the owner wrote by hand in Traefik's directory, answering `hosts`.
+/// A route the owner wrote by hand in Traefik's directory, answering `hosts`, on a server where no
+/// container that deploys apps mounts that directory. Where one does, as Dokploy mounts /etc/dokploy on
+/// atlas, every file in it is that tool's route, which moi leaves alone (moi 0.9.14, `deployers`):
+/// `a_hand_made_route_in_a_tools_directory_is_the_tools` holds that.
 fn hand_made(s: &Server, hosts: &[&str]) {
     let mut text = String::from("http:\n  routers:\n");
     for (i, host) in hosts.iter().enumerate() {
@@ -2690,6 +2673,26 @@ fn hand_made(s: &Server, hosts: &[&str]) {
         "  services:\n    mine:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.20:3000\n",
     );
     s.write("/etc/dokploy/traefik/dynamic/homelab.yml", &text, 0o644);
+}
+
+/// moi 0.9.14: a file a person wrote in a directory a deploying tool mounts (the proxy's folder lies
+/// inside the tool's, as on a real server) leads to an address outside Docker, so it is not the tool's:
+/// the name it answers is still said and asked about (V of QA pass 3), never left to the tool.
+#[test]
+fn a_hand_made_route_in_a_tools_directory_is_still_asked_about() {
+    let s = Server::open("routes-hand-made-tools");
+    let text = "http:\n  routers:\n    mine0:\n      rule: Host(`seerr.home`)\n      service: mine\n  services:\n    mine:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.20:3000\n";
+    s.write("/etc/dokploy/traefik/dynamic/homelab.yml", text, 0o644);
+    let kept = s.keep();
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    assert!(
+        kept.waiting.iter().any(|p| p.contains(
+            "seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml)"
+        )),
+        "{kept:?}"
+    );
+    let (_, list) = s.moi(&["route", "list"]);
+    assert!(!list.contains("seerr.home is answered already by a route of the container dokploy"), "{list}");
 }
 
 #[test]
@@ -2756,8 +2759,8 @@ fn a_swarm_task_dokploy_serves_gets_its_port_from_dokploys_routing_file_and_its_
     s.keep();
     let (_, list) = s.moi(&["route", "list", "--all"]);
     assert!(!list.contains("compass-ui-a5b6.1.92a3925352edf88002c619712: no web page was found"), "{list}");
-    // the task's name, as `docker ps` shows it: the name is Dokploy's, which is what is said, and the
-    // port is the one Dokploy's file gives
+    // the task's name, as `docker ps` shows it: the name is the route of the tool that deploys it,
+    // which is what is said, and the port is the one that tool's file gives
     let (code, out) = s.moi(&[
         "route",
         "add",
@@ -2772,7 +2775,7 @@ fn a_swarm_task_dokploy_serves_gets_its_port_from_dokploys_routing_file_and_its_
     ]);
     assert_ne!(code, 0, "{out}");
     assert!(!out.contains("no web page was found"), "{out}");
-    assert!(out.contains("Dokploy"), "{out}");
+    assert!(out.starts_with("compass.example.com is answered by a route of Swarm (moi never deploys a Swarm service) (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml)"), "{out}");
     // with the port given, the port is never what moi asks for
     let (_, out) = s.moi(&["route", "add", "stencil-planner-x7k2", "--port", "80", "--name", "plans", "--yes"]);
     assert!(!out.contains("--port <port>"), "{out}");
@@ -2791,7 +2794,9 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
         "{kept:?}"
     );
     assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
-    assert!(kept.summary().ends_with("; 1 waiting for you (`moi doctor` asks)"), "{}", kept.summary());
+    // and uptime.home: the tool's file for it leads to the owner's own Uptime Kuma (`/opt/services`), so
+    // it is no route of the tool's (moi 0.9.14)
+    assert!(kept.summary().ends_with("; 2 waiting for you (`moi doctor` asks)"), "{}", kept.summary());
     // without a terminal nothing is taken
     let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
     assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");
@@ -2857,79 +2862,168 @@ fn moi_doctor_asks_once_whether_mois_route_takes_a_names_place() {
     assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
 }
 
-/// L of QA pass 3: moi gave the apps Dokploy deploys names at home, cards and monitors, and reported
-/// them broken. One test decides what is Dokploy's (`dokploy::deployed`), and every place that acts
-/// on every container asks it: Dokploy itself is moi's to watch, what it deploys is not.
+/// L of QA pass 3, judged by one general rule in moi 0.9.14 (`deployers::Deployers`): what another tool
+/// deploys is left to it, found by the signs any orchestrator leaves, never by a tool's name. On atlas
+/// every Swarm task is Swarm's (Dokploy's own included: moi never deploys one), and the owner's own
+/// stacks are not deployed by anyone, also where a container of theirs mounts the Docker socket.
 #[test]
-fn the_apps_dokploy_deploys_are_left_to_dokploy_and_dokploy_itself_is_not() {
+fn what_another_tool_deploys_on_atlas_is_found_by_its_signs() {
+    use cestmoi::deployers::{By, Deployers};
     let host: Arc<dyn Host> = Arc::new(
         FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
-            .with_overlay(&common::scratch("dokploy-apps"))
+            .with_overlay(&common::scratch("deployed-apps"))
             .unwrap(),
     );
     let docker = Docker::new(Arc::clone(&host));
     let containers = docker.containers_inspect().unwrap();
+    let deployers = Deployers::of(&containers);
     let name = |c: &Value| c["Name"].as_str().unwrap().trim_start_matches('/').split('.').next().unwrap().to_string();
-    let mut deployed: Vec<String> = containers.iter().filter(|c| cestmoi::dokploy::deployed(c)).map(name).collect();
+    let mut deployed: Vec<String> = containers.iter().filter(|c| deployers.by(c).is_some()).map(name).collect();
     deployed.sort();
     assert_eq!(
         deployed,
         [
             "compass-ui-a5b6",
+            "dokploy",
             "dokploy-beacon-c7d8",
+            "dokploy-postgres",
             "shelfmark-app-p9q1",
             "shelfmark-redis-m3n4",
             "stencil-planner-x7k2"
         ]
     );
-    // a compose application Dokploy deployed, as Docker lists it
-    assert!(cestmoi::dokploy::deployed(
-        &json!({"Labels": {"com.docker.compose.project.working_dir": "/etc/dokploy/compose/blog-x1/code"}})
-    ));
-    // as the snapshot keeps a service
-    assert!(cestmoi::dokploy::deployed(
-        &json!({"name": "blog-x1", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
-    ));
-    assert!(!cestmoi::dokploy::deployed(
-        &json!({"name": "dokploy-postgres", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
-    ));
-
-    // as Docker describes a service, whose networks are ids (4C of QA pass 4): Dokploy's own is not
-    // Dokploy's app, and an app is, also when the snapshot kept only the network's id
-    let networks = docker.networks().unwrap();
-    let services = docker.services().unwrap();
-    let mut by_id: Vec<&str> = services
-        .iter()
-        .filter(|s| cestmoi::dokploy::deployed_on(s, &networks))
-        .map(|s| s["Spec"]["Name"].as_str().unwrap())
-        .collect();
-    by_id.sort_unstable();
+    assert!(containers.iter().filter(|c| deployers.by(c).is_some()).all(|c| deployers.by(c) == Some(By::Swarm)));
+    // a compose application under the directory the tool mounts with the socket, as Docker lists it
+    let by = deployers
+        .by(&json!({"Names": ["/blog-x1-web-1"], "State": "running",
+            "Labels": {"com.docker.compose.project.working_dir": "/etc/dokploy/compose/blog-x1/code"}}))
+        .unwrap();
     assert_eq!(
-        by_id,
-        [
-            "compass-ui-a5b6",
-            "dokploy-beacon-c7d8",
-            "shelfmark-app-p9q1",
-            "shelfmark-redis-m3n4",
-            "stencil-planner-x7k2"
-        ]
+        by.reason(),
+        "deployed by the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy): left to it"
     );
-    let kept = json!({"name": "blog-x1", "replicas": 1, "networks": [{"name": "dd05c6a85493"}]});
-    assert!(cestmoi::dokploy::deployed_on(&kept, &networks) && !cestmoi::dokploy::deployed(&kept));
-
-    // `moi monitors list` says nothing of them, and a service once
-    let config = cestmoi::config::load(host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
-        .unwrap()
-        .config;
-    let left = cestmoi::monitors::left_out(&config, &docker);
-    assert!(left.iter().all(|(c, _)| !deployed.iter().any(|d| c.contains(d.as_str()))), "{left:?}");
+    // a service as the snapshot keeps it, and as Docker describes it
+    assert_eq!(deployers.by(&json!({"name": "blog-x1", "replicas": 1})), Some(By::Swarm));
+    for service in docker.services().unwrap() {
+        assert_eq!(deployers.by(&service), Some(By::Swarm), "{service}");
+    }
 }
 
-/// 4A of QA pass 4, the one-time repair: a route of moi's to a Dokploy app (its service's name, as
-/// moi wrote it before) goes once, with Dokploy's reason, and is never written again.
+/// A running container as Docker inspects it: its name, its compose working directory, what it mounts.
+fn inspected(name: &str, working_dir: &str, mounts: &[&str]) -> Value {
+    let labels = if working_dir.is_empty() {
+        json!({})
+    } else {
+        json!({ "com.docker.compose.project.working_dir": working_dir })
+    };
+    let mounts: Vec<Value> =
+        mounts.iter().map(|m| json!({ "Type": "bind", "Source": m, "Destination": format!("/mnt{m}") })).collect();
+    json!({ "Name": format!("/{name}"), "State": { "Running": true, "Status": "running" },
+        "Config": { "Labels": labels }, "Mounts": mounts })
+}
+
+/// The same container as Docker lists it (`/containers/json`).
+fn listed(name: &str, working_dir: &str, mounts: &[&str]) -> Value {
+    let labels = if working_dir.is_empty() {
+        json!({})
+    } else {
+        json!({ "com.docker.compose.project.working_dir": working_dir })
+    };
+    let mounts: Vec<Value> =
+        mounts.iter().map(|m| json!({ "Type": "bind", "Source": m, "Destination": format!("/mnt{m}") })).collect();
+    json!({ "Names": [format!("/{name}")], "State": "running", "Labels": labels, "Mounts": mounts })
+}
+
+/// moi 0.9.14, rule B: what another tool deploys is judged by the signs any orchestrator leaves, never
+/// by a tool's name. A Dokploy-like server (a tool container mounting the socket and /etc/dokploy, Swarm
+/// services, a compose project under its directory) and a Coolify-like one with other names (a tool
+/// mounting the socket and /data/coolify, a project under /data/coolify/applications) are judged the
+/// same, in the form Docker inspects containers and in the form it lists them. The owner's own stack
+/// under /opt/services is nobody's, even beside a container of his that mounts the socket and a
+/// directory of its own (a dashboard reading Docker).
 #[test]
-fn a_route_of_mois_to_a_dokploy_app_goes_once_with_dokploys_reason() {
+fn what_a_tool_deploys_is_judged_the_same_whatever_the_tool_is_called() {
+    use cestmoi::deployers::{By, Deployers};
+    for form in [inspected as fn(&str, &str, &[&str]) -> Value, listed] {
+        for (tool, dir, project) in [
+            ("deployer", "/etc/dokploy", "/etc/dokploy/compose/blog-x1/code"),
+            ("coolify", "/data/coolify", "/data/coolify/applications/k3j4/docker-compose"),
+        ] {
+            let containers = vec![
+                form(tool, "", &["/var/run/docker.sock", dir]),
+                form("blog-x1-web-1", project, &[]),
+                form("homepage", "/opt/services/homepage", &["/var/run/docker.sock", "/opt/services/homepage/config"]),
+                form("jellyfin", "/opt/services/media", &["/mnt/storage/media"]),
+                // the Docker socket alone, or with a directory every project is inside: no tool
+                form("dozzle", "/opt/services/dozzle", &["/var/run/docker.sock"]),
+                form(
+                    "portainer",
+                    "/opt/services/portainer",
+                    &["/run/docker.sock", "/opt", "/var/lib/docker/volumes/p/_data"],
+                ),
+            ];
+            let deployers = Deployers::of(&containers);
+            let tools: Vec<&str> = deployers.tools.iter().map(|t| t.name.as_str()).collect();
+            assert_eq!(tools, [tool, "homepage"], "{containers:?}");
+            let by = deployers.by(&containers[1]).expect("the project under the tool's directory");
+            assert_eq!(
+                by,
+                By::Tool { name: tool.to_string(), socket: "/var/run/docker.sock".to_string(), dir: dir.to_string() }
+            );
+            assert_eq!(
+                by.reason(),
+                format!("deployed by the container {tool} (it mounts /var/run/docker.sock and {dir}): left to it")
+            );
+            // the tool itself, and the owner's own stack, are nobody's
+            for own in [0, 2, 3, 4, 5] {
+                assert_eq!(deployers.by(&containers[own]), None, "{}", containers[own]);
+            }
+            // a file of the reverse proxy's in the tool's directory is the tool's, but for the tool itself
+            assert_eq!(deployers.by_dir(&format!("{dir}/traefik/dynamic/blog.yml"), "proxy"), Some(by.clone()));
+            assert_eq!(deployers.by_dir(&format!("{dir}/traefik/dynamic/blog.yml"), tool), None);
+            assert_eq!(deployers.by_dir("/opt/services/homepage/config/services.yaml", "homepage"), None);
+            // a stopped tool deploys nothing now
+            let mut stopped = containers.clone();
+            stopped[0]["State"] =
+                if stopped[0]["State"].is_object() { json!({ "Running": false }) } else { json!("exited") };
+            assert_eq!(Deployers::of(&stopped).by(&containers[1]), None);
+        }
+    }
+    // every Swarm service and every task of one, as Docker describes them and as the snapshot keeps them
+    let deployers = Deployers::of(&[]);
+    for swarm in [
+        json!({ "Spec": { "Name": "shop" } }),
+        json!({ "name": "shop", "replicas": 1 }),
+        json!({ "Names": ["/shop.1.abc"], "Labels": { "com.docker.swarm.service.name": "shop", "com.docker.swarm.task.id": "abc" } }),
+        json!({ "Name": "/shop.1.abc", "Config": { "Labels": { "com.docker.swarm.task.id": "abc" } } }),
+    ] {
+        assert_eq!(deployers.by(&swarm), Some(By::Swarm), "{swarm}");
+    }
+    assert_eq!(By::Swarm.reason(), "deployed by Swarm (moi never deploys a Swarm service): left to it");
+}
+
+/// moi 0.9.14: a name the owner gives an app another tool deploys is his choice, and stays: moi gives
+/// it none by itself, `moi route edit … --port` (or `--on`) gives it one, and the daemon's looks keep it.
+#[test]
+fn a_name_the_owner_gives_an_app_another_tool_deploys_stays() {
+    let s = Server::open("routes-deployed-chosen");
+    s.keep();
+    assert!(!s.file().contains("Host(`compass-ui-a5b6.home`)"), "not by itself: {}", s.file());
+    let (code, out) = s.moi(&["route", "edit", "compass-ui-a5b6", "--port", "8080"]);
+    assert!(code <= 1, "{out}");
+    for _ in 0..2 {
+        s.fixture.advance(std::time::Duration::from_secs(11 * 60));
+        let kept = s.keep();
+        assert!(kept.removed.is_empty(), "{kept:?}");
+        assert!(s.file().contains("Host(`compass-ui-a5b6.home`)"), "{kept:?}\n{}", s.file());
+    }
+}
+
+/// 4A of QA pass 4, the one-time repair: a route of moi's to an app another tool deploys (a swarm
+/// service's name, as moi wrote it before) goes once, with the reason, and is never written again.
+#[test]
+fn a_route_of_mois_to_an_app_another_tool_deploys_goes_once_with_the_reason() {
     let s = Server::open("routes-dokploy-app-goes");
     s.keep();
     let loaded = s.loaded();
@@ -2949,7 +3043,7 @@ fn a_route_of_mois_to_a_dokploy_app_goes_once_with_dokploys_reason() {
     assert_eq!(kept.removed, ["compass-ui.home"]);
     let changes = s.host.changes().take();
     let gone = changes.iter().find(|c| c.what.starts_with("route compass-ui.home")).expect("the change");
-    assert_eq!(gone.why, "compass-ui-a5b6: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy");
+    assert_eq!(gone.why, "compass-ui-a5b6: deployed by Swarm (moi never deploys a Swarm service): left to it");
     assert_eq!(gone.before.as_deref(), Some("compass-ui.home → compass-ui-a5b6"));
     for _ in 0..2 {
         s.fixture.advance(std::time::Duration::from_secs(11 * 60));

@@ -69,7 +69,7 @@ fn group_words(group: &str) -> &'static str {
     }
 }
 
-/// When an entry was kept: Unix seconds at the start of its name (`1797281953-dokploy`), or an undo
+/// When an entry was kept: Unix seconds at the start of its name (`1797281953-routes`), or an undo
 /// stamp (`2026-12-15T181500Z`); `None` when the name says neither.
 fn named_time(name: &str) -> Option<i64> {
     let digits: String = name.chars().take_while(char::is_ascii_digit).collect();

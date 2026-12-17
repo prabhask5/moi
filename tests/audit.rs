@@ -172,7 +172,7 @@ fn real_problems_are_found() {
         &audit,
         "docker",
         Level::Review,
-        "image **stencil-planner-x7k2:latest** has no registry digest: built by Dokploy from git"
+        "image **stencil-planner-x7k2:latest** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy"
     ));
     assert!(
         has(&audit, "docker", Level::Review, "`/opt/services/outline/pgdata`")
@@ -217,7 +217,8 @@ fn storage_placement_follows_the_disk_audit_script() {
         !report.contains("envoy.yaml") && !report.contains("| host-logs |"),
         "single-file mounts are configuration"
     );
-    // an app Dokploy deploys is Dokploy's: its placement is not moi's to judge (L of QA pass 3)
+    // what another tool deploys (here a swarm service) is left to it: its placement is not moi's to judge
+    // (L of QA pass 3)
     assert!(!report.contains("| stencil-planner-x7k2 |"), "{report}");
 }
 

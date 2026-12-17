@@ -5,7 +5,7 @@ never offered:
   /var/lib/dpkg: in use: something in it changed in the last 90 days
   /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it
   the container dokploy-traefik: a workload's: it runs
-  the container shop-x1.1.aaa: Dokploy's: left to Dokploy (it deploys and routes it)
+  the container shop-x1.1.aaa: deployed by Swarm (moi never deploys a Swarm service): left to it
   the image traefik:v3.3: a workload's: a container was made from it
   the image shop-x1:latest: a workload's: a container was made from it
   the network bridge: Docker's own

@@ -5,7 +5,7 @@
 //! A workload owns its containers, images, volumes and networks: every running container, every
 //! compose project and every swarm service at any number of replicas. An image of a repository that a
 //! workload uses is that workload's too, whatever its tag: that is how earlier builds kept for going
-//! back (Dokploy's rollbacks) stay.
+//! back (a deploying tool's rollbacks) stay.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -160,6 +160,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
     let df = engine.df().unwrap_or(Value::Null);
 
     // ---- containers
+    let deployers = crate::deployers::Deployers::of(containers);
     for container in containers {
         let name = text(&container["Name"]).trim_start_matches('/').to_string();
         let labels = &container["Config"]["Labels"];
@@ -172,30 +173,13 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             .find(|c| c["Id"] == id.as_str())
             .and_then(|c| c["SizeRw"].as_u64());
         let finished = unix(text(&container["State"]["FinishedAt"]));
-        // Dokploy's apps are Dokploy's, finished tasks included (L of QA pass 3); what they hold is
-        // still in use, so their images stay
-        if crate::dokploy::deployed(container) {
-            never(survey, format!("the container {name}"), crate::dokploy::LEFT_TO_DOKPLOY);
+        // what another tool deploys is its own, finished tasks included (L of QA pass 3); what it holds
+        // is still in use, so its images stay
+        if let Some(by) = deployers.by(container) {
+            never(survey, format!("the container {name}"), &by.reason());
             continue;
         }
-        if labels["com.docker.swarm.task.id"].as_str().is_some_and(|t| !t.is_empty()) {
-            if running {
-                never(survey, format!("the container {name}"), "a workload's: a swarm service's running task");
-            } else {
-                let mut item = Item::new(
-                    format!("task:{id}"),
-                    Class::Marked,
-                    "finished task containers",
-                    name,
-                    Action::Container(id),
-                );
-                item.size = size;
-                item.starts =
-                    format!("a finished task of the service {}", text(&labels["com.docker.swarm.service.name"]));
-                item.last_ran = finished;
-                survey.items.push(item);
-            }
-        } else if replaced.contains(&name) && !running {
+        if replaced.contains(&name) && !running {
             let mut item = Item::new(
                 format!("replaced:{name}"),
                 Class::Marked,

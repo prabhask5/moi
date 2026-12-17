@@ -171,8 +171,8 @@ pub struct Route {
 pub enum Owner {
     /// moi's, with its owner key.
     Moi(String),
-    /// An application of Dokploy's, by Dokploy's name for it.
-    Dokploy(String),
+    /// Another tool's, which deploys the app behind it ([`crate::deployers`]): who it is, in words.
+    Tool(String),
     Other,
 }
 

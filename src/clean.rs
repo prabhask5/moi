@@ -522,8 +522,6 @@ fn gone_is_done(e: crate::docker::DockerError) -> Result<(), crate::docker::Dock
 /// What removes the items the owner said yes to, and the reason its changes give.
 struct Removal<'a> {
     host: &'a Arc<dyn Host>,
-    config: &'a Config,
-    db: &'a Db,
     engine: &'a Docker,
     /// Why, for what is not data: the yes the owner gave, and where.
     said: &'a str,
@@ -570,12 +568,6 @@ impl Removal<'_> {
             Ok(()) => {
                 done.freed += item.size.unwrap_or(0);
                 done.removed.push(item.what.clone());
-                // a container moi removed is gone for good: its monitor goes in the same step
-                if let Action::Container(_) = &item.action
-                    && let Some(change) = crate::monitors::container_removed(host, self.config, self.db, &item.what)
-                {
-                    talk::changed(host.as_ref(), change);
-                }
                 let gone = |what: &str, size: Option<u64>| {
                     let mut change = Change::new(
                         Place::Server,
@@ -678,7 +670,7 @@ pub fn offer_each(
     }
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
     let said = format!("you said yes to removing it in `{asked_in}`");
-    let by = Removal { host, config, db, engine: &engine, said: &said };
+    let by = Removal { host, engine: &engine, said: &said };
     by.archive_and_take(state, &yes, &mut done, out);
     if !done.removed.is_empty() {
         let _ = writeln!(
@@ -767,7 +759,7 @@ pub fn run(
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
     let selected: Vec<&Item> = marks.iter().filter_map(|n| found.items.get(*n)).collect();
     let (data, rest): (Vec<&Item>, Vec<&Item>) = selected.into_iter().partition(|i| i.class == Class::Data);
-    let by = Removal { host, config, db, engine: &engine, said: "it was marked in `moi clean` and you said yes" };
+    let by = Removal { host, engine: &engine, said: "it was marked in `moi clean` and you said yes" };
     if !rest.is_empty() && !by.archive_and_take(state, &rest, &mut done, out) {
         return (found, done);
     }

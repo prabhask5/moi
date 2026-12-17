@@ -2,8 +2,8 @@
 //! name answered twice"): a second file in the proxy's folder, or a container's label, for the same
 //! name. The proxy then answers with one of the two by its own rules, and the name may lead where moi
 //! does not send it. Found at every look (the routes job, `moi route list`, `moi doctor`); asked about
-//! only at a terminal, in `moi doctor`: which one stays. Dokploy's own routes for its apps are left to
-//! Dokploy (L).
+//! only at a terminal, in `moi doctor`: which one stays. A route of another tool's for an app it deploys is
+//! left to it (L; [`crate::deployers`]).
 
 use std::path::Path;
 
@@ -54,7 +54,7 @@ impl Double {
 }
 
 /// The doubles among the names the proxy answers: for each name of moi's, every other route of the same
-/// name that is not Dokploy's own and not a no the owner gave already (`kept`: `host source` lines).
+/// name that is not another tool's and not a no the owner gave already (`kept`: `host source` lines).
 pub fn find(host: &dyn Host, names: &[Name], kept: &[String]) -> Vec<Double> {
     let mine: Vec<&Name> = names.iter().filter(|n| matches!(n.owner, Owner::Moi(_))).collect();
     let mut found: Vec<Double> = names

@@ -39,26 +39,6 @@ pub const DEVBOX_DNS: &str = "devbox:dns";
 const ADGUARD: &str = "adguard:dns";
 /// The owner of the monitor that pings healthchecks.io: the watchdog moi makes (ARCHITECTURE.md § Alerts).
 pub const WATCHDOG: &str = "watchdog";
-/// The swarm services whose monitor follows the running task (ARCHITECTURE.md § Monitors, "Dokploy").
-const SERVICES: [&str; 2] = ["dokploy", "dokploy-postgres"];
-
-/// The services check's word on the swarm services moi watches ([`SERVICES`]), to their push
-/// monitors: up while every task it wants runs.
-pub fn push_services(cx: &crate::checks::Cx, services: &[(String, Option<(u64, u64)>)]) {
-    let Ok(db) = cx.state.open_db(cx.host.as_ref()) else { return };
-    for name in SERVICES {
-        let Some((_, counts)) = services.iter().find(|(service, _)| service == name) else { continue };
-        let (status, message) = match counts {
-            Some((running, wanted)) if running == wanted && *wanted > 0 => {
-                ("up", format!("swarm {running}/{wanted} running"))
-            }
-            Some((running, wanted)) => ("down", format!("swarm {running}/{wanted} running")),
-            None => ("up", "running (Docker does not count its tasks)".to_string()),
-        };
-        let _ = push(&cx.host, &cx.config, &db, &format!("service:{name}"), status, &message);
-    }
-}
-
 /// The description of a monitor of moi's: the owner key in it is how moi finds the monitor again.
 pub fn description(owner: &str) -> String {
     format!("Managed by moi ({owner})")
@@ -82,7 +62,7 @@ pub fn check_monitors(config: &Config) -> Vec<(String, Option<String>)> {
 }
 
 /// The names moi gives: fixed, and not the owner's to set.
-const NAMES: [(&str, &str); 14] = [
+const NAMES: [(&str, &str); 12] = [
     ("check:resources", "Server Resources"),
     ("check:storage", "Server Storage"),
     ("check:services", "Server Internal Services"),
@@ -95,8 +75,6 @@ const NAMES: [(&str, &str); 14] = [
     (DEVBOX_DNS, "Devbox DNS Record"),
     (ADGUARD, "AdGuard DNS"),
     (WATCHDOG, "Server Watchdog: Healthchecks.io"),
-    ("service:dokploy", "Docker: Dokploy"),
-    ("service:dokploy-postgres", "Docker: Dokploy Postgres"),
 ];
 
 /// The owner key of a monitor as the snapshot describes it (`monitoring/kuma-monitors.json`), when it
@@ -158,15 +136,6 @@ fn taken(name: &str, out: &[Desired]) -> bool {
     out.iter().any(|d| same_name(&d.name, name))
 }
 
-/// The name of a container's monitor: `Docker: <App>`; where that would be taken for another of moi's,
-/// after the container (`Docker: Cloudflare DDNS container`), and last its name as Docker has it.
-fn container_title(app: &str, container: &str, out: &[Desired]) -> String {
-    [format!("Docker: {app}"), format!("Docker: {} container", capital_case(container)), format!("Docker: {container}")]
-        .into_iter()
-        .find(|title| !taken(title, out))
-        .unwrap_or_else(|| format!("Docker: {container}"))
-}
-
 /// The name of a public name's monitor: its first part in capital case (`media-requests.example.com`
 /// → "Media Requests"); where that would be taken for another of moi's, the next part is added, and
 /// last the whole name.
@@ -178,24 +147,10 @@ pub fn public_title(name: &str, out: &[Desired]) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
-/// Letters and digits of `name`, in small letters: `AdGuard Home` and `adguardhome` are the same.
-fn plain(name: &str) -> String {
-    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
-}
-
-/// Whether a container is called after the app it runs: its name is the app's, its short name on the
-/// LAN, or the last part of its image.
-fn called_after(container: &str, app: &crate::apps::App, image: &str) -> bool {
-    let name = plain(container);
-    let last = crate::apps::repository(image).rsplit('/').next().unwrap_or_default();
-    name == plain(app.name) || app.lan.is_some_and(|lan| name == plain(lan)) || name == plain(last)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Push,
-    Docker,
     /// Kuma asks a URL itself (devbox's health endpoint).
     Http,
     /// Kuma asks a DNS server for a name.
@@ -208,7 +163,6 @@ impl Kind {
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Push => "push",
-            Kind::Docker => "docker",
             Kind::Http => "http",
             Kind::Dns => "dns",
             Kind::Keyword => "keyword",
@@ -219,7 +173,7 @@ impl Kind {
 /// A monitor moi wants to exist, with every setting moi keeps right on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Desired {
-    /// What it is for: `check:resources`, `container:jellyfin`. It stands in the monitor's description.
+    /// What it is for: `check:resources`, `route:media.example.com`. It stands in the monitor's description.
     pub owner: String,
     pub name: String,
     /// moi's own name for it, where the owner gave it another (`name`).
@@ -229,9 +183,6 @@ pub struct Desired {
     /// Seconds between checks, or between expected pushes.
     pub interval: u64,
     pub retries: u64,
-    /// For docker monitors. `None` for a service without a running task: nothing to follow now.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub container: Option<String>,
     /// For http monitors: what Kuma asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -283,7 +234,6 @@ impl Desired {
             kind,
             interval,
             retries,
-            container: None,
             url: None,
             hostname: None,
             dns_server: None,
@@ -296,40 +246,6 @@ impl Desired {
     }
 }
 
-/// The containers that get no monitor of their own, each with why: what `moi monitors list` says
-/// below the monitors, as `moi route list` does for names.
-pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
-    let Ok(containers) = docker.containers_inspect() else { return Vec::new() };
-    let mut out: Vec<(String, String)> = containers
-        .iter()
-        // Dokploy's apps are Dokploy's: nothing is said of them (L and S of QA pass 3)
-        .filter(|c| !crate::dokploy::deployed(c))
-        .filter_map(|c| {
-            let name = c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
-            let service = c["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default();
-            // a swarm service is said once, by its own name, not once for each of its tasks
-            let name = if service.is_empty() { name } else { format!("service {service}") };
-            let restart = c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default();
-            let why = if !config.monitors.kuma.containers {
-                "containers get no monitors: [monitors.kuma] containers is off".to_string()
-            } else if !service.is_empty() {
-                if SERVICES.contains(&service) {
-                    return None;
-                }
-                "a swarm service: its tasks are replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)".to_string()
-            } else if matches!(restart, "" | "no") {
-                "it is not set to restart when it stops, so it is not meant to run all the time (a one-off task, or one started by hand): `restart: unless-stopped` in its compose file gives it a monitor".to_string()
-            } else {
-                return None;
-            };
-            (!name.is_empty()).then_some((name, why))
-        })
-        .collect();
-    out.sort();
-    out.dedup();
-    out
-}
-
 /// What moi wants monitored, and what this look could not find out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wanted {
@@ -338,9 +254,6 @@ pub struct Wanted {
     /// Prefixes of owner keys that could not be judged, because Docker or the machine did not answer.
     /// Monitors of such keys are left exactly as they are in this run: an error is not "gone".
     pub unjudged: Vec<&'static str>,
-    /// The owner keys of the containers and services that are on this server, running or not: one that
-    /// is not wanted but there is stopped, not removed.
-    pub there: BTreeSet<String>,
     /// The public names whose container is there and stopped: their monitors are paused with it, never
     /// deleted, and watch again when it runs (4AL of QA pass 4: a stop of the owner's alerted for its
     /// public name).
@@ -349,7 +262,7 @@ pub struct Wanted {
 
 impl Wanted {
     pub fn judged(&self, owner: &str) -> bool {
-        // `container:` stands for every container; `devbox` for that key only, not `devbox:updates`
+        // a key ending in `:` stands for every key it begins; `devbox` for that key only, not `devbox:updates`
         !self.unjudged.iter().any(|key| if key.ends_with(':') { owner.starts_with(key) } else { owner == *key })
     }
 
@@ -358,10 +271,17 @@ impl Wanted {
     }
 }
 
-/// Whether what a monitor of this owner key is for can end by itself (a container is removed), as
-/// opposed to being turned off by a command or the configuration.
+/// Whether what a monitor of this owner key is for can end by itself (AdGuard Home's container is
+/// removed), as opposed to being turned off by a command or the configuration.
 fn ends_by_itself(owner: &str) -> bool {
-    owner.starts_with("container:") || owner.starts_with("service:") || owner == ADGUARD
+    owner == ADGUARD
+}
+
+/// The owner keys of the kinds of monitor moi made before 0.9.14 and makes no more: a container's
+/// docker monitor and a swarm service's. Server Internal Services covers them all (the owner's
+/// decision, 2026-12-17); the next sync deletes moi's own, once.
+pub(crate) fn retired(owner: &str) -> bool {
+    owner.starts_with("container:") || owner.starts_with("service:")
 }
 
 /// What an owner key (what a monitor of moi's is for, kept in its description) stands for, in words.
@@ -388,10 +308,6 @@ pub fn what(owner: &str) -> String {
 fn wanted_for(want: &Desired) -> String {
     let owner = want.owner.as_str();
     match owner.split_once(':') {
-        Some(("container", name)) => {
-            format!("the container {name} is set to restart when it stops, so it should always run: this tells you when it does not")
-        }
-        Some(("service", name)) => format!("Dokploy's service {name} runs here: this monitor tells you when it is not running"),
         Some(("check", "backup")) => {
             "every backup reports here: without this monitor nobody hears when backups fail or stop".to_string()
         }
@@ -516,13 +432,10 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     let containers = match docker.containers_inspect() {
         Ok(containers) => containers,
         Err(_) => {
-            wanted.unjudged.extend(["container:", "service:", ADGUARD]);
+            wanted.unjudged.push(ADGUARD);
             return wanted;
         }
     };
-    let name_of = |c: &serde_json::Value| c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
-    let label = |c: &serde_json::Value, key: &str| c["Config"]["Labels"][key].as_str().unwrap_or_default().to_string();
-    wanted.there.extend(containers.iter().map(|c| format!("container:{}", name_of(c))));
     // a public name whose container the owner stopped: its monitor is paused with the container's
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
         let behind: Vec<&serde_json::Value> =
@@ -542,57 +455,6 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
             }),
             None => wanted.unjudged.push(ADGUARD),
         }
-    }
-    if !kuma.containers {
-        return wanted;
-    }
-    match docker.swarm_active().and_then(|active| if active { docker.services() } else { Ok(Vec::new()) }) {
-        Ok(services) => {
-            wanted.there.extend(
-                services.iter().filter_map(|s| s["Spec"]["Name"].as_str()).map(|name| format!("service:{name}")),
-            );
-            // a swarm service is never a docker monitor: Kuma would ask Docker for a task, whose name
-            // changes with every boot and update (4AK of QA pass 4). The services check counts its
-            // tasks and reports to a push monitor ([`push_services`])
-            for name in SERVICES {
-                if !services.iter().any(|s| s["Spec"]["Name"] == name) {
-                    continue;
-                }
-                let owner = format!("service:{name}");
-                let title = fixed_name(&owner).unwrap_or(name);
-                out.push(Desired::new(owner, title, Kind::Push, 60, 1));
-            }
-        }
-        Err(_) => wanted.unjudged.push("service:"),
-    }
-    let watched = |c: &serde_json::Value| {
-        label(c, "com.docker.swarm.task.id").is_empty()
-            && !crate::dokploy::deployed(c)
-            && !matches!(c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default(), "" | "no")
-            && !name_of(c).is_empty()
-    };
-    let image_of = |c: &serde_json::Value| c["Config"]["Image"].as_str().unwrap_or_default().to_string();
-    for container in &containers {
-        if !watched(container) {
-            continue;
-        }
-        let name = name_of(container);
-        let image = image_of(container);
-        // the part of an app it is, else the app it runs (when it is called after the app, or the only
-        // container of it), else its own name in capital case
-        let app = crate::apps::lookup(&image).filter(|app| {
-            called_after(&name, app, &image)
-                || containers.iter().filter(|c| watched(c) && crate::apps::lookup(&image_of(c)) == Some(*app)).count()
-                    == 1
-        });
-        let named = crate::apps::part(&image, &name, &label(container, "com.docker.compose.project"))
-            .or_else(|| app.map(|app| app.name.to_string()))
-            .unwrap_or_else(|| capital_case(&name));
-        let title = container_title(&named, &name, out);
-        out.push(Desired {
-            container: Some(name.clone()),
-            ..Desired::new(format!("container:{name}"), title, Kind::Docker, 60, 1)
-        });
     }
     wanted
 }
@@ -1004,32 +866,10 @@ pub fn owners(inventory: &Inventory, bindings: &[Binding]) -> BTreeMap<i64, Stri
     mine(inventory, bindings).0.into_iter().map(|(owner, m)| (m.id, owner.to_string())).collect()
 }
 
-/// The Kuma docker hosts that are this machine's Docker: a socket, a loopback address, or the host
-/// `monitors.kuma.docker_host` names.
-fn local_docker_hosts(config: &Config, inventory: &Inventory) -> BTreeSet<i64> {
-    inventory
-        .docker_hosts
-        .iter()
-        .filter(|h| {
-            let daemon =
-                h.daemon.trim_start_matches("unix://").trim_start_matches("tcp://").trim_start_matches("http://");
-            h.name == config.monitors.kuma.docker_host
-                || daemon.starts_with('/')
-                || ["127.0.0.1", "localhost", "[::1]"].iter().any(|l| daemon.starts_with(l))
-        })
-        .map(|h| h.id)
-        .collect()
-}
-
 /// What a monitor somebody made has in common with the one moi wants, if anything: it checks the same
 /// thing, or it has the name.
-fn in_the_way(m: &KumaMonitor, want: &Desired, local: &BTreeSet<i64>) -> Option<String> {
+fn in_the_way(m: &KumaMonitor, want: &Desired) -> Option<String> {
     let same = match want.kind {
-        Kind::Docker => (m.kind == "docker"
-            && want.container.is_some()
-            && m.docker_container == want.container
-            && m.docker_host.is_none_or(|id| local.contains(&id)))
-        .then(|| format!("checks the container {}, as moi's would", want.container.as_deref().unwrap_or_default())),
         // whoever has a watchdog's address can keep it quiet: it is never printed
         Kind::Http if want.owner == WATCHDOG => (want.url.is_some() && m.url == want.url)
             .then(|| "pings the watchdog's address, as moi's would".to_string()),
@@ -1127,18 +967,10 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         || m.name.to_lowercase().starts_with(&format!("{server} "))
     {
         "moi's names have no server name in them: every monitor moi makes is this server's".to_string()
-    } else if want.owner.starts_with("container:") {
-        format!("moi names a container's monitor after the app it runs, else after the container; {yours}")
     } else {
         format!("moi names its monitors itself; {yours}")
     };
     text("name", &Some(m.name.clone()), &Some(want.name.clone()), named);
-    text(
-        "container",
-        &m.docker_container,
-        &want.container,
-        format!("{} runs as the container {} now", what(&want.owner), want.container.as_deref().unwrap_or_default()),
-    );
     if want.owner == WATCHDOG {
         // whoever has a watchdog's address can keep it quiet: it is never printed
         let shown = |url: &Option<String>| url.as_ref().map(|_| "the address it pings (not shown)".to_string());
@@ -1166,21 +998,6 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     text("dns server", &m.dns_server, &want.dns_server, adguard.clone());
     if want.kind == Kind::Dns {
         text("record type", &m.dns_type, &Some("A".to_string()), adguard);
-    }
-    if want.kind == Kind::Docker
-        && let Some(host) = inventory.docker_hosts.iter().find(|h| h.name == config.monitors.kuma.docker_host)
-        && m.docker_host != Some(host.id)
-    {
-        let have = m
-            .docker_host
-            .and_then(|id| inventory.docker_hosts.iter().find(|h| h.id == id))
-            .map_or_else(|| "none".to_string(), |h| h.name.clone());
-        add(
-            "docker host",
-            have,
-            host.name.clone(),
-            format!("\"{}\" is how Uptime Kuma reaches this server's Docker", host.name),
-        );
     }
     // an empty list means: leave the notifications as they are
     let configured = &config.monitors.kuma.notifications;
@@ -1219,14 +1036,9 @@ fn every(seconds: u64) -> String {
 }
 
 /// What creating a monitor would make, in a few words.
-fn creation(config: &Config, want: &Desired) -> String {
+fn creation(want: &Desired) -> String {
     match want.kind {
         Kind::Push => format!("expects word from moi every {}", every(want.interval)),
-        Kind::Docker => format!(
-            "container {} on docker host {}",
-            want.container.as_deref().unwrap_or_default(),
-            config.monitors.kuma.docker_host
-        ),
         Kind::Http if want.owner == WATCHDOG => format!("pings healthchecks.io every {}s", want.interval),
         Kind::Http | Kind::Keyword => {
             format!("{} every {}s", want.url.as_deref().unwrap_or_default(), want.interval)
@@ -1253,7 +1065,6 @@ pub fn plan(
 ) -> Plan {
     let mut plan = Plan::default();
     let (chosen, copies) = mine(inventory, bindings);
-    let local = local_docker_hosts(config, inventory);
     let step = |action: Action, m: &KumaMonitor, owner: &str, detail: String, desired: Option<&Desired>| Step {
         action,
         monitor: m.name.clone(),
@@ -1269,14 +1080,9 @@ pub fn plan(
     };
     for want in &wanted.rows {
         if let Some(m) = chosen.get(want.owner.as_str()) {
-            // another type: changed in place, so that its name, its history and its alerts stay (4AK of
-            // QA pass 4: a swarm service's docker monitor becomes a push monitor)
+            // another type: changed in place, so that its name, its history and its alerts stay
             if m.kind != want.kind.as_str() {
-                let why = if want.owner.starts_with("service:") {
-                    "a swarm service's task is renamed at every boot and update, so a docker monitor asks Docker for a container that is gone; the services check counts its tasks and reports here instead".to_string()
-                } else {
-                    format!("moi watches {} with a {} monitor now", what(&want.owner), want.kind.as_str())
-                };
+                let why = format!("moi watches {} with a {} monitor now", what(&want.owner), want.kind.as_str());
                 let made = step(
                     Action::Update,
                     m,
@@ -1341,10 +1147,6 @@ pub fn plan(
             }
             continue;
         }
-        // a service without a running task has nothing to point a new monitor at
-        if want.kind == Kind::Docker && want.container.is_none() {
-            continue;
-        }
         let create = |detail: String, kuma_id: Option<i64>| Step {
             action: Action::Create,
             monitor: want.name.clone(),
@@ -1355,7 +1157,7 @@ pub fn plan(
             desired: Some(want.clone()),
             why: wanted_for(want),
             before: Some("no monitor".to_string()),
-            after: Some(format!("{} monitor: {}", want.kind.as_str(), creation(config, want))),
+            after: Some(format!("{} monitor: {}", want.kind.as_str(), creation(want))),
             undo: Some(format!(
                 "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
                 want.name
@@ -1383,13 +1185,13 @@ pub fn plan(
             .monitors
             .iter()
             .filter(|m| !matches!(m.whose(), Whose::Moi(_)))
-            .filter_map(|m| in_the_way(m, want, &local).map(|why| (m, why)))
+            .filter_map(|m| in_the_way(m, want).map(|why| (m, why)))
             .collect();
         let kept = others.iter().any(|(m, _)| m.whose() == Whose::Manual);
         let mut asked = others.iter().filter(|(m, _)| m.whose() == Whose::Other).peekable();
         // only moi can feed a push monitor: one the owner keeps does not stand in for it
         if asked.peek().is_none() && (!kept || want.kind == Kind::Push) {
-            plan.steps.push(create(creation(config, want), None));
+            plan.steps.push(create(creation(want), None));
         }
         for (m, why) in asked.filter(|_| !kept || want.kind == Kind::Push) {
             plan.questions.push(Question {
@@ -1402,11 +1204,29 @@ pub fn plan(
             });
         }
     }
+    // moi's docker and service monitors, a kind moi no longer makes: deleted once, a copy of each with
+    // its settings in the archive first (the owner's decision, 2026-12-17; pillar 2: moi made them). One
+    // the owner made manual is not moi's, and stays.
+    for (owner, m) in chosen.iter().filter(|(owner, _)| retired(owner)) {
+        let it = if owner.starts_with("service:") { "service" } else { "container" };
+        plan.steps.push(
+            step(Action::Delete, m, owner, format!("moi no longer makes {} monitors", m.kind), None)
+                .said(
+                    format!("moi no longer makes docker monitors: Server Internal Services covers this {it}"),
+                    Some(if m.active { "watching" } else { "paused" }.to_string()),
+                    None,
+                )
+                .undone(format!(
+                    "none: moi no longer makes this kind of monitor; Server Internal Services names {} when it is not running, and its settings are in the archive",
+                    what(owner)
+                )),
+        );
+    }
     // moi's monitors for what moi no longer wants. Deleted (with their history) only where the owner
     // removed what they watched; anything else is paused, and `moi monitors sync` or `moi doctor` at a
     // terminal asks (M of QA pass 3).
-    for (owner, m) in chosen.iter().filter(|(owner, _)| !wanted.has(owner) && wanted.judged(owner)) {
-        let off = !ends_by_itself(owner) || (!config.monitors.kuma.containers && *owner != ADGUARD);
+    for (owner, m) in chosen.iter().filter(|(owner, _)| !retired(owner) && !wanted.has(owner) && wanted.judged(owner)) {
+        let off = !ends_by_itself(owner);
         let it = what(owner);
         let state = Some(if m.active { "watching" } else { "paused" }.to_string());
         let again =
@@ -1445,11 +1265,7 @@ pub fn plan(
             continue;
         }
         if off {
-            let why = if owner.starts_with("container:") || owner.starts_with("service:") {
-                "container monitors are switched off (monitors.kuma.containers)".to_string()
-            } else {
-                format!("{it} is switched off")
-            };
+            let why = format!("{it} is switched off");
             let said = format!(
                 "{why}: the monitor is paused, not deleted, so it keeps its history and does not alert; `moi monitors sync` or `moi doctor` at a terminal asks whether to delete it"
             );
@@ -1457,8 +1273,7 @@ pub fn plan(
             continue;
         }
         let absence = absences.get(*owner).copied().unwrap_or_default();
-        let there = wanted.there.contains(*owner);
-        if absence.delete() && !there {
+        if absence.delete() {
             let days = absent::DELETE_AFTER / 86_400;
             let why = format!(
                 "you removed {it}: it has not been on this server for {days} days of moi looking, so it is not coming back"
@@ -1467,17 +1282,11 @@ pub fn plan(
                 step(Action::Delete, m, owner, format!("you removed {it}"), None).said(why, state, None).undone(again),
             );
         } else if absence.pause() {
-            let why = if there {
-                format!(
-                    "{it} is stopped and not set to start again: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} runs, and moi deletes it only after your yes"
-                )
-            } else {
-                format!(
-                    "{it} is gone: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
-                    absent::DELETE_AFTER / 86_400
-                )
-            };
-            hold(if there { Held::Stopped } else { Held::Gone }, absence.total, why);
+            let why = format!(
+                "{it} is gone: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
+                absent::DELETE_AFTER / 86_400
+            );
+            hold(Held::Gone, absence.total, why);
         }
     }
     for (copy, original) in copies {
@@ -1887,41 +1696,6 @@ pub fn url(host: &std::sync::Arc<dyn Host>, config: &Config) -> Option<String> {
         .or_else(|| settings.url.clone())
 }
 
-/// A container moi itself removed (its cleanup): there is nothing to wait for, so its monitor is
-/// deleted in the same step, and the change says so. Where Uptime Kuma cannot be reached now, the
-/// monitor is written down as gone for good and the daemon's next look deletes it. `None`: the
-/// container had no monitor of moi's.
-pub fn container_removed(
-    host: &std::sync::Arc<dyn Host>,
-    config: &Config,
-    db: &Db,
-    container: &str,
-) -> Option<crate::talk::Change> {
-    let owner = format!("container:{container}");
-    let id = bindings(db).ok()?.into_iter().find(|b| b.owner == owner)?.kuma_id?;
-    let it = what(&owner);
-    let now = host::unix_seconds(host.now());
-    let _ = absent::for_good(db, &owner, now, &boot(host.as_ref()));
-    let change = crate::talk::Change::new(
-        crate::talk::Place::Kuma,
-        format!("the monitor of {it} (id {id})"),
-        format!("moi removed {it} in this cleanup, so it is not coming back: there is nothing to wait 7 days for"),
-    )
-    .before("watching")
-    .undo(format!("none needed: moi makes a new monitor (without the history) if {it} is ever back"));
-    let deleted = connect(host, config).map_err(|e| e.to_string()).and_then(|mut kuma| kuma.delete(id));
-    Some(match deleted {
-        Ok(()) => {
-            let _ = apply::unbind(db, &owner);
-            absent::forget(db, &owner);
-            change
-        }
-        Err(e) => change.after(format!(
-            "to be deleted: Uptime Kuma cannot be reached now ({e}), so the daemon's next look deletes it"
-        )),
-    })
-}
-
 /// The monitors moi paused and that wait for the owner (stopped or switched off), as the last look
 /// found them: owner key → why, in words.
 const HELD: &str = "monitors.held";
@@ -2237,7 +2011,7 @@ pub fn sync(
     if plan.changes() > 0 {
         apply::export_once(host.as_ref(), state, db, kuma).map_err(Error::Monitors)?;
     }
-    let report = apply::apply(host, config, &docker, state, db, kuma, &plan, &inventory)?;
+    let report = apply::apply(host, config, state, db, kuma, &plan, &inventory)?;
     db.set_setting(SYNCED, &now.to_string());
     // what Kuma has after the changes: a notification made in this run is on the monitors now
     let after = kuma.refresh().map(|mut after| {

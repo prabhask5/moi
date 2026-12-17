@@ -1047,7 +1047,7 @@ fn logins(kuma: &FakeKuma) -> usize {
 }
 
 #[test]
-fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
+fn the_daemon_makes_mois_monitors_once_the_owner_has_synced() {
     let s = server("daemon-container-monitors");
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
@@ -1079,12 +1079,12 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
     };
     assert_eq!(screen(), (cestmoi::screen::State::Unknown, "none yet".to_string(), vec![]));
 
-    // after a sync by hand without watchtower, watchtower appears: its monitor is created, nothing else
-    s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
+    // after a sync by hand, the owner deletes a monitor of moi's in Uptime Kuma: the daemon makes it
+    // again, nothing else (moi 0.9.14: no container gets a monitor of its own)
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
-    assert!(kuma.monitor_named("Docker: Watchtower").is_none());
+    let snapshot = kuma.monitor_named("Server Snapshot").unwrap()["id"].as_i64().unwrap();
+    kuma.state().monitors.remove(&snapshot);
     let before = kuma.changes().len();
-    s.fixture.set_docker("/containers/json", &containers_without(&[]));
     let said = change(&mut daemon);
     assert_eq!(said.matches("1 created; ").count(), 1, "{said}");
     // nobody is there to ask: what is in the way of moi's is named, and nothing happens to it
@@ -1092,8 +1092,8 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
         said.contains("\"AdGuard DNS\" is not moi's and has the name moi's would have: nothing is made for AdGuard Home until `moi monitors sync` has asked you"),
         "{said}"
     );
-    let watchtower = kuma.monitor_named("Docker: Watchtower").unwrap();
-    assert_eq!(watchtower["docker_container"], "watchtower");
+    assert!(kuma.monitor_named("Server Snapshot").is_some());
+    assert!(!kuma.state().monitors.values().any(|m| m["type"] == "docker"));
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
     // each monitor that only the owner decides about waits on the screen, with the command that asks
     let (state, says, waiting) = screen();
@@ -1122,9 +1122,9 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     for (id, owner, name, kind, interval) in rows {
         let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
         conn.execute(
-            // a docker or push monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, docker_container, docker_host, description, url) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7, ?8, ?9)",
-            (id, name, kind, interval, token, owner.strip_prefix("container:"), owner.strip_prefix("container:").map(|_| 1), format!("Managed by moi ({owner})"), cestmoi::monitors::NO_ADDRESS),
+            // a monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, description, url) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7)",
+            (id, name, kind, interval, token, format!("Managed by moi ({owner})"), cestmoi::monitors::NO_ADDRESS),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();
@@ -1133,26 +1133,22 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     (s, conn)
 }
 
+/// AdGuard Home's container goes: since moi 0.9.14 its DNS monitor is the only one of moi's that ends
+/// with a container.
 #[test]
 fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
-    let (s, _conn) = server_with_monitors(
-        "daemon-monitors-gone",
-        &[(210, "container:watchtower", "Docker: Watchtower", "docker", 60)],
-    );
+    let (s, _conn) = server_with_monitors("daemon-monitors-gone", &[(210, "adguard:dns", "AdGuard DNS", "dns", 60)]);
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
     // the owner has synced before: moi remembers its monitor
     s.db()
         .conn()
-        .execute(
-            "INSERT INTO monitor_bindings (owner, kuma_id, updated_at) VALUES ('container:watchtower', 210, 0)",
-            [],
-        )
+        .execute("INSERT INTO monitor_bindings (owner, kuma_id, updated_at) VALUES ('adguard:dns', 210, 0)", [])
         .unwrap();
     // it goes away on a server that has been up for a while: paused at the first look that misses it
     // (P of QA pass 3), and it stays paused
-    s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
+    s.fixture.set_docker("/containers/json", &containers_without(&["adguard"]));
     let mut said = Vec::new();
     for _ in 0..3 {
         said.push(monitors_job(&s, &mut daemon));
@@ -1194,9 +1190,7 @@ fn the_daemon_reads_kumas_database_and_logs_in_only_when_there_is_something_to_d
             (204, "freshness:snapshot", "Server Snapshot", "push", 93_600),
         ],
     );
-    s.edit_config(|t| {
-        t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
-    });
+    s.edit_config(|t| t.replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
@@ -1228,7 +1222,6 @@ fn a_kuma_on_another_machine_is_asked_once_an_hour_and_after_a_change() {
     let s = server("daemon-monitors-remote");
     // no Uptime Kuma container here: its database cannot be read
     s.fixture.set_docker("/containers/json", &containers_without(&["uptime-kuma"]));
-    s.edit_config(|t| t.replace("containers = true", "containers = false"));
     let kuma = FakeKuma::new("1.23.17", "FAKE-kuma_username-value", "FAKE-kuma_password-value");
     kuma.serve(&s.fixture);
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
@@ -1456,4 +1449,91 @@ fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
     let mut removed = s.daemon();
     removed.docker_event(&docker_event("container", "destroy", "dozzle"));
     assert_eq!(next(&removed, "monitors"), now + 15);
+}
+
+/// moi 0.9.14: every push monitor of moi's waits longer than whatever sends to it takes between two
+/// sends, so a monitor never calls its sender down while it keeps time: a check's job and its interval,
+/// the backup and the drill at their calendar times, the daily job's word to the snapshot monitor,
+/// devbox's daily update and its record's job, and the routes job for a public name behind the sign-in.
+#[test]
+fn every_push_monitor_waits_longer_than_its_sender_takes_between_two_sends() {
+    use cestmoi::daemon::Schedule;
+    use cestmoi::monitors::Kind;
+    let s = server("daemon-push-intervals");
+    s.edit_config(|t| t.replace("[boot]\n", "[boot]\nverify_monitor = \"Server Boot\"\n"));
+    // a public name of moi's behind the sign-in, without a health path: the routes job reports for it
+    StateDir::new("/var/lib/moi").ensure(s.host.as_ref()).unwrap();
+    // Docker answers here: the routes job runs
+    s.host.create_dir_all(Path::new("/var/run"), 0o755).unwrap();
+    s.host.write(Path::new(cestmoi::docker::DEFAULT_SOCKET), b"", 0o660).unwrap();
+    let db = s.db();
+    let mut book = cestmoi::routes::Book::load(&db);
+    book.names.push(cestmoi::routes::Entry {
+        name: "notes.example.com".into(),
+        public: true,
+        container: "notes".into(),
+        to: cestmoi::proxy::To::Container { name: "notes".into(), port: 3000 },
+        app: "Notes".into(),
+        who: cestmoi::routes::Who::Me,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    });
+    book.save(&db);
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = loaded.config.clone();
+    let daemon = Daemon::new(s.host.clone(), loaded).unwrap();
+    let zone = daemon::zone::load(s.host.as_ref());
+    let now = unix_seconds(parse_rfc3339("2026-11-26T17:00:00Z").unwrap());
+    // the longest time between two runs of a job, over four weeks
+    let longest = |job: &str| -> u64 {
+        let found = daemon.jobs().iter().find(|j| j.name == job).unwrap_or_else(|| panic!("no job {job}"));
+        match &found.schedule {
+            Schedule::Every(every) => every.as_secs(),
+            Schedule::At(calendar) => {
+                let (mut at, mut most) = (calendar.next_after(now, &zone).unwrap(), 0);
+                while at < now + 28 * 86_400 {
+                    let next = calendar.next_after(at, &zone).unwrap();
+                    most = most.max(next - at);
+                    at = next;
+                }
+                u64::try_from(most).unwrap()
+            }
+            Schedule::OnDemand => panic!("{job} runs only when asked"),
+        }
+    };
+    let wanted =
+        cestmoi::monitors::desired(s.host.as_ref(), &config, &cestmoi::docker::Docker::new(s.host.clone()), &db);
+    let pushed: Vec<_> = wanted.rows.iter().filter(|d| d.kind == Kind::Push).collect();
+    assert!(pushed.iter().any(|d| d.owner == "route:notes.example.com"), "{pushed:?}");
+    assert!(pushed.iter().any(|d| d.owner == "backup:drill"), "{pushed:?}");
+    for monitor in pushed {
+        let sender = match monitor.owner.as_str() {
+            "check:backup" => longest("backup"),
+            "backup:drill" => longest("drill"),
+            "freshness:snapshot" => longest("daily"),
+            // once a boot: nothing is expected in between
+            "boot:verify" => continue,
+            // devbox updates itself once a day, by its own timer
+            cestmoi::monitors::DEVBOX_UPDATES => 86_400,
+            cestmoi::monitors::DEVBOX_DNS => cestmoi::devbox::dns::EVERY.as_secs(),
+            owner if owner.starts_with("route:") => longest("routes"),
+            owner if owner.starts_with("check:") => longest(owner),
+            owner => panic!("who sends to {owner}?"),
+        };
+        assert!(
+            monitor.interval > sender,
+            "{} ({}) waits {} s, and its sender takes {sender} s between two sends",
+            monitor.name,
+            monitor.owner,
+            monitor.interval
+        );
+    }
 }

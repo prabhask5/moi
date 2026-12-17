@@ -1841,12 +1841,7 @@ fn the_health_monitor_is_created_when_missing_and_put_right_when_it_points_elsew
         (row.name.as_str(), row.kind, row.interval, row.retries, row.url.as_deref()),
         ("Devbox", Kind::Http, 60, 2, Some("https://code.example.com/__devbox/health"))
     );
-    let wanted = Wanted {
-        rows: vec![row.clone()],
-        unjudged: Vec::new(),
-        there: Default::default(),
-        stopped: Default::default(),
-    };
+    let wanted = Wanted { rows: vec![row.clone()], unjudged: Vec::new(), stopped: Default::default() };
     let plan = |monitors: Vec<KumaMonitor>| {
         let inventory = Inventory { monitors, notifications: vec![(1, "Email".to_string())], ..Inventory::default() };
         monitors::plan(&config, &wanted, &inventory, &[], &Default::default(), &[])

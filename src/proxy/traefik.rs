@@ -161,7 +161,7 @@ impl Plan {
 }
 
 /// A name for a router, service or middleware of a route: `moi_<host with _ for .>`, and `__<part>`
-/// for what belongs to it. Dokploy's names (`<app>-router-<n>`) hold no underscore, a host name holds
+/// for what belongs to it. A deploying tool's names (`<app>-router-<n>`) hold no underscore, a host name holds
 /// none either, so neither two hosts nor a host and a part can give the same name.
 fn named(host: &str, part: &str) -> String {
     let base = format!("moi_{}", host.replace('.', "_"));
@@ -340,7 +340,7 @@ fn empty_sections(doc: &Value) -> Vec<String> {
 }
 
 /// The files in Traefik's directory that stop its reloads by the one fault moi knows by reading:
-/// sections that hold nothing. Dokploy writes `routers: {}` for an application without a domain.
+/// sections that hold nothing. A deploying tool may write `routers: {}` for an application without a domain.
 pub fn broken(host: &dyn Host, docker: &Docker) -> Vec<Broken> {
     let mut found = Vec::new();
     for file in reader::provider_files(host, docker) {
@@ -435,43 +435,47 @@ pub fn repair(host: &dyn Host, file: &Path, keep: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Whose a router of somebody else's is: Dokploy's by how Dokploy names and places what it makes.
-fn owner(router: &Router, dokploy: bool, containers: &[Value]) -> Owner {
+/// Whose a router of somebody else's is: another tool's where it leads to an app that tool deploys
+/// ([`crate::deployers`]): by the labels of a Swarm service or of a deployed container, or, for a
+/// file, by the container or service its server URL names. A file whose URL names no container here
+/// (the app is stopped) is the tool's when it lies in a directory the tool mounts and names a bare
+/// Docker name; one that leads to an address or a host with dots goes outside Docker, so a person
+/// wrote it, wherever it lies (seen on a real server: the proxy's folder inside a tool's, and a file
+/// written by hand there for another machine). The proxy is never the tool of its own folder.
+fn owner(router: &Router, proxy: &str, containers: &[Value]) -> Owner {
+    use crate::deployers::{By, Deployers, name_of};
+    let deployers = Deployers::of(containers);
+    let of = |by: Option<By>| by.map_or(Owner::Other, |by| Owner::Tool(by.who()));
     if let Some(service) = router.source.strip_prefix("label of service ") {
-        return if dokploy { Owner::Dokploy(service.to_string()) } else { Owner::Other };
+        return Owner::Tool(format!("{}, for the service {service}", By::Swarm.who()));
     }
-    if let Some(container) = router.source.strip_prefix("label of ") {
-        // Dokploy keeps the compose applications it deploys under /etc/dokploy
-        let wanted = format!("/{container}");
-        let labels = containers
+    let label = |c: &Value, key: &str| {
+        ["/Config/Labels", "/Labels"]
             .iter()
-            .find(|c| c["Names"].as_array().is_some_and(|names| names.iter().any(|n| n == wanted.as_str())))
-            .map(|c| &c["Labels"]);
-        let under_dokploy = labels
-            .and_then(|l| l["com.docker.compose.project.working_dir"].as_str())
-            .is_some_and(|dir| dir.starts_with("/etc/dokploy/"));
-        return match labels.and_then(|l| l["com.docker.compose.project"].as_str()) {
-            Some(project) if under_dokploy => Owner::Dokploy(project.to_string()),
-            _ => Owner::Other,
-        };
+            .find_map(|at| c.pointer(at))
+            .and_then(|l| l[key].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let named = |target: &str| {
+        containers.iter().find(|c| {
+            name_of(c) == target
+                || label(c, "com.docker.swarm.service.name") == target
+                || label(c, "com.docker.compose.service") == target
+        })
+    };
+    if let Some(container) = router.source.strip_prefix("label of ") {
+        return of(containers.iter().find(|c| name_of(c) == container).and_then(|c| deployers.by(c)));
     }
-    if !dokploy {
-        return Owner::Other;
+    match &router.backend {
+        Backend::Named(target) | Backend::Container(target) => match named(target) {
+            Some(c) => of(deployers.by(c)),
+            None if !target.contains('.') && !target.contains(':') => of(deployers.by_dir(&router.source, proxy)),
+            None => Owner::Other,
+        },
+        Backend::Service(_) => Owner::Tool(By::Swarm.who()),
+        Backend::Unknown => of(deployers.by_dir(&router.source, proxy)),
     }
-    // a file in Dokploy's directory: `<app>-router-<n>`, `<app>-router-websecure-<n>`, and its own panel
-    for marker in ["-router-websecure-", "-router-"] {
-        if let Some((app, n)) = router.name.rsplit_once(marker)
-            && !app.is_empty()
-            && !n.is_empty()
-            && n.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Owner::Dokploy(app.to_string());
-        }
-    }
-    if router.name == "dokploy-router" || router.name == "dokploy-router-websecure" {
-        return Owner::Dokploy("dokploy".into());
-    }
-    Owner::Other
 }
 
 fn backend(backend: &Backend) -> String {
@@ -668,14 +672,15 @@ impl super::Proxy for Traefik {
                 port: None,
             })
             .collect();
-        let dokploy = self.running.name() == "dokploy-traefik" || self.directory.starts_with("/etc/dokploy");
-        let containers = self.docker.containers(true).unwrap_or_default();
+        // as Docker inspects them: what each mounts is how a tool that deploys others is known
+        let containers = self.docker.containers_inspect().unwrap_or_default();
         for (router, hosts) in self.others() {
             for host in hosts {
                 if names.iter().any(|n| n.host == host && n.source == router.source) {
                     continue;
                 }
-                let owner = owner(&router, dokploy, &containers);
+                let proxy = self.running.name();
+                let owner = owner(&router, &proxy, &containers);
                 names.push(Name {
                     host,
                     to: backend(&router.backend),

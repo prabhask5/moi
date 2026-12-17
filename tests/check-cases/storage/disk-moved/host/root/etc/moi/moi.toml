@@ -168,7 +168,6 @@ url = "http://uptime.home"
 username = "secret:kuma_username"
 password = "secret:kuma_password"
 notifications = ["Email"]
-containers = true
 freshness = true
 
 [monitors.healthchecks]

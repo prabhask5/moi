@@ -90,14 +90,6 @@ impl KumaMonitor {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DockerHost {
-    pub id: i64,
-    pub name: String,
-    /// `/var/run/docker.sock` or a TCP address.
-    pub daemon: String,
-}
-
 /// Kuma's monitors and what they can be attached to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Inventory {
@@ -109,7 +101,6 @@ pub struct Inventory {
     #[serde(skip)]
     pub kinds: std::collections::BTreeMap<String, String>,
     pub tags: Vec<(i64, String)>,
-    pub docker_hosts: Vec<DockerHost>,
 }
 
 impl Inventory {
@@ -285,19 +276,6 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
                 .to_string()
         });
     }
-    let docker_hosts = conn
-        .prepare("SELECT id, name, docker_daemon FROM docker_host ORDER BY id")
-        .and_then(|mut s| {
-            s.query_map([], |r| {
-                Ok(DockerHost {
-                    id: r.get(0)?,
-                    name: text(r, 1).unwrap_or_default(),
-                    daemon: text(r, 2).unwrap_or_default(),
-                })
-            })
-            .map(|rows| rows.flatten().collect())
-        })
-        .unwrap_or_default();
     // a notification's settings are one JSON text; only its type is read here, never a secret in it
     let kinds = pairs("SELECT id, config FROM notification ORDER BY id")
         .into_iter()
@@ -312,7 +290,6 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         kinds,
         notifications: pairs("SELECT id, name FROM notification ORDER BY id"),
         tags: pairs("SELECT id, name FROM tag ORDER BY id"),
-        docker_hosts,
     })
 }
 

@@ -37,6 +37,9 @@ pub type Programs = Arc<dyn Fn(&Cmd) -> Option<CmdOutput> + Send + Sync>;
 /// Something that answers on a unix socket of the fixture (a fake Incus, say).
 pub type UnixConnector = Arc<dyn Fn() -> io::Result<Box<dyn Conn>> + Send + Sync>;
 
+/// What a test has happen once an answer is given.
+pub type AnswerHook = Box<dyn FnOnce() + Send>;
+
 /// Something a test wants done when a command runs.
 pub type CommandHook = Arc<dyn Fn() + Send + Sync>;
 
@@ -91,6 +94,8 @@ struct State {
     locks: Vec<std::sync::Weak<PathBuf>>,
     /// What whoever is "at the terminal" will type, in order, and what they were asked.
     answers: Vec<String>,
+    /// What happens once each of those answers is given, if anything (`answer_then`).
+    answered: Vec<Option<AnswerHook>>,
     asked: Vec<String>,
     /// Which of the questions asked were asked without echo (`Host::ask_secret`).
     asked_secret: Vec<String>,
@@ -227,6 +232,7 @@ impl FixtureHost {
                 chmodded: BTreeSet::new(),
                 locks: Vec::new(),
                 answers: Vec::new(),
+                answered: Vec::new(),
                 asked: Vec::new(),
                 asked_secret: Vec::new(),
                 stdin: Vec::new(),
@@ -408,7 +414,17 @@ impl FixtureHost {
     /// What the person at the terminal answers to the next question (`Host::ask`); without one, they
     /// say nothing and the question times out.
     pub fn answer(&self, text: &str) {
-        self.state().answers.push(text.to_string());
+        let mut state = self.state();
+        state.answers.push(text.to_string());
+        state.answered.push(None);
+    }
+
+    /// An answer, and what changes in the world once it is given (the owner did something elsewhere
+    /// before pressing Enter).
+    pub fn answer_then(&self, text: &str, then: impl FnOnce() + Send + 'static) {
+        let mut state = self.state();
+        state.answers.push(text.to_string());
+        state.answered.push(Some(Box::new(then)));
     }
 
     /// Every question asked at the terminal so far.
@@ -1088,7 +1104,11 @@ impl crate::talk::Terminal for FixtureHost {
         let mut state = self.state();
         state.asked.push(prompt.to_string());
         let answer = if state.answers.is_empty() { None } else { Some(state.answers.remove(0)) };
+        let then = if state.answered.is_empty() { None } else { state.answered.remove(0) };
         drop(state);
+        if let Some(then) = then {
+            then();
+        }
         if answer.is_none() {
             // nobody answered: the time to answer passes
             fake_net::spend(timeout);

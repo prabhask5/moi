@@ -81,9 +81,6 @@ pub enum Action {
     /// Cloudflare: something of Zero Trust's made again from the copy moi kept (`kind` is the API's,
     /// `applications`, `policies`).
     CloudflareAccess { kind: String, copy: String },
-    /// Dokploy: the domain of an application moi took off after a yes, made again (by the application's
-    /// id), as it was.
-    DokployDomain { name: String, application: String, port: Option<u64>, path: String, https: bool },
     /// AdGuard Home: a rewrite taken away, and the one before put back.
     AdGuardRewrite { name: String, made: Option<String>, before: Option<String> },
     /// AdGuard Home's DHCP server switched off.
@@ -243,6 +240,24 @@ pub fn stored(db: &Db, code: &str) -> Option<(Action, Option<i64>)> {
         .and_then(|(json, done)| serde_json::from_str(&json).ok().map(|action| (action, done)))
 }
 
+/// Why the undo of `code` can no longer be run, where it is of a kind moi no longer has: giving a
+/// domain back to an application of another tool's (`dokploy-domain`, before 0.9.14).
+pub fn retired(db: &Db, code: &str) -> Option<String> {
+    let json: String = db.conn().query_row("SELECT action FROM undos WHERE code = ?1", [code], |r| r.get(0)).ok()?;
+    retired_action(&json).map(|why| format!("{code} {why}"))
+}
+
+fn retired_action(json: &str) -> Option<String> {
+    let action: serde_json::Value = serde_json::from_str(json).ok()?;
+    (action["do"] == "dokploy-domain").then(|| {
+        format!(
+            "gave the domain {} back to the application {} in Dokploy, through Dokploy's API. Since 0.9.14 moi takes nothing off another tool and gives nothing back, so it can no longer be run: the domain is given back in Dokploy's own page",
+            action["name"].as_str().unwrap_or_default(),
+            action["application"].as_str().unwrap_or_default()
+        )
+    })
+}
+
 /// Record that the action of `code` was done.
 pub fn done(db: &Db, code: &str, time: i64) {
     let _ = db.conn().execute("UPDATE undos SET done = ?2 WHERE code = ?1", rusqlite::params![code, time]);
@@ -275,7 +290,9 @@ pub fn list(db: &Db, count: usize) -> Vec<Undoable> {
             what: r.get(1)?,
             by: r.get(2)?,
             code: r.get(4)?,
-            does: serde_json::from_str::<Action>(&action).map(|a| a.describe()).unwrap_or_default(),
+            does: serde_json::from_str::<Action>(&action).map(|a| a.describe()).unwrap_or_else(|_| {
+                retired_action(&action).map(|_| "can no longer be run".to_string()).unwrap_or_default()
+            }),
             done: r.get(6)?,
         })
     });
@@ -362,7 +379,6 @@ impl Action {
                 format!("puts AdGuard Home's rewrite of {name} back to {before}")
             }
             Action::AdGuardRewrite { name, .. } => format!("takes AdGuard Home's rewrite of {name} away again"),
-            Action::DokployDomain { name, .. } => format!("gives the domain {name} back to its application in Dokploy"),
             Action::AdGuardDhcpOff => "switches AdGuard Home's DHCP server off again".to_string(),
             Action::ConfigRemove { section, key, item } => {
                 format!("takes {item} out of {section}.{key} in moi.toml again")
@@ -490,16 +506,6 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
                     before.parse().map_err(|_| format!("{before} is not an address AdGuard Home can be given"))?;
                 client.add_rewrite(name, address).map_err(|e| e.to_string())?;
             }
-        }
-        Action::DokployDomain { name, application, port, path, https } => {
-            let key = cx
-                .loaded
-                .config
-                .routes
-                .dokploy_api_key
-                .as_ref()
-                .ok_or("moi keeps no Dokploy key: `moi route add` asks for one when it takes a domain off")?;
-            crate::dokploy::Dokploy::open(cx.host, key.expose())?.create(name, application, *port, path, *https)?;
         }
         Action::AdGuardDhcpOff => adguard(cx)?.dhcp_off().map_err(|e| e.to_string())?,
         Action::ConfigRemove { section, key, item } => {

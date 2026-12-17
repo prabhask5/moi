@@ -34,10 +34,10 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide,
 - review `/var/lib/docker/volumes/dokploy-postgres-database/_data` — volume dokploy-postgres-database → swarm service dokploy-postgres: raw database files, covered by the dump of dokploy-postgres
 - fungible `/var/lib/incus`: devbox VM — rebuilt from github.com/example/dotfiles
 - ✗ container **supabase-pooler** has 350 MB written inside the container itself (not in a volume): lost when it is recreated
-- review image **compass-ui-a5b6:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review image **dokploy-beacon-c7d8:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review image **shelfmark-app-p9q1:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review image **stencil-planner-x7k2:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
+- review image **compass-ui-a5b6:latest** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy
+- review image **dokploy-beacon-c7d8:latest** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy
+- review image **shelfmark-app-p9q1:latest** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy
+- review image **stencil-planner-x7k2:latest** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy
 - review 7 swarm services: a rebuild needs their definitions back before they can be redeployed (for Dokploy: Dokploy itself and its Postgres data)
 
 ## Configuration a restore would not put back
@@ -94,9 +94,6 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide,
 | supabase-db | HDD | bind | /var/lib/postgresql/data | /mnt/storage/database/db-data | database/config on HDD |
 | supabase-storage | HDD | bind | /var/lib/storage | /mnt/storage/database/storage |  |
 | uptime-kuma | SSD | bind | /app/data | /opt/services/monitoring/uptime-kuma/data |  |
-| dokploy | SSD | bind | /etc/dokploy | /etc/dokploy |  |
-| dokploy | SSD | volume | /root/.docker | /var/lib/docker/volumes/dokploy-docker-config/_data |  |
-| dokploy-postgres | SSD | volume | /var/lib/postgresql/data | /var/lib/docker/volumes/dokploy-postgres-database/_data |  |
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ## Secrets written into scripts

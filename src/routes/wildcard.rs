@@ -2,7 +2,7 @@
 //!
 //! `moi init` makes it when it learns the domain: a proxied CNAME `*.<domain>` to moi's tunnel, whose
 //! two rules for the domain lead to the proxy. It is how a name the proxy answers for without a
-//! record of its own (a Dokploy project's) is reached. A name with a record of its own keeps going
+//! record of its own (an app another tool deploys) is reached. A name with a record of its own keeps going
 //! where that record says: DNS takes the exact name before the wildcard.
 
 use serde_json::Value;

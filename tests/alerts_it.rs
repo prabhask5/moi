@@ -86,7 +86,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     server.fixture.set_now(std::time::SystemTime::now());
     let host = Arc::clone(&server.host);
     let text = format!(
-        "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[monitors.kuma]\nurl = \"{url}\"\ncontainers = false\nusername = \"{USER}\"\npassword = \"secret:kuma_password\"\n"
+        "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[monitors.kuma]\nurl = \"{url}\"\nusername = \"{USER}\"\npassword = \"secret:kuma_password\"\n"
     );
     common::write_config(&server.fixture, &text, Some(&format!("[secrets]\nkuma_password = \"{PASSWORD}\"\n")));
     for (file, value) in [("key", "FAKE-smtp-password"), ("token", "")] {

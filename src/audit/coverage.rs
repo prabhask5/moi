@@ -236,7 +236,7 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
         let repo = image.split(':').next().unwrap_or(image);
         if services.iter().any(|name| name == repo) {
             s.review(format!(
-                "image **{image}** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy"
+                "image **{image}** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy"
             ));
         } else if !image.starts_with("<none>") {
             s.review(format!("image **{image}** has no registry digest (built locally?): it cannot be pulled again — keep its build context captured or push it to a registry"));

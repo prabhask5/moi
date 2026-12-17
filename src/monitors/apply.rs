@@ -10,13 +10,10 @@ use serde_json::{Value, json};
 use super::kuma::Kuma;
 use super::{Action, Desired, Inventory, Kind, MANUAL_TAG, Plan, Step, TAG};
 use crate::config::Config;
-use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::{self, Host};
 use crate::state::StateDir;
 use crate::state::db::Db;
-
-const DOCKER_SOCKET: &str = "/var/run/docker.sock";
 
 /// A step that could not be carried out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -95,14 +92,12 @@ fn paused_by_moi(db: &Db, owner: &str, paused: bool) -> Result<(), Error> {
 struct Context<'a> {
     host: &'a Arc<dyn Host>,
     config: &'a Config,
-    docker: &'a Docker,
     state: &'a StateDir,
     db: &'a Db,
     inventory: &'a Inventory,
     /// Tags moi made in this run, by name.
     tags: Vec<(i64, String)>,
     group: Option<i64>,
-    docker_host: Option<i64>,
 }
 
 /// The fields of Kuma's that say how a public name is asked (ARCHITECTURE.md § Routes, The monitor).
@@ -144,35 +139,6 @@ impl Context<'_> {
             });
         }
         Ok(self.group)
-    }
-
-    /// The docker host container monitors ask; created when Kuma can reach the socket.
-    fn docker_host(&mut self, kuma: &mut Kuma) -> Result<i64, String> {
-        if let Some(id) = self.docker_host {
-            return Ok(id);
-        }
-        let name = &self.config.monitors.kuma.docker_host;
-        let id = match self.inventory.docker_hosts.iter().find(|h| h.name == *name) {
-            Some(existing) => existing.id,
-            None => {
-                let mounts_socket = self.docker.containers_inspect().unwrap_or_default().iter().any(|c| {
-                    c["Config"]["Image"].as_str().is_some_and(|image| image.contains("uptime-kuma"))
-                        && c["Mounts"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .any(|m| m["Source"] == DOCKER_SOCKET || m["Destination"] == DOCKER_SOCKET)
-                });
-                if !mounts_socket {
-                    return Err(format!(
-                        "Uptime Kuma has no docker host \"{name}\" and its container does not mount {DOCKER_SOCKET}: mount the socket into it (read-only), or set monitors.kuma.containers = false"
-                    ));
-                }
-                kuma.add_docker_host(name, DOCKER_SOCKET)?
-            }
-        };
-        self.docker_host = Some(id);
-        Ok(id)
     }
 
     /// The notifications `monitors.kuma.notifications` names, as Kuma's forms send them; `None` when
@@ -242,11 +208,6 @@ impl Context<'_> {
                 fields["pushToken"] = json!(token);
                 Some(token)
             }
-            Kind::Docker => {
-                fields["docker_container"] = json!(want.container);
-                fields["docker_host"] = json!(self.docker_host(kuma)?);
-                None
-            }
             Kind::Http | Kind::Keyword => {
                 fields["url"] = json!(want.url);
                 fields["method"] = json!("GET");
@@ -312,22 +273,13 @@ impl Context<'_> {
         set("interval", json!(want.interval));
         set("maxretries", json!(want.retries));
         match want.kind {
-            Kind::Push | Kind::Docker | Kind::Dns if no_address => {
+            Kind::Push | Kind::Dns if no_address => {
                 set("url", json!(super::NO_ADDRESS));
             }
             _ => {}
         }
         match want.kind {
             Kind::Push => {}
-            Kind::Docker => {
-                if let Some(container) = &want.container {
-                    set("docker_container", json!(container));
-                }
-                let named = &self.config.monitors.kuma.docker_host;
-                if let Some(host) = self.inventory.docker_hosts.iter().find(|h| h.name == *named) {
-                    set("docker_host", json!(host.id));
-                }
-            }
             Kind::Http | Kind::Keyword => {
                 set("url", json!(want.url));
                 for (key, value) in want.web.iter().flat_map(web_fields) {
@@ -476,7 +428,6 @@ const MANUAL_COLOUR: &str = "#9CA3AF";
 pub fn apply(
     host: &Arc<dyn Host>,
     config: &Config,
-    docker: &Docker,
     state: &StateDir,
     db: &Db,
     kuma: &mut Kuma,
@@ -484,8 +435,7 @@ pub fn apply(
     inventory: &Inventory,
 ) -> Result<Report, Error> {
     let now = host::unix_seconds(host.now());
-    let mut cx =
-        Context { host, config, docker, state, db, inventory, tags: Vec::new(), group: None, docker_host: None };
+    let mut cx = Context { host, config, state, db, inventory, tags: Vec::new(), group: None };
     let mut report = Report::default();
     for step in &plan.steps {
         let owner = step.owner.as_str();
@@ -522,6 +472,10 @@ pub fn apply(
                     report.resumed += 1;
                 }
                 (Action::Delete, Some(id), _) => {
+                    // a kind moi no longer makes: its settings are kept in the archive first
+                    if super::retired(owner) {
+                        copy = Some(cx.archive(kuma, step, id, now)?.display().to_string());
+                    }
                     kuma.delete(id)?;
                     unbind(db, owner).map_err(|e| e.to_string())?;
                     super::absent::forget(db, owner);
@@ -545,7 +499,9 @@ pub fn apply(
             }
             // shown as it happens, at the end of the run and in `moi log`, also when the daemon did it
             let mut change = step.change();
-            if let Some(copy) = &copy {
+            if let Some(copy) = copy.as_ref().filter(|_| step.action == Action::Delete) {
+                change = change.copy(copy.clone());
+            } else if let Some(copy) = &copy {
                 // the monitor somebody made comes back from its copy (without its history)
                 change = change
                     .copy(copy.clone())

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::inventory::{DockerHost, Inventory, KumaMonitor};
+use super::inventory::{Inventory, KumaMonitor};
 use super::socket::Session;
 use crate::host::Host;
 
@@ -138,24 +138,8 @@ impl Kuma {
             })
             .collect();
         monitors.sort_by_key(|m| m.id);
-        // sent after every login since Kuma 1.18; an older one simply has none
-        let docker_hosts = self
-            .session
-            .event_within("dockerHostList", 2)
-            .unwrap_or_default()
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|h| {
-                Some(DockerHost {
-                    id: h["id"].as_i64()?,
-                    name: text(&h["name"]).unwrap_or_default(),
-                    daemon: text(&h["dockerDaemon"]).unwrap_or_default(),
-                })
-            })
-            .collect();
         let tags = self.tags()?;
-        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags, docker_hosts })
+        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags })
     }
 
     /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).
@@ -198,13 +182,6 @@ impl Kuma {
             self.session.emit("deleteMonitorTag", &[json!(tag), json!(monitor), json!("")])?,
         )
         .map(|_| ())
-    }
-
-    /// Register a Docker daemon Kuma can ask about containers; returns its id.
-    pub fn add_docker_host(&mut self, name: &str, daemon: &str) -> Result<i64, String> {
-        let host = json!({ "name": name, "dockerType": if daemon.starts_with('/') { "socket" } else { "tcp" }, "dockerDaemon": daemon });
-        let answer = ok("cannot add the docker host", self.session.emit("addDockerHost", &[host, Value::Null])?)?;
-        answer["id"].as_i64().ok_or_else(|| "Kuma added the docker host without telling its id".to_string())
     }
 
     /// Create a monitor from the fields that matter; returns its id. Everything else gets the value

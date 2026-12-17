@@ -245,8 +245,6 @@ enabled = false
 expect_watchdog = false
 
 [monitors.kuma]
-containers = true
-docker_host = "local"
 enabled = true
 freshness = true
 group = ""
