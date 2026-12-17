@@ -22,7 +22,7 @@
 644	root	root	/etc/machine-id	33	6ed6653dba3d6aee8110c6e23de37f15c609b8a6e29aa164d1acace604e5cb7e
 644	root	root	/etc/moi/firewall/rules4.txt	244	908904f2ccf0a9fd044d0e61860e0a45abd3684df94d796df68782c1b69db318
 644	root	root	/etc/moi/firewall/rules6.txt	42	828c18c9df2f18e1e2b77ee70bd750950873c0e8309e76ca61bbe3203200b787
-644	root	root	/etc/moi/moi.toml	7307	943480a0876c51971fac8feb5ac5bc8eae02d70362012eebad8dbff940f193ca
+644	root	root	/etc/moi/moi.toml	7289	24e1d63c4bb3f4ee06b787e85fde66c76bf818b0cb854497a5bdd29629f5f814
 600	root	root	/etc/moi/secrets.toml	643	06485da957caf8af688413357a5bb4bc6ecd91a564668801fa41080b9233f92d
 644	root	root	/etc/os-release	117	fed9a2e4a314d6a8f57e3df2dddcbaad4072aa6c541a111ae54cee88d32a4503
 644	root	root	/etc/passwd	344	520e7cc31786428f7d65cf7aef69740236db9805146638966806b3ddb5f8114e

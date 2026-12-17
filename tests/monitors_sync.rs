@@ -1403,8 +1403,9 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     );
     // `moi doctor` at a terminal asks about it: a yes deletes the drill's
     let before = s.fixture.asked().len();
-    // atlas's leftovers are asked first (4M of QA pass 4; Enter keeps each), then its three heal rules
-    // (Enter: as they are)
+    // atlas's uptime.home, answered by a file of another's, is asked first (no), then its leftovers (4M
+    // of QA pass 4; Enter keeps each), then its three heal rules (Enter: as they are)
+    s.fixture.answer("n");
     let (_, clean) = s.moi(&["clean", "--json"]);
     let clean: Value = serde_json::from_str(&clean).unwrap();
     let leftovers = clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data").count();

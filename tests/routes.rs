@@ -2665,6 +2665,9 @@ fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothi
 /// atlas, every file in it is that tool's route, which moi leaves alone (moi 0.9.14, `deployers`):
 /// `a_hand_made_route_in_a_tools_directory_is_the_tools` holds that.
 fn hand_made(s: &Server, hosts: &[&str]) {
+    // atlas's own file for uptime.home leads to the owner's Uptime Kuma, so it would be asked about
+    // too: without it, the name these tests write is the only one
+    s.gone(&format!("{DYNAMIC}/uptime-kuma.yml"));
     let mut text = String::from("http:\n  routers:\n");
     for (i, host) in hosts.iter().enumerate() {
         text.push_str(&format!("    mine{i}:\n      rule: Host(`{host}`)\n      service: mine\n"));
@@ -2794,9 +2797,7 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
         "{kept:?}"
     );
     assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
-    // and uptime.home: the tool's file for it leads to the owner's own Uptime Kuma (`/opt/services`), so
-    // it is no route of the tool's (moi 0.9.14)
-    assert!(kept.summary().ends_with("; 2 waiting for you (`moi doctor` asks)"), "{}", kept.summary());
+    assert!(kept.summary().ends_with("; 1 waiting for you (`moi doctor` asks)"), "{}", kept.summary());
     // without a terminal nothing is taken
     let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
     assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");

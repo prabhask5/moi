@@ -1036,7 +1036,9 @@ fn without_a_terminal_a_port_without_input_names_doctor_and_changes_nothing() {
     // doctor says so; with --fix at a terminal it asks, and a no changes nothing
     let (_, out) = s.moi(&["doctor"]);
     assert!(flat(&out).contains("firewall: nothing is let in for "), "{out}");
-    // (atlas's leftovers are asked first: Enter keeps each)
+    // (atlas's uptime.home, answered by a file of another's, is asked first: no; then its leftovers:
+    // Enter keeps each)
+    s.fixture.answer("n");
     let (_, clean) = s.moi(&["clean", "--json"]);
     let clean: serde_json::Value = serde_json::from_str(&clean).unwrap();
     for _ in clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data") {
