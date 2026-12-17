@@ -119,6 +119,21 @@ impl FakeAdGuard {
         fixture.set_http_at(address, handler);
     }
 
+    /// As `serve_dns`, with the first `silent` questions left without an answer (as a question that
+    /// goes unanswered while AdGuard Home waits on its own servers).
+    pub fn serve_dns_after(&self, fixture: &FixtureHost, address: &str, silent: usize) {
+        let fake = self.clone();
+        let left = Arc::new(std::sync::atomic::AtomicUsize::new(silent));
+        let handler: HttpHandler = Arc::new(move |_authority, raw| {
+            let quiet =
+                left.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |n| {
+                    n.checked_sub(1)
+                });
+            if quiet.is_ok() { Vec::new() } else { fake.resolve(raw) }
+        });
+        fixture.set_http_at(address, handler);
+    }
+
     pub fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.0.lock().unwrap()
     }

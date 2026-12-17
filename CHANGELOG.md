@@ -48,6 +48,8 @@ its undo.
 
 ### Fixed
 
+- AdGuard Home is asked a second time before moi says it does not answer: one slow answer from
+  its own servers on the internet is not a house without names.
 - `moi verify` no longer says the off-site repository does not answer while a backup or prune
   holds its lock: it reads the repository without one.
 - A pinned program (cloudflared, lego, the Beszel agent) is downloaded again after a moment of

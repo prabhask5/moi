@@ -529,6 +529,25 @@ fn a_login_adguard_refuses_is_sent_once_and_never_again_by_the_daemon() {
     assert!(house::kept(&s.db()).login_refused);
 }
 
+/// One question left without an answer is not "nobody at home resolves a name": AdGuard Home asks
+/// its own servers on the internet, and one of them was slow right after a boot in the end-to-end
+/// runs. It is asked again before it is said not to answer.
+#[test]
+fn adguard_is_asked_again_before_it_is_said_not_to_answer() {
+    let s = Server::open("house-dns-again");
+    s.adguard.serve_dns_after(&s.fixture, &format!("{ADDRESS}:53"), 1);
+    let looked = s.look();
+    assert!(looked.said.contains(&"AdGuard Home answers on 192.168.1.10".to_string()), "{looked:?}");
+    // a server that stays silent is still found out
+    s.adguard.serve_dns_after(&s.fixture, &format!("{ADDRESS}:53"), 100);
+    s.fixture.advance(Duration::from_secs(300));
+    let looked = s.look();
+    assert!(
+        looked.problems.iter().any(|p| p.starts_with("AdGuard Home does not answer on 192.168.1.10:53")),
+        "{looked:?}"
+    );
+}
+
 #[test]
 fn the_screen_has_a_line_for_the_houses_dns_from_what_the_daemon_found() {
     let s = Server::open("house-screen-dns");
