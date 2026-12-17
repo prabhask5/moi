@@ -649,7 +649,9 @@ pub fn verify(
         }
         if backup.offsite.enabled {
             let reachable = crate::backup::offsite::Restic::new(host, &backup.offsite).and_then(|restic| {
-                restic.run(&["cat", "config"], Some(Duration::from_secs(120))).map_err(|e| Error::host("restic", e))
+                restic
+                    .run(&["--no-lock", "cat", "config"], Some(Duration::from_secs(120)))
+                    .map_err(|e| Error::host("restic", e))
             });
             items.push(match reachable {
                 Ok(out) if out.status == 0 => good("backups: the off-site repository answers"),

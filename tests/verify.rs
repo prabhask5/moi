@@ -168,6 +168,22 @@ fn a_server_in_order_passes_every_check() {
     assert_eq!(v["checks"][0], serde_json::json!({ "ok": true, "what": "containers running: all 35", "hint": "" }));
 }
 
+/// Whether the off-site repository answers is read without a lock: a backup or a prune that holds
+/// one at that moment (seen right after a boot in the end-to-end runs) is not a repository that
+/// does not answer.
+#[test]
+fn a_repository_that_another_restic_holds_still_answers() {
+    let s = Server::healthy("verify-restic-locked");
+    s.fixture.add_command_failing(
+        "restic cat config",
+        1,
+        "unable to create lock in backend: repository is already locked exclusively by PID 4242 on atlas\nthe `unlock` command can be used to remove stale locks\n",
+    );
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.lines().any(|l| l == "✓ backups: the off-site repository answers"), "{out}");
+    assert!(s.fixture.commands_run().iter().any(|c| c == "restic --no-lock cat config"));
+}
+
 #[test]
 fn a_virtual_machine_that_is_asleep_is_not_a_missing_mount() {
     let s = Server::healthy("verify-vm-asleep");
@@ -235,7 +251,7 @@ fn each_thing_that_is_missing_is_named_with_what_to_do() {
         0,
         "docker.service loaded active running Docker\n",
     );
-    s.fixture.add_command("restic cat config", 1, "");
+    s.fixture.add_command("restic --no-lock cat config", 1, "");
     s.host.remove_file(Path::new("/etc/cron.d/storage-check")).ok();
     let (code, out) = s.moi(&["verify"]);
     assert_eq!(code, 1);

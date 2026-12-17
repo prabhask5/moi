@@ -48,6 +48,8 @@ its undo.
 
 ### Fixed
 
+- `moi verify` no longer says the off-site repository does not answer while a backup or prune
+  holds its lock: it reads the repository without one.
 - A pinned program (cloudflared, lego, the Beszel agent) is downloaded again after a moment of
   network trouble or a busy server, instead of stopping the command at the first.
 - Every change moi makes or plans names its undo, Cloudflare's pieces, monitors made and the

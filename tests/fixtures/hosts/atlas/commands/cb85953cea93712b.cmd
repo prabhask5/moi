@@ -1,1 +1,0 @@
-restic cat config
