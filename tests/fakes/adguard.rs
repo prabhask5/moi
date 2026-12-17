@@ -123,13 +123,15 @@ impl FakeAdGuard {
     /// goes unanswered while AdGuard Home waits on its own servers).
     pub fn serve_dns_after(&self, fixture: &FixtureHost, address: &str, silent: usize) {
         let fake = self.clone();
-        let left = Arc::new(std::sync::atomic::AtomicUsize::new(silent));
+        let left = Arc::new(std::sync::Mutex::new(silent));
         let handler: HttpHandler = Arc::new(move |_authority, raw| {
-            let quiet =
-                left.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |n| {
-                    n.checked_sub(1)
-                });
-            if quiet.is_ok() { Vec::new() } else { fake.resolve(raw) }
+            let mut left = left.lock().unwrap();
+            if *left > 0 {
+                *left -= 1;
+                Vec::new()
+            } else {
+                fake.resolve(raw)
+            }
         });
         fixture.set_http_at(address, handler);
     }
