@@ -16,6 +16,12 @@ case $manager in
     # a rolling system is brought up to date as a whole before anything is installed (never
     # `pacman -Sy <package>`); a new kernel needs a boot before its modules can be loaded
     if [ ! -e /root/.updated ]; then
+      # The image names one mirror (mirrors.kernel.org), and when it was slow or did not answer all
+      # three tries failed (8 runs, 2026-12-12 to 12-16). pacman goes down its list file by file, so
+      # two of Arch's own worldwide mirrors come first and the image's stays as the last.
+      { printf 'Server = https://%s/$repo/os/$arch\n' geo.mirror.pkgbuild.com fastly.mirror.pkgbuild.com
+        grep '^Server' /etc/pacman.d/mirrorlist || true; } > /root/mirrorlist
+      mv /root/mirrorlist /etc/pacman.d/mirrorlist
       thrice pacman -Syu --noconfirm
       touch /root/.updated
       [ -d "/usr/lib/modules/$(uname -r)" ] || again=1
