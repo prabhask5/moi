@@ -10,6 +10,7 @@ moi doctor | tee /root/doctor-before.txt || [ "${PIPESTATUS[0]}" -eq 1 ]
 grep -q 'Tested with moi' /root/doctor-before.txt
 # with the names and the commands moi itself shows for this system
 through_moi docker restic iptables curl cron
+docker_through_mirror
 systemctl enable --now docker
 for unit in cron crond cronie; do systemctl enable --now "$unit" 2>/dev/null && break; done
 versions
