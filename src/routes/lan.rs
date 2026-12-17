@@ -981,12 +981,11 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     talk::Change::new(
                         talk::Place::Proxy,
                         format!("route {name} in {}", opened.found.container),
-                        if let Some(why) = looked
-                            .seen
-                            .iter()
-                            .filter(is)
-                            .find_map(|s| s.why_not.as_deref().filter(|why| why.starts_with("deployed by ")))
-                        {
+                        if let Some(why) = looked.seen.iter().filter(is).find_map(|s| {
+                            s.why_not.as_deref().filter(|why| {
+                                why.starts_with("deployed by ") || why.starts_with("deployed in the Swarm by ")
+                            })
+                        }) {
                             format!("{container}: {why}")
                         } else if there.is_some() {
                             format!("{container} is to have no name at home (switched off, renamed or no page)")

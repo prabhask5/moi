@@ -159,7 +159,7 @@ fn whose_a_name_is() {
     assert_eq!(
         of("stencil.example.com"),
         (
-            Owner::Tool("Swarm (moi never deploys a Swarm service), for the service stencil-planner-x7k2".into()),
+            Owner::Tool("dokploy, which runs in the Swarm with the Docker socket".into()),
             "service stencil-planner-x7k2".into(),
             "label of service stencil-planner-x7k2".into()
         )

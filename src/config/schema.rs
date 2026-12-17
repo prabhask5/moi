@@ -192,11 +192,7 @@ impl Capture {
                 },
             ),
             extra: t.paths_or(cx, "extra", &[]),
-            etc_exclude: t.paths_or(
-                cx,
-                "etc_exclude",
-                &["/etc/dokploy/applications", "/etc/dokploy/logs", "/etc/dokploy/compose", "/etc/ssl/certs"],
-            ),
+            etc_exclude: t.paths_or(cx, "etc_exclude", &["/etc/ssl/certs"]),
             max_file: t.size_or(cx, "max_file", Size::from_bytes(MB)),
             prune_dirs: t.strings_or(
                 cx,

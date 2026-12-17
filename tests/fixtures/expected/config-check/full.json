@@ -99,9 +99,6 @@
       ],
       "data_roots": "auto",
       "etc_exclude": [
-        "/etc/dokploy/applications",
-        "/etc/dokploy/logs",
-        "/etc/dokploy/compose",
         "/etc/ssl/certs"
       ],
       "extra": [],

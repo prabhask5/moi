@@ -179,7 +179,25 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             never(survey, format!("the container {name}"), &by.reason());
             continue;
         }
-        if replaced.contains(&name) && !running {
+        // the owner's own Swarm (no deployer runs there): a task is its service's
+        if labels["com.docker.swarm.task.id"].as_str().is_some_and(|t| !t.is_empty()) {
+            if running {
+                never(survey, format!("the container {name}"), "a workload's: a swarm service's running task");
+            } else {
+                let mut item = Item::new(
+                    format!("task:{id}"),
+                    Class::Marked,
+                    "finished task containers",
+                    name,
+                    Action::Container(id),
+                );
+                item.size = size;
+                item.starts =
+                    format!("a finished task of the service {}", text(&labels["com.docker.swarm.service.name"]));
+                item.last_ran = finished;
+                survey.items.push(item);
+            }
+        } else if replaced.contains(&name) && !running {
             let mut item = Item::new(
                 format!("replaced:{name}"),
                 Class::Marked,

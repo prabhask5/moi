@@ -98,12 +98,7 @@ compose_search = [
     "/mnt",
 ]
 data_roots = "auto"
-etc_exclude = [
-    "/etc/dokploy/applications",
-    "/etc/dokploy/logs",
-    "/etc/dokploy/compose",
-    "/etc/ssl/certs",
-]
+etc_exclude = ["/etc/ssl/certs"]
 extra = []
 home_files = [
     ".bashrc",

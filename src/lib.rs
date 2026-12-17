@@ -42,6 +42,7 @@ pub mod pinned;
 pub mod proxy;
 pub mod qr;
 pub mod redact;
+pub mod remade;
 pub mod restore;
 pub mod routes;
 pub mod screen;

@@ -232,18 +232,33 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
         }
     }
     let services: Vec<String> = view.services().iter().map(|x| text(&x["name"]).to_string()).collect();
+    let items: Vec<serde_json::Value> = view.containers().into_iter().chain(view.services()).collect();
+    let deployers = crate::deployers::Deployers::of(&items);
     for image in &live.local_images {
         let repo = image.split(':').next().unwrap_or(image);
         if services.iter().any(|name| name == repo) {
-            s.review(format!(
-                "image **{image}** has no registry digest: built on this server for its swarm service, by whatever deploys it, which builds it again on a redeploy"
-            ));
+            match deployers.by_service(repo) {
+                Some(by) => s.review(format!(
+                    "image **{image}** has no registry digest: built on this server for its swarm service; deploy it again from the container {}, which deployed it and builds it again on a redeploy",
+                    by.name()
+                )),
+                None => s.review(format!(
+                    "image **{image}** has no registry digest: built on this server for its swarm service, so it cannot be pulled again — keep its build context captured or push it to a registry"
+                )),
+            }
         } else if !image.starts_with("<none>") {
             s.review(format!("image **{image}** has no registry digest (built locally?): it cannot be pulled again — keep its build context captured or push it to a registry"));
         }
     }
     if !services.is_empty() {
-        s.review(format!("{} swarm services: a rebuild needs their definitions back before they can be redeployed (for Dokploy: Dokploy itself and its Postgres data)", services.len()));
+        let swarm = deployers.tools.iter().find(|t| t.swarm).map(|t| t.name.clone());
+        let and = swarm.map_or(String::new(), |name| {
+            format!(" (for those {name} deploys: {name} itself and its data, its databases dumped)")
+        });
+        s.review(format!(
+            "{} swarm services: a rebuild needs their definitions back before they can be redeployed{and}",
+            services.len()
+        ));
     }
     s.or_nothing("nothing found")
 }

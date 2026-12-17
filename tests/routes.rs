@@ -1070,8 +1070,8 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
 }
 
 /// What moi says when a name is answered by the route of a tool that deploys apps (here a route to a
-/// Swarm service, in the directory of the container dokploy, which mounts the Docker socket and it).
-const LEFT_TO_THE_TOOL: &str = "maps.example.com is answered by a route of Swarm (moi never deploys a Swarm service) (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name`";
+/// Swarm service that dokploy deploys: it runs in the Swarm, mounting the Docker socket).
+const LEFT_TO_THE_TOOL: &str = "maps.example.com is answered by a route of dokploy, which runs in the Swarm with the Docker socket (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name`";
 
 /// The tool's route for its app compass-ui-a5b6 (a Swarm service), as such a tool writes it.
 fn tool_route(s: &Server) {
@@ -1597,6 +1597,105 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     assert!(s.read(SERVICES).contains(
         "    - Bazarr:\n        icon: bazarr.png\n        href: http://subtitles.home\n        container: bazarr\n"
     ));
+}
+
+/// The apps atlas's Swarm runs besides dokploy, and dokploy's database.
+const SWARM_APPS: [&str; 5] =
+    ["compass-ui-a5b6", "dokploy-beacon-c7d8", "dokploy-postgres", "shelfmark-app-p9q1", "stencil-planner-x7k2"];
+
+/// moi 0.9.14, rule A corrected (the owner, 2026-12-17: "if container X has a UI, it gets a .home
+/// name and a Homepage card; if X manages containers Y and Z, they are X's"). On atlas dokploy runs as
+/// a Swarm task with the Docker socket and /etc/dokploy: a deployer. With the name free (its own route
+/// file gone), dokploy gets dokploy.home and a card by the daemon's look alone, with no command of the
+/// owner's; the services it deploys, its database included, get neither.
+#[test]
+fn a_deployer_in_the_swarm_gets_its_name_and_card_and_what_it_deploys_gets_none() {
+    let s = Server::open("routes-deployer-named");
+    s.with_homepage();
+    s.gone(&format!("{DYNAMIC}/dokploy.yml"));
+    s.keep();
+    let file = s.file();
+    assert!(file.contains("Host(`dokploy.home`)"), "{file}");
+    let book = s.book();
+    let dokploy = book.names.iter().find(|e| e.name == "dokploy.home").expect("dokploy's name");
+    assert!(dokploy.task, "{dokploy:?}");
+    // no command of the owner's made it
+    let chosen = |c: &str| book.on.iter().any(|o| o.starts_with(c)) || book.labels.keys().any(|k| k.starts_with(c));
+    assert!(!chosen("dokploy"), "{book:?}");
+    for app in SWARM_APPS {
+        assert!(!file.contains(&format!("Host(`{app}")), "{app}: {file}");
+        assert!(!book.names.iter().any(|e| e.container.starts_with(app)), "{app}");
+    }
+    let synced = s.cards();
+    assert_eq!(synced.problem, None);
+    let text = s.read(SERVICES);
+    assert!(text.contains("href: http://dokploy.home\n"), "{text}");
+    for app in SWARM_APPS {
+        assert!(!text.contains(app), "{app}: {text}");
+    }
+}
+
+/// A task of atlas's Swarm as the fake engine inspects it, changed by `edit`.
+fn edit_task(s: &Server, task: &str, edit: impl FnOnce(&mut Value)) {
+    let id = s.id_of(task);
+    let file = common::fixture_dir("atlas").join("docker/containers").join(&id).join("json.json");
+    let mut inspected: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    edit(&mut inspected);
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &inspected.to_string());
+    s.fixture.set_docker(&format!("/containers/{task}/json"), &inspected.to_string());
+}
+
+/// Atlas with no deployer in its Swarm: dokploy's task mounts no Docker socket, so nothing there
+/// deploys the other services, and they are the owner's (`docker stack deploy` by hand). compass-ui's
+/// task says its page is on port 8080, where it answers, and is on the shared network too.
+fn without_a_deployer(s: &Server) {
+    edit_task(s, "dokploy.1.95aca2b6ec54770bef3e7fc04", |c| {
+        c["Mounts"].as_array_mut().unwrap().retain(|m| m["Source"] != "/var/run/docker.sock");
+    });
+    edit_task(s, "compass-ui-a5b6.1.92a3925352edf88002c619712", |c| {
+        c["Config"]["ExposedPorts"] = json!({ "8080/tcp": {} });
+        c["NetworkSettings"]["Networks"]["homelab"] = json!({ "IPAddress": "172.19.0.250" });
+    });
+    for at in ["10.0.0.53:8080", "172.19.0.250:8080"] {
+        s.fixture.set_http_at(at, Arc::new(|_, _| answer(200, "<html>compass</html>")));
+    }
+}
+
+/// moi 0.9.14, rule A corrected: with no deployer in the Swarm, every Swarm service is the owner's and
+/// treated like any container: each with a web page gets a name at home keyed by its service (never
+/// by its task, whose name changes with every update), and a card; a database gets none.
+#[test]
+fn a_swarm_with_no_deployer_is_the_owners_and_each_service_with_a_page_gets_a_name_and_a_card() {
+    let s = Server::open("routes-swarm-no-deployer");
+    s.with_homepage();
+    without_a_deployer(&s);
+    let docker = Docker::new(s.host.clone());
+    let containers = docker.containers_inspect().unwrap();
+    assert!(cestmoi::deployers::Deployers::of(&containers).tools.is_empty());
+    s.keep();
+    let (_, list) = s.moi(&["route", "list", "--all"]);
+    assert!(!list.contains("left to it"), "{list}");
+    let book = s.book();
+    let named: Vec<&routes::Entry> = book.names.iter().filter(|e| e.task).collect();
+    assert!(!named.is_empty(), "{list}");
+    let file = s.file();
+    let synced = s.cards();
+    assert_eq!(synced.problem, None);
+    let text = s.read(SERVICES);
+    for entry in &named {
+        // keyed by the service: `<service>.home`, never the task's name
+        let service = entry.name.trim_end_matches(".home");
+        assert!(!entry.name.contains(".1."), "{entry:?}");
+        assert!(
+            containers.iter().any(|c| c["Config"]["Labels"]["com.docker.swarm.service.name"] == service),
+            "{entry:?}"
+        );
+        assert!(file.contains(&format!("Host(`{}`)", entry.name)), "{file}");
+        assert!(text.contains(&format!("href: http://{}\n", entry.name)), "{text}");
+    }
+    assert!(named.iter().any(|e| e.name == "compass-ui-a5b6.home"), "{list}");
+    // a database has no page: no name, no card
+    assert!(!book.names.iter().any(|e| e.container.starts_with("dokploy-postgres")), "{list}");
 }
 
 /// Whether the summary at the end of `out` has a change of the card `name` whose line holds `holds`
@@ -2778,7 +2877,7 @@ fn a_swarm_task_dokploy_serves_gets_its_port_from_dokploys_routing_file_and_its_
     ]);
     assert_ne!(code, 0, "{out}");
     assert!(!out.contains("no web page was found"), "{out}");
-    assert!(out.starts_with("compass.example.com is answered by a route of Swarm (moi never deploys a Swarm service) (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml)"), "{out}");
+    assert!(out.starts_with("compass.example.com is answered by a route of dokploy, which runs in the Swarm with the Docker socket (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml)"), "{out}");
     // with the port given, the port is never what moi asks for
     let (_, out) = s.moi(&["route", "add", "stencil-planner-x7k2", "--port", "80", "--name", "plans", "--yes"]);
     assert!(!out.contains("--port <port>"), "{out}");
@@ -2865,8 +2964,10 @@ fn moi_doctor_asks_once_whether_mois_route_takes_a_names_place() {
 
 /// L of QA pass 3, judged by one general rule in moi 0.9.14 (`deployers::Deployers`): what another tool
 /// deploys is left to it, found by the signs any orchestrator leaves, never by a tool's name. On atlas
-/// every Swarm task is Swarm's (Dokploy's own included: moi never deploys one), and the owner's own
-/// stacks are not deployed by anyone, also where a container of theirs mounts the Docker socket.
+/// the Swarm task dokploy mounts the Docker socket and /etc/dokploy, so it is a deployer that runs in
+/// the Swarm: every other Swarm task and service is its, while dokploy itself is nobody's (an app like
+/// any other), and the owner's own stacks are not deployed by anyone, also where a container of theirs
+/// mounts the Docker socket.
 #[test]
 fn what_another_tool_deploys_on_atlas_is_found_by_its_signs() {
     use cestmoi::deployers::{By, Deployers};
@@ -2886,7 +2987,6 @@ fn what_another_tool_deploys_on_atlas_is_found_by_its_signs() {
         deployed,
         [
             "compass-ui-a5b6",
-            "dokploy",
             "dokploy-beacon-c7d8",
             "dokploy-postgres",
             "shelfmark-app-p9q1",
@@ -2894,7 +2994,16 @@ fn what_another_tool_deploys_on_atlas_is_found_by_its_signs() {
             "stencil-planner-x7k2"
         ]
     );
-    assert!(containers.iter().filter(|c| deployers.by(c).is_some()).all(|c| deployers.by(c) == Some(By::Swarm)));
+    let swarm = Some(By::Swarm { name: "dokploy".to_string() });
+    assert!(containers.iter().filter(|c| deployers.by(c).is_some()).all(|c| deployers.by(c) == swarm));
+    assert_eq!(
+        swarm.as_ref().unwrap().reason(),
+        "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
+    );
+    // the deployer itself: its task, and its service
+    let tool = containers.iter().find(|c| name(c) == "dokploy").expect("dokploy's task");
+    assert_eq!(deployers.by(tool), None);
+    assert_eq!(deployers.by_service("dokploy"), None);
     // a compose application under the directory the tool mounts with the socket, as Docker lists it
     let by = deployers
         .by(&json!({"Names": ["/blog-x1-web-1"], "State": "running",
@@ -2905,9 +3014,10 @@ fn what_another_tool_deploys_on_atlas_is_found_by_its_signs() {
         "deployed by the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy): left to it"
     );
     // a service as the snapshot keeps it, and as Docker describes it
-    assert_eq!(deployers.by(&json!({"name": "blog-x1", "replicas": 1})), Some(By::Swarm));
+    assert_eq!(deployers.by(&json!({"name": "blog-x1", "replicas": 1})), swarm);
     for service in docker.services().unwrap() {
-        assert_eq!(deployers.by(&service), Some(By::Swarm), "{service}");
+        let expected = if service.pointer("/Spec/Name") == Some(&json!("dokploy")) { None } else { swarm.clone() };
+        assert_eq!(deployers.by(&service), expected, "{service}");
     }
 }
 
@@ -2966,7 +3076,8 @@ fn what_a_tool_deploys_is_judged_the_same_whatever_the_tool_is_called() {
             ];
             let deployers = Deployers::of(&containers);
             let tools: Vec<&str> = deployers.tools.iter().map(|t| t.name.as_str()).collect();
-            assert_eq!(tools, [tool, "homepage"], "{containers:?}");
+            // homepage mounts the socket and a folder of its own, but deploys nothing: no deployer
+            assert_eq!(tools, [tool], "{containers:?}");
             let by = deployers.by(&containers[1]).expect("the project under the tool's directory");
             assert_eq!(
                 by,
@@ -2991,17 +3102,88 @@ fn what_a_tool_deploys_is_judged_the_same_whatever_the_tool_is_called() {
             assert_eq!(Deployers::of(&stopped).by(&containers[1]), None);
         }
     }
-    // every Swarm service and every task of one, as Docker describes them and as the snapshot keeps them
-    let deployers = Deployers::of(&[]);
-    for swarm in [
-        json!({ "Spec": { "Name": "shop" } }),
-        json!({ "name": "shop", "replicas": 1 }),
-        json!({ "Names": ["/shop.1.abc"], "Labels": { "com.docker.swarm.service.name": "shop", "com.docker.swarm.task.id": "abc" } }),
-        json!({ "Name": "/shop.1.abc", "Config": { "Labels": { "com.docker.swarm.task.id": "abc" } } }),
-    ] {
-        assert_eq!(deployers.by(&swarm), Some(By::Swarm), "{swarm}");
+    // with a plain container as the deployer, Swarm services stay the owner's
+    let deployers = Deployers::of(&[
+        inspected("coolify", "", &["/var/run/docker.sock", "/data/coolify"]),
+        inspected("blog-x1-web-1", "/data/coolify/applications/k3j4", &[]),
+    ]);
+    assert_eq!(deployers.tools.len(), 1);
+    assert!(!deployers.tools[0].swarm);
+    assert_eq!(deployers.by_service("shop"), None);
+    assert_eq!(deployers.by(&json!({ "name": "shop", "replicas": 1 })), None);
+}
+
+/// A Swarm task as Docker inspects it, mounting `mounts`.
+fn task(service: &str, mounts: &[&str]) -> Value {
+    let mounts: Vec<Value> =
+        mounts.iter().map(|m| json!({ "Type": "bind", "Source": m, "Destination": format!("/mnt{m}") })).collect();
+    json!({ "Name": format!("/{service}.1.abc{service}"), "State": { "Running": true, "Status": "running" },
+        "Config": { "Labels": { "com.docker.swarm.service.name": service, "com.docker.swarm.task.id": format!("abc{service}") } },
+        "Mounts": mounts })
+}
+
+/// moi 0.9.14, rule A corrected (the owner, 2026-12-17): a deployer that runs as a Swarm task (Dokploy
+/// does) is never itself "deployed by another tool"; every other Swarm service and its tasks are its,
+/// with the reason that names it. A Dokploy-like and a Coolify-like Swarm with other names are judged
+/// the same, in every form Docker and the snapshot give a service or a task. With no deployer in the
+/// Swarm, every Swarm service is the owner's (`docker stack deploy` by hand).
+#[test]
+fn a_deployer_in_the_swarm_deploys_the_other_services_and_is_nobodys_itself() {
+    use cestmoi::deployers::{By, Deployers};
+    for (tool, dir) in [("dokploy", "/etc/dokploy"), ("shipyard", "/srv/shipyard")] {
+        let postgres = format!("{tool}-postgres");
+        let items = vec![
+            task(tool, &["/var/run/docker.sock", dir]),
+            task(&postgres, &[]),
+            task("blog-x1", &[]),
+            task("shop-x1", &[]),
+            json!({ "Spec": { "Name": tool } }),
+            json!({ "Spec": { "Name": "shop-x1" } }),
+        ];
+        let deployers = Deployers::of(&items);
+        assert_eq!(deployers.tools.len(), 1, "{items:?}");
+        assert_eq!(deployers.tools[0].name, tool);
+        assert!(deployers.tools[0].swarm);
+        let by = By::Swarm { name: tool.to_string() };
+        let swarm = Some(by.clone());
+        // the deployer: its task, its service as Docker and the snapshot give it
+        for own in [items[0].clone(), items[4].clone(), json!({ "name": tool, "replicas": 1 })] {
+            assert_eq!(deployers.by(&own), None, "{own}");
+        }
+        assert_eq!(deployers.by_service(tool), None);
+        // everything else in the Swarm, its database included
+        for other in [
+            items[1].clone(),
+            items[2].clone(),
+            items[5].clone(),
+            json!({ "name": "shop-x1", "replicas": 1 }),
+            json!({ "Names": ["/shop-x1.1.abc"], "Labels": { "com.docker.swarm.service.name": "shop-x1", "com.docker.swarm.task.id": "abc" } }),
+            json!({ "Name": "/shop-x1.1.abc", "Config": { "Labels": { "com.docker.swarm.task.id": "abc" } } }),
+        ] {
+            assert_eq!(deployers.by(&other), swarm, "{other}");
+        }
+        assert_eq!(deployers.by_service(&postgres), swarm);
+        assert_eq!(by.name(), tool);
+        assert_eq!(
+            by.reason(),
+            format!("deployed in the Swarm by {tool}, which runs there with the Docker socket: left to it")
+        );
+        assert_eq!(by.who(), format!("{tool}, which runs in the Swarm with the Docker socket"));
+        // a container outside the Swarm, of the owner's own stack, is nobody's
+        assert_eq!(deployers.by(&inspected("jellyfin", "/opt/services/media", &["/mnt/storage/media"])), None);
     }
-    assert_eq!(By::Swarm.reason(), "deployed by Swarm (moi never deploys a Swarm service): left to it");
+    // no deployer in the Swarm (a task with the socket alone, or deploying nothing): the owner's
+    for items in [
+        vec![task("blog-x1", &[]), task("shop-x1", &[])],
+        vec![task("viewer", &["/var/run/docker.sock"]), task("shop-x1", &[])],
+    ] {
+        let deployers = Deployers::of(&items);
+        assert!(deployers.tools.is_empty(), "{items:?}");
+        for item in &items {
+            assert_eq!(deployers.by(item), None, "{item}");
+        }
+        assert_eq!(deployers.by_service("shop-x1"), None);
+    }
 }
 
 /// moi 0.9.14: a name the owner gives an app another tool deploys is his choice, and stays: moi gives
@@ -3044,7 +3226,10 @@ fn a_route_of_mois_to_an_app_another_tool_deploys_goes_once_with_the_reason() {
     assert_eq!(kept.removed, ["compass-ui.home"]);
     let changes = s.host.changes().take();
     let gone = changes.iter().find(|c| c.what.starts_with("route compass-ui.home")).expect("the change");
-    assert_eq!(gone.why, "compass-ui-a5b6: deployed by Swarm (moi never deploys a Swarm service): left to it");
+    assert_eq!(
+        gone.why,
+        "compass-ui-a5b6: deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
+    );
     assert_eq!(gone.before.as_deref(), Some("compass-ui.home → compass-ui-a5b6"));
     for _ in 0..2 {
         s.fixture.advance(std::time::Duration::from_secs(11 * 60));

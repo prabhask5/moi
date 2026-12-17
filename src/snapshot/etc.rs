@@ -65,6 +65,20 @@ impl Collector for Etc {
 
     fn collect(&self, cx: &Ctx) -> Result<Output, String> {
         let mut skip_paths = cx.config.capture.etc_exclude.clone();
+        // what a deployer writes again on a redeploy, and every app's logs (`deployers::remade`)
+        let items: Vec<serde_json::Value> = cx
+            .docker
+            .containers_inspect()
+            .unwrap_or_default()
+            .into_iter()
+            .chain(cx.docker.services().unwrap_or_default())
+            .collect();
+        skip_paths.extend(
+            crate::deployers::remade(cx.host.as_ref(), &items)
+                .into_iter()
+                .map(|(path, _)| path)
+                .filter(|path| path.starts_with("/etc/")),
+        );
         skip_paths.extend(GENERATED.iter().map(ToString::to_string));
         skip_paths.extend(NEVER.iter().map(ToString::to_string));
         skip_paths.push(CONNECTIONS.to_string());

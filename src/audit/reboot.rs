@@ -285,11 +285,6 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         } else {
             s.review(format!("swarm with {} nodes: services return only when a manager quorum is back", nodes.len()));
         }
-        let services: Vec<String> =
-            view.services().iter().filter_map(|x| x["name"].as_str().map(str::to_string)).collect();
-        if services.iter().any(|n| n == "dokploy") && services.iter().any(|n| n == "dokploy-postgres") {
-            s.info("Dokploy redeploys its services only once `dokploy-postgres` is up: both are swarm services and start together");
-        }
     }
     s.or_nothing("nothing found that would be lost on a reboot")
 }

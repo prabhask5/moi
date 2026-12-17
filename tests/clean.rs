@@ -329,14 +329,47 @@ fn the_weekly_cleanup_leaves_the_images_an_app_could_go_back_to() {
     let tidied = clean::tidy(&server.host, &engine, &config, &db);
     let requests = server.fixture.docker_requests();
     let deleted: Vec<&String> = requests.iter().filter(|r| r.starts_with("DELETE")).collect();
-    // a stopped task of a swarm service is left to whatever deploys it: moi never removes it (L of QA pass 3)
-    assert!(!deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
+    // no deployer runs in this Swarm: it is the owner's own, and a finished task of it goes (moi 0.9.14)
+    assert!(deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
     assert!(deleted.iter().any(|r| r.contains(&server::id("<none>:<none>"))), "{deleted:?}");
     for kept in ["shop-x1:v41", "shop-x1:v40", "shop-x1:latest", "traefik:v3.3"] {
         assert!(!deleted.iter().any(|r| r.contains(&server::id(kept))), "{kept} was deleted: {deleted:?}");
     }
     assert!(requests.iter().any(|r| r.starts_with("POST /build/prune")), "{requests:?}");
     assert_eq!(clean::tidied(&db).unwrap().removed, tidied.removed);
+}
+
+/// moi 0.9.14, rule A: where a deployer runs in the Swarm (a task that mounts the Docker socket and a
+/// folder of its own), a stopped task of another service is that deployer's, and moi never removes it
+/// (L of QA pass 3); without one, the same task is the owner's and the weekly cleanup takes it.
+#[test]
+fn a_finished_task_is_left_to_a_deployer_that_runs_in_the_swarm() {
+    let mut build = server::named("rollback");
+    build.service(server::service("shipyard", "shipyard:1", 1));
+    build.container(
+        server::container("shipyard.1.ddd", "shipyard:1")
+            .task_of("shipyard")
+            .bind("/var/run/docker.sock", "/var/run/docker.sock")
+            .bind("/srv/shipyard", "/srv/shipyard")
+            .exposes(3000),
+    );
+    let server = build.open("clean-weekly-deployer");
+    let config = config(&server, "[server]\nname = \"box\"\n\n[clean]\nweekly = true\n");
+    let (state, db) = state(&server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    assert!(!found.items.iter().any(|i| i.what == "shop-x1.1.old"), "{:?}", found.items);
+    assert!(
+        found.never.iter().any(|(what, whose)| what == "the container shop-x1.1.old"
+            && whose == "deployed in the Swarm by shipyard, which runs there with the Docker socket: left to it"),
+        "{:?}",
+        found.never
+    );
+    let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
+    clean::tidy(&server.host, &engine, &config, &db);
+    let requests = server.fixture.docker_requests();
+    let deleted: Vec<&String> = requests.iter().filter(|r| r.starts_with("DELETE")).collect();
+    assert!(!deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
+    assert!(deleted.iter().any(|r| r.contains(&server::id("<none>:<none>"))), "{deleted:?}");
 }
 
 /// The screen reads what the jobs stored: the daemon's look at the network, the daily look at what is

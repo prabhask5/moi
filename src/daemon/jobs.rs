@@ -693,6 +693,8 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     if let Some(id) = boot_id(host.as_ref()) {
         let db = core.state.open_db(host.as_ref())?;
         crate::boot::boot_done(host, &db);
+        // what the containers that started wrote in /etc as they did (`remade`)
+        crate::remade::record(host.as_ref(), &docker.containers_inspect().unwrap_or_default(), &db);
         db.conn()
             .execute("INSERT INTO settings (key, value) VALUES ('daemon.boot_id', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [id])
             .map_err(|e| Error::Db(e.to_string()))?;
@@ -754,6 +756,9 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     use crate::screen::login;
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
+    // again, for what a container wrote a while after it started (`remade`)
+    let docker = crate::docker::Docker::new(host.clone());
+    crate::remade::record(host.as_ref(), &docker.containers_inspect().unwrap_or_default(), &db);
     let items = verify::verify(host, &core.config, &core.paths, &core.state, &db)?;
     // no boot to judge: a look again at what the last one left, taking off what is back (4B)
     if verify::pending(&db).is_none() {

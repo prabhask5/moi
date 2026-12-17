@@ -83,8 +83,17 @@ pub fn matters(event: &Event) -> bool {
 /// Every directory to watch: `/etc` with everything below it, the crontab spool, the script
 /// directories, the directories of compose projects, and where files that trigger heal rules live.
 pub fn dirs(host: &dyn Host, config: &Config, docker: &Docker) -> Vec<PathBuf> {
+    // what a deployer writes again on a redeploy, and every app's logs, change on their own
+    let items: Vec<serde_json::Value> = docker
+        .containers_inspect()
+        .unwrap_or_default()
+        .into_iter()
+        .chain(docker.services().unwrap_or_default())
+        .collect();
+    let remade: Vec<String> = crate::deployers::remade(host, &items).into_iter().map(|(path, _)| path).collect();
     let excluded = |dir: &Path| {
         config.capture.etc_exclude.iter().any(|x| dir.starts_with(x))
+            || remade.iter().any(|x| dir.starts_with(x))
             || config.capture.prune_dirs.iter().any(|p| dir.file_name().is_some_and(|n| n == p.as_str()))
     };
     let mut out: Vec<PathBuf> = Vec::new();

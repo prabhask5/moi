@@ -190,7 +190,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "deployed by Swarm (moi never deploys a Swarm service): left to it"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -201,7 +201,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "deployed by Swarm (moi never deploys a Swarm service): left to it"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -212,7 +212,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "deployed by Swarm (moi never deploys a Swarm service): left to it"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -377,7 +377,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "deployed by Swarm (moi never deploys a Swarm service): left to it"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -388,7 +388,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "deployed by Swarm (moi never deploys a Swarm service): left to it"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -411,7 +411,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "deployed by Swarm (moi never deploys a Swarm service): left to it"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],

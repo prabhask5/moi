@@ -146,6 +146,16 @@ impl Identity {
             .iter()
             .map(|p| (p.clone(), config.data.fungible_reason.get(p).cloned().unwrap_or_default()))
             .collect();
+        // what a deployer writes again on a redeploy, and every app's logs (`deployers::remade`)
+        let mut fungible = fungible;
+        let items: Vec<Value> = view.containers().into_iter().chain(view.services()).collect();
+        // (not what the owner left out already: said once, by the owner's own setting)
+        let excluded = |path: &str| backup.exclude.iter().any(|x| !x.contains('*') && under(path, x));
+        for (path, why) in crate::deployers::remade(view.host(), &items) {
+            if !fungible.iter().any(|(f, _)| under(&path, f)) && !excluded(&path) {
+                fungible.push((path, why));
+            }
+        }
         let is_fungible = |path: &str| fungible.iter().any(|(f, _)| under(path, f));
 
         // databases, from containers and swarm services

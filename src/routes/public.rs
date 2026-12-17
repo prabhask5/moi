@@ -339,7 +339,12 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         // what another tool deploys gets no name from moi by itself; a name the owner asks for is his
         // choice (`deployers`): looked at again as one he chose
         let again;
-        let one = if one.to.is_none() && one.why_not.as_deref().is_some_and(|why| why.starts_with("deployed by ")) {
+        let one = if one.to.is_none()
+            && one
+                .why_not
+                .as_deref()
+                .is_some_and(|why| why.starts_with("deployed by ") || why.starts_with("deployed in the Swarm by "))
+        {
             let mut chosen = book.clone();
             chosen.on.push(one.container.clone());
             again = match super::lan::look(cx, docker, &mut chosen, Some(&opened)) {

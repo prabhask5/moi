@@ -447,7 +447,7 @@ fn owner(router: &Router, proxy: &str, containers: &[Value]) -> Owner {
     let deployers = Deployers::of(containers);
     let of = |by: Option<By>| by.map_or(Owner::Other, |by| Owner::Tool(by.who()));
     if let Some(service) = router.source.strip_prefix("label of service ") {
-        return Owner::Tool(format!("{}, for the service {service}", By::Swarm.who()));
+        return of(deployers.by_service(service));
     }
     let label = |c: &Value, key: &str| {
         ["/Config/Labels", "/Labels"]
@@ -473,7 +473,7 @@ fn owner(router: &Router, proxy: &str, containers: &[Value]) -> Owner {
             None if !target.contains('.') && !target.contains(':') => of(deployers.by_dir(&router.source, proxy)),
             None => Owner::Other,
         },
-        Backend::Service(_) => Owner::Tool(By::Swarm.who()),
+        Backend::Service(service) => of(deployers.by_service(service)),
         Backend::Unknown => of(deployers.by_dir(&router.source, proxy)),
     }
 }

@@ -690,6 +690,13 @@ fn the_right_directories_are_watched() {
         assert!(has(dir), "{dir} should be watched: {dirs:?}");
     }
     assert!(!has("/var/lib/moi") && !has("/var/lib/moi/state"), "never moi's own state");
+    // what a deployer writes again and an app's logs change on their own (`deployers::remade`, moi
+    // 0.9.14): not watched, also with nothing in `capture.etc_exclude` to say so
+    let mut bare = config.clone();
+    bare.capture.etc_exclude.clear();
+    let watched = watch::dirs(s.host.as_ref(), &bare, &cestmoi::docker::Docker::new(s.host.clone()));
+    assert!(watched.iter().any(|d| d == Path::new("/etc/dokploy/traefik")), "{watched:?}");
+    assert!(!watched.iter().any(|d| d.starts_with("/etc/dokploy/logs")), "{watched:?}");
     assert!(
         !has("/var/spool/cron/crontabs") || s.host.exists(Path::new("/var/spool/cron/crontabs")),
         "directories that are not there are left out"

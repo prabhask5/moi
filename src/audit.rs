@@ -229,6 +229,9 @@ pub(crate) struct Live {
     pub owned: Option<Owned>,
     /// When the OS was installed, as far as files can tell.
     pub installed: Option<SystemTime>,
+    /// Files a container writes again when it starts, seen after two boots or more, with that
+    /// container (`crate::remade`).
+    pub remade: BTreeMap<String, String>,
 }
 
 /// Human-readable size: `1.5 GB`.
@@ -317,6 +320,7 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
         .filter_map(|p| host.metadata(Path::new(p)).ok())
         .map(|m| m.mtime)
         .min();
+    live.remade = state.open_db(host.as_ref()).map(|db| crate::remade::known(&db)).unwrap_or_default();
     live
 }
 
