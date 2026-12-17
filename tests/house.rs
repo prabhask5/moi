@@ -257,6 +257,22 @@ fn pair(name: &str) -> (String, String) {
 
 // ------------------------------------------------------------------------------------ the certificate
 
+/// lego logs what it does after an error (deactivating each authorization): the reason is its
+/// error lines, not its last lines.
+#[test]
+fn what_lego_said_is_its_error_and_not_what_it_did_afterwards() {
+    let said = "2026-12-13T09:15:10Z INFO  [code.example.com] acme: Trying to solve DNS-01\n\
+                2026-12-13T09:15:16Z ERROR [code.example.com] acme: error: 403 :: urn:ietf:params:acme:error:unauthorized :: Incorrect TXT record\n\
+                2026-12-13T09:15:16Z INFO  Skipping deactivating of valid authorization. url=https://ca.example.com/authZ/1\n\
+                2026-12-13T09:15:16Z INFO  Deactivating authorization. url=https://ca.example.com/authZ/2\n\
+                2026-12-13T09:15:16Z INFO  Deactivating authorization. url=https://ca.example.com/authZ/3\n";
+    let told = certificate::what_lego_said(said);
+    assert!(told.contains("urn:ietf:params:acme:error:unauthorized :: Incorrect TXT record"), "{told}");
+    assert!(!told.contains("Deactivating"), "{told}");
+    // nothing that reads as an error: the last three lines, as before
+    assert_eq!(certificate::what_lego_said("one\ntwo\n\nthree\nfour\n"), "two | three | four");
+}
+
 #[test]
 fn a_certificates_names_and_dates_are_read_from_the_file_itself() {
     let (from, until, names) = certificate::read(&fixture_certificate()).expect("a certificate");

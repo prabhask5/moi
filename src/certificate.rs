@@ -393,8 +393,7 @@ pub fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: Option<i64
     let refused = || {
         let said = out.stderr_str().trim().to_string();
         let said = if said.is_empty() { out.stdout_str().trim().to_string() } else { said };
-        let last: Vec<&str> = said.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
-        format!("Let's Encrypt gave no certificate for {}: {}", names.join(", "), last.join(" | "))
+        format!("Let's Encrypt gave no certificate for {}: {}", names.join(", "), what_lego_said(&said))
     };
     // a run that failed gave nothing, whatever an earlier one left in its place
     if out.status != 0 {
@@ -621,4 +620,20 @@ pub fn status(db: &Db, now: i64) -> Vec<String> {
         lines.push(format!("the last try failed, and the certificate there stays: {why}"));
     }
     lines
+}
+
+/// What lego's output says went wrong, in one line: its error lines (`[ERROR]`, `error:`, `Could not
+/// obtain …`, the ACME server's `urn:ietf:params:acme:error:…`), else its last three lines. lego logs
+/// what it does after the error (deactivating each authorization), so the last lines alone were
+/// `INFO` lines and the reason was lost (seen in the integration runs, 2026-12-13).
+pub fn what_lego_said(said: &str) -> String {
+    let lines: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let wrong = |line: &&str| {
+        let low = line.to_lowercase();
+        low.contains("error") || low.contains("could not obtain") || low.contains("[fatal]")
+    };
+    let errors: Vec<&str> = lines.iter().copied().filter(wrong).collect();
+    let chosen = if errors.is_empty() { &lines } else { &errors };
+    let from = chosen.len().saturating_sub(3);
+    chosen[from..].join(" | ")
 }

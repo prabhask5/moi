@@ -48,6 +48,7 @@ its undo.
 
 ### Fixed
 
+- When Let's Encrypt gives no certificate, moi says lego's error, not what lego logged after it.
 - A Kuma 2 that was just started or busy no longer leaves moi's first question unanswered: moi
   waits until Kuma has greeted it.
 - AdGuard Home is asked a second time before moi says it does not answer: one slow answer from
