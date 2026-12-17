@@ -40,7 +40,7 @@ pub fn extend_backup_paths(host: &dyn Host, config: &Config, paths: &Paths) -> V
         )
         .before("the paths there were")
         .after(format!("{} added", missing.join(" and ")))
-        .undo(crate::undo::command(crate::undo::Action::All(
+        .undo(crate::undo::command(crate::undo::Action::all(
             missing
                 .iter()
                 .map(|path| crate::undo::Action::ConfigRemove {

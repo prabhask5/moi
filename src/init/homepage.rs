@@ -493,7 +493,7 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                     Change::new(Place::Server, format!("Homepage in {}", homepage::DIR), why)
                         .before(format!("the container {} ran from {}", homepage::CONTAINER, homepage::DIR))
                         .copy(keep.display().to_string())
-                        .undo(crate::undo::command(crate::undo::Action::All(vec![
+                        .undo(crate::undo::command(crate::undo::Action::all(vec![
                             crate::undo::Action::Moved {
                                 now: keep.display().to_string(),
                                 was: homepage::DIR.to_string(),

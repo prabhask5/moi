@@ -1150,7 +1150,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                     "so that they are connected again when they are made again",
                 )
                 .after(names(&all))
-                .undo(crate::undo::command(crate::undo::Action::All(
+                .undo(crate::undo::command(crate::undo::Action::all(
                     done.iter()
                         .map(|name| crate::undo::Action::ConfigRemove {
                             section: "network".into(),
