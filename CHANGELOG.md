@@ -3,6 +3,31 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.14
+
+No docker monitors, and no logic for one tool: what another tool deploys is judged by one general
+rule.
+
+### Breaking
+
+- **moi makes no docker monitors.** "Server Internal Services" (the services check's push monitor)
+  covers every container and every swarm service and names the failing ones. The next sync deletes
+  the monitors moi made per container (`Docker: …`) and per swarm service, once each, as changes in
+  `moi log` with their settings kept in the archive; **this takes them off the status page too**. A
+  monitor you made yours (`moi monitors manual`) stays. `moi monitors list --json` has no
+  `containers_left_out` any more, and the list says nothing of containers without a monitor.
+- **`[monitors.kuma] containers` and `docker_host` are no longer used**: a file with them still loads,
+  and `moi config check` says so. moi's own Uptime Kuma no longer mounts the Docker socket.
+- **What another tool deploys is decided by one rule, not by a tool's name**: every Swarm service and
+  task, and a Compose project inside a directory that a running container mounts with the Docker
+  socket. moi leaves it to that tool (no name at home, no card, no network, no cleanup, no storage
+  placement); the reason names the container found. A name you gave such an app yourself stays.
+- **moi takes no domain off another tool.** `moi route add` on a name another tool's route answers
+  says which, and shows the steps to free it or to choose another name; it goes on once the name is
+  free. `[routes] dokploy_api_key` still loads, is said to be no longer used, and its secret shows as
+  unused (`moi doctor` offers to remove it); an old undo code that gave a domain back says it can no
+  longer be run.
+
 ## 0.9.13
 
 Fixes from the fourth pass over a real server, on devbox-core 0.9.15. Every time a person reads is
