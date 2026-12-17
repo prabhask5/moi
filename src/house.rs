@@ -501,7 +501,11 @@ fn answers(host: &dyn Host) -> (bool, String) {
         return (false, "this server's address on the home network could not be read".to_string());
     };
     let server = lan.address.to_string();
-    match adguard::query_at(host, &server, 53, PROBE, Duration::from_secs(5)) {
+    // asked twice before it is said not to answer: AdGuard Home asks its own servers on the
+    // internet, and one slow answer from them is not a house without names
+    let asked = adguard::query_at(host, &server, 53, PROBE, Duration::from_secs(5))
+        .or_else(|_| adguard::query_at(host, &server, 53, PROBE, Duration::from_secs(10)));
+    match asked {
         Ok(answer) if answer.code == "NOERROR" && !answer.addresses.is_empty() => {
             (true, format!("AdGuard Home answers on {server}"))
         }

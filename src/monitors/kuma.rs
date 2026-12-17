@@ -47,7 +47,11 @@ fn ok(what: &str, answer: Value) -> Result<Value, String> {
 impl Kuma {
     /// Connect without logging in.
     pub fn connect(host: &Arc<dyn Host>, url: &str) -> Result<Self, String> {
-        let session = Session::connect(host, url).map_err(|e| format!("cannot reach Uptime Kuma at {url}: {e}"))?;
+        let mut session = Session::connect(host, url).map_err(|e| format!("cannot reach Uptime Kuma at {url}: {e}"))?;
+        // Kuma 2 listens for nothing until it has sent `info` (`await sendInfo(socket)` comes first
+        // in its `connection` handler), and socket.io drops an event nobody listens for: one asked
+        // earlier is never answered. Kuma 1.23 sends it too.
+        session.event("info").map_err(|e| format!("Uptime Kuma at {url} did not greet moi: {e}"))?;
         Ok(Self { session, version: String::new() })
     }
 

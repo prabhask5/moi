@@ -257,6 +257,22 @@ fn pair(name: &str) -> (String, String) {
 
 // ------------------------------------------------------------------------------------ the certificate
 
+/// lego logs what it does after an error (deactivating each authorization): the reason is its
+/// error lines, not its last lines.
+#[test]
+fn what_lego_said_is_its_error_and_not_what_it_did_afterwards() {
+    let said = "2026-12-13T09:15:10Z INFO  [code.example.com] acme: Trying to solve DNS-01\n\
+                2026-12-13T09:15:16Z ERROR [code.example.com] acme: error: 403 :: urn:ietf:params:acme:error:unauthorized :: Incorrect TXT record\n\
+                2026-12-13T09:15:16Z INFO  Skipping deactivating of valid authorization. url=https://ca.example.com/authZ/1\n\
+                2026-12-13T09:15:16Z INFO  Deactivating authorization. url=https://ca.example.com/authZ/2\n\
+                2026-12-13T09:15:16Z INFO  Deactivating authorization. url=https://ca.example.com/authZ/3\n";
+    let told = certificate::what_lego_said(said);
+    assert!(told.contains("urn:ietf:params:acme:error:unauthorized :: Incorrect TXT record"), "{told}");
+    assert!(!told.contains("Deactivating"), "{told}");
+    // nothing that reads as an error: the last three lines, as before
+    assert_eq!(certificate::what_lego_said("one\ntwo\n\nthree\nfour\n"), "two | three | four");
+}
+
 #[test]
 fn a_certificates_names_and_dates_are_read_from_the_file_itself() {
     let (from, until, names) = certificate::read(&fixture_certificate()).expect("a certificate");
@@ -527,6 +543,25 @@ fn a_login_adguard_refuses_is_sent_once_and_never_again_by_the_daemon() {
         "{second:?}"
     );
     assert!(house::kept(&s.db()).login_refused);
+}
+
+/// One question left without an answer is not "nobody at home resolves a name": AdGuard Home asks
+/// its own servers on the internet, and one of them was slow right after a boot in the end-to-end
+/// runs. It is asked again before it is said not to answer.
+#[test]
+fn adguard_is_asked_again_before_it_is_said_not_to_answer() {
+    let s = Server::open("house-dns-again");
+    s.adguard.serve_dns_after(&s.fixture, &format!("{ADDRESS}:53"), 1);
+    let looked = s.look();
+    assert!(looked.said.contains(&"AdGuard Home answers on 192.168.1.10".to_string()), "{looked:?}");
+    // a server that stays silent is still found out
+    s.adguard.serve_dns_after(&s.fixture, &format!("{ADDRESS}:53"), 100);
+    s.fixture.advance(Duration::from_secs(300));
+    let looked = s.look();
+    assert!(
+        looked.problems.iter().any(|p| p.starts_with("AdGuard Home does not answer on 192.168.1.10:53")),
+        "{looked:?}"
+    );
 }
 
 #[test]

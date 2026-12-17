@@ -48,6 +48,15 @@ its undo.
 
 ### Fixed
 
+- When Let's Encrypt gives no certificate, moi says lego's error, not what lego logged after it.
+- A Kuma 2 that was just started or busy no longer leaves moi's first question unanswered: moi
+  waits until Kuma has greeted it.
+- AdGuard Home is asked a second time before moi says it does not answer: one slow answer from
+  its own servers on the internet is not a house without names.
+- `moi verify` no longer says the off-site repository does not answer while a backup or prune
+  holds its lock: it reads the repository without one.
+- A pinned program (cloudflared, lego, the Beszel agent) is downloaded again after a moment of
+  network trouble or a busy server, instead of stopping the command at the first.
 - Every change moi makes or plans names its undo, Cloudflare's pieces, monitors made and the
   dry runs' lines included; under `moi devbox`, devbox's undos name `moi devbox down`.
 - Alerts of a container, push or DNS monitor reached email but not ntfy: Uptime Kuma 1.23's ntfy
