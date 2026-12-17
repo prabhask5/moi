@@ -79,6 +79,13 @@ vm_host_ready() {
         # genisoimage: Incus builds the disk with the agent's files with it (`agent:config`)
     fi
     sudo incus admin init --auto
+    # Everything a VM downloads goes through the runner's NAT. A segment conntrack finds outside
+    # the TCP window it marks INVALID and leaves untranslated, so it reaches the runner itself,
+    # which answers with a reset: `connection reset by peer` in the middle of a download (13 of 57
+    # VM jobs, Docker Hub's CDN, GitHub and download.docker.com alike; none in 30 jobs that pulled
+    # on the runner directly). Liberal tracking keeps such a segment in the connection.
+    sudo modprobe nf_conntrack
+    sudo sysctl -qw net.netfilter.nf_conntrack_tcp_be_liberal=1
     # Docker on the runner drops forwarded packets that are not its own: let the VMs' bridge through
     if sudo iptables -S DOCKER-USER >/dev/null 2>&1; then
         sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
