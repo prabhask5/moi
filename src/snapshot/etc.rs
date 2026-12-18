@@ -65,24 +65,12 @@ impl Collector for Etc {
 
     fn collect(&self, cx: &Ctx) -> Result<Output, String> {
         let mut skip_paths = cx.config.capture.etc_exclude.clone();
-        // what a deployer writes again on a redeploy, and every app's logs (`deployers::remade`)
-        let items: Vec<serde_json::Value> = cx
-            .docker
-            .containers_inspect()
-            .unwrap_or_default()
-            .into_iter()
-            .chain(cx.docker.services().unwrap_or_default())
-            .collect();
-        skip_paths.extend(
-            crate::deployers::remade(cx.host.as_ref(), &items)
-                .into_iter()
-                .map(|(path, _)| path)
-                .filter(|path| path.starts_with("/etc/")),
-        );
+        // what a deployer writes again, every app's logs, and an app's data it writes in `/etc`
+        skip_paths.extend(super::collect::left_out(cx).into_iter().filter(|path| path.starts_with("/etc/")));
         skip_paths.extend(GENERATED.iter().map(ToString::to_string));
         skip_paths.extend(NEVER.iter().map(ToString::to_string));
         skip_paths.push(CONNECTIONS.to_string());
-        let walk = Walk { prune_names: vec![".git".to_string()], skip_paths, ..Walk::default() };
+        let walk = Walk { prune_names: vec![".git".to_string()], skip_paths, skip_logs: true, ..Walk::default() };
         let mut out = Output::default();
         out.grab_all(walk_files(cx.host.as_ref(), Path::new("/etc"), &walk));
         // NetworkManager's connections hold Wi-Fi and VPN passwords: kept for reading, without them

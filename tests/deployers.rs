@@ -101,7 +101,10 @@ fn build(layout: Layout, socket: bool) -> Build {
     // an app service, its image built on this server
     if layout.swarm {
         b.file(&format!("{dir}/applications/blog-x1/code/index.html"), "<html></html>\n");
-        b.service(service("blog-x1", "blog-x1:latest", &[]));
+        // the deployer's numbers for the service, in a folder named after it that it does not mount
+        b.file(&format!("{dir}/monitoring/blog-x1/stats.json"), "{}\n");
+        let code = format!("{dir}/applications/blog-x1/code");
+        b.service(service("blog-x1", "blog-x1:latest", &[&code]));
         b.container(server::container("blog-x1.1.bbb", "blog-x1:latest").task_of("blog-x1").exposes(80).on("web"));
         b.image(server::image(&["blog-x1:latest"], 80, false));
     }
@@ -218,7 +221,7 @@ fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_fol
         let paths: Vec<&str> = remade.iter().map(|(p, _)| p.as_str()).collect();
         let mut expected = vec![format!("{dir}/logs"), project.to_string(), "/opt/services/notes/logs".to_string()];
         if layout.swarm {
-            expected.push(format!("{dir}/applications/blog-x1"));
+            expected.push(format!("{dir}/applications/blog-x1/code"));
         }
         expected.sort();
         assert_eq!(paths, expected, "{remade:#?}");
@@ -230,13 +233,15 @@ fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_fol
                 "the working directory of the Compose project shop-x1, which {who} deploys and writes again on a redeploy"
             )
         );
+        // 5Y of QA pass 5: what its spec mounts, never a folder that only shares its name
         if layout.swarm {
             assert_eq!(
-                why(&format!("{dir}/applications/blog-x1")),
+                why(&format!("{dir}/applications/blog-x1/code")),
                 format!(
-                    "the working directory of the Swarm service blog-x1, which {tool} deploys and writes again on a redeploy"
+                    "a folder the Swarm service blog-x1 mounts inside {tool}'s, which {tool} deploys and writes again on a redeploy"
                 )
             );
+            assert!(!paths.iter().any(|p| p.contains("monitoring")), "{remade:#?}");
         }
         assert_eq!(why(&format!("{dir}/logs")), format!("logs of {tool}: written again as it runs"));
         assert_eq!(why("/opt/services/notes/logs"), "logs of notes: written again as it runs");
@@ -268,12 +273,12 @@ fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_fol
             report.contains(&format!("- fungible `{project}`: the working directory of the Compose project shop-x1")),
             "{report}"
         );
-        // nor in the snapshot's copy of /etc (a Compose project's own file is kept by the snapshot of
-        // Docker, as for every project)
+        // nor in the snapshot's copy of /etc: there the deployer's own folder, which it mounts
+        // read-write and writes as it runs, is its data, kept by the backup and not the snapshot (5G of
+        // QA pass 5)
         if dir.starts_with("/etc/") {
             let files = state.state().join("snapshot/files");
-            assert!(server.host.exists(&files.join(&dir[1..]).join("traefik/traefik.yml")));
-            for path in [format!("{dir}/logs"), format!("{dir}/applications")] {
+            for path in [format!("{dir}/traefik"), format!("{dir}/logs"), format!("{dir}/applications")] {
                 assert!(!server.host.exists(&files.join(&path[1..])), "{path}");
             }
         }
@@ -396,5 +401,101 @@ fn an_image_built_here_names_the_deployer_found_or_says_it_cannot_be_pulled_agai
         }
         // the audit says nothing of a tool by its name but what it found
         assert!(!report.to_lowercase().contains("dokploy") || tool == "dokploy", "{report}");
+    }
+}
+
+/// 5G of QA pass 5: a folder of `/etc` a running container mounts read-write is that app's data. With
+/// it in `backup.paths` the audit finds no gap in it (the restore's `data` phase puts it back), and its
+/// files do not change a snapshot. The same folder mounted read-only is configuration, and stays in
+/// the snapshot.
+#[test]
+fn a_folder_of_etc_an_app_writes_is_its_data_and_one_it_only_reads_is_configuration() {
+    for read_only in [false, true] {
+        let mut b = Build::debian();
+        b.network(server::network("web", "bridge"));
+        b.file("/etc/tool/state/numbers.json", "{\"n\": 1}\n");
+        let mut tool = server::container("tool", "example/tool:1").bind("/etc/tool", "/config").on("web");
+        if read_only {
+            tool.0["Mounts"][0]["RW"] = json!(false);
+        }
+        b.container(tool);
+        b.dir("/mnt/backups");
+        let server = open(&b, &format!("deployers-etc-data-{read_only}"), &["/etc/tool"]);
+        let data = cestmoi::deployers::app_data_in_etc(server.host.as_ref(), &items(&server));
+        let (_, audit) = audited(&server);
+        let report = audit.markdown(1);
+        assert!(!report.lines().any(|l| l.contains("/etc/tool") && l.contains('✗')), "{report}");
+        let copy = StateDir::new("/var/lib/moi").state().join("snapshot/files/etc/tool/state/numbers.json");
+        if read_only {
+            assert!(data.is_empty(), "{data:?}");
+            assert!(server.host.exists(&copy), "configuration stays in the snapshot");
+        } else {
+            assert_eq!(data.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["/etc/tool"]);
+            assert!(!server.host.exists(&copy), "its data leaves the snapshot");
+        }
+    }
+}
+
+/// 5B of QA pass 5: a container with the Docker socket that mounts a whole disk (Homepage, for its disk
+/// widget) or mounts a folder read-only deploys nothing there: a Compose project on that disk stays
+/// the owner's.
+#[test]
+fn a_disks_mount_point_or_a_read_only_mount_does_not_make_a_deployer() {
+    for (dir, read_only) in [("/mnt/storage", false), ("/srv/stacks", true)] {
+        let mut b = Build::debian();
+        b.network(server::network("web", "bridge"));
+        let mut dash = server::container("dash", "example/dash:1")
+            .bind("/var/run/docker.sock", "/var/run/docker.sock")
+            .bind(dir, "/disk")
+            .on("web");
+        if read_only {
+            dash.0["Mounts"][1]["RW"] = json!(false);
+        }
+        b.container(dash);
+        let project = format!("{dir}/notes");
+        b.file(&format!("{project}/compose.yaml"), "services: {}\n");
+        b.container(
+            server::container("notes", "example/notes:1")
+                .label("com.docker.compose.project", "notes")
+                .label("com.docker.compose.project.working_dir", &project)
+                .on("web"),
+        );
+        b.dir("/mnt/backups");
+        b.file(
+            "/proc/self/mountinfo",
+            "22 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n40 22 8:17 / /mnt/storage rw,relatime - ext4 /dev/sdb1 rw\n",
+        );
+        let server = open(&b, &format!("deployers-wide-{read_only}"), &[]);
+        let deployers = cestmoi::deployers::Deployers::on(server.host.as_ref(), &items(&server));
+        assert!(deployers.tools.is_empty(), "{dir}: {:?}", deployers.tools);
+    }
+}
+
+/// 5L of QA pass 5: the snapshot's copy of a Compose project's folder leaves out every log, rotated
+/// ones included (`app.log.2026-12-10`, `.app-log`) and anything in a `log` folder, as every other
+/// collector does; the app's configuration beside them stays.
+#[test]
+fn rotated_logs_in_a_compose_folder_never_change_the_snapshot() {
+    let mut b = Build::debian();
+    b.network(server::network("web", "bridge"));
+    b.file("/opt/services/media/compose.yaml", "services: {}\n");
+    b.file("/opt/services/media/config/app/config.xml", "<config/>\n");
+    b.file("/opt/services/media/config/app/log/app.log.2026-12-10", "line\n");
+    b.file("/opt/services/media/config/app/.app-log", "line\n");
+    b.file("/opt/services/media/config/other/app.log-20261210", "line\n");
+    b.container(
+        server::container("media", "example/media:1")
+            .label("com.docker.compose.project", "media")
+            .label("com.docker.compose.project.working_dir", "/opt/services/media")
+            .bind("/opt/services/media/config", "/config")
+            .on("web"),
+    );
+    b.dir("/mnt/backups");
+    let server = open(&b, "deployers-rotated-logs", &["/opt/services"]);
+    audited(&server);
+    let files = StateDir::new("/var/lib/moi").state().join("snapshot/files/opt/services/media/config");
+    assert!(server.host.exists(&files.join("app/config.xml")), "the configuration is captured");
+    for log in ["app/log/app.log.2026-12-10", "app/.app-log", "other/app.log-20261210"] {
+        assert!(!server.host.exists(&files.join(log)), "{log}");
     }
 }

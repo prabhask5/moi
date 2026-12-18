@@ -233,7 +233,7 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
     }
     let services: Vec<String> = view.services().iter().map(|x| text(&x["name"]).to_string()).collect();
     let items: Vec<serde_json::Value> = view.containers().into_iter().chain(view.services()).collect();
-    let deployers = crate::deployers::Deployers::of(&items);
+    let deployers = crate::deployers::Deployers::on(view.host(), &items);
     for image in &live.local_images {
         let repo = image.split(':').next().unwrap_or(image);
         if services.iter().any(|name| name == repo) {

@@ -160,7 +160,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
     let df = engine.df().unwrap_or(Value::Null);
 
     // ---- containers
-    let deployers = crate::deployers::Deployers::of(containers);
+    let deployers = crate::deployers::Deployers::on(engine.host().as_ref(), containers);
     for container in containers {
         let name = text(&container["Name"]).trim_start_matches('/').to_string();
         let labels = &container["Config"]["Labels"];
