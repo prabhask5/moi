@@ -2909,6 +2909,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             // one change, Uptime Kuma's, with the rename's undo (Q of QA pass 3: a rename was two changes,
             // and the second's undo was an edit by hand)
             monitors::names::set(&db, &owner, (!*default).then_some(new.as_str()));
+            if *default {
+                monitors::names::because(
+                    &owner,
+                    "you gave it moi's own name back with `moi monitors rename --default`",
+                );
+            }
             // renamed in place by a sync of this one monitor: its history stays
             let synced =
                 monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;

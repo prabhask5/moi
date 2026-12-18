@@ -958,7 +958,7 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     let mut differs = Vec::new();
     let yours = format!(
         "a change made in Uptime Kuma to a monitor of moi's is put back (`moi monitors manual {}` makes it yours to change)",
-        m.id
+        crate::snapshot::sh_quote(&m.name)
     );
     let mut add = |what: &str, have: String, wanted: String, why: String| {
         differs.push(Differs { what: what.to_string(), have, want: wanted, why });
@@ -1041,7 +1041,9 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         }
     };
     let server = config.server.name.to_lowercase();
-    let named = if let Some(moi_s) = &want.default {
+    let named = if let Some(why) = (m.name != want.name).then(|| names::take_because(&want.owner)).flatten() {
+        why
+    } else if let Some(moi_s) = &want.default {
         format!("you named it \"{}\" with `moi monitors rename` (moi's own name: \"{moi_s}\")", want.name)
     } else if m.name.to_lowercase().starts_with(&format!("{server}: "))
         || m.name.to_lowercase().starts_with(&format!("{server} "))

@@ -443,11 +443,12 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     let (code, out) = s.moi(&["monitors", "rename", "Nightly snapshot", "--default"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
-    assert!(
-        s.moi(&["log", "Server Snapshot"])
-            .1
-            .contains("undo: `moi monitors rename \"Server Snapshot\" \"Nightly snapshot\"`")
-    );
+    let (_, log) = s.moi(&["log", "Server Snapshot"]);
+    assert!(log.contains("undo: `moi monitors rename \"Server Snapshot\" \"Nightly snapshot\"`"), "{log}");
+    // 5Q of QA pass 5: the reason is the command's, never the sync's; a monitor is named, not numbered
+    let log = log.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(log.contains("because you gave it moi's own name back with `moi monitors rename --default`"), "{log}");
+    assert!(!log.contains("moi names its monitors itself") && !log.contains("monitors manual 1"), "{log}");
     s.nothing_to_do();
     // at a terminal a name changed in Uptime Kuma is asked about; a no gives it moi's name again
     s.kuma.state().monitors.get_mut(&id).unwrap()["name"] = json!("snap");
