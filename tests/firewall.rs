@@ -674,7 +674,17 @@ fn a_ddns_stack_that_keeps_moi_s_records_is_asked_about_and_stopped_for_good() {
         ..Pieces::default()
     }
     .save(&db);
-    // it was stopped before the boot and runs after it: `moi verify` names it
+    // it was stopped before the boot and runs after it, started by the boot (the machine came up 30 s
+    // before it): `moi verify` names it
+    let ddns = cestmoi::docker::Docker::new(s.host.clone())
+        .containers_inspect()
+        .unwrap()
+        .into_iter()
+        .find(|c| c["Config"]["Labels"]["com.docker.compose.project.working_dir"] == "/opt/services/ddns")
+        .expect("the ddns container");
+    let started = cestmoi::host::parse_rfc3339(ddns["State"]["StartedAt"].as_str().unwrap()).unwrap();
+    let up = cestmoi::host::unix_seconds(s.host.now()) - cestmoi::host::unix_seconds(started) + 30;
+    s.host.write(std::path::Path::new("/proc/uptime"), format!("{up}.00 1.00\n").as_bytes(), 0o644).unwrap();
     db.set_setting("boot.stacks", r#"{"at":1,"running":[],"stopped":["/opt/services/ddns"]}"#);
     cestmoi::boot::keep_before(&db);
     assert_eq!(cestmoi::boot::came_back(&s.host, &db), ["/opt/services/ddns"]);

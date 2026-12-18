@@ -318,7 +318,7 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
         "{changes:#?}"
     );
     assert!(changes.iter().all(|c| c.place == cestmoi::talk::Place::Cloudflare && c.after.is_some()));
-    assert_eq!(changes[3].before, None, "the record was gone");
+    assert_eq!(changes[3].before.as_deref(), Some("none: the zone had none"), "the record was gone");
     let after = s.api.everything();
     assert_eq!((&after["apps"], &after["policies"]), (&before["apps"], &before["policies"]));
     assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], before["records"][0]["content"]);

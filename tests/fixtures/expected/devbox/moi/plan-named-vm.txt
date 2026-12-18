@@ -1,46 +1,45 @@
  1. Preflight
     ok: root, Incus 6.0.5, routing by moi, firewall: moi
     Traefik network: homelab (172.19.0.1; from --traefik-network)
- 2. Snapshots
-    + snapshot devbox as devbox-before-up-20260921-141320 before changing it: `incus snapshot restore devbox devbox-before-up-20260921-141320` puts it back. It is deleted when a later moi devbox up or update succeeds after the VM has woken
- 3. Gateway user and keys
+ 2. Gateway user and keys
     + create the system user devbox-gateway, which the gateway runs as
     + make the gateway's host key, which your computers pin (/var/lib/devbox/gateway/ssh/host_ed25519_key)
     + make the gateway's own key, which lets it log in to the VM (/var/lib/devbox/gateway/ssh/upstream_ed25519_key)
- 4. Secrets
+ 3. Secrets
     + write /etc/devbox/secrets.toml: wake password hash, cookie secret (mode 0600)
- 5. Incus instance
+ 4. Incus instance
     devbox is kept, with its disk and everything on it; it is stopped, and stays stopped:
     ~ migration.stateful: (unset) → true
     ~ boot.autostart: (unset) → false
     ~ root disk size.state: (unset) → 2GiB (room for 1GiB of memory)
     ~ eth0 ipv4.address: (unset) → 10.77.0.10 (so the address the gateway reaches it at never changes)
- 6. Provision the VM
+ 5. Provision the VM
+    the VM is asleep: applying this wakes it, to install as dev in devbox; let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key; copy them into the VM as ~dev/.config/devbox/ntfy.toml, for agent alerts
     + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.0.0, as on this host) and its timer, agent instructions
-    ~ the VM's time zone: UTC, as its image came → America/New_York, the host's
+    the VM's time zone: not checked: the VM is asleep, and devbox has no record of the zone it set; the next moi devbox up while it is awake reads it
     + let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key
     no GitHub token on this host: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`
- 7. Dotfiles
+ 6. Dotfiles
     none given: `moi devbox up --dotfiles` followed by your dotfiles repository's clone URL (GitHub's Code button shows it) brings your shell, editor and agent setup
- 8. Host config
+ 7. Host config
     ~ replace /etc/devbox/devbox.toml: code.example.com → devbox (10.77.0.10); gateway.listen = "172.18.0.1:8080", routing.network = "dokploy-network", routing.provider = "traefik-file", routing.service_url (not shown) → gateway.listen = "172.19.0.1:8080", routing.network = "homelab", routing.provider = "none", routing.service_url (not shown)
     + write /etc/devbox/gateway.toml: what the gateway reads of it
     + write /etc/devbox/ssh-host.json: the SSH host's name, for the gateway's SSH server
     + let 1 SSH key(s) of yours in through the gateway (/etc/devbox/authorized_keys)
     + write /etc/devbox/ntfy.toml: pushes to your phone through https://ntfy.sh, on a new unguessable topic (mode 0600)
     + copy them into the VM as ~dev/.config/devbox/ntfy.toml, for agent alerts
- 9. Gateway
+ 8. Gateway
     + write /etc/systemd/system/devbox-gateway.service: the unit as this release has it
     + write /etc/systemd/system/devbox-update.service: the unit as this release has it
     + write /etc/systemd/system/devbox-update.timer: the unit as this release has it
     + systemctl daemon-reload
     + start the gateway, and the daily update, now and with the host
     check that it answers at http://172.19.0.1:8080/__devbox/health
-10. Routing
+ 9. Routing
     moi: https://code.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one
-11. Firewall
+10. Firewall
     + moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)
-12. From the internet
+11. From the internet
     left to you: on your router's DHCP page ("address reservation", "static lease" or "DHCP binding"), reserve this server's address for this server, so that the forwarding still leads to it after the router or the server restarts
     left to you: on your router's port forwarding page, forward TCP port 22 (external) to this server's port 2222 (`hostname -I` on the server shows its address)
     On your router: forward TCP port 22 to this server's port 2222
@@ -76,10 +75,10 @@
       moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` at a terminal asks for one, and Enter there leaves the record to you
     if the internet address on your router's status page is not 203.0.113.7, or is between 100.64.0.0 and 100.127.255.255, your provider shares one address among several homes (CGNAT) and no forwarding reaches this server: ask them for a public IPv4 address
     the port counts as open once a connection from the internet reaches the gateway, which `moi devbox status` shows; `moi devbox doctor` checks both from outside, and `moi devbox ssh status` shows the host key your computers pin
-13. Monitors
+12. Monitors
     the health URL for a monitor is https://code.example.com/__devbox/health
     + moi: an Uptime Kuma push monitor "Devbox Updates" (heartbeat interval 26 h), which every update reports to
-14. Verify
+13. Verify
     ask https://code.example.com/__devbox/health through the public path, as a browser would
 
-21 changes.
+19 changes.

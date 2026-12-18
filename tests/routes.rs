@@ -2808,10 +2808,12 @@ fn a_name_an_app_lists_is_kept_and_never_given_up_for_one_another_route_answers(
     let kept = s.keep();
     assert!(kept.removed.is_empty(), "{kept:?}");
     assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    // a note on the name, never a failure of the job (5X of QA pass 5)
     let said: Vec<&String> =
-        kept.problems.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
+        kept.waiting.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
     assert_eq!(said.len(), 1, "{kept:?}");
     assert!(said[0].contains("start.home is answered by a route moi did not make"), "{said:?}");
+    assert!(!kept.problems.iter().any(|p| p.contains("stays the name of homepage")), "{kept:?}");
 }
 
 #[test]

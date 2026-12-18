@@ -932,7 +932,7 @@ fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
     for name in added {
         assert!(!host.exists(&Path::new("/etc/ssh/sshd_config.d").join(&name)), "{name} was added by the phase");
     }
-    assert!(out.contains("the phase config is undone: 16 file(s) as they were before it"), "{out}");
+    assert!(out.contains("the phase config is undone: 10 file(s) as they were before it"), "{out}");
     assert!(host.commands_run().iter().any(|c| c == "hostnamectl set-hostname myserver"));
     let mut again = Vec::new();
     let refused = cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), dynamic, &mut again);

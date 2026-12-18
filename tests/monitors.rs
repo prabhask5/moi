@@ -224,14 +224,15 @@ fn desired_monitors_follow_the_config() {
     assert_eq!(
         brief,
         [
-            ("check:resources", "Server Resources", Kind::Push, 360, 1),
-            ("check:storage", "Server Storage", Kind::Push, 360, 1),
-            ("check:services", "Server Internal Services", Kind::Push, 360, 1),
-            ("check:backup", "Server Backup", Kind::Push, 90_000, 1),
+            // a push monitor has no retries (5R of QA pass 5)
+            ("check:resources", "Server Resources", Kind::Push, 360, 0),
+            ("check:storage", "Server Storage", Kind::Push, 360, 0),
+            ("check:services", "Server Internal Services", Kind::Push, 360, 0),
+            ("check:backup", "Server Backup", Kind::Push, 90_000, 0),
             // on by itself where backups are configured
-            ("backup:drill", "Server Backup Drill", Kind::Push, 691_200, 1),
-            ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 1),
-            ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 1),
+            ("backup:drill", "Server Backup Drill", Kind::Push, 691_200, 0),
+            ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 0),
+            ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 0),
             ("adguard:dns", "AdGuard DNS", Kind::Dns, 60, 0),
         ]
     );

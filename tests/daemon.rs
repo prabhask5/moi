@@ -606,7 +606,8 @@ fn the_daemon_snapshots_once_after_a_burst_and_keeps_up_with_continuous_change()
     let snapshot = &ran.iter().find(|(name, _)| name == "snapshot").expect("one snapshot").1;
     assert_eq!(
         (snapshot.status.as_str(), snapshot.message.as_str()),
-        ("ok", "160 files changed: initial snapshot of atlas; state bundle pushed")
+        // Traefik's files in /etc/dokploy are Dokploy's data since 5G of QA pass 5
+        ("ok", "154 files changed: initial snapshot of atlas; state bundle pushed")
     );
     assert_eq!(next(&daemon, "snapshot"), i64::MAX);
     s.fixture.advance(Duration::from_secs(600));
@@ -1128,10 +1129,23 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
     for (id, owner, name, kind, interval) in rows {
         let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
+        // as moi wants them (5R of QA pass 5): a push monitor has no retries and waits its own interval
+        // (this Kuma's database has no resend column, which moi then leaves alone)
+        let retries = i64::from(*kind != "push");
         conn.execute(
             // a monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, description, url) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7)",
-            (id, name, kind, interval, token, format!("Managed by moi ({owner})"), cestmoi::monitors::NO_ADDRESS),
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, retry_interval, push_token, description, url) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9)",
+            (
+                id,
+                name,
+                kind,
+                interval,
+                retries,
+                interval,
+                token,
+                format!("Managed by moi ({owner})"),
+                cestmoi::monitors::NO_ADDRESS,
+            ),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();

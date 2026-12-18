@@ -90,11 +90,15 @@ fn a_recorded_run_stores_its_memory_and_result_and_a_dry_run_stores_nothing() {
     assert_eq!(Memory::load(&db, "resources").unwrap(), Memory::default());
     assert_eq!(db.conn().query_row("SELECT count(*) FROM check_results", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
 
-    // recorded: counters and restart counts are kept for the next run
+    // recorded: counters are kept for the next run; restart counts are the services check's (5P of
+    // QA pass 5)
     checks::run(&s.host, &config, &db, &resources, Mode::Record).unwrap();
     let memory = Memory::load(&db, "resources").unwrap();
     assert_eq!(memory.values["cpu"], "9362000 8050000");
-    assert!(memory.values["restarts"].contains("\"jellyfin\":0"));
+    assert!(!memory.values.contains_key("restarts"), "{:?}", memory.values);
+    checks::run(&s.host, &config, &db, &s.check("services"), Mode::Record).unwrap();
+    let services = Memory::load(&db, "services").unwrap();
+    assert!(services.values["restarts"].contains("\"jellyfin\":0"), "{:?}", services.values);
     let (status, message): (String, String) = db
         .conn()
         .query_row("SELECT status, message FROM check_results WHERE check_name = 'resources'", [], |r| {
@@ -124,7 +128,8 @@ fn a_recorded_run_stores_its_memory_and_result_and_a_dry_run_stores_nothing() {
     let third = checks::run(&s.host, &config, &db, &resources, Mode::Record).unwrap();
     assert_eq!(third.status, Status::Up);
     assert_eq!(Memory::load(&db, "resources").unwrap().sustained.get("cpu"), None);
-    assert_eq!(db.conn().query_row("SELECT count(*) FROM check_results", [], |r| r.get::<_, i64>(0)).unwrap(), 4);
+    // four of resources, one of services
+    assert_eq!(db.conn().query_row("SELECT count(*) FROM check_results", [], |r| r.get::<_, i64>(0)).unwrap(), 5);
 }
 
 #[test]

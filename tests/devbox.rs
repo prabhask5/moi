@@ -37,7 +37,8 @@ const HOMELAB_NETWORK: &str = r#"[{"Name": "homelab", "Driver": "bridge", "IPAM"
 const TOKEN_QUESTION: &str = "\nA GitHub token for the VM\n\nAt GitHub: make a token for devbox\n  1. Open this page, which fills in the scopes:\n     https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\n  2. Keep the scopes repo, workflow (to push changes to GitHub Actions) and\n     read:org (which gh needs), then click Generate token and copy it.\n  Then:       devbox asks GitHub what the token may do before it keeps it.\n  If not:     devbox says what it lacks; or run `gh auth login --scopes\n              workflow` and then `moi devbox up` again.\n\n  Now:      there is no GitHub token on this host, so the VM would not clone\n            or sync your repositories, and agents could not open pull\n            requests.\n  Typed:    it is kept in /etc/devbox/github-token (mode 0600), and the VM\n            clones and syncs your repositories with it.\n  If empty: devbox goes on without one: the VM clones and syncs nothing.\nGitHub token: (not shown as you type) ";
 
 /// devbox's "Apply?" after its plan, a question with its If yes, If no and Undo.
-const APPLY: &str = "\nThe plan above\n  If yes:   each change in it is made, shown as it is done, and summed up at\n            the end.\n  If no:    nothing changes.\n  Undo:     `moi devbox down` takes away what devbox added; nothing of yours\n            goes.\nApply? [y/N] ";
+/// The end of devbox's question on its plan, after the "Now:" line that counts the plan's changes.
+const APPLY: &str = "\n  If yes:   each change in it is made, shown as it is done, and summed up at\n            the end.\n  If no:    nothing changes.\n  Undo:     `moi devbox down` takes away what devbox added; nothing of yours\n            goes.\nApply? [y/N] ";
 
 const NO_TOKEN_YET: &str = "there is no Cloudflare API token yet";
 
@@ -471,7 +472,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
             .filter(|l| !l.starts_with("      moi does this for you with a Cloudflare API token"))
             // atlas runs in New York and devbox's own test host in UTC: only here does the VM take the
             // host's zone (devbox 0.9.15), a line devbox's golden plan has no cause for
-            .filter(|l| !l.contains("the VM's time zone:"))
+            .filter(|l| !l.contains("the VM's time zone:") && !l.contains("the new VM's time zone to"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
             // the commands it names are the one the owner ran: the same but for the program
             .map(|l| l.replace("moi devbox ", "devbox "))
@@ -621,7 +622,9 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
-    assert_eq!(s.asked_from(0)[2], APPLY);
+    let apply = &s.asked_from(0)[2];
+    assert!(apply.starts_with("\nThe plan above\n  Now:      22 changes are planned, listed above"), "{apply}");
+    assert!(apply.ends_with(APPLY), "{apply}");
     // the questions before it are devbox's own: the user, the dotfiles and the size, each with its place
     assert!(s.fixture.asked()[0].starts_with("\n1 of 3 · The user in the VM\n"), "{:?}", s.fixture.asked()[0]);
     assert!(
@@ -651,7 +654,9 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     s.fixture.answer("");
     s.fixture.answer("n");
     let (_, out) = s.moi(&["devbox", "up", "--domain", "example.com"]);
-    assert_eq!(s.asked_from(0), [dns_question(NO_TOKEN_YET), APPLY.to_string()], "{out}");
+    let asked = s.asked_from(0);
+    assert_eq!((asked.len(), &asked[0]), (2, &dns_question(NO_TOKEN_YET)), "{out}");
+    assert!(asked[1].starts_with("\nThe plan above\n  Now:      ") && asked[1].ends_with(APPLY), "{out}");
     let s = server("devbox-github-token-yes");
     assert_eq!(s.up().0, 0);
     assert!(s.fixture.asked().is_empty());
@@ -688,8 +693,8 @@ fn the_dry_run_shows_the_release_install_the_proxy_s_network_and_the_snapshot() 
     assert!(refused.contains("and --no-install says not to install it"), "{refused}");
     assert!(!s.host.exists(Path::new("/usr/local/lib/devbox/current")), "a dry run installs nothing");
 
-    // a VM of devbox's with scheduled snapshots: one snapshot to go back to is always taken, and the
-    // schedule is Incus's and the owner's, left as it is
+    // a VM of devbox's with scheduled snapshots: devbox takes none of its own any more (5K of QA pass 5),
+    // and the schedule is Incus's and the owner's, left as it is
     let s = server("devbox-plan-snapshots");
     s.machine.incus(|incus| {
         incus.instances.insert(
@@ -703,8 +708,7 @@ fn the_dry_run_shows_the_release_install_the_proxy_s_network_and_the_snapshot() 
     });
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("    + snapshot devbox as devbox-before-up-20260921-"), "{plan}");
-    assert!(plan.contains("`incus snapshot restore devbox devbox-before-up-20260921-"), "{plan}");
+    assert!(!plan.contains("devbox-before-up-"), "{plan}");
     assert!(!plan.contains("schedule"), "{plan}");
     assert!(s.machine.incus(|incus| incus.instances["devbox"].snapshots.len() == 1), "a dry run takes none");
     // the flags that skipped the snapshot and kept the schedule are gone, with the ones that took things over
@@ -1481,7 +1485,7 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     // devbox's change is moi's run's: summed up at the end, and kept for `moi log`
     assert_eq!(
         out,
-        "Added dev@desk (ED25519 SHA256:deskFAKEFAKE). It can log in now: ssh devbox\nmoi: snapshot and CONTEXT.md updated\n\nWhat changed in this run (1 change):\n  This server\n    - SSH key dev@desk (SHA256:deskFAKEFAKE): none → let in, reaching\n      devbox; because you added it with `moi devbox ssh keys add`; undo:\n      `moi devbox ssh keys remove SHA256:deskFAKEFAKE`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "Added dev@desk (ED25519 SHA256:deskFAKEFAKE). It can log in now: ssh devbox\nmoi: snapshot and CONTEXT.md updated\n\nWhat changed in this run (1 change):\n  This server\n    - SSH key dev@desk (SHA256:deskFAKEFAKE): not let in → let in, reaching\n      devbox; because you added it with `moi devbox ssh keys add`; undo:\n      `moi devbox ssh keys remove SHA256:deskFAKEFAKE`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     let (_, log) = s.moi(&["log", "desk"]);
     assert!(log.contains("moi devbox ssh changed SSH key dev@desk (SHA256:deskFAKEFAKE) (This server)"), "{log}");
@@ -1612,7 +1616,7 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     // moi's records follow, and devbox's change is moi's run's
     assert!(out.contains("moi: snapshot and CONTEXT.md updated\n"), "{out}");
     assert!(
-        out.contains("    - SSH key phone (SHA256:phoneFAKEFAKE): none → let in, reaching devbox;\n      because the phone sent it through `moi devbox pair`'s link;"),
+        out.contains("    - SSH key phone (SHA256:phoneFAKEFAKE): not let in → let in, reaching\n      devbox; because the phone sent it through `moi devbox pair`'s link;"),
         "{out}"
     );
     assert!(s.read(KEYS).contains("\nssh-ed25519 AAAAphoneFAKEFAKE phone paired 2026-09-21\n"));
@@ -1954,7 +1958,7 @@ fn the_updates_monitor_is_a_push_row_once_devbox_is_set_up() {
         .into_iter()
         .find(|d| d.owner == monitors::DEVBOX_UPDATES)
         .expect("a row once devbox is set up");
-    assert_eq!((row.name.as_str(), row.kind, row.interval, row.retries), ("Devbox Updates", Kind::Push, 93_600, 1));
+    assert_eq!((row.name.as_str(), row.kind, row.interval, row.retries), ("Devbox Updates", Kind::Push, 93_600, 0));
 }
 
 #[test]
@@ -2480,7 +2484,9 @@ fn a_record_that_is_not_mois_is_left_alone_without_an_answer_and_up_goes_on() {
         "A 192.0.2.1, proxied, comment \"ddns\"",
         "~ moi: replace A devbox.example.com (A 192.0.2.1, proxied, comment \"ddns\"): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; it is moi's from then on, and the daemon keeps it current",
     );
-    assert_eq!(s.asked_from(0)[..3], [TOKEN_QUESTION.to_string(), question, APPLY.to_string()]);
+    let asked = s.asked_from(0);
+    assert_eq!(asked[..2], [TOKEN_QUESTION.to_string(), question]);
+    assert!(asked[2].starts_with("\nThe plan above\n  Now:      ") && asked[2].ends_with(APPLY), "{asked:?}");
     assert!(out.contains(stays) && api.changes().is_empty(), "{out}");
     assert!(s.host.exists(Path::new("/etc/devbox/devbox.toml")));
 

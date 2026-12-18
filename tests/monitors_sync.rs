@@ -1215,7 +1215,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     // in the run's summary: before → after, and each reason once
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        said.contains("interval 300 → interval 360; because moi's monitors expect a report every 360 seconds and alert after 2 failed tries; a change made in Uptime Kuma to a monitor of moi's is put back"),
+        said.contains("interval 300 → interval 360; because moi's monitors expect a report every 360 seconds and alert after 1 failed try; a change made in Uptime Kuma to a monitor of moi's is put back"),
         "{out}"
     );
     assert_eq!(said.matches("is put back (`moi monitors manual").count(), 1, "{out}");

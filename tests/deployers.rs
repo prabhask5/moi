@@ -320,9 +320,10 @@ fn known(server: &Server) -> Vec<(String, String)> {
 }
 
 /// moi 0.9.14, B2 (in place of the list of files Dokploy writes again): a file in /etc below a folder a
-/// container mounts, changed within ten minutes of that container's start, after two boots, is
-/// "written again when <container> starts": named by the audit, not a gap. After one boot it is still
-/// reported as usual, and a file changed long after the start is never noted. A deployer in the Swarm
+/// container mounts, changed within ten minutes of that container's start, after two boots, is noted
+/// as "written again when <container> starts"; after one boot it is not yet, and a file changed long
+/// after the start is never noted. Since 5G of QA pass 5 a folder the deployer mounts read-write is its
+/// data, so the audit counts none of its files as gaps, at any boot. A deployer in the Swarm
 /// (noted by its service's name) and one that is a plain container alike.
 #[test]
 fn a_file_written_again_when_its_container_starts_after_two_boots_is_named_and_not_a_gap() {
@@ -337,15 +338,13 @@ fn a_file_written_again_when_its_container_starts_after_two_boots_is_named_and_n
         // nothing restores the deployer's folder: its files are the audit's to judge
         let server = open(&b, &test, &["/opt/services"]);
         let gap = |report: &str, path: &str| report.contains("custom file(s) in /etc") && report.contains(path);
-        let named = format!(
-            "written again when {tool} starts (seen after 2 boots or more), so a restore needs none of it: `{monitoring}`"
-        );
         // the first boot: noted, still reported as usual
         boot(&server, layout, "11111111-2222-3333-4444-555555555555", 864_000, STARTED);
         record(&server);
         assert_eq!(known(&server), []);
+        // the deployer mounts its folder read-write: its data, never a gap of /etc (5G of QA pass 5)
         let report = audited(&server).1.markdown(1);
-        assert!(gap(&report, &monitoring) && !report.contains("written again when"), "{report}");
+        assert!(!gap(&report, &monitoring) && !gap(&report, &late), "{report}");
         // the second boot, a day later: up for an hour, the deployer started a minute after, and the
         // file written again two minutes later
         server.fixture.advance(Duration::from_secs(86_400));
@@ -361,11 +360,7 @@ fn a_file_written_again_when_its_container_starts_after_two_boots_is_named_and_n
         record(&server);
         assert_eq!(known(&server), [(monitoring.clone(), tool.to_string())]);
         let report = audited(&server).1.markdown(1);
-        assert!(report.contains(&named), "{report}");
-        // the file changed long after its container started is still a gap
-        assert!(gap(&report, &late), "{report}");
-        let custom = report.split("```").nth(1).unwrap_or_default();
-        assert!(!custom.contains(&monitoring), "{report}");
+        assert!(!gap(&report, &monitoring) && !gap(&report, &late), "{report}");
     }
 }
 
