@@ -503,3 +503,34 @@ pub fn reminders(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
         })
         .collect()
 }
+
+/// The images moi runs itself, as the configuration names them: `moi verify`'s probes of
+/// `[[boot.reach]]`, which `docker run --rm` pulls again whenever they are gone. They are moi's, so
+/// the cleanup never offers them (5AB of QA pass 5).
+#[must_use]
+pub fn own_images(config: &crate::config::Config) -> Vec<String> {
+    let mut images: Vec<String> = config.boot.reach.iter().map(|r| r.image.clone()).collect();
+    images.sort();
+    images.dedup();
+    images
+}
+
+/// Whether the image reference `have` (`busybox:latest`, `docker.io/library/busybox:1.36`) is the
+/// one `want` names (`busybox`: its `latest` tag, from Docker Hub).
+#[must_use]
+pub fn same_image(have: &str, want: &str) -> bool {
+    let full = |r: &str| {
+        let r = r.split('@').next().unwrap_or(r);
+        let last = r.rsplit('/').next().unwrap_or(r);
+        let tagged = if last.contains(':') { r.to_string() } else { format!("{r}:latest") };
+        let parts = tagged.split('/').count();
+        match parts {
+            1 => format!("docker.io/library/{tagged}"),
+            2 if !tagged.split('/').next().is_some_and(|h| h.contains('.') || h.contains(':')) => {
+                format!("docker.io/{tagged}")
+            }
+            _ => tagged,
+        }
+    };
+    full(have) == full(want)
+}

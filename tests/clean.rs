@@ -442,3 +442,33 @@ fn the_owners_rex_server_and_devboxs_key_block_are_never_offered() {
         }
     }
 }
+
+/// 5AB of QA pass 5: the image `moi verify` runs its `[[boot.reach]]` probes with is moi's: `docker run
+/// --rm` pulls it again at every boot, so the cleanup never offers it, by its default name or another.
+#[test]
+fn the_image_moi_verify_probes_with_is_never_left_over() {
+    let mut build = server::named("zero");
+    build.image(server::image(&["busybox:latest"], 4, true));
+    build.image(server::image(&["ghcr.io/someone/probe:2"], 5, true));
+    build.image(server::image(&["alpine:3.20"], 7, true));
+    let server = build.open("clean-own-images");
+    let config = config(
+        &server,
+        "[server]\nname = \"box\"\n\n[boot]\nreach = [\n  { name = \"a\", network = \"n\", host = \"db\", port = 5432 },\n  { name = \"b\", network = \"n\", host = \"x\", port = 1, image = \"ghcr.io/someone/probe:2\" },\n]\n",
+    );
+    let (state, db) = state(&server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    for own in ["busybox:latest", "ghcr.io/someone/probe:2"] {
+        assert!(!found.items.iter().any(|i| i.what == own), "{own}: {:?}", found.items);
+        assert!(
+            found
+                .never
+                .iter()
+                .any(|(what, whose)| what == &format!("the image {own}")
+                    && whose.starts_with("moi's: `moi verify` runs it")),
+            "{own}: {:?}",
+            found.never
+        );
+    }
+    assert!(found.items.iter().any(|i| i.what == "alpine:3.20"), "an image nothing uses is offered: {:?}", found.items);
+}

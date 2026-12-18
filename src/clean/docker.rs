@@ -256,6 +256,14 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             never(survey, format!("the image {name}"), whose);
             continue;
         }
+        if tags.iter().any(|tag| crate::boot::own_images(config).iter().any(|own| crate::boot::same_image(tag, own))) {
+            never(
+                survey,
+                format!("the image {name}"),
+                "moi's: `moi verify` runs it after each boot, to try what [[boot.reach]] names",
+            );
+            continue;
+        }
         let (class, group, note) = if tags.is_empty() {
             (Class::Marked, "images nothing uses", "untagged: what a newer build or pull left behind")
         } else if pullable {
