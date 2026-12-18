@@ -7,7 +7,7 @@
 
 mod docker;
 mod pointer;
-mod sections;
+pub(crate) mod sections;
 pub mod share;
 
 use std::collections::BTreeSet;

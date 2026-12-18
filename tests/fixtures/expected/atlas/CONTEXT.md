@@ -687,7 +687,7 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide,
 - review 7 swarm services: a rebuild needs their definitions back before they can be redeployed (for those dokploy deploys: dokploy itself and its data, its databases dumped)
 
 ### Configuration a restore would not put back
-- ✓ read by your units, cron jobs and scripts, so restored with them: `/etc/docker`, `/etc/dokploy`, `/etc/host-firewall`, `/etc/ssh`
+- ✓ read by your units, cron jobs and scripts, so restored with them: `/etc/docker`, `/etc/host-firewall`, `/etc/ssh`
 - ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:
 ```
 /etc/sysctl.d/99-homelab.conf
@@ -805,5 +805,5 @@ Shown, not marked (16.8 KB)
 
 ## Recent changes (newest first)
 ```
-### 2026-11-26 17:00 — initial snapshot of atlas
+### 2026-11-26 12:00 EST — initial snapshot of atlas
 ```

@@ -66,7 +66,9 @@ impl Collector for Etc {
     fn collect(&self, cx: &Ctx) -> Result<Output, String> {
         let mut skip_paths = cx.config.capture.etc_exclude.clone();
         // what a deployer writes again, every app's logs, and an app's data it writes in `/etc`
-        skip_paths.extend(super::collect::left_out(cx).into_iter().filter(|path| path.starts_with("/etc/")));
+        let left_out: Vec<String> =
+            super::collect::left_out(cx).into_iter().filter(|path| path.starts_with("/etc/")).collect();
+        skip_paths.extend(left_out.iter().cloned());
         skip_paths.extend(GENERATED.iter().map(ToString::to_string));
         skip_paths.extend(NEVER.iter().map(ToString::to_string));
         skip_paths.push(CONNECTIONS.to_string());
@@ -79,6 +81,25 @@ impl Collector for Etc {
             if let Ok(text) = host.read_to_string(&Path::new(CONNECTIONS).join(&name)) {
                 out.stable(&format!("files{CONNECTIONS}/{name}"), masked_connection(&text));
             }
+        }
+        // the routes in what was left out (a proxy's routing files that a deploying tool rewrites): read
+        // now, their names kept, for the context's routes, and never a change of the history
+        let mut routes = std::collections::BTreeSet::new();
+        for dir in &left_out {
+            let walk = Walk { skip_logs: true, limit: 2000, ..Walk::default() };
+            for file in walk_files(host, Path::new(dir), &walk) {
+                let path = file.display().to_string();
+                if !crate::context::sections::routing_file(&path) {
+                    continue;
+                }
+                if let Ok(text) = host.read_to_string(&file) {
+                    routes.extend(crate::context::sections::routes_in(&path, &text));
+                }
+            }
+        }
+        if !routes.is_empty() {
+            let lines: String = routes.into_iter().map(|(h, t, s)| format!("{h}\t{t}\t{s}\n")).collect();
+            out.volatile(super::ROUTING_HOSTS, lines);
         }
         Ok(out)
     }

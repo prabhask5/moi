@@ -228,7 +228,7 @@ impl History {
             encoding: None,
             message: format!(
                 "history up to {} ({old} snapshots folded into one by state.history_keep)",
-                display_time(&date)
+                local(host, &date)
             )
             .into(),
             extra_headers: Vec::new(),
@@ -311,10 +311,11 @@ impl History {
     }
 
     /// `volatile/changelog.txt`: the last commits, for the context file.
-    pub fn changelog(&self) -> Result<String, Error> {
+    pub fn changelog(&self, host: &dyn Host) -> Result<String, Error> {
+        let zone = crate::daemon::zone::load(host);
         let mut out = String::new();
         for e in self.log(CHANGELOG_COMMITS)? {
-            out.push_str(&format!("### {} — {}\n", display_time(&e.time), e.subject));
+            out.push_str(&format!("### {} — {}\n", display_time_in(&zone, &e.time), e.subject));
             if !e.body.is_empty() {
                 out.push_str(&e.body);
                 out.push('\n');
@@ -374,8 +375,9 @@ fn files_of(repo: &gix::Repository, tree: gix::ObjectId, prefix: &str, out: &mut
     Ok(())
 }
 
-/// `2026-11-26T17:00:00Z` → `2026-11-26 17:00` (UTC).
-pub fn display_time(rfc3339: &str) -> String {
+/// `2026-11-26T17:00:00Z` → `2026-11-26 17:00`, UTC without saying so: only where a time cannot be
+/// read, and kept to this file (sweep 8 of QA pass 5: a person reads local time, with its zone).
+fn display_time(rfc3339: &str) -> String {
     rfc3339.get(..16).map_or_else(|| rfc3339.to_string(), |s| s.replace('T', " "))
 }
 
@@ -485,7 +487,7 @@ pub fn record(host: &dyn Host, state: &StateDir) -> Result<Option<Entry>, Error>
     let history = History::open(host, state)?;
     let committed = history.commit(host, state)?;
     let changelog = state.volatile().join("changelog.txt");
-    let text = history.changelog()?;
+    let text = history.changelog(host)?;
     if host.read_to_string(&changelog).ok().as_deref() != Some(text.as_str()) {
         host.create_dir_all(&state.volatile(), 0o700).map_err(|e| Error::host("cannot write changelog", e))?;
         host.write(&changelog, text.as_bytes(), 0o600).map_err(|e| Error::host("cannot write changelog", e))?;

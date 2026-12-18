@@ -613,7 +613,7 @@ fn devbox(doc: &mut Doc<'_>) {
             );
             now.push_str(&format!(
                 "; last put to sleep {} ({}",
-                crate::state::history::display_time(&when),
+                crate::state::history::local(doc.view.host(), &when),
                 text(&stop["reason"])
             ));
             if let Some(ms) = stop["ms"].as_u64() {

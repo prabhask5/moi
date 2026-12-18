@@ -53,7 +53,10 @@ fn history_older_than_the_limit_becomes_one_commit_and_its_space_comes_back() {
     assert_eq!(history.squash_before(host.as_ref(), &state, cutoff).unwrap(), 3);
     let after = history.log(100).unwrap();
     assert_eq!(after.len(), 3);
-    assert_eq!(after[2].subject, "history up to 2026-01-03 12:00 (3 snapshots folded into one by state.history_keep)");
+    assert_eq!(
+        after[2].subject,
+        "history up to 2026-01-03 12:00 UTC (3 snapshots folded into one by state.history_keep)"
+    );
     assert_eq!(after[2].time, "2026-01-03T12:00:00Z", "dated like the last snapshot it stands for");
     // the newer commits say and hold what they did, under new ids
     assert_eq!(
