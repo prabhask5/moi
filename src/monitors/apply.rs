@@ -378,6 +378,7 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
             format!("the copy {}", path.display()),
             "before moi's first change to Uptime Kuma on this server, every monitor there is copied as it is",
         )
+        .before("none: moi had copied no monitors of this server's Uptime Kuma")
         .after(format!(
             "{} monitors, as Uptime Kuma describes them",
             list.as_array().map(Vec::len).or_else(|| list.as_object().map(serde_json::Map::len)).unwrap_or(0)

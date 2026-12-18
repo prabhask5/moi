@@ -272,6 +272,7 @@ pub fn run(
             format!("the backups in {there}"),
             "a backup run copies what changed off this server, so that it can be rebuilt elsewhere",
         )
+        .before("the snapshots of earlier runs, which stay as they were")
         .after(format!("one more snapshot, of {} paths (tag {})", upload.paths.len(), offsite.tag))
         .undo(format!(
             "none needed: older snapshots are forgotten by the retention (daily {}, weekly {}, monthly {})",

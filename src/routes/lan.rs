@@ -1057,6 +1057,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     }
     // the public names: the route in the proxy only; what is at Cloudflare has its own daily look
     for mut entry in book.names.clone().into_iter().filter(|e| e.public) {
+        let was = crate::proxy::before(opened.proxy.as_ref(), &entry.name);
         let put = opened.proxy.put(&entry.route());
         if let Ok(applied) = &put
             && applied.changed
@@ -1068,6 +1069,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     format!("route {} in {}", entry.name, opened.found.container),
                     "the public name's route was gone or not as moi wrote it",
                 )
+                .before(was)
                 .after(format!("{} → {}, over HTTPS only", entry.name, to_words(&entry.to)))
                 .undo(format!("`moi route remove {}` takes the public name away", entry.name)),
             );

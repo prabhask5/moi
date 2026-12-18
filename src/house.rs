@@ -423,6 +423,7 @@ fn rewrite_made(name: &str, address: IpAddr, ending: &str) -> Change {
         format!("{name} stays at home on the way to this server: devices at home reach it without leaving the house")
     };
     Change::new(Place::AdGuard, format!("DNS rewrite {name}"), why)
+        .before(format!("none: AdGuard Home had no rewrite for {name}"))
         .after(format!("devices at home that ask for {name} get {address}, this server"))
         .undo("none needed while moi wants it; `moi uninstall` asks about it")
 }
@@ -535,6 +536,7 @@ pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<Str
         paths: RoutePaths::All,
         key: CODE_KEY.to_string(),
     };
+    let was = crate::proxy::before(opened.proxy.as_ref(), &name);
     let applied = opened.proxy.put(&route).map_err(|e| e.to_string())?;
     keep_with(cx.db, |kept| kept.code = Some(name.clone()));
     if applied.changed {
@@ -545,6 +547,7 @@ pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<Str
                 format!("route {name}"),
                 format!("the editor of this server's devbox is at https://{public}, and {name} is the short way to it at home"),
             )
+            .before(was)
             .after(format!("a browser at home that opens {name} is sent on to https://{public}"))
             .undo("`moi devbox down` removes it"),
         );

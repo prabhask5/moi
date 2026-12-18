@@ -200,6 +200,17 @@ pub struct Applied {
     pub why_not: Option<String>,
 }
 
+/// What the proxy has for `host` now, as a change's before: read, never assumed.
+pub fn before(proxy: &dyn Proxy, host: &str) -> String {
+    match proxy.list() {
+        Ok(names) => match names.iter().find(|name| name.host.eq_ignore_ascii_case(host)) {
+            Some(name) => format!("a route for {host} to {}, not as moi writes it", name.to),
+            None => format!("none: the proxy had no route for {host}"),
+        },
+        Err(e) => format!("not known: the proxy did not list its routes ({e})"),
+    }
+}
+
 /// A reverse proxy moi writes routes into.
 pub trait Proxy: std::fmt::Debug {
     /// Every name the proxy answers for, in name order.

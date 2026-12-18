@@ -1097,6 +1097,10 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
         );
     }
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
+    let had = match (host.exists(Path::new(ACCESS_CA)), host.exists(Path::new(ACCESS_DROP_IN))) {
+        (false, false) => "none: neither file was there".to_string(),
+        _ => "sshd trusted another key or other settings for the terminal in the browser".to_string(),
+    };
     if on_disk(ACCESS_CA).trim() == key && same_settings(&on_disk(ACCESS_DROP_IN), &access_drop_in()) {
         return Ok(None);
     }
@@ -1123,6 +1127,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
             format!("sshd: {ACCESS_DROP_IN} and {ACCESS_CA}"),
             format!("the terminal in the browser at https://{hostname}/ logs in with a short-lived certificate Cloudflare Access signs"),
         )
+        .before(had)
         .after("sshd trusts certificates from Cloudflare Access for this name (reloaded; open sessions stayed)")
         .undo("`moi ssh up --no-browser` takes the terminal in the browser away again; `moi ssh down` takes all of it away"),
     );
@@ -1212,6 +1217,11 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
             format!("[ssh] in {config_path}"),
             "moi's daemon, check and monitor follow what is set up for SSH",
         )
+        .before(if remove_block(&existing) == existing {
+            "none: no [ssh] of moi's".to_string()
+        } else {
+            "moi's [ssh], with the settings of before".to_string()
+        })
         .after(format!(
             "hostname {}, alias {}, user {}, {}, {}",
             settings.hostname,
@@ -1280,6 +1290,9 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
             format!("timer {ROLLBACK_UNIT}"),
             "you are connected over SSH, through the way in this changes: if the change cuts you off, it undoes itself",
         )
+        .before(format!(
+            "none: the timer {ROLLBACK_UNIT} is made for this change, and goes once it has run or is stopped"
+        ))
         .after(format!(
             "armed: in {} minutes it puts back what was there, unless `moi ssh confirm` is run from a new connection",
             CONFIRM.as_secs() / 60

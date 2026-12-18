@@ -252,6 +252,14 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         .task("installing AdGuard Home")
         .explain("its image is downloaded and its container started")
         .expect(Duration::from_secs(60));
+    let had_adguard = {
+        let file = std::path::Path::new(DIR).join("compose.yaml");
+        if s.host.exists(&file) {
+            format!("{} there, its containers not running", file.display())
+        } else {
+            format!("none: {} had no compose.yaml", DIR)
+        }
+    };
     let started = start(s, docker);
     task.end(started.is_ok(), started.as_ref().err().map(String::as_str).unwrap_or_default());
     let found = match started {
@@ -264,6 +272,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
     };
     s.changed(
         Change::new(Place::Server, format!("AdGuard Home in {DIR}"), because(s, None))
+            .before(had_adguard)
             .after(format!(
                 "the container {} runs {}:{}, from {DIR}/compose.yaml; its data is in {DIR}/conf and {DIR}/work",
                 found.container,
@@ -633,6 +642,7 @@ fn backed_up(s: &mut Session<'_>) -> Result<(), Error> {
                 format!("backup.paths in {}", s.paths.config.display()),
                 "AdGuard Home's settings, lists and rewrites are part of this server, and a rebuild needs them",
             )
+            .before(format!("backup.paths without {DIR}"))
             .after(format!("{DIR} is backed up with the rest every night"))
             .undo(crate::undo::command(crate::undo::Action::ConfigRemove {
                 section: "backup".into(),

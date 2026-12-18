@@ -676,6 +676,11 @@ pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Re
     let key = secret_name(host, paths);
     let reference = toml::Value::String(format!("secret:{key}")).to_string();
     let domain = domain.filter(|d| !d.is_empty());
+    let had_section = if edit::section(&before, "cloudflare") == before {
+        "[cloudflare] without them".to_string()
+    } else {
+        "none: no [cloudflare]".to_string()
+    };
     let (after, what) = if edit::section(&before, "cloudflare") == before {
         let mut after = before.clone();
         let mut what = Vec::new();
@@ -723,6 +728,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Re
                 None => "moi keeps the Cloudflare API token: the file now says where it is".to_string(),
             },
         )
+        .before(had_section)
         .after(what)
         .undo(back),
     );

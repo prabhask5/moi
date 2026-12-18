@@ -445,6 +445,7 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
                 format!("Beszel's agent in {}", PROGRAM.dir().display()),
                 "Beszel's hub reads this server's processor, memory, disks and containers through it",
             )
+            .before(format!("none: {} had no agent", PROGRAM.dir().display()))
             .after(format!("release {}, downloaded from Beszel's releases on GitHub and checked", PROGRAM.version))
             .undo(undo),
         );
@@ -458,6 +459,7 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
                 format!("the user {USER}"),
                 "Beszel's agent runs as a user of its own, not as root",
             )
+            .before(format!("none: /etc/passwd had no user {USER}"))
             .after("a user without a login or a password, for the agent alone")
             .undo(undo),
         );

@@ -492,12 +492,15 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
         .map(|c| format!("{}: {}", c.what, c.transition()))
         .collect();
     assert_eq!(at_cloudflare.len(), 5, "{at_cloudflare:#?}");
-    assert!(at_cloudflare[0].starts_with("tunnel moi-atlas: none → made"), "{at_cloudflare:#?}");
+    assert!(
+        at_cloudflare[0].starts_with("tunnel moi-atlas: none: this server had no tunnel of moi's → made"),
+        "{at_cloudflare:#?}"
+    );
     assert!(at_cloudflare.contains(&"rule for example.com in the tunnel moi-atlas (where the tunnel sends a visitor of that name): none → example.com → https://127.0.0.1:443".to_string()), "{at_cloudflare:#?}");
     assert!(at_cloudflare.contains(&"rule for *.example.com in the tunnel moi-atlas (where the tunnel sends a visitor of that name): none → *.example.com → https://127.0.0.1:443".to_string()), "{at_cloudflare:#?}");
     assert_eq!(
         at_cloudflare.last().unwrap(),
-        "DNS record *.example.com: none → CNAME → the tunnel moi-atlas (proxied through Cloudflare)"
+        "DNS record *.example.com: none: the zone had none → CNAME → the tunnel moi-atlas (proxied through Cloudflare)"
     );
     assert!(
         changes.iter().filter(|c| c.place == cestmoi::talk::Place::Cloudflare).all(|c| c.why.contains("*.example.com")),
@@ -1585,7 +1588,7 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     assert_eq!(s.cards().summary(), None);
     // and yes again
     let (_, out) = s.moi(&["route", "edit", "sonarr.home", "--homepage", "yes"]);
-    assert!(card_changed(&out, "sonarr.home", "none → a card"), "{out}");
+    assert!(card_changed(&out, "sonarr.home", "had no card opening http://sonarr.home → a card"), "{out}");
     assert!(s.read(SERVICES).contains("container: sonarr\n"));
 
     // a name that is switched off loses its card with it, at once
@@ -1752,7 +1755,7 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
     s.keep();
     assert_eq!(s.cards().summary(), None, "and it does not come back");
     let (_, out) = s.moi(&["route", "edit", "code", "--homepage", "yes"]);
-    assert!(card_changed(&out, "code.home", "none → a card"), "{out}");
+    assert!(card_changed(&out, "code.home", "had no card opening http://code.home → a card"), "{out}");
 
     // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
     with(&s, &|cx, docker| {

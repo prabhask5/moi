@@ -278,7 +278,7 @@ fn a_name_at_home_gets_a_certificate_and_adguard_answers_it_only_once_the_proxy_
         .find("- certificate in Traefik (dokploy-traefik): none → from Let's Encrypt for code.example.com, video.example.com, until 2027-04-01")
         .unwrap_or_else(|| panic!("{out}"));
     let answer = said
-        .find(&format!("- DNS rewrite {NAME}: none → devices at home that ask for {NAME} get {ADDRESS}, this server"))
+        .find(&format!("- DNS rewrite {NAME}: none: AdGuard Home had no rewrite for {NAME} → devices at home that ask for {NAME} get {ADDRESS}, this server"))
         .unwrap_or_else(|| panic!("{out}"));
     assert!(certificate < answer, "{out}");
     // Traefik: moi's own file beside the routes, the key for root only

@@ -284,6 +284,7 @@ pub fn create(docker: &Docker, db: &Db, name: &str, why: &str) -> Result<(), Str
     crate::talk::changed(
         docker.host().as_ref(),
         Change::new(Place::Server, format!("Docker network {name}"), why)
+            .before(format!("none: Docker had no network {name}"))
             .after("a bridge network, marked as moi's, that the proxy and the apps share")
             .undo(crate::undo::command(crate::undo::Action::NetworkGone { name: name.to_string() })),
     );

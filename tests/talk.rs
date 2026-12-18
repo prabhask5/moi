@@ -633,3 +633,64 @@ fn every_undo_that_names_a_moi_command_is_one_moi_parses() {
         .collect();
     assert!(refused.is_empty(), "undos moi would not run:\n{}", refused.join("\n"));
 }
+
+/// Sweep 1 of QA pass 5: every change says what was there before it, read and not assumed. A change
+/// without `.before(` prints "none →", which is a verdict ("nothing was there") that a read must
+/// make (5N: a secret replaced was "none →"). Each change gives its before, "none: <what was read>"
+/// for what was not there.
+#[test]
+fn every_change_in_the_source_says_what_was_there_before() {
+    let faults: Vec<String> = source_files()
+        .iter()
+        .flat_map(|(path, text)| {
+            let mut faults = Vec::new();
+            // `Changed` where a module names the type so
+            let starts =
+                text.match_indices("Change::new(").chain(text.match_indices("Changed::new(")).map(|(at, _)| at);
+            for at in starts {
+                let (mut depth, mut end) = (0_i32, at);
+                for (i, c) in text[at..].char_indices() {
+                    match c {
+                        '(' | '[' | '{' => depth += 1,
+                        ')' | ']' | '}' => {
+                            depth -= 1;
+                            if depth < 0 {
+                                end = at + i;
+                                break;
+                            }
+                        }
+                        ';' if depth == 0 => {
+                            end = at + i;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    end = at + i;
+                }
+                let statement = &text[at..end];
+                if statement.contains(".before(") {
+                    continue;
+                }
+                let line = text[..at].lines().count();
+                let before: Vec<&str> = text[..at].lines().rev().take(2).collect();
+                let in_variable = before.iter().any(|l| l.trim_start().starts_with("let ") && l.contains('='));
+                let after: String = text[end..].lines().take(40).collect::<Vec<_>>().join("\n");
+                if in_variable
+                    && (after.contains(".before(")
+                        || after.contains(".before =")
+                        || after.contains(".before.clone_from("))
+                {
+                    continue;
+                }
+                faults.push(format!("{path}:{line}"));
+            }
+            faults
+        })
+        .collect();
+    assert!(
+        faults.is_empty(),
+        "{} changes that do not say what was there before them:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}

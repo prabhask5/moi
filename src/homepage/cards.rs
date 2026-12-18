@@ -423,6 +423,7 @@ fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: 
                 format!("card {name}"),
                 format!("{} has the name {name} at home, and every app with one gets a card", of(name)),
             )
+            .before(format!("none: {file} had no card opening http://{name}"))
             .after(format!("a card in the group {GROUP} of {file}, opening http://{name}"))
             .undo(format!("`moi route edit {name} --homepage no` takes it away, and moi makes none again")),
         );

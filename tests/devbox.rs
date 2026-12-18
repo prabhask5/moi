@@ -2368,7 +2368,10 @@ fn up_makes_the_ssh_hosts_record_the_daemon_keeps_it_current_and_down_takes_it_a
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat(&out).contains("- DNS record A devbox.example.com: none → A 203.0.113.7, DNS only"), "{out}");
+    assert!(
+        flat(&out).contains("- DNS record A devbox.example.com: none: the zone had none → A 203.0.113.7, DNS only"),
+        "{out}"
+    );
     let records = api.records_of(SSH_HOST);
     assert_eq!(records.len(), 1);
     assert_eq!(
@@ -2725,7 +2728,7 @@ fn up_asks_for_a_cloudflare_token_where_it_needs_one_and_keeps_the_one_that_work
         out.split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
-            .contains("- DNS record A devbox.example.com: none → A 203.0.113.7, DNS only"),
+            .contains("- DNS record A devbox.example.com: none: the zone had none → A 203.0.113.7, DNS only"),
         "{out}"
     );
     assert_eq!(api.records_of(SSH_HOST).len(), 1);

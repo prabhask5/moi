@@ -204,7 +204,10 @@ fn with_no_shared_network_one_named_moi_is_made_after_a_yes() {
     assert_eq!(code, 0, "{out}");
     let asked = server.fixture.asked();
     assert!(asked[0].contains("dokploy-network is") && asked[0].ends_with("Make moi? [Y/n] "), "{asked:#?}");
-    assert!(flat(&out).contains("Docker network moi: none → a bridge network, marked as moi's"), "{out}");
+    assert!(
+        flat(&out).contains("Docker network moi: none: Docker had no network moi → a bridge network, marked as moi's"),
+        "{out}"
+    );
     assert!(server.fixture.docker_requests().iter().any(|r| r.starts_with("POST /networks/create")), "{out}");
     assert!(toml(&server).contains("shared = \"moi\"\n"));
 }

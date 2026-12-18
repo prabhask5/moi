@@ -558,7 +558,7 @@ fn a_fresh_account_is_led_through_its_zero_trust_organisation() {
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         out.contains("sign-in by a code sent by e-mail (one-time PIN) switched on for the account")
-            && flat.contains("- Zero Trust sign-in method One-time PIN: none → switched on"),
+            && flat.contains("- Zero Trust sign-in method One-time PIN: none: the account had no way to sign in by e-mail → switched on"),
         "{out}"
     );
     let pin = s.api.state().sign_ins[0]["id"].clone();

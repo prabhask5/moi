@@ -518,6 +518,11 @@ fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Er
         return Ok(format!("firewall: {} is in charge, moi's own rules are not applied", charge.name()));
     }
     let db = core.state.open_db(core.host.as_ref())?;
+    let before: usize = Family::ALL
+        .iter()
+        .filter_map(|family| firewall::live(core.host.as_ref(), &core.config, *family))
+        .map(|live| live.lines().filter(|line| line.starts_with("-A ")).count())
+        .sum();
     let mut rules = 0;
     for family in Family::ALL {
         rules += firewall::apply(core.host.as_ref(), &core.config, &db, family, chains)?.rules;
@@ -529,6 +534,7 @@ fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Er
             format!("the firewall chains {}", chains.join(", ")),
             why,
         )
+        .before(format!("{before} rules in the chains"))
         .after(format!("{rules} rules, as configured"))
         .undo("none needed: these are the rules that were in force before the boot (`moi firewall status` shows them)"),
     );

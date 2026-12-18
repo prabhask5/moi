@@ -632,6 +632,7 @@ pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Res
 /// A system moi added to the hub, as a change.
 fn system_added(name: &str, socket: &str, why: &str) -> Change {
     Change::new(Place::Beszel, format!("system {name}"), why)
+        .before(format!("none: the hub had no system {name}"))
         .after(format!("in the hub, asked every minute through {socket}"))
         .undo("`moi init beszel --no-beszel --beszel-remove systems` removes it, with its history")
 }

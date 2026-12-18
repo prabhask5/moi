@@ -385,7 +385,7 @@ fn push_stores_the_bundle_only_when_something_changed() {
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with(SAVED), "{out}");
     // the upload is a change, in the summary and kept for `moi log`
-    assert!(out.contains("    - moi's state in the off-site backup repository: none → a new"), "{out}");
+    assert!(out.contains("    - moi's state in the off-site backup repository: not known: moi.db has"), "{out}");
     assert_eq!(pushes(&s), 1);
     assert_eq!(
         s.restic().last().unwrap(),

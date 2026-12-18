@@ -4403,12 +4403,14 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             if first {
                 would.push(
                     Change::new(Place::Server, paths.config.display().to_string(), why)
+                        .before("none: no such file")
                         .after("the configuration above")
                         .undo("`moi uninstall` asks whether it goes"),
                 );
                 for path in &files {
                     would.push(
                         Change::new(Place::Server, path.display().to_string(), why)
+                            .before("none: no such file")
                             .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
                             .undo("`moi uninstall` asks whether it goes"),
                     );
@@ -4416,6 +4418,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                 if !host.exists(&paths.secrets) {
                     would.push(
                         Change::new(Place::Server, paths.secrets.display().to_string(), why)
+                            .before("none: no such file")
                             .after("a file only root can read, for the passwords and keys moi is given")
                             .undo("`moi uninstall` asks whether it goes"),
                     );
@@ -4426,6 +4429,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                         init::UNIT_PATH,
                         "moi runs as a service: its checks, backups and monitors",
                     )
+                    .before(if host.exists(Path::new(init::UNIT_PATH)) {
+                        format!("{} there", init::UNIT_PATH)
+                    } else {
+                        "none: no such file".to_string()
+                    })
                     .after("enabled and running")
                     .undo("`moi uninstall`"),
                 );
@@ -4470,6 +4478,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         crate::talk::changed(
             host.as_ref(),
             Change::new(Place::Server, paths.config.display().to_string(), why)
+                .before("none: no such file")
                 .after("moi's configuration, written from what runs here; the questions that follow change it")
                 .undo(delete(&paths.config)),
         );
@@ -4482,6 +4491,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             crate::talk::changed(
                 host.as_ref(),
                 Change::new(Place::Server, path.display().to_string(), why)
+                    .before("none: no such file")
                     .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
                     .undo(delete(path)),
             );
@@ -4493,6 +4503,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             crate::talk::changed(
                 host.as_ref(),
                 Change::new(Place::Server, paths.secrets.display().to_string(), why)
+                    .before("none: no such file")
                     .after("a file only root can read, for the passwords and keys moi is given; empty for now")
                     .undo(delete(&paths.secrets)),
             );
@@ -4621,6 +4632,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                     format!("the history of this server in {}", state.state().display()),
                     "the first `moi init`: every later change of the server is told from this one",
                 )
+                .before("none: no snapshot of this server yet")
                 .after(format!("a first snapshot: {} files of its setup", report.stable_files))
                 .undo("`moi uninstall` asks whether the history goes too"),
             );
@@ -4958,6 +4970,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     format!("a new backup in {dir}"),
                     "a run keeps a copy of what makes this server itself",
                 )
+                .before("none: a new directory, named for the run")
                 .after(format!("{} database dumps and about {files} files", plan.dumps.len()))
                 .undo("none needed: it goes by itself once it is older than how long backups are kept here"),
             );
@@ -4988,6 +5001,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     format!("the backups in {there}"),
                     "a run copies what changed off this server",
                 )
+                .before("the snapshots of earlier runs, which stay as they were")
                 .after("one more snapshot")
                 .undo("none needed: it goes by itself once it is older than how long backups are kept off this server"),
             );

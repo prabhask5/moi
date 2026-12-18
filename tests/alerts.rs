@@ -424,7 +424,12 @@ fn the_senders_domain_gets_the_records_its_mail_service_asks_for_at_cloudflare_a
         words.contains("Resend sees every DNS record of example.com: it may send from alerts@example.com."),
         "{out}"
     );
-    assert!(words.contains("DNS record TXT resend._domainkey.example.com: none → p=FAKEdkimkey"), "{out}");
+    assert!(
+        words.contains(
+            "DNS record TXT resend._domainkey.example.com: none: Cloudflare had none with this value → p=FAKEdkimkey"
+        ),
+        "{out}"
+    );
     assert!(!out.contains("FAKE-re_full"), "the key is used, never shown");
     for file in ["/etc/moi/moi.toml", "/etc/moi/secrets.toml"] {
         assert!(!server.host.read_to_string(Path::new(file)).unwrap().contains("FAKE-re_full"), "{file}");
@@ -955,7 +960,7 @@ fn the_status_page_is_made_once_with_what_was_asked_and_never_touched_again() {
     let (out, _) = run(&server, Answers::default(), false, false);
     let asked = server.fixture.asked();
     assert!(asked.iter().any(|q| q.ends_with("Its title [Myserver status]: ")), "{asked:?}");
-    assert!(out.contains("the status page /status/moi: none → \"Ada's server\", open to anyone with the address; yours from now on; because you said yes to a status page"), "{out}");
+    assert!(out.contains("the status page /status/moi: none: Uptime Kuma had no status page /status/moi → \"Ada's server\", open to anyone with the address; yours from now on; because you said yes to a status page"), "{out}");
     let saved = kuma.state().pages["moi"].clone();
     let settings = &saved["config"];
     assert_eq!(settings["title"], "Ada's server");

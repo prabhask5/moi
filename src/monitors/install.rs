@@ -132,6 +132,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str) -> Result<S
             format!("the container {CONTAINER}"),
             "you said yes to installing Uptime Kuma: no Uptime Kuma ran here",
         )
+        .before("none: no Uptime Kuma ran here")
         .after(format!(
             "running {IMAGE}:{VERSION} on the network {network}, from {}, its data in {DIR}/data",
             file.display()

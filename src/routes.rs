@@ -801,6 +801,11 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
     let quote = |s: &str| toml::Value::String(s.to_string()).to_string();
     let mode = host.metadata(path).map_or(0o644, |m| m.mode & 0o777);
     let lines: Vec<&str> = before.lines().collect();
+    let had_routes = if lines.iter().any(|l| l.trim() == "[routes]") {
+        format!("[routes] without {}", keys.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", "))
+    } else {
+        "none: no [routes]".to_string()
+    };
     let text = match lines.iter().position(|l| l.trim() == "[routes]") {
         Some(at) => {
             let end = lines[at + 1..]
@@ -846,6 +851,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
             format!("[routes] in {}", path.display()),
             "where moi keeps how it reaches the reverse proxy",
         )
+        .before(had_routes)
         .after(set.join(", "))
         .undo(back),
     );

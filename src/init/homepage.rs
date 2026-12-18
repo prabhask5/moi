@@ -261,6 +261,14 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
         .task("installing Homepage")
         .explain("two images are downloaded and their containers started")
         .expect(Duration::from_secs(60));
+    let had_homepage = {
+        let file = std::path::Path::new(homepage::DIR).join("compose.yaml");
+        if s.host.exists(&file) {
+            format!("{} there, its containers not running", file.display())
+        } else {
+            format!("none: {} had no compose.yaml", homepage::DIR)
+        }
+    };
     let installed = install::install(s.host, docker, &from);
     task.end(installed.is_ok(), installed.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = installed {
@@ -271,6 +279,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
     let why = because(s, s.flags.homepage_flags.homepage.then_some("--homepage"));
     s.changed(
         Change::new(Place::Server, format!("Homepage in {}", homepage::DIR), why)
+            .before(had_homepage)
             .after(format!(
                 "the container {} runs, on the network {network}, from {}/compose.yaml; its settings are in {}/config, yours to edit",
                 homepage::CONTAINER,
@@ -292,6 +301,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
                 format!("backup.paths in {}", s.paths.config.display()),
                 "Homepage's settings are yours to edit, and a rebuild needs them",
             )
+            .before(format!("backup.paths without {}", homepage::DIR))
             .after(format!("{} is backed up with the rest every night", homepage::DIR))
             .undo(crate::undo::command(crate::undo::Action::ConfigRemove {
                 section: "backup".into(),

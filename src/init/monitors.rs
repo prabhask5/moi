@@ -515,6 +515,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                 format!("the user {user}"),
                 "Uptime Kuma was new and had no user: moi made the first",
             )
+            .before("none: Uptime Kuma was new and had no user")
             .undo("none: Uptime Kuma cannot be without a user; `moi uninstall` removes Uptime Kuma with it where moi installed it")
             .after(format!(
                 "signs in with the password shown below, kept in {} as kuma_password",
@@ -559,6 +560,10 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                     "Uptime Kuma's login, kept by moi",
                     "you typed it, and Uptime Kuma accepted it",
                 )
+                .before(match &refused {
+                    Some(why) => format!("a login Uptime Kuma refused ({why})"),
+                    None => "none: moi.toml had no Uptime Kuma login".to_string(),
+                })
                 .after(format!(
                     "user {username} in {}, its password in {} (kuma_password)",
                     s.paths.config.display(),
@@ -1103,6 +1108,7 @@ fn at_cloudflare(
         };
         s.changed(
             Change::new(Place::Cloudflare, format!("DNS record {} {}", record.kind, record.name), why.clone())
+                .before("none: Cloudflare had none with this value")
                 .after(record.value.clone())
                 .undo(undo),
         );
@@ -1567,6 +1573,11 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
             format!("{} {PING_SECRET}", s.paths.secrets.display()),
             "you gave the watchdog's ping address, and healthchecks.io accepted a ping",
         )
+        .before(if stored_url.is_some() {
+            "another ping address (not shown)".to_string()
+        } else {
+            format!("none: {} had no {PING_SECRET}", s.paths.secrets.display())
+        })
         .after("the ping address (not shown)")
         .undo(format!("`moi secret unset {PING_SECRET}`")),
     );
@@ -1820,6 +1831,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
                         format!("the status page /status/{}", page::SLUG),
                         "you said yes to a status page",
                     )
+                    .before(format!("none: Uptime Kuma had no status page /status/{}", page::SLUG))
                     .after(format!("\"{}\", open to anyone with the address; yours from now on", made.title))
                     .undo(crate::undo::command(crate::undo::Action::KumaStatusPageGone {
                         slug: page::SLUG.to_string(),

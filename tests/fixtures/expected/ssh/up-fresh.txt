@@ -24,36 +24,38 @@ What changed in this run (11 changes):
       this server through its tunnel, and this program connects it; undo:
       `moi uninstall` removes the connector once nothing of moi's uses the
       tunnel
-    - [cloudflare] in /etc/moi/moi.toml: none → domain = example.com, the
-      token as the secret cloudflare_api_token; because the API token works
-      for example.com; undo: `moi undo 70f90c34` puts /etc/moi/moi.toml back
-      from the copy moi kept
+    - [cloudflare] in /etc/moi/moi.toml: none: no [cloudflare] → domain =
+      example.com, the token as the secret cloudflare_api_token; because the
+      API token works for example.com; undo: `moi undo 70f90c34` puts
+      /etc/moi/moi.toml back from the copy moi kept
       (/var/lib/moi/archive/undo/2026-03-01T120000Z/etc/moi/moi.toml)
-    - [ssh] in /etc/moi/moi.toml: none → hostname ssh.example.com, alias
-      myserver, user owner, a terminal in the browser, keys only; because
-      moi's daemon, check and monitor follow what is set up for SSH; undo:
-      `moi ssh down` takes it out with the rest
+    - [ssh] in /etc/moi/moi.toml: none: no [ssh] of moi's → hostname
+      ssh.example.com, alias myserver, user owner, a terminal in the
+      browser, keys only; because moi's daemon, check and monitor follow
+      what is set up for SSH; undo: `moi ssh down` takes it out with the
+      rest
     - sshd: /etc/ssh/sshd_config.d/00-moi-access.conf and
-      /etc/ssh/moi-access-ca.pub: none → sshd trusts certificates from
-      Cloudflare Access for this name (reloaded; open sessions stayed);
-      because the terminal in the browser at https://ssh.example.com/ logs
-      in with a short-lived certificate Cloudflare Access signs; undo: `moi
-      ssh up --no-browser` takes the terminal in the browser away again;
-      `moi ssh down` takes all of it away
+      /etc/ssh/moi-access-ca.pub: none: neither file was there → sshd trusts
+      certificates from Cloudflare Access for this name (reloaded; open
+      sessions stayed); because the terminal in the browser at
+      https://ssh.example.com/ logs in with a short-lived certificate
+      Cloudflare Access signs; undo: `moi ssh up --no-browser` takes the
+      terminal in the browser away again; `moi ssh down` takes all of it
+      away
   Cloudflare
-    - tunnel moi-myserver: none → made (id FAKEtunn-moi-0007); Cloudflare
-      keeps its rules, and this server connects to it; because you ran `moi
-      ssh up` for ssh.example.com; undo: `moi uninstall` deletes it once
-      nothing of moi's uses it
+    - tunnel moi-myserver: none: this server had no tunnel of moi's → made
+      (id FAKEtunn-moi-0007); Cloudflare keeps its rules, and this server
+      connects to it; because you ran `moi ssh up` for ssh.example.com;
+      undo: `moi uninstall` deletes it once nothing of moi's uses it
     - Access policy "Only me (moi)" (who may pass the sign-in in front of
-      moi's names): none → only owner@example.com, signed in for 720h;
-      because you ran `moi ssh up` for ssh.example.com; undo: `moi
-      uninstall` takes it away once nothing of moi's uses it
+      moi's names): none: the account had none → only owner@example.com,
+      signed in for 720h; because you ran `moi ssh up` for ssh.example.com;
+      undo: `moi uninstall` takes it away once nothing of moi's uses it
     - Access application "ssh.example.com (moi)" (the sign-in in front of
-      ssh.example.com): none → a visitor of ssh.example.com signs in first,
-      with a code e-mailed to the allowed address; because you ran `moi ssh
-      up` for ssh.example.com; undo: `moi ssh down` takes it away, with the
-      SSH name
+      ssh.example.com): none: the account had none → a visitor of
+      ssh.example.com signs in first, with a code e-mailed to the allowed
+      address; because you ran `moi ssh up` for ssh.example.com; undo: `moi
+      ssh down` takes it away, with the SSH name
     - rule for ssh.example.com in the tunnel moi-myserver (where the tunnel
       sends a visitor of that name): none → ssh.example.com →
       ssh://localhost:22; because you ran `moi ssh up` for ssh.example.com;
@@ -62,7 +64,8 @@ What changed in this run (11 changes):
       sends a visitor of that name): none → every other name →
       http_status:404; because you ran `moi ssh up` for ssh.example.com;
       undo: `moi uninstall` takes it away once nothing of moi's uses it
-    - DNS record ssh.example.com: none → CNAME → the tunnel moi-myserver
-      (proxied through Cloudflare); because you ran `moi ssh up` for
-      ssh.example.com; undo: `moi ssh down` takes it away, with the SSH name
+    - DNS record ssh.example.com: none: the zone had none → CNAME → the
+      tunnel moi-myserver (proxied through Cloudflare); because you ran `moi
+      ssh up` for ssh.example.com; undo: `moi ssh down` takes it away, with
+      the SSH name
 Every change is kept: `moi log` shows them again, with what made each.
