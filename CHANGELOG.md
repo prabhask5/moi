@@ -3,6 +3,63 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.15
+
+Fixes from the fifth pass over a real server, on devbox-core 0.9.16: the last 0.9 before 1.0.0. It
+takes out of `moi.toml` the settings 1.0.0 no longer reads.
+
+### Breaking
+
+- **A container that restarts again and again fails "Server Internal Services"** (5P). The services
+  check names it, "dozzle (restarted 4 times since the last look)", and a Swarm service with failed
+  tasks, "(2 tasks failed since the last look)". The resources check no longer counts restarts, and
+  `checks.resources.container_restarts` is no longer used. What matches the services check's
+  message by its text sees the new words. A heal rule does not fire on a restart alone.
+- **Retired settings go** (5C). `moi doctor --fix`, and the daemon once a day, take out of `moi.toml`
+  `monitors.kuma.containers`, `monitors.kuma.docker_host`, `routes.dokploy_api_key` and
+  `checks.resources.container_restarts`, with the secret only `dokploy_api_key` named. Each is a
+  change in `moi log`, the file as it was kept, and `moi undo <code>` puts it back. 1.0.0 will not
+  load a file that has them.
+- **Every push monitor is told down once and up again** (5R, 5S). Push monitors have no retries, and
+  Kuma waits for them as long as their heartbeat interval, so a recovery is never the silent
+  "pending → up". "Server Internal Services", "Server Resources" and "Server Storage" stand for many
+  things, and Kuma tells you again every 30 minutes while they are down, so a second failure is not
+  silent. The sync puts the retry interval and the resend right on monitors that exist.
+
+### Fixed
+
+- A Swarm task's name at home is keyed and listed by its service, so the daemon's routes job never
+  takes moi's own route for somebody else's (5X, 5E).
+- "Came back with the reboot" is said only of what was running before the boot and was started by
+  it; with no record of before, nothing is said (5D).
+- Apps' logs, rotated ones too, a deployer's working directories and an app's data in a folder of
+  `/etc` it mounts read-write are left out of the snapshot, the watcher and the audit by one list
+  (5L, 5G, 5Y). The backup keeps an app's data through `backup.paths`, and the audit counts it as
+  restored. A disk's mount point, or a read-only mount, makes no container a deployer (5B).
+- Replacing a secret says what was there ("the old value (not shown)"), keeps it in moi's archive,
+  and its undo puts it back from there (5N).
+- `moi route remove`'s undo is the whole `moi route add` that makes the same name again, quoted for
+  the shell (5U).
+- A public name with a monitor of its own is left out of the services check's edge section, so it
+  alerts once (5T).
+- `moi clean` never offers the image moi's own probes use (5AB), nor folders the system made: a
+  unit's `StateDirectory=`, tmpfiles, systemd's private folders, a package's own (5J). The screen
+  and the audit count the same cleanup (5I).
+- The rebuild's config phase puts back only the owner's files of `/etc`: a changed conffile, never a
+  package's file as it was, nor another family's machinery; each group says why it stays (5AA).
+- `moi ssh up --dry-run` plans nothing on a server where everything is set (5W).
+- The restore rehearsal shows restic's time local, with its zone (5Z), and so do the VM's last
+  sleep in CONTEXT.md and the history's changelog.
+- The archive names `moi firewall restore <saving>` as a firewall saving's way back, and an undo
+  that is a command (5F, 5AC).
+- incus's own dnsmasq, for its bridge, is known, not a program to review (5H).
+- A card of yours in Homepage that opens one of moi's names but names another container is asked
+  about once; a yes sets that line, with the file kept (5O).
+- `moi monitors rename --default` says the rename made the change, and moi's hints name a monitor,
+  not its number (5Q).
+- Every change says what was there before it, as read ("none: the zone had none"); and every undo,
+  in the code and in docs/cli-text.md, is one moi command or says none.
+
 ## 0.9.14
 
 No docker monitors, and no logic for one tool: what another tool deploys is judged by one general
