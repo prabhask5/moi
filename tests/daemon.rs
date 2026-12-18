@@ -1544,3 +1544,41 @@ fn every_push_monitor_waits_longer_than_its_sender_takes_between_two_sends() {
         );
     }
 }
+
+/// 5R and 5S of QA pass 5 (sweep 7): every field Kuma's rules turn on is moi's to set, for every kind.
+/// A push monitor has no retry and waits its whole interval again while it is down, so a Kuma that
+/// waits the retry interval after a down never goes pending before moi's next report (and pending → up
+/// is never told). A check's monitor that reports several things has Kuma resend while it is down
+/// every 30 minutes, with the message of that moment; every other monitor tells once.
+#[test]
+fn every_monitor_sets_kumas_retry_and_resend_and_a_push_monitor_never_goes_pending() {
+    use cestmoi::monitors::Kind;
+    let s = server("daemon-push-retries");
+    StateDir::new("/var/lib/moi").ensure(s.host.as_ref()).unwrap();
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = loaded.config.clone();
+    let db = s.db();
+    let wanted =
+        cestmoi::monitors::desired(s.host.as_ref(), &config, &cestmoi::docker::Docker::new(s.host.clone()), &db);
+    assert!(wanted.rows.iter().any(|d| d.owner == "check:services"), "{:?}", wanted.rows);
+    for d in &wanted.rows {
+        assert!(d.retry_interval > 0, "{}: Kuma's form would choose its retry interval", d.owner);
+        let check = d.owner.strip_prefix("check:").unwrap_or_default();
+        if d.kind == Kind::Push {
+            assert_eq!((d.retries, d.retry_interval), (0, d.interval), "{}", d.owner);
+            // moi's next report comes within its sender's interval, which the monitor's is longer than
+            let report = s_interval(&config, check).unwrap_or(d.interval * 5 / 6);
+            assert!(report < d.retry_interval, "{} would go pending before moi's next report", d.owner);
+        }
+        let resend =
+            if ["services", "resources", "storage"].contains(&check) { 1800_u64.div_ceil(d.interval) } else { 0 };
+        assert_eq!(d.resend, resend, "{}", d.owner);
+    }
+    let services = wanted.rows.iter().find(|d| d.owner == "check:services").unwrap();
+    assert_eq!((services.interval, services.resend), (360, 5));
+}
+
+/// The interval of the check `name`, in seconds; `None` for what is no check (the backup).
+fn s_interval(config: &cestmoi::config::Config, name: &str) -> Option<u64> {
+    cestmoi::checks::enabled(config).into_iter().find(|c| c.name() == name).map(|c| c.interval(config).as_secs())
+}

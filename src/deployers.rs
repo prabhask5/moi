@@ -299,7 +299,10 @@ pub fn app_data_in_etc(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(St
             let dir = host.symlink_metadata(std::path::Path::new(source)).is_ok_and(|m| m.kind == FileKind::Dir);
             if under_etc && dir && !out.iter().any(|(p, _)| inside(source, p)) {
                 out.retain(|(p, _)| !inside(p, source));
-                out.push((source.clone(), format!("data of {}: it mounts the folder read-write and writes it as it runs", it.own())));
+                out.push((
+                    source.clone(),
+                    format!("data of {}: it mounts the folder read-write and writes it as it runs", it.own()),
+                ));
             }
         }
     }

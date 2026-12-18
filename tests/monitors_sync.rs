@@ -376,9 +376,10 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     // Uptime Kuma is the owner's choice, kept (nobody at a terminal: noted once)
     let said = unwrapped(&out);
     assert!(
-        said.contains("- monitor \"snapshot (mine)\": interval 120, notifications none → interval 93600, notifications Email; because moi's monitors expect a report every 93600 seconds"),
+        said.contains("- monitor \"snapshot (mine)\": interval 120, resend 5, notifications none → interval 93600, resend 0, notifications Email; because moi's monitors expect a report every 93600 seconds"),
         "{said}"
     );
+    assert!(said.contains("Uptime Kuma tells you once when it goes down"), "{said}");
     assert!(said.contains("moi's monitors alert where you chose in `moi init`: Email"), "{said}");
     assert!(
         said.contains("- the name of the monitor of the snapshot: \"Server Snapshot\" → \"snapshot (mine)\", yours; because you renamed it in Uptime Kuma: moi keeps your name; undo: `moi monitors rename \"snapshot (mine)\" --default`"),
@@ -392,7 +393,12 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
         (&now["name"], &now["interval"], &now["notificationIDList"]),
         (&json!("snapshot (mine)"), &json!(93_600), &json!({ "1": true }))
     );
-    assert_eq!((&now["parent"], &now["resendInterval"]), (&json!(77), &json!(5)), "what the table does not name stays");
+    assert_eq!(now["parent"], json!(77), "what the table does not name stays");
+    // 5S of QA pass 5: when Kuma tells again is moi's, as when it tells first (sweep 7)
+    assert_eq!(
+        (&now["resendInterval"], &now["retryInterval"], &now["maxretries"]),
+        (&json!(0), &json!(93_600), &json!(0))
+    );
     assert!(s.kuma.tags_of(id).contains(&"public".to_string()));
     let changes = s.kuma.changes();
     assert!(changes.last().unwrap().starts_with("editMonitor "), "{:?}", changes.last());
@@ -1424,4 +1430,54 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
         "{asked:#?}"
     );
     assert!(!s.kuma.state().monitors.contains_key(&drill), "deleted after the yes");
+}
+
+/// 5R and 5S of QA pass 5 (sweep 7), through Kuma's own rules: every push monitor as moi makes it in
+/// Uptime Kuma is told down once when moi reports a problem, never goes pending while the problem holds
+/// (Kuma does not tell pending → up), is told up when moi reports it gone, and a monitor of several
+/// things is told again within 30 minutes while it stays down, so a second failure is heard. Kuma's
+/// form values, which moi used to leave, went pending a minute after the down and lost the up.
+#[test]
+fn every_push_monitor_is_told_down_once_never_pending_and_up_again_under_kumas_rules() {
+    use common::fake_kuma::push_rules;
+    let s = Server::synced("sync-kuma-rules", "1.23.17");
+    let pushed: Vec<Value> = s.kuma.state().monitors.values().filter(|m| m["type"] == "push").cloned().collect();
+    assert!(pushed.iter().any(|m| m["description"] == "Managed by moi (check:services)"), "{pushed:#?}");
+    for monitor in pushed.iter().filter(|m| m["description"].as_str().is_some_and(|d| d.starts_with("Managed by moi")))
+    {
+        let interval = monitor["interval"].as_u64().unwrap();
+        // moi reports within the interval: a check every fifth less than its monitor waits
+        let every = interval * 5 / 6;
+        let fails = every * 10;
+        let mended = fails + 2400;
+        let mut pushes: Vec<(u64, bool)> = (1..=10).map(|n| (n * every - every / 2, true)).collect();
+        let mut at = fails;
+        while at < mended {
+            pushes.push((at, false));
+            at += every;
+        }
+        pushes.extend((0..3).map(|n| (mended + n * every, true)));
+        let until = mended + 3 * every;
+        let beats = push_rules(monitor, &pushes, until);
+        let name = monitor["name"].as_str().unwrap();
+        assert!(!beats.iter().any(|b| b.1 == "pending"), "{name} went pending: {beats:?}");
+        let told: Vec<&(u64, &str, bool)> = beats.iter().filter(|b| b.2).collect();
+        assert_eq!(told.first().map(|b| (b.0, b.1)), Some((fails, "down")), "{name}: {beats:?}");
+        assert_eq!(told.last().map(|b| (b.0, b.1)), Some((mended, "up")), "{name}: {beats:?}");
+        let again: Vec<u64> = told.iter().filter(|b| b.1 == "down" && b.0 > fails).map(|b| b.0).collect();
+        let owner =
+            monitor["description"].as_str().unwrap().trim_start_matches("Managed by moi (").trim_end_matches(')');
+        let many = ["check:services", "check:resources", "check:storage"].contains(&owner);
+        if many {
+            assert!(again.first().is_some_and(|at| at - fails <= 1800 + interval), "{name}: told again {again:?}");
+        } else {
+            assert_eq!(again, Vec::<u64>::new(), "{name} is told once");
+        }
+    }
+    // the same down and up with what Kuma's form gives: pending a minute later, and the up never told
+    let services = pushed.iter().find(|m| m["description"] == "Managed by moi (check:services)").unwrap();
+    let mut form = services.clone();
+    (form["maxretries"], form["retryInterval"], form["resendInterval"]) = (json!(1), json!(60), json!(0));
+    let beats = push_rules(&form, &[(100, true), (300, false), (400, true)], 450);
+    assert_eq!(&beats[1..], &[(300, "down", true), (360, "pending", false), (400, "up", false)], "{beats:?}");
 }

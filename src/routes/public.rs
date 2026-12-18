@@ -1598,10 +1598,10 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     }
     let mut done = Vec::new();
     // the one command that makes it again as it is, read before anything goes (5U of QA pass 5)
-    let again = book.entry(name).filter(|e| e.public).map_or_else(
-        || format!("`moi route add --name {name}`"),
-        super::Entry::add_command,
-    );
+    let again = book
+        .entry(name)
+        .filter(|e| e.public)
+        .map_or_else(|| format!("`moi route add --name {name}`"), super::Entry::add_command);
     // first: nothing leads to the app any more
     let applied = opened.proxy.remove(name).map_err(|e| Error::Usage(e.to_string()))?;
     if !applied.in_force {

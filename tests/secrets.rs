@@ -504,7 +504,10 @@ fn a_secret_replaced_or_removed_is_kept_and_its_printed_undo_puts_it_back() {
     let (code, out) = moi(&host, &["secret", "set", "bucket_key", "--stdin"]);
     assert_eq!(code, 0, "{out}");
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("bucket_key in /etc/moi/secrets.toml: the old value (not shown) → the value typed (not shown)"), "{out}");
+    assert!(
+        flat.contains("bucket_key in /etc/moi/secrets.toml: the old value (not shown) → the value typed (not shown)"),
+        "{out}"
+    );
     assert!(secrets(&host).contains("FAKE-new-key"));
     let undo = undo_of(&out, "secret bucket_key");
     assert_eq!(&undo[..3], ["secret", "set", "bucket_key"], "{undo:?}");

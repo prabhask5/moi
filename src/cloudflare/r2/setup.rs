@@ -317,8 +317,8 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         let mut after = without_guard_token(&before);
         // what [context.share] held before this run, read before anything is written (5N of QA pass 5:
         // the before was read after the write, and named the new bucket)
-        let share_before = (!loaded.config.context.share.bucket.is_empty())
-            .then(|| loaded.config.context.share.bucket.clone());
+        let share_before =
+            (!loaded.config.context.share.bucket.is_empty()).then(|| loaded.config.context.share.bucket.clone());
         // each key replaced is kept in the archive, its undo the `moi secret set --from-file` that puts
         // it back (5N: the old keys the backup used were lost, and the undo would have unset them)
         let keys_why = "the S3 keys you made wrote and deleted a file in every bucket of moi's";

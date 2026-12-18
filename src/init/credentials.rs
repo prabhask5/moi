@@ -306,7 +306,13 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
             );
             match crate::secret::typed(s.host.as_ref(), &question) {
                 Some(value) => {
-                    crate::secret::set(s.host.as_ref(), s.paths, &entry.name, &value, "you typed it when moi init asked")?;
+                    crate::secret::set(
+                        s.host.as_ref(),
+                        s.paths,
+                        &entry.name,
+                        &value,
+                        "you typed it when moi init asked",
+                    )?;
                 }
                 None => left.push(format!("{}: {}", entry.name, groups.join(", "))),
             }

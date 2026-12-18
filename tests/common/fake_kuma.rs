@@ -112,7 +112,9 @@ impl FakeKuma {
                     "id": m.id, "name": m.name, "type": m.kind, "active": m.active, "interval": m.interval, "maxretries": m.retries.unwrap_or(0),
                     "pushToken": m.push_token, "docker_container": m.docker_container, "docker_host": m.docker_host, "url": m.url, "parent": m.parent, "hostname": m.hostname, "port": m.port,
                     "dns_resolve_server": m.dns_server, "dns_resolve_type": m.dns_type, "description": m.description,
-                    "notificationIDList": notifications, "accepted_statuscodes": ["200-299"], "retryInterval": 60,
+                    "notificationIDList": notifications, "accepted_statuscodes": ["200-299"],
+                    // what a seeded monitor does not say, Kuma does not say either
+                    "retryInterval": m.retry_interval, "resendInterval": m.resend,
                 }),
             );
             for tag in &m.tags {
@@ -469,5 +471,68 @@ impl State {
             other => json!({ "ok": false, "msg": format!("unknown event {other}") }),
         };
         (answer, Vec::new())
+    }
+}
+
+/// What Uptime Kuma 1.23 does with a push monitor, by its own rules (server/model/monitor.js and
+/// api-router.js), from the monitor's fields as moi left them: each beat, as `(second, status, told)`.
+/// `pushes` are moi's reports, `(second, up)`, in order. A pushed status is the beat's, as sent; the
+/// monitor's own look, `interval` after an up and `retryInterval` after
+/// anything else, finds "no heartbeat in the time window" when the last beat was not up, and is then
+/// down or, with retries left, pending. Kuma tells of up → down, down → up and pending → down, never of
+/// pending → up, and again after `resendInterval` downs in a row.
+#[must_use]
+pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64) -> Vec<(u64, &'static str, bool)> {
+    let field = |key: &str| monitor[key].as_u64().unwrap_or(0);
+    let (interval, retry, maxretries, resend) =
+        (field("interval"), field("retryInterval"), field("maxretries"), field("resendInterval"));
+    let mut beats: Vec<(u64, &'static str, bool)> = Vec::new();
+    let (mut retries, mut downs) = (0, 0);
+    let mut look = interval;
+    let mut pushes = pushes.iter().peekable();
+    let mut beat = |at: u64, up: bool, pushed: bool, beats: &mut Vec<(u64, &'static str, bool)>| -> u64 {
+        let before = beats.last().map(|b| b.1);
+        let status = if up {
+            retries = 0;
+            "up"
+        } else if !pushed && maxretries > 0 && retries < maxretries {
+            retries += 1;
+            "pending"
+        } else {
+            "down"
+        };
+        let mut told =
+            matches!((before, status), (Some("up") | None, "down") | (Some("down"), "up") | (Some("pending"), "down"));
+        if status == "down" {
+            if told {
+                downs = 0;
+            } else {
+                downs += 1;
+                if resend > 0 && downs >= resend {
+                    told = true;
+                    downs = 0;
+                }
+            }
+        }
+        beats.push((at, status, told));
+        at + if status == "up" { interval } else { retry.max(1) }
+    };
+    loop {
+        let next_push = pushes.peek().map(|p| p.0);
+        match next_push {
+            Some(at) if at <= look && at <= until => {
+                let up = pushes.next().unwrap().1;
+                look = beat(at, up, true, &mut beats);
+            }
+            _ if look <= until => {
+                // the monitor's own look: an up within the interval waits for the rest of it
+                let last = beats.last().copied();
+                match last {
+                    Some((at, "up", _)) if look - at <= interval => look = at + interval + 1,
+                    _ => look = beat(look, false, false, &mut beats),
+                }
+            }
+            _ => return beats,
+        }
     }
 }

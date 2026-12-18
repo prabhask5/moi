@@ -44,9 +44,11 @@ pub const HOST_SYSTEM_PATHS: [&str; 18] = [
 #[must_use]
 pub fn in_paths(backup: &crate::config::Backup, path: &str) -> bool {
     backup.paths.iter().any(|p| under(path, p))
-        && !backup.exclude.iter().any(|x| {
-            if x.contains('*') { crate::snapshot::wildcard(x, path) } else { under(path, x) }
-        })
+        && !backup.exclude.iter().any(
+            |x| {
+                if x.contains('*') { crate::snapshot::wildcard(x, path) } else { under(path, x) }
+            },
+        )
 }
 
 /// True if `path` is `base` or inside it.

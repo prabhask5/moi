@@ -183,6 +183,13 @@ pub struct Desired {
     /// Seconds between checks, or between expected pushes.
     pub interval: u64,
     pub retries: u64,
+    /// Seconds Kuma waits for the next look or report while the monitor is in trouble. Set for every
+    /// kind, never left to Kuma's form (5R of QA pass 5: a push monitor took the form's 60 s, went
+    /// pending a minute after every down moi reported, and Kuma tells no one of pending → up).
+    pub retry_interval: u64,
+    /// After how many beats down in a row Kuma tells again, with the monitor's message at that time
+    /// (`resendInterval`); 0: never again (5S of QA pass 5).
+    pub resend: u64,
     /// For http monitors: what Kuma asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -234,6 +241,8 @@ impl Desired {
             kind,
             interval,
             retries,
+            retry_interval: interval,
+            resend: 0,
             url: None,
             hostname: None,
             dns_server: None,
@@ -241,8 +250,11 @@ impl Desired {
         }
     }
 
+    /// A push monitor: Kuma calls it down when no report came within `interval`, at once, and waits
+    /// the same `interval` for the next report while it is down (5R of QA pass 5). moi already waits for
+    /// a problem to hold before it reports one (`sustain_runs`), so there is no retry.
     fn push(owner: &str, name: &str, interval: u64) -> Self {
-        Self::new(owner, name, Kind::Push, interval, 1)
+        Self::new(owner, name, Kind::Push, interval, 0)
     }
 }
 
@@ -339,6 +351,22 @@ fn wanted_for(want: &Desired) -> String {
     }
 }
 
+/// How long Kuma waits before it tells again of a monitor that stays down, at most.
+pub const RESEND_EVERY: u64 = 1800;
+
+/// The checks whose one monitor reports several things: while it is down, a second failure is told by
+/// Kuma's own resend, every [`RESEND_EVERY`] seconds, with the message that lists everything failing
+/// then (5S of QA pass 5, the owner's choice: no message path of moi's). A monitor of one thing is told
+/// once.
+pub const MANY_THINGS: [&str; 3] = ["services", "resources", "storage"];
+
+/// `resendInterval` of the monitor of the check `name`, reported to every `interval` seconds: the beats
+/// that make [`RESEND_EVERY`] (5 at 6 minutes), for a check of several things; else 0.
+#[must_use]
+pub fn resend_for(name: &str, interval: u64) -> u64 {
+    if MANY_THINGS.contains(&name) && interval > 0 { RESEND_EVERY.div_ceil(interval) } else { 0 }
+}
+
 /// What moi wants monitored (ARCHITECTURE.md § Monitors, "What moi wants").
 pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wanted {
     let kuma = &config.monitors.kuma;
@@ -351,7 +379,9 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     for check in crate::checks::enabled(config) {
         if let Some(monitor) = check.monitor(config) {
             let late = check.interval(config).as_secs() * 6 / 5;
-            out.push(Desired::push(&format!("check:{}", check.name()), &monitor, late));
+            let mut push = Desired::push(&format!("check:{}", check.name()), &monitor, late);
+            push.resend = resend_for(&check.name(), late);
+            out.push(push);
         }
     }
     if config.backup.enabled {
@@ -426,6 +456,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         out.push(Desired {
             url: Some(format!("https://{}{path}", entry.name)),
             web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone(), headers, header_names }),
+            retry_interval: 20,
             ..Desired::new(entry.monitor(), title, kind, 60, 2)
         });
     }
@@ -923,10 +954,40 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         want.retries + 1,
         if want.retries == 0 { "try" } else { "tries" }
     );
-    let numbers = [("interval", m.interval, want.interval), ("retries", m.retries, want.retries)];
+    let numbers = [
+        ("interval", m.interval, want.interval),
+        ("retries", m.retries, want.retries),
+        ("retry interval", m.retry_interval, want.retry_interval),
+        ("resend", m.resend, want.resend),
+    ];
+    let telling = format!(
+        "{}, and {}; {yours}",
+        if want.retries == 0 {
+            format!(
+                "moi's monitor waits {} seconds again while it is down, never going pending before the next look",
+                want.retry_interval
+            )
+        } else {
+            format!("moi's monitor looks again after {} seconds while it fails", want.retry_interval)
+        },
+        if want.resend == 0 {
+            "Uptime Kuma tells you once when it goes down".to_string()
+        } else {
+            format!(
+                "Uptime Kuma tells you again every {} minutes while it stays down, with what fails then",
+                want.resend * want.interval / 60
+            )
+        }
+    );
     for (what, have, wanted) in numbers {
+        let kuma_s = matches!(what, "retry interval" | "resend");
+        // a Kuma that does not say its retry interval or resend has nothing to compare with
+        if have.is_none() && kuma_s {
+            continue;
+        }
         if have.and_then(|h| u64::try_from(h).ok()) != Some(wanted) {
-            add(what, have.map_or_else(|| "none".to_string(), |h| h.to_string()), wanted.to_string(), timing.clone());
+            let why = if kuma_s { telling.clone() } else { timing.clone() };
+            add(what, have.map_or_else(|| "none".to_string(), |h| h.to_string()), wanted.to_string(), why);
         }
     }
     let adguard =
