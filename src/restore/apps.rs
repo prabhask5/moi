@@ -159,12 +159,14 @@ pub(super) fn data(run: &mut Run<'_>) {
                 .filter(|o| o.status == 0)
                 .and_then(|o| serde_json::from_slice(&o.stdout).ok())
                 .unwrap_or_default();
-            match snapshots.iter().max_by_key(|s| text(&s["time"]).to_string()) {
+            // restic's times carry the offset of the machine that made them: compared as instants
+            match snapshots.iter().max_by_key(|s| crate::host::parse_rfc3339(text(&s["time"]))) {
                 Some(latest) => {
                     run.info(&format!(
                         "latest `{tag}` snapshot: {} from {}",
                         text(&latest["short_id"]),
-                        text(&latest["time"])
+                        // restic's time, as this server's clock reads it (5Z of QA pass 5)
+                        crate::state::history::local(run.host.as_ref(), text(&latest["time"]))
                     ));
                     text(&latest["id"]).to_string()
                 }

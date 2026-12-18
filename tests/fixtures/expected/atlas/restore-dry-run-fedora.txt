@@ -1,4 +1,4 @@
-moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-03-01T12:00:00Z)
+moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-03-01 12:00 UTC)
 
 This machine runs Fedora Linux 45 (Server Edition); the old server ran Ubuntu 26.04.1 LTS: another family of systems (dnf here, apt there).
   Comes back: containers and their data, databases, users and their homes, your own units, scripts and cron jobs, moi and devbox.

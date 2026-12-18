@@ -329,14 +329,15 @@ fn the_data_comes_back_from_the_latest_snapshot_of_the_old_servers_repository() 
     host.add_command(
         "restic snapshots --tag nightly --json",
         0,
-        r#"[{"time":"2026-11-24T03:31:00Z","id":"1111aaaa","short_id":"1111"},{"time":"2026-11-25T03:31:00Z","id":"2222bbbb","short_id":"2222"}]"#,
+        r#"[{"time":"2026-11-24T03:31:00Z","id":"1111aaaa","short_id":"1111"},{"time":"2026-11-24T22:31:00.123456789-05:00","id":"2222bbbb","short_id":"2222"}]"#,
     );
     host.add_command("restic restore 2222bbbb --target /", 0, "");
     host.add_command("mkdir -p /mnt/storage/media", 0, "");
     host.add_command("mkdir -p /var/lib/incus", 0, "");
     let (warnings, out) = run(&host, &only(&["data"]));
     assert_eq!(warnings, 0, "{out}");
-    assert!(out.contains("latest `nightly` snapshot: 2222 from 2026-11-25T03:31:00Z"), "{out}");
+    // 5Z of QA pass 5: restic's time as this server's clock reads it, with the zone
+    assert!(out.contains("latest `nightly` snapshot: 2222 from 2026-11-25 03:31 UTC"), "{out}");
     assert!(
         out.contains("not in the backup: /mnt/storage/media — media library — temporary, re-downloadable"),
         "{out}"

@@ -1,4 +1,4 @@
-moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-03-01T12:00:00Z)
+moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-03-01 12:00 UTC)
 
 ==> phase: preflight — compare the old machine with this one; install base tools
   Source machine : atlas  captured 2026-11-26T17:00:00Z
