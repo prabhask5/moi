@@ -36,6 +36,9 @@ takes out of `moi.toml` the settings 1.0.0 no longer reads.
   `/etc` it mounts read-write are left out of the snapshot, the watcher and the audit by one list
   (5L, 5G, 5Y). The backup keeps an app's data through `backup.paths`, and the audit counts it as
   restored. A disk's mount point, or a read-only mount, makes no container a deployer (5B).
+- A Swarm service's working directory is what its spec says (its working-dir label, or the folders it
+  mounts inside the deployer's), never a folder that only shares its name, such as a deployer's
+  monitoring folder for it (5Y).
 - Replacing a secret says what was there ("the old value (not shown)"), keeps it in moi's archive,
   and its undo puts it back from there (5N).
 - `moi route remove`'s undo is the whole `moi route add` that makes the same name again, quoted for
