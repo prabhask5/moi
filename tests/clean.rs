@@ -522,3 +522,29 @@ fn directories_the_system_made_are_never_offered() {
         );
     }
 }
+
+/// 5I of QA pass 5: the screen's "to free with moi clean" is what the last look found, and the audit's
+/// look is one: after it, the screen and the audit's line say the same, however old the daily look was.
+#[test]
+fn the_screen_and_the_audit_count_the_same_cleanup() {
+    let mut build = server::named("recreated");
+    build.build_cache(1500, false);
+    let server = build.open("clean-screen-audit");
+    common::write_config(&server.fixture, "[server]\nname = \"box\"\n", None);
+    let loaded = config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = Arc::new(loaded.config.clone());
+    let (state, db) = state(&server);
+    // a daily look of before, which found nothing
+    clean::keep_standing(server.host.as_ref(), &db, &clean::Survey::default());
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    cestmoi::snapshot::capture(&server.host, &config, &state, &db, &loaded.masker).unwrap();
+    let audit = cestmoi::audit::run(&server.host, &config, &state, &loaded.masker).unwrap();
+    let said = audit
+        .findings(cestmoi::audit::Level::Review)
+        .into_iter()
+        .find(|(id, _)| *id == "leftovers")
+        .map(|(_, t)| t.to_string());
+    let words = cestmoi::audit::human(found.marked_bytes());
+    assert!(said.as_deref().is_some_and(|s| s.contains(&format!("would free {words}"))), "{said:?}");
+    assert_eq!(clean::standing(&db).map(|s| s.bytes), Some(found.marked_bytes()));
+}

@@ -328,6 +328,9 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
 fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<Section> {
     let db = state.open_db(host.as_ref()).ok();
     let found = crate::clean::survey(host, config, state, db.as_ref());
+    if let Some(db) = &db {
+        crate::clean::keep_standing(host.as_ref(), db, &found);
+    }
     if found.items.is_empty() {
         return None;
     }

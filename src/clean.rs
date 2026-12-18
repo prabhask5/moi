@@ -796,6 +796,10 @@ pub fn run(
             path.display()
         );
     }
+    // what is left now, for the screen
+    if !done.removed.is_empty() {
+        look(host, config, state, db);
+    }
     (found, done)
 }
 
@@ -812,6 +816,12 @@ pub struct Standing {
 /// Look, and keep what was found for the screen (the daily job).
 pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Standing {
     let found = survey(host, config, state, Some(db));
+    keep_standing(host.as_ref(), db, &found)
+}
+
+/// Keep what a look found for the screen: every look does, the audit's and `moi clean`'s after it
+/// removed what it did, so the screen and the audit say the same (5I of QA pass 5).
+pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
     let standing = Standing {
         at: host::unix_seconds(host.now()),
         bytes: found.marked_bytes(),
