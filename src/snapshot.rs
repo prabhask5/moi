@@ -40,6 +40,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 pub use collect::{Collector, Ctx, Output, Walk, run_tool, walk_files, wildcard};
+pub(crate) use docker::sh_quote;
 pub use firewall::stable_rules;
 pub(crate) use storage::of_a_running_instance;
 pub use storage::{Mount, mounts};

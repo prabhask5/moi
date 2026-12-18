@@ -226,7 +226,10 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         .yes(format!(
             "{name} stops answering: moi takes its route out of {proxy}, and deletes its DNS record and its sign-in page (Access application) at Cloudflare. The app itself keeps running."
         ))
-        .undo(format!("`moi route add --name {name}` gives the app its public name again (once moi is installed again)."));
+        .undo(format!(
+            "{} gives the app its public name again, as it is now (once moi is installed again).",
+            book.entry(name).map_or_else(|| format!("`moi route add --name {name}`"), crate::routes::Entry::add_command)
+        ));
         if ask(h, &question, None) {
             match crate::routes::public::remove(cx, &opened, name, false) {
                 Ok(lines) => out.did(lines),

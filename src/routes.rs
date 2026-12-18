@@ -106,6 +106,52 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The one `moi route add` that makes this public name again as it is (5U of QA pass 5): its
+    /// container, the whole name, and every setting a flag says (the port, who may open it, the health
+    /// path, the paths open, refused or alone let through, the keyword, how it is reached at home, the
+    /// key the monitor sends, video), so that it comes back with the same sign-in, record and monitor.
+    /// `route remove`, its DNS record's change and `moi uninstall` name it.
+    #[must_use]
+    pub fn add_command(&self) -> String {
+        let mut words = vec!["moi route add".to_string()];
+        if !self.container.is_empty() {
+            words.push(self.container.clone());
+        }
+        words.push(format!("--name {}", self.name));
+        if let To::Container { port, .. } | To::Host { port } = &self.to {
+            words.push(format!("--port {port}"));
+        }
+        words.push(format!("--who {}", if self.who == Who::Anyone { "anyone" } else { "me" }));
+        words.push(format!(
+            "--health {}",
+            if self.health.is_empty() { "none".to_string() } else { crate::snapshot::sh_quote(&self.health) }
+        ));
+        let paths = |list: &[String]| if list.is_empty() { "none".to_string() } else { list.join(",") };
+        if self.who == Who::Me {
+            words.push(format!("--public {}", paths(&self.open)));
+        }
+        if !self.blocked.is_empty() {
+            words.push(format!("--block {}", paths(&self.blocked)));
+        }
+        if !self.only.is_empty() {
+            words.push(format!("--only {}", paths(&self.only)));
+        }
+        if let Some(keyword) = &self.keyword {
+            words.push(format!("--keyword {}", crate::snapshot::sh_quote(keyword)));
+        }
+        if let Some(home) = self.home {
+            words.push(format!("--at-home {}", if home { "direct" } else { "cloudflare" }));
+        }
+        if self.key {
+            words.push("--health-key publishable".to_string());
+        }
+        if crate::apps::named(&self.app).is_some_and(|app| app.large) {
+            words.push("--video public".to_string());
+        }
+        words.push("--yes".to_string());
+        format!("`{}`", words.join(" "))
+    }
+
     /// moi's owner key for the route in the proxy.
     pub fn key(&self) -> String {
         if self.public { format!("public:{}", self.name) } else { format!("lan:{}", self.container) }

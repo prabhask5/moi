@@ -3346,3 +3346,57 @@ fn mois_route_for_a_swarm_service_in_anothers_place_is_its_own_at_every_look() {
     assert!(row.contains("dokploy ") && !row.contains("dokploy.1."), "{list}");
     assert!(!list.contains("without a name:\n  dokploy"), "{list}");
 }
+
+/// 5U of QA pass 5: `route remove`'s undo is the one `moi route add` that makes the name again as it
+/// was: the container and every setting a flag gave it. Run as printed, it gives the same route in the
+/// proxy, the same sign-in (none, for `--who anyone`), the same record and the same kind of monitor.
+#[test]
+fn route_removes_undo_run_as_printed_makes_the_same_name_again() {
+    let s = Server::open("routes-remove-undo");
+    s.public();
+    let (code, out) =
+        s.moi(&["route", "add", "seerr", "--name", "media-requests", "--who", "anyone", "--block", "/admin", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    let entry = |s: &Server| s.book().names.into_iter().find(|e| e.public && e.name == NAME);
+    let made = entry(&s).expect("the public name");
+    let route = |s: &Server| s.file().lines().filter(|l| l.contains(NAME)).map(str::to_string).collect::<Vec<_>>();
+    let routed = route(&s);
+    let records = s.api.records_of(NAME).len();
+    let (code, out) = s.moi(&["route", "remove", NAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(entry(&s).is_none());
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let at = flat.find(&format!("route {NAME} in the reverse proxy")).unwrap_or_else(|| panic!("{out}"));
+    let undo = flat[at..].split("undo: `").nth(1).unwrap().split('`').next().unwrap().to_string();
+    assert!(undo.starts_with("moi route add seerr --name media-requests.example.com --port "), "{undo}");
+    assert!(undo.contains("--who anyone") && undo.contains("--block /admin"), "{undo}");
+    // the words a shell gives the command: single quotes hold a word together
+    let mut words: Vec<String> = Vec::new();
+    let (mut word, mut quoted, mut any) = (String::new(), false, false);
+    for c in undo.chars() {
+        match c {
+            '\'' => (quoted, any) = (!quoted, true),
+            ' ' if !quoted => {
+                if any || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            c => word.push(c),
+        }
+    }
+    words.push(word);
+    let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+    // the program of the tunnel went with moi's last public name: the fixture has it again
+    s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
+    let (code, out) = s.moi(&args);
+    assert_eq!(code, 0, "{undo}\n{out}");
+    let again = entry(&s).expect("made again");
+    assert_eq!(
+        (again.container.as_str(), again.who, &again.blocked, &again.to, again.health.as_str(), &again.keyword),
+        (made.container.as_str(), made.who, &made.blocked, &made.to, made.health.as_str(), &made.keyword)
+    );
+    assert_eq!(route(&s), routed);
+    assert_eq!(s.api.records_of(NAME).len(), records);
+    assert!(s.api.app(NAME).is_none(), "no sign-in for a name anyone may open");
+}
