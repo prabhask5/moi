@@ -3400,3 +3400,37 @@ fn route_removes_undo_run_as_printed_makes_the_same_name_again() {
     assert_eq!(s.api.records_of(NAME).len(), records);
     assert!(s.api.app(NAME).is_none(), "no sign-in for a name anyone may open");
 }
+
+/// 5T of QA pass 5: a public name of moi's has its own monitor, which asks it from outside; the
+/// services check leaves it out of its edge section, so one problem gives one alert, and says how many
+/// it left to their own monitors.
+#[test]
+fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section() {
+    let s = Server::open("routes-own-monitor-edge");
+    let (_, before) = s.moi(&["check", "services"]);
+    assert!(!before.contains("with a monitor of their own"), "{before}");
+    let db = s.db();
+    let mut book = Book::load(&db);
+    book.names.push(routes::Entry {
+        name: "notes.example.com".into(),
+        public: true,
+        container: "notes".into(),
+        to: cestmoi::proxy::To::Container { name: "notes".into(), port: 3000 },
+        app: "Notes".into(),
+        who: routes::Who::Anyone,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    });
+    book.save(&db);
+    let (_, after) = s.moi(&["check", "services"]);
+    assert!(!after.contains("public:notes.example.com"), "{after}");
+    assert!(after.contains("1 with a monitor of their own"), "{after}");
+}

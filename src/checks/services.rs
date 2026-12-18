@@ -428,7 +428,7 @@ impl Services {
 
     /// The edge's entries; returns how many it checked and the note naming the hosts whose backends are
     /// paused (with `public_urls = "traefik"`) or gone.
-    fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, Option<String>) {
+    fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, usize, Option<String>) {
         let edge = &cx.config.checks.edge;
         let mut lan: Vec<(String, String)> = edge.lan_hosts.iter().map(|h| (h.clone(), "/".to_string())).collect();
         let (public_urls, mut paused) = match &edge.public_urls {
@@ -442,6 +442,20 @@ impl Services {
             }
         };
         let host = cx.host.as_ref();
+        // a name with a monitor of its own is that monitor's: one problem, one alert (5T)
+        let own = if host.exists(&cx.state.db())
+            && let Ok(db) = cx.state.open_db(host)
+        {
+            crate::monitors::own_hosts(host, &cx.config, &db)
+        } else {
+            Vec::new()
+        };
+        let before = public_urls.len();
+        let public_urls: Vec<String> = public_urls
+            .into_iter()
+            .filter(|url| Url::parse(url).map_or(true, |u| !own.contains(&u.host.to_lowercase())))
+            .collect();
+        let owned = before - public_urls.len();
         // a name of moi's at home whose container is gone is not failing: it is gone, as its monitor is,
         // and the daemon takes it away after ten minutes (ARCHITECTURE.md § Routes)
         let gone = gone_names(cx);
@@ -508,7 +522,7 @@ impl Services {
                 }
             }
         }
-        (lan.len() + public_urls.len(), paused)
+        (lan.len() + public_urls.len(), owned, paused)
     }
 }
 
@@ -550,9 +564,13 @@ impl Check for Services {
         }
         let mut paused = None;
         if self.part != Part::Internal && edge.enabled {
-            let (checked, note) = Self::edge(cx, &mut bad, &self.name());
+            let (checked, owned, note) = Self::edge(cx, &mut bad, &self.name());
             counted.push(format!("{checked} edge"));
             paused = note;
+            if owned > 0 {
+                let note = format!("{owned} with a monitor of their own");
+                paused = Some(paused.map_or(note.clone(), |p| format!("{p}; {note}")));
+            }
         }
         if self.part != Part::Edge {
             // 4f. what rules that fired on their own since the last run have to report; a recorded run

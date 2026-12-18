@@ -351,6 +351,25 @@ fn wanted_for(want: &Desired) -> String {
     }
 }
 
+/// The names a monitor of moi's asks by itself, from outside: moi's public names and the devbox's
+/// health address. The services check leaves them out of its edge section, so that one problem is
+/// one alert (5T of QA pass 5). None while moi makes no monitors.
+#[must_use]
+pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
+    if !config.monitors.kuma.enabled {
+        return Vec::new();
+    }
+    let mut hosts: Vec<String> =
+        crate::routes::Book::load(db).names.into_iter().filter(|e| e.public).map(|e| e.name.to_lowercase()).collect();
+    if crate::devbox::enabled(host, config)
+        && let Some(url) = crate::devbox::health_url(host, config)
+        && let Ok(url) = crate::net::Url::parse(&url)
+    {
+        hosts.push(url.host.to_lowercase());
+    }
+    hosts
+}
+
 /// How long Kuma waits before it tells again of a monitor that stays down, at most.
 pub const RESEND_EVERY: u64 = 1800;
 
