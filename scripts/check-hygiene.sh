@@ -45,5 +45,10 @@ done
 # 7. nothing of a real person's or server's: tests, examples and comments use invented names (ARCHITECTURE.md § Testing)
 python3 scripts/check-personal.py || fail=1
 
+# 8. the crate uploads: crates.io refuses a path with a character Windows can't hold (`:` from a copy of /sys)
+list=$(cargo package --list --allow-dirty --quiet 2>/dev/null) || problem "cargo package --list failed: run it to see why"
+hits=$(echo "$list" | grep -E '[:*?"<>|\\]' || true)
+[[ -n $hits ]] && problem "the crate holds paths crates.io refuses (leave them out with \`exclude\` in Cargo.toml):"$'\n'"$hits"
+
 ((fail)) && exit 1
 echo "ok"

@@ -9,7 +9,7 @@ repository = "https://github.com/prabhask5/moi"
 readme = "README.md"
 keywords = ["server", "backup", "monitoring", "homelab", "uptime-kuma"]
 categories = ["command-line-utilities"]
-exclude = ["tests/fixtures/", ".github/"]
+exclude = ["tests/", ".github/"]
 default-run = "moi"
 
 # The packages carry what the tarball carries, in the places a distribution expects them. The unit is
