@@ -871,10 +871,11 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                 )
                 .before(format!("not on {network}"))
                 .after(format!("on {network}"))
-                .undo(format!(
-                    "`moi route edit {name} --off`, then `docker network disconnect {network} {}`",
-                    one.container
-                )),
+                .undo(crate::undo::command(crate::undo::Action::Joined {
+                    network: network.clone(),
+                    container: one.container.clone(),
+                    joined: false,
+                })),
             );
             kept.connected.push((one.container.clone(), network.clone()));
         }
