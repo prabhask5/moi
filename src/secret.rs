@@ -233,7 +233,7 @@ pub fn set(host: &dyn Host, paths: &Paths, name: &str, value: &str, why: &str) -
             .before("the old value (not shown)")
             .copy(file.display().to_string())
             .undo(format!("`moi secret set {name} --from-file {}`", file.display())),
-        None => change.before("none").undo(format!("`moi secret unset {name}`")),
+        None => change.before("none: the file had none").undo(format!("`moi secret unset {name}`")),
     };
     crate::talk::changed(host, change);
     Ok(true)

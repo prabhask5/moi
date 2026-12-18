@@ -5214,7 +5214,7 @@ fn pull_with(
                 history::local(host.as_ref(), &pulled.time)
             ),
         )
-        .before("none")
+        .before("none: a new directory, named for this pull")
         .after(format!(
             "a copy of the bundle, {}; moi's daily job removes it {} days after it was pulled, the newest copy aside",
             crate::audit::human(size),

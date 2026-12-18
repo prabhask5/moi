@@ -39,7 +39,7 @@ fn set_appends_a_new_key_and_keeps_comments_and_order() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none → the value typed\n      (not shown); because you ran `moi secret set`; undo: `moi secret unset\n      kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none: the file had none\n      → the value typed (not shown); because you ran `moi secret set`; undo:\n      `moi secret unset kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(
         secrets(&host),
@@ -77,7 +77,7 @@ fn set_creates_a_missing_file_mode_600_owned_by_root() {
     host.answer("FAKE-typed-value");
     let (code, out) = moi(&host, &["secret", "set", "kuma_username"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("    - secret kuma_username in /etc/moi/secrets.toml: none → a new value (not\n"), "{out}");
+    assert!(out.contains("    - secret kuma_username in /etc/moi/secrets.toml: none: the file had none\n      → the value typed (not shown)"), "{out}");
     // asked without echo; the question says what it is for, what is there, and where the value comes from
     let asked = host.asked_secret();
     assert_eq!(asked.len(), 1, "{asked:?}");

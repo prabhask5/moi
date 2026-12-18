@@ -668,10 +668,16 @@ fn every_change_in_the_source_says_what_was_there_before() {
                     end = at + i;
                 }
                 let statement = &text[at..end];
+                let line = text[..at].lines().count();
+                // a default said without a read: the before is what was read, or "none: <what was read>"
+                for default in [".before(\"none\")", ".before(\"UTC\")", "as its image came"] {
+                    if statement.contains(default) {
+                        faults.push(format!("{path}:{line}: {default} said without what was read"));
+                    }
+                }
                 if statement.contains(".before(") {
                     continue;
                 }
-                let line = text[..at].lines().count();
                 let before: Vec<&str> = text[..at].lines().rev().take(2).collect();
                 let in_variable = before.iter().any(|l| l.trim_start().starts_with("let ") && l.contains('='));
                 let after: String = text[end..].lines().take(40).collect::<Vec<_>>().join("\n");
