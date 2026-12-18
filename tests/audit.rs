@@ -726,3 +726,26 @@ fn a_large_directory_outside_the_backup_is_asked_about_and_forget_takes_it_back(
         .config;
     assert!(!loaded.data.fungible.iter().any(|p| p == "/var/lib/private-app/data"));
 }
+
+/// 5H of QA pass 5: the dnsmasq incus starts for one of its bridges is incus's, made again with the
+/// network: known, never one to review. Another dnsmasq still is.
+#[test]
+fn incus_s_own_dnsmasq_is_known_and_another_is_reviewed() {
+    let s = server("audit-incus-dnsmasq");
+    s.recan("ss -tulpnH", |out| {
+        format!(
+            "{out}udp   UNCONN 0 0 0.0.0.0%incusbr0:67 0.0.0.0:* users:((\"dnsmasq\",pid=4101,fd=4))\ntcp   LISTEN 0 32 10.40.0.1%incusbr0:53 0.0.0.0:* users:((\"dnsmasq\",pid=4101,fd=8))\nudp   UNCONN 0 0 192.168.1.20%eth0:5353 0.0.0.0:* users:((\"dnsmasq\",pid=4202,fd=3))\n"
+        )
+    });
+    let audit = s.audit();
+    let ok = texts(&audit, "listeners", Level::Ok);
+    for address in ["0.0.0.0%incusbr0:67", "10.40.0.1%incusbr0:53"] {
+        assert!(
+            ok.iter().any(|t| t.contains(address) && t.contains("incus's, for the network incusbr0")),
+            "{address}: {ok:#?}"
+        );
+    }
+    let review = texts(&audit, "listeners", Level::Review);
+    assert_eq!(review.len(), 1, "{review:#?}");
+    assert!(review[0].contains("192.168.1.20%eth0:5353 — dnsmasq"), "{review:#?}");
+}
