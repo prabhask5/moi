@@ -1,4 +1,4 @@
-moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09T12:00:00Z)
+moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09 12:00 UTC)
 
 ==> phase: preflight — compare the old machine with this one; install base tools
   Source machine : rocky  captured 2026-12-09T12:00:00Z
@@ -41,75 +41,15 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
 WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
-    [dry-run] restore /etc/GREP_COLORS (1 file)
-    [dry-run] restore /etc/aliases (1 file)
-    [dry-run] restore /etc/authselect (9 files)
-    [dry-run] restore /etc/bash_completion.d (1 file)
-    [dry-run] restore /etc/bashrc (1 file)
-    [dry-run] restore /etc/csh.cshrc (1 file)
-    [dry-run] restore /etc/csh.login (1 file)
-    [dry-run] restore /etc/debuginfod (1 file)
-    [dry-run] restore /etc/dnf (10 files)
-    [dry-run] restore /etc/environment (1 file)
-    [dry-run] restore /etc/ethertypes (1 file)
-    [dry-run] restore /etc/exports (1 file)
-    [dry-run] restore /etc/filesystems (1 file)
-    [dry-run] restore /etc/host.conf (1 file)
-    [dry-run] restore /etc/inputrc (1 file)
-    [dry-run] restore /etc/issue (1 file)
-    [dry-run] restore /etc/issue.net (1 file)
-    [dry-run] restore /etc/keys (3 files)
-    [dry-run] restore /etc/krb5.conf (1 file)
-    [dry-run] restore /etc/krb5.conf.d (1 file)
-    [dry-run] restore /etc/ld.so.conf (1 file)
-    [dry-run] restore /etc/libaudit.conf (1 file)
-    [dry-run] restore /etc/logrotate.d (1 file)
-    [dry-run] restore /etc/motd (1 file)
+    [dry-run] restore /etc/dnf (2 files)
     [dry-run] restore /etc/myapp.conf (1 file)
-    [dry-run] restore /etc/networks (1 file)
-    [dry-run] restore /etc/nsswitch.conf (1 file)
-    [dry-run] restore /etc/openldap (1 file)
-    [dry-run] restore /etc/pam.d (5 files)
-    [dry-run] restore /etc/pki/tls (3 files)
-    [dry-run] restore /etc/printcap (1 file)
-    [dry-run] restore /etc/profile (1 file)
-    [dry-run] restore /etc/profile.d/colorgrep.csh (1 file)
-    [dry-run] restore /etc/profile.d/colorgrep.sh (1 file)
-    [dry-run] restore /etc/profile.d/colorzgrep.csh (1 file)
-    [dry-run] restore /etc/profile.d/colorzgrep.sh (1 file)
-    [dry-run] restore /etc/profile.d/csh.local (1 file)
-    [dry-run] restore /etc/profile.d/debuginfod.csh (1 file)
-    [dry-run] restore /etc/profile.d/debuginfod.sh (1 file)
-    [dry-run] restore /etc/profile.d/gawk.csh (1 file)
-    [dry-run] restore /etc/profile.d/gawk.sh (1 file)
-    [dry-run] restore /etc/profile.d/lang.csh (1 file)
-    [dry-run] restore /etc/profile.d/lang.sh (1 file)
-    [dry-run] restore /etc/profile.d/less.csh (1 file)
-    [dry-run] restore /etc/profile.d/less.sh (1 file)
-    [dry-run] restore /etc/profile.d/sh.local (1 file)
-    [dry-run] restore /etc/protocols (1 file)
-    [dry-run] restore /etc/redhat-release (1 file)
-    [dry-run] restore /etc/request-key.conf (1 file)
-    [dry-run] restore /etc/rocky-release (1 file)
-    [dry-run] restore /etc/rocky-release-upstream (1 file)
-    [dry-run] restore /etc/rpc (1 file)
-    [dry-run] restore /etc/security (2 files)
-    [dry-run] restore /etc/selinux (1 file)
-    [dry-run] restore /etc/shells (1 file)
-    [dry-run] restore /etc/skel (3 files)
-    [dry-run] restore /etc/subgid (1 file)
-    [dry-run] restore /etc/subuid (1 file)
-    [dry-run] restore /etc/system-release (1 file)
-    [dry-run] restore /etc/system-release-cpe (1 file)
-    [dry-run] restore /etc/tpm2-tss (5 files)
-    [dry-run] restore /etc/virc (1 file)
-    [dry-run] restore /etc/xattr.conf (1 file)
-    [dry-run] restore /etc/yum (3 files)
-    [dry-run] restore /etc/yum.conf (1 file)
-    99 files under /etc would be put back
+    50 files of /etc stay as Rocky Linux 10.3 (Red Quartz) has them: package configuration nobody changed (the old server's are in the bundle under snapshot/files): /etc/GREP_COLORS /etc/aliases /etc/bashrc /etc/csh.cshrc /etc/csh.login /etc/dnf/plugins/copr.conf /etc/dnf/plugins/debuginfo-install.conf /etc/dnf/plugins/versionlock.conf …
+    44 files of /etc stay as Rocky Linux 10.3 (Red Quartz) has them: package files nobody changes (the old server's are in the bundle under snapshot/files): /etc/authselect/authselect.conf /etc/authselect/dconf-db /etc/authselect/dconf-locks /etc/authselect/fingerprint-auth /etc/authselect/nsswitch.conf /etc/authselect/password-auth /etc/authselect/postlogin /etc/authselect/smartcard-auth …
+    2 files of /etc stay as Rocky Linux 10.3 (Red Quartz) has them: what says which release this is (the old server's are in the bundle under snapshot/files): /etc/issue /etc/issue.net
+    3 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
-  would change restore phase config: this machine's own files (/etc/GREP_COLORS, /etc/aliases, /etc/authselect/authselect.conf and 96 more), which the old server's replace; before `sysctl --system` → 99 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase config: this machine's own files (/etc/dnf/dnf.conf, /etc/dnf/plugins/versionlock.list, /etc/myapp.conf), which the old server's replace; before `sysctl --system` → 3 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]

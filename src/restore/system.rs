@@ -659,10 +659,12 @@ pub(super) fn config(run: &mut Run<'_>) {
     }
     for (why, paths) in kept.into_inner() {
         run.info(&format!(
-            "{} of /etc {} as {} has them: {why} (the old server's are in the bundle under snapshot/files): {}{}",
+            "{} of /etc {} as {} has {}: {why} (the old server's {} in the bundle under snapshot/files): {}{}",
             if paths.len() == 1 { "1 file".to_string() } else { format!("{} files", paths.len()) },
             if paths.len() == 1 { "stays" } else { "stay" },
             run.system.name,
+            if paths.len() == 1 { "it" } else { "them" },
+            if paths.len() == 1 { "is" } else { "are" },
             paths.iter().take(8).cloned().collect::<Vec<_>>().join(" "),
             if paths.len() > 8 { " …" } else { "" }
         ));

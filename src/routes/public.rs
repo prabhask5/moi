@@ -1621,7 +1621,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             )
             .before(format!("{name} → the app, over HTTPS"))
             // one whole command, as the record's line has it (4Q of QA pass 4)
-            .undo(format!("{again} makes it again, with its sign-in and record")),
+            .undo(format!("{} makes it again, with its sign-in and record", again.as_str())),
         );
     }
     if let Some(route) = pieces.route(name).cloned() {
@@ -1653,7 +1653,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                 host.as_ref(),
                 Change::new(Place::Cloudflare, what, why.clone())
                     .before(before)
-                    .undo(format!("{again} makes the name again, with its sign-in and record")),
+                    .undo(format!("{} makes the name again, with its sign-in and record", again.as_str())),
             );
         };
         if let Some(id) = &route.record {

@@ -1,4 +1,4 @@
-moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09T12:00:00Z)
+moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09 12:00 UTC)
 
 ==> phase: preflight — compare the old machine with this one; install base tools
   Source machine : opensuse  captured 2026-12-09T12:00:00Z
@@ -41,47 +41,14 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
 WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
-    [dry-run] restore /etc/SUSE-brand (1 file)
-    [dry-run] restore /etc/aliases (1 file)
-    [dry-run] restore /etc/bash.bashrc (1 file)
-    [dry-run] restore /etc/bindresvport.blacklist (1 file)
-    [dry-run] restore /etc/csh.cshrc (1 file)
-    [dry-run] restore /etc/csh.login (1 file)
-    [dry-run] restore /etc/ethertypes (1 file)
-    [dry-run] restore /etc/exports (1 file)
-    [dry-run] restore /etc/gcrypt (2 files)
-    [dry-run] restore /etc/gnupg (1 file)
-    [dry-run] restore /etc/host.conf (1 file)
-    [dry-run] restore /etc/inputrc (1 file)
-    [dry-run] restore /etc/ld.so.conf (1 file)
-    [dry-run] restore /etc/libaudit.conf (1 file)
     [dry-run] restore /etc/myapp.conf (1 file)
-    [dry-run] restore /etc/permissions.local (1 file)
-    [dry-run] restore /etc/products.d (2 files)
-    [dry-run] restore /etc/profile (1 file)
-    [dry-run] restore /etc/profile.d/gawk.csh (1 file)
-    [dry-run] restore /etc/profile.d/gawk.sh (1 file)
-    [dry-run] restore /etc/rpc (1 file)
-    [dry-run] restore /etc/rpm (1 file)
-    [dry-run] restore /etc/selinux (1 file)
-    [dry-run] restore /etc/services (1 file)
-    [dry-run] restore /etc/shells (1 file)
-    [dry-run] restore /etc/ssl (4 files)
-    [dry-run] restore /etc/subgid (1 file)
-    [dry-run] restore /etc/subuid (1 file)
-    [dry-run] restore /etc/termcap (1 file)
-    [dry-run] restore /etc/xattr.conf (1 file)
     [dry-run] restore /etc/zypp/needreboot (1 file)
-    [dry-run] restore /etc/zypp/services.d (1 file)
-    [dry-run] restore /etc/zypp/systemCheck (1 file)
-    [dry-run] restore /etc/zypp/vars.d (1 file)
-    [dry-run] restore /etc/zypp/vendors.d (1 file)
-    [dry-run] restore /etc/zypp/zypp.conf.README (1 file)
-    [dry-run] restore /etc/zypp/zypper.conf (1 file)
-    42 files under /etc would be put back
+    32 files of /etc stay as openSUSE Leap 16.1 has them: package configuration nobody changed (the old server's are in the bundle under snapshot/files): /etc/SUSE-brand /etc/aliases /etc/bash.bashrc /etc/bindresvport.blacklist /etc/csh.cshrc /etc/csh.login /etc/ethertypes /etc/exports …
+    8 files of /etc stay as openSUSE Leap 16.1 has them: package files nobody changes (the old server's are in the bundle under snapshot/files): /etc/products.d/Leap.prod /etc/products.d/baseproduct /etc/services /etc/ssl/fips_local.cnf /etc/termcap /etc/zypp/services.d/openSUSE.service /etc/zypp/vars.d/DIST_ARCH /etc/zypp/zypp.conf.README
+    2 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
-  would change restore phase config: this machine's own files (/etc/SUSE-brand, /etc/aliases, /etc/bash.bashrc and 39 more), which the old server's replace; before `sysctl --system` → 42 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase config: this machine's own files (/etc/myapp.conf, /etc/zypp/needreboot), which the old server's replace; before `sysctl --system` → 2 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
