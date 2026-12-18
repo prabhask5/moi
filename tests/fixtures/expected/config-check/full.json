@@ -155,7 +155,6 @@
         "public_urls": []
       },
       "resources": {
-        "container_restarts": true,
         "cpu_limit": 90,
         "enabled": true,
         "interval": "5m",

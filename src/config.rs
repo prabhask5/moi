@@ -5,6 +5,7 @@
 //! with a [`Masker`] for every secret value it saw.
 
 mod reader;
+pub mod retired;
 mod schema;
 mod units;
 

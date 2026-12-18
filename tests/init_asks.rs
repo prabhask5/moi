@@ -26,7 +26,9 @@ exec = [{ name = "x" }]
 "#;
 
 /// Keys a configuration of before may name, which load with a warning that they are no longer used.
-const RETIRED: [&str; 3] = ["monitors.kuma.containers", "monitors.kuma.docker_host", "routes.dokploy_api_key"];
+fn retired() -> Vec<String> {
+    cestmoi::config::retired::RETIRED.iter().map(|r| format!("{}.{}", r.section, r.key)).collect()
+}
 
 #[test]
 fn every_key_of_moi_toml_has_a_place_it_comes_from() {
@@ -47,7 +49,7 @@ fn every_key_of_moi_toml_has_a_place_it_comes_from() {
         .filter(|key| {
             !asked.iter().any(|other| other.starts_with(&format!("{key}.")) || other.starts_with(&format!("{key}[].")))
         })
-        .filter(|key| !RETIRED.contains(key))
+        .filter(|key| !retired().iter().any(|r| r == key))
         .collect();
     let listed: BTreeSet<&str> = keys::KEYS.iter().map(|k| k.key).collect();
     let missing: Vec<&&str> = settings.difference(&listed).collect();

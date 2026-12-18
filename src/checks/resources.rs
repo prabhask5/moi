@@ -1,7 +1,7 @@
-//! `resources`: CPU, memory, swap, CPU temperature, OOM kills, containers that crashed and restarted.
+//! `resources`: CPU, memory, swap, CPU temperature, OOM kills. Containers that restart are the
+//! services check's (5P of QA pass 5).
 //! The message is a contract (`tests/check-cases/resources/`).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -142,37 +142,6 @@ impl Check for Resources {
             bad.push_str(&format!(
                 "kernel killed processes for lack of memory ({oom} events; journalctl -k --since -10min) "
             ));
-        }
-
-        // Containers that crashed and were restarted since the last run
-        if settings.container_restarts && cx.docker.ping() {
-            let now: BTreeMap<String, u64> = cx
-                .docker
-                .containers_inspect()
-                .unwrap_or_default()
-                .iter()
-                .map(|c| {
-                    (
-                        c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string(),
-                        c["RestartCount"].as_u64().unwrap_or(0),
-                    )
-                })
-                .collect();
-            if let Some(before) =
-                memory.values.get("restarts").and_then(|v| serde_json::from_str::<BTreeMap<String, u64>>(v).ok())
-            {
-                // only containers known in both runs; byte order of names, as `sort | join` gave
-                let crashed: String = now
-                    .iter()
-                    .filter_map(|(name, count)| {
-                        before.get(name).filter(|old| count > *old).map(|old| format!("{name}(+{}) ", count - old))
-                    })
-                    .collect();
-                if !crashed.is_empty() {
-                    bad.push_str(&format!("crashed and restarted: {crashed}"));
-                }
-            }
-            memory.values.insert("restarts".to_string(), serde_json::to_string(&now).unwrap_or_default());
         }
 
         let info = info.strip_suffix(", ").unwrap_or(&info);

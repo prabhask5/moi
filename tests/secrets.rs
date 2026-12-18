@@ -445,13 +445,15 @@ fn an_unused_secret_is_asked_about_once_and_its_undo_puts_it_back() {
 }
 
 /// moi 0.9.14: a configuration of before, with the docker monitors' settings and the key moi took a
-/// domain off Dokploy's apps with, still loads. `moi config check` says, for each of the three, that it
-/// is no longer used and why, and `moi secret list` says the secret it named is unused.
+/// domain off Dokploy's apps with, still loads. `moi config check` says, for each, that it is no longer
+/// used and why, and `moi secret list` says the secret it named is unused. 5C of QA pass 5: `moi doctor
+/// --fix` takes each out, a change of its own whose undo puts it back, and the secret only it named
+/// goes into the archive; `moi config check` then says nothing of them.
 #[test]
 fn the_settings_of_the_docker_monitors_and_the_dokploy_key_load_and_are_said_to_be_unused() {
     let host = common::minimal_rw("secrets-retired");
     let config = format!(
-        "{CONFIG}containers = false\ndocker_host = \"x\"\n\n[routes]\ndokploy_api_key = \"secret:dokploy_api_key\"\n"
+        "{CONFIG}containers = false\ndocker_host = \"x\"\n\n[routes]\ndokploy_api_key = \"secret:dokploy_api_key\"\n\n[checks.resources]\ncontainer_restarts = true\n"
     );
     common::write_config(
         &host,
@@ -470,18 +472,66 @@ fn the_settings_of_the_docker_monitors_and_the_dokploy_key_load_and_are_said_to_
         .iter()
         .map(|w| format!("{}: {}", w["key"].as_str().unwrap(), w["message"].as_str().unwrap()))
         .collect();
-    assert_eq!(warnings.len(), 3, "{warnings:#?}");
+    assert_eq!(warnings.len(), 4, "{warnings:#?}");
+    let fix = "; `moi doctor --fix` takes it out, and the daemon does once a day";
     for warned in [
         "monitors.kuma.containers: is no longer used: Server Internal Services covers every container",
         "monitors.kuma.docker_host: is no longer used: moi makes no docker monitors, which were its only use",
-        "routes.dokploy_api_key: is no longer used: moi takes no domain off another tool's apps (`moi doctor` offers to remove the secret it names)",
+        "routes.dokploy_api_key: is no longer used: moi takes no domain off another tool's apps",
+        "checks.resources.container_restarts: is no longer used: Server Internal Services counts every container's restarts, always",
     ] {
-        assert_eq!(warnings.iter().filter(|w| *w == warned).count(), 1, "{warned}: {warnings:#?}");
+        let warned = format!("{warned}{fix}");
+        assert_eq!(warnings.iter().filter(|w| **w == warned).count(), 1, "{warned}: {warnings:#?}");
     }
     assert!(!out.contains("FAKE-dokploy-key"), "{out}");
     let (code, out) = moi(&host, &["secret", "list"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.lines().any(|l| l.starts_with("dokploy_api_key") && l.ends_with("unused")), "{out}");
+
+    // moi takes them out itself: each a change, its before read from the file
+    let (_, out) = moi(&host, &["doctor", "--fix"]);
+    let (_, log) = moi(&host, &["log"]);
+    for (setting, before) in [
+        ("monitors.kuma.containers", "containers = false"),
+        ("monitors.kuma.docker_host", "docker_host = \"x\""),
+        ("routes.dokploy_api_key", "dokploy_api_key = \"secret:dokploy_api_key\""),
+        ("checks.resources.container_restarts", "container_restarts = true"),
+    ] {
+        let flat = log.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = format!("the setting {setting} in ");
+        let at = flat.find(&line).unwrap_or_else(|| panic!("{setting}: {out}\n{log}"));
+        assert!(
+            flat[at..].contains(&format!("{before} → gone because `moi doctor --fix`: moi no longer reads it")),
+            "{log}"
+        );
+        assert!(flat[at..].split("undo: ").nth(1).unwrap().starts_with("`moi undo "), "{log}");
+    }
+    let text = host.read_to_string(std::path::Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(
+        !text.contains("containers =") && !text.contains("docker_host") && !text.contains("dokploy_api_key"),
+        "{text}"
+    );
+    assert!(!text.contains("container_restarts"), "{text}");
+    // the secret only it named: gone from secrets.toml, kept in the archive, with an undo that puts it back
+    assert!(!secrets(&host).contains("dokploy_api_key"), "{}", secrets(&host));
+    let again = undo_of(&log, "secret dokploy_api_key");
+    let again: Vec<&str> = again.iter().map(String::as_str).collect();
+    assert_eq!(&again[..3], ["secret", "set", "dokploy_api_key"], "{again:?}");
+    let (code, out) = moi(&host, &["--json", "config", "check"]);
+    assert_eq!(code, 0, "{out}");
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(doc["warnings"], serde_json::json!([]), "{out}");
+    // a second run has nothing to do
+    let (_, out) = moi(&host, &["doctor", "--fix"]);
+    assert!(!out.contains("no longer reads"), "{out}");
+    // the last undo puts its setting back as it was
+    let undo = undo_of(&log, "the setting checks.resources.container_restarts");
+    let mut undo: Vec<&str> = undo.iter().map(String::as_str).collect();
+    undo.push("--yes");
+    let (code, out) = moi(&host, &undo);
+    assert_eq!(code, 0, "{out}");
+    let text = host.read_to_string(std::path::Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains("[checks.resources]\ncontainer_restarts = true\n"), "{text}");
 }
 
 /// The undo a change names, without its backquotes, as words to run.

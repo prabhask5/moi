@@ -358,6 +358,10 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     }
     // the copies `moi pull` brought, past their days (DD)
     crate::bundle::prune_pulled(host.as_ref(), std::path::Path::new(&core.config.state.dir));
+    // the settings moi no longer reads, taken out of moi.toml, each a change (5C of QA pass 5)
+    if let Err(e) = crate::config::retired::remove(host.as_ref(), &core.paths, "the daily job") {
+        log.warn(&format!("cannot take the settings moi no longer reads out of moi.toml: {e}"), &[("job", "daily")]);
+    }
     // a failure of Ubuntu's news service, left by a moi before this one that switched its timer off (J)
     crate::screen::login::forget_news_failure(host.as_ref());
     // what the VM's sleeps wrote in the last day, which devbox warns about past what a disk should take

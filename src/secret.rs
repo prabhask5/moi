@@ -41,9 +41,6 @@ pub struct Reference {
     pub key: String,
 }
 
-/// Settings moi no longer reads: a secret only they name is unused (`moi doctor` offers to remove it).
-const RETIRED: [&str; 1] = ["routes.dokploy_api_key"];
-
 /// Every `secret:` reference in `moi.toml`, in file order, whatever section it is in (switched off or
 /// not), but those of settings moi no longer reads. A missing file has none; one that does not parse
 /// is an error.
@@ -59,7 +56,13 @@ pub fn references(host: &dyn Host, paths: &Paths) -> Result<Vec<Reference>, Erro
     let mut found = Vec::new();
     walk_table(doc.get_ref(), "", &mut found);
     found.sort_by_key(|(offset, _)| *offset);
-    Ok(found.into_iter().map(|(_, r)| r).filter(|r| !RETIRED.contains(&r.key.as_str())).collect())
+    Ok(found.into_iter().map(|(_, r)| r).filter(|r| !retired_key(&r.key)).collect())
+}
+
+/// Whether a reference's key (`routes.dokploy_api_key`) is a setting moi no longer reads: a secret only
+/// such settings name is unused.
+fn retired_key(key: &str) -> bool {
+    key.rsplit_once('.').is_some_and(|(section, key)| crate::config::retired::is_retired(section, key))
 }
 
 fn walk_table(table: &DeTable<'_>, prefix: &str, found: &mut Vec<(usize, Reference)>) {

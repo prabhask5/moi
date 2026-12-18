@@ -324,6 +324,11 @@ impl Docker {
         self.list("/services?status=true")
     }
 
+    /// Swarm tasks, every service's, as `docker service ps` shows them: running, failed and done.
+    pub fn tasks(&self) -> Result<Vec<Value>> {
+        self.list("/tasks")
+    }
+
     /// Create a container (not started) from an Engine API description; returns its id.
     pub fn create_container(&self, name: &str, spec: &Value) -> Result<String> {
         let path = format!("/containers/create?name={}", http::encode(name));

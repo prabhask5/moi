@@ -3468,6 +3468,16 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
+        // the settings moi no longer reads: moi's own, doing nothing, so taken out without a question (5C)
+        if fix {
+            match crate::config::retired::remove(host.as_ref(), &paths, "`moi doctor --fix`") {
+                Ok(0) => {}
+                Ok(_) => fixed = true,
+                Err(e) => {
+                    let _ = writeln!(out, "The settings moi no longer reads stay in {}: {e}", paths.config.display());
+                }
+            }
+        }
         // moi's tunnel connector: said first, as nothing that leads a name to this server works without it
         if let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(&host) {
             let _ = writeln!(
