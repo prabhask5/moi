@@ -1018,13 +1018,13 @@ fn the_rebuild_puts_back_only_the_owners_files_of_etc() {
     let (_, out) = run(&host, &Options { dry_run: true, ..only(&["config"]) });
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     for why in [
-        "package configuration nobody changed (the old server's are in the bundle under snapshot/files): /etc/fake/same.conf",
-        "package files nobody changes (the old server's are in the bundle under snapshot/files): /etc/fake/plain",
-        "copies package updates left beside a configuration file (the old server's are in the bundle under snapshot/files): /etc/fake/changed.conf.dpkg-old",
-        "the system's alternatives, which its packages set (the old server's are in the bundle under snapshot/files): /etc/alternatives/editor",
-        "what says which release this is (the old server's are in the bundle under snapshot/files): /etc/debian_version",
+        "package configuration nobody changed (the old server's is in the bundle under snapshot/files): /etc/fake/same.conf",
+        "package files nobody changes (the old server's is in the bundle under snapshot/files): /etc/fake/plain",
+        "copies package updates left beside a configuration file (the old server's is in the bundle under snapshot/files): /etc/fake/changed.conf.dpkg-old",
+        "the system's alternatives, which its packages set (the old server's is in the bundle under snapshot/files): /etc/alternatives/editor",
+        "what says which release this is (the old server's is in the bundle under snapshot/files): /etc/debian_version",
     ] {
-        assert!(flat.contains(&format!("1 file of /etc stays as Ubuntu 26.04.1 LTS has them: {why}")), "{why}\n{out}");
+        assert!(flat.contains(&format!("1 file of /etc stays as Ubuntu 26.04.1 LTS has it: {why}")), "{why}\n{out}");
     }
     // put back for real: the changed configuration file and the owner's own, nothing else of these
     let (_, out) = run(&host, &only(&["config"]));

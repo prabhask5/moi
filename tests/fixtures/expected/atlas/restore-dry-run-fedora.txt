@@ -108,7 +108,7 @@ WARN: the old server used apt and this machine has dnf: packages have other name
     [dry-run] restore /etc/ssh (2 files)
     [dry-run] restore /etc/sysctl.d (1 file)
     [dry-run] restore /etc/systemd/resolved.conf (1 file)
-    1 file of /etc stays as Fedora Linux 45 (Server Edition) has them: the machinery of this system, of another family than the old server's (the old server's are in the bundle under snapshot/files): /etc/apparmor.d/local/usr.sbin.cupsd
+    1 file of /etc stays as Fedora Linux 45 (Server Edition) has it: the machinery of this system, of another family than the old server's (the old server's is in the bundle under snapshot/files): /etc/apparmor.d/local/usr.sbin.cupsd
     9 files under /etc would be put back
     [dry-run] hostnamectl set-hostname atlas
     [dry-run] timedatectl set-timezone America/New_York
