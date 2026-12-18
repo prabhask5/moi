@@ -682,17 +682,13 @@ fn npm_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Optio
         match proxy::open(host, docker, Kind::NginxProxyManager, Some(&login)) {
             Err(e) => said = Some(e.to_string()),
             Ok(_) => {
-                crate::secret::set(host.as_ref(), &cx.loaded.paths, &name, &login.password)?;
-                crate::talk::changed(
+                crate::secret::set(
                     host.as_ref(),
-                    Change::new(
-                        Place::Server,
-                        format!("secret {name} in {}", cx.loaded.paths.secrets.display()),
-                        format!("Nginx Proxy Manager let moi in as {email}"),
-                    )
-                    .after("the password typed (not shown)")
-                    .undo(format!("`moi secret unset {name}`")),
-                );
+                    &cx.loaded.paths,
+                    &name,
+                    &login.password,
+                    &format!("Nginx Proxy Manager let moi in as {email}"),
+                )?;
                 write_section(
                     host.as_ref(),
                     &cx.loaded.paths,

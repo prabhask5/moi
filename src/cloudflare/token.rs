@@ -570,18 +570,7 @@ pub fn request_for(
         let token = Secret::new(typed);
         match test(host, &token, name, scopes) {
             Tested::Good(trial) => {
-                crate::secret::set(host.as_ref(), paths, &key, token.expose())?;
-                crate::talk::changed(
-                    host.as_ref(),
-                    crate::talk::Change::new(
-                        crate::talk::Place::Server,
-                        format!("secret {key} in {}", paths.secrets.display()),
-                        "the token typed passed moi's trial",
-                    )
-                    .before(if stored.is_some() { "the token before (not shown)" } else { "none" })
-                    .after("the token typed (not shown)")
-                    .undo(format!("`moi secret set {key}` puts another value in its place")),
-                );
+                crate::secret::set(host.as_ref(), paths, &key, token.expose(), "the token typed passed moi's trial")?;
                 return Ok(Some((token, trial)));
             }
             Tested::Lacks { why: refused, .. } | Tested::Refused(refused) => {

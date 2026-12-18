@@ -1484,7 +1484,13 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
                 file.display()
             )));
         }
-        crate::secret::set(s.host.as_ref(), s.paths, PING_SECRET, &url)?;
+        crate::secret::set(
+            s.host.as_ref(),
+            s.paths,
+            PING_SECRET,
+            &url,
+            &format!("the watchdog's ping address, read from {}, answered", file.display()),
+        )?;
         true
     } else if typing(s) {
         let ntfy = phone_topic(s);
@@ -1527,7 +1533,13 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
             }
             match alerts::try_ping(s.host, &url) {
                 None => {
-                    crate::secret::set(s.host.as_ref(), s.paths, PING_SECRET, &url)?;
+                    crate::secret::set(
+                        s.host.as_ref(),
+                        s.paths,
+                        PING_SECRET,
+                        &url,
+                        "you typed the watchdog's ping address, and it answered",
+                    )?;
                     stored = true;
                     break;
                 }
@@ -1625,16 +1637,13 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
         s.leave_open(format!("\"{theirs}\" has no address moi could read: `moi init monitors --watchdog-url-file F`"));
         return Ok(false);
     }
-    crate::secret::set(s.host.as_ref(), s.paths, PING_SECRET, url)?;
-    s.changed(
-        Change::new(
-            Place::Server,
-            format!("{} {PING_SECRET}", s.paths.secrets.display()),
-            format!("you said moi takes over \"{theirs}\": its ping address is the watchdog's"),
-        )
-        .after("the ping address (not shown)")
-        .undo(format!("`moi secret unset {PING_SECRET}`")),
-    );
+    crate::secret::set(
+        s.host.as_ref(),
+        s.paths,
+        PING_SECRET,
+        url,
+        &format!("you said moi takes over \"{theirs}\": its ping address is the watchdog's"),
+    )?;
     let host = Arc::clone(s.host);
     super::edit::apply(host.as_ref(), s.paths, |text| {
         let text =

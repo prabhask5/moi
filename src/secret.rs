@@ -201,21 +201,96 @@ fn write(host: &dyn Host, paths: &Paths, text: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Store a secret: replace it if it is there, add it otherwise.
-pub fn set(host: &dyn Host, paths: &Paths, name: &str, value: &str) -> Result<(), Error> {
+/// Store a secret, the one way moi writes one (5N of QA pass 5): the value there before, read first, is
+/// kept in moi's archive (a file only root reads, as [`kept_file`] names it), and the change is said
+/// and kept with `why`: "the old value (not shown) → the value typed (not shown)", undone by
+/// `moi secret set NAME --from-file <that file>`; where there was none, "none", undone by
+/// `moi secret unset NAME`. `false`: it had that value already, and nothing changed.
+///
+/// # Errors
+/// A name that cannot be a secret's, an empty value, or a file that cannot be read or written.
+pub fn set(host: &dyn Host, paths: &Paths, name: &str, value: &str, why: &str) -> Result<bool, Error> {
     check_name(name)?;
     if value.is_empty() {
         return Err(Error::Usage(format!("the value of {name} is empty: nothing set")));
     }
+    let old = value_of(host, paths, name)?;
+    if old.as_deref() == Some(value) {
+        return Ok(false);
+    }
+    let kept = match &old {
+        Some(old) => Some(keep(host, &kept_file(host, &crate::undo::archive(host, paths), name), old)?),
+        None => None,
+    };
+    put(host, paths, name, value)?;
+    let change = Change::new(Place::Server, format!("secret {name} in {}", paths.secrets.display()), why)
+        .after("the value typed (not shown)");
+    let change = match kept {
+        Some(file) => change
+            .before("the old value (not shown)")
+            .copy(file.display().to_string())
+            .undo(format!("`moi secret set {name} --from-file {}`", file.display())),
+        None => change.before("none").undo(format!("`moi secret unset {name}`")),
+    };
+    crate::talk::changed(host, change);
+    Ok(true)
+}
+
+/// Remove a secret, the one way moi removes one (5N of QA pass 5): its value is kept in moi's archive
+/// first, as [`set`] keeps a value it replaces, and the change is said and kept with `why`, undone by
+/// `moi secret set NAME --from-file <that file>`. `None` when it was not there.
+///
+/// # Errors
+/// As [`retire`].
+pub fn unset(host: &dyn Host, paths: &Paths, name: &str, why: &str) -> Result<Option<std::path::PathBuf>, Error> {
+    check_name(name)?;
+    if !has(host, paths, name) {
+        return Ok(None);
+    }
+    let file = retire(host, paths, &crate::undo::archive(host, paths), name)?;
+    crate::talk::changed(
+        host,
+        Change::new(Place::Server, format!("secret {name} in {}", paths.secrets.display()), why)
+            .before("a value (not shown)")
+            .after("gone")
+            .copy(file.display().to_string())
+            .undo(format!("`moi secret set {name} --from-file {}`", file.display())),
+    );
+    Ok(Some(file))
+}
+
+/// The value of `name` in `secrets.toml`, read; `None` when it has none.
+fn value_of(host: &dyn Host, paths: &Paths, name: &str) -> Result<Option<String>, Error> {
+    let Some(src) = read(host, paths)? else { return Ok(None) };
+    let layout = parse(&src, paths)?;
+    let Some(span) = layout.entries.get(name) else { return Ok(None) };
+    toml::from_str::<toml::Table>(&src[span.clone()])
+        .ok()
+        .and_then(|table| table.get(name).and_then(|v| v.as_str().map(str::to_string)))
+        .map(Some)
+        .ok_or_else(|| Error::Usage(format!("the value of {name} could not be read: it stays as it is")))
+}
+
+/// Keep `value` in `file`, which only root reads.
+fn keep(host: &dyn Host, file: &Path, value: &str) -> Result<std::path::PathBuf, Error> {
+    let dir = file.parent().unwrap_or(file);
+    host.create_dir_all(dir, 0o700).map_err(|e| Error::host(format!("create {}", dir.display()), e))?;
+    host.write(file, format!("{value}\n").as_bytes(), 0o600)
+        .and_then(|()| host.set_mode(file, 0o600))
+        .map_err(|e| Error::host(format!("write {}", file.display()), e))?;
+    Ok(file.to_path_buf())
+}
+
+/// Write the value of `name` into `secrets.toml`, replacing it or adding it, keeping its comments.
+fn put(host: &dyn Host, paths: &Paths, name: &str, value: &str) -> Result<(), Error> {
     let src = read(host, paths)?.unwrap_or_default();
     let layout = parse(&src, paths)?;
     let text = with_value(&src, &layout, name, value)?;
     write(host, paths, &text)
 }
 
-/// Remove a secret. `false` when it was not there.
-pub fn unset(host: &dyn Host, paths: &Paths, name: &str) -> Result<bool, Error> {
-    check_name(name)?;
+/// Take `name` out of `secrets.toml`. `false` when it was not there.
+fn take(host: &dyn Host, paths: &Paths, name: &str) -> Result<bool, Error> {
     let Some(src) = read(host, paths)? else { return Ok(false) };
     let layout = parse(&src, paths)?;
     let Some(span) = layout.entries.get(name) else { return Ok(false) };
@@ -250,17 +325,11 @@ pub fn retire_to(host: &dyn Host, paths: &Paths, file: &Path, name: &str) -> Res
     let Some(span) = layout.entries.get(name) else {
         return Err(Error::Usage(format!("{name} is not in {}: nothing to remove", paths.secrets.display())));
     };
-    let line = &src[span.clone()];
-    let value = toml::from_str::<toml::Table>(line)
-        .ok()
-        .and_then(|table| table.get(name).and_then(|v| v.as_str().map(str::to_string)))
+    let _ = span;
+    let value = value_of(host, paths, name)?
         .ok_or_else(|| Error::Usage(format!("the value of {name} could not be read: it stays as it is")))?;
-    let dir = file.parent().unwrap_or(file);
-    host.create_dir_all(dir, 0o700).map_err(|e| Error::host(format!("create {}", dir.display()), e))?;
-    host.write(file, format!("{value}\n").as_bytes(), 0o600)
-        .and_then(|()| host.set_mode(file, 0o600))
-        .map_err(|e| Error::host(format!("write {}", file.display()), e))?;
-    unset(host, paths, name)?;
+    keep(host, file, &value)?;
+    take(host, paths, name)?;
     Ok(file.to_path_buf())
 }
 
@@ -501,7 +570,10 @@ pub fn question(host: &dyn Host, paths: &Paths, name: &str, what: Option<&str>, 
         format!("{file} has no value for {name} yet.")
     };
     let undo = if there {
-        format!("`moi secret set {name}` with the value before puts it back: moi does not keep it")
+        format!(
+            "`moi secret set {name} --from-file {}/secrets/{name}-<time>` puts the value before back: moi keeps it there, and `moi log {name}` names the file",
+            crate::undo::archive(host, paths).display()
+        )
     } else {
         format!("`moi secret unset {name}` takes it out again")
     };
@@ -509,18 +581,6 @@ pub fn question(host: &dyn Host, paths: &Paths, name: &str, what: Option<&str>, 
         .now(now)
         .yes(format!("moi keeps it as {name} in {file}, which only root can read."))
         .undo(undo)
-}
-
-/// Record that the secret `name` was stored (`was`: it had a value before), never its value.
-pub fn stored(host: &dyn Host, paths: &Paths, name: &str, was: bool, why: &str) {
-    let mut change = Change::new(Place::Server, format!("secret {name} in {}", paths.secrets.display()), why)
-        .after("a new value (not shown)");
-    change = if was {
-        change.before("another value").undo(format!("`moi secret set {name}` with the value before"))
-    } else {
-        change.undo(format!("`moi secret unset {name}`"))
-    };
-    crate::talk::changed(host, change);
 }
 
 /// Whether `secrets.toml` has a value for `name`.
@@ -551,9 +611,7 @@ pub fn ask_until_it_works(
         let Some(value) = typed(host, &asked) else { return Ok(None) };
         let secret = Secret::new(value);
         let Some(why) = refused(&secret) else {
-            let was = has(host, paths, name);
-            set(host, paths, name, secret.expose())?;
-            stored(host, paths, name, was, "the value typed passed moi's trial");
+            set(host, paths, name, secret.expose(), "the value typed passed moi's trial")?;
             return Ok(Some(secret));
         };
         asked.now = Some(format!("The one typed does not work: {why}. {}", question.now.clone().unwrap_or_default()));
@@ -586,9 +644,7 @@ pub fn ask_and_store(
             "{name} is needed ({what}): run this again and type it when asked, or `moi secret set {name}` first"
         )));
     };
-    let was = has(host, paths, name);
-    set(host, paths, name, &value)?;
-    stored(host, paths, name, was, "you typed it when this command needed it");
+    set(host, paths, name, &value, "you typed it when this command needed it")?;
     Ok(Some(Secret::new(value)))
 }
 
@@ -685,7 +741,7 @@ pub fn kuma_login(
                     host.as_ref(),
                     Change::new(
                         Place::Server,
-                        format!("the Uptime Kuma login in {} and {}", paths.config.display(), paths.secrets.display()),
+                        format!("the Uptime Kuma login in {}", paths.config.display()),
                         "you typed it, and Uptime Kuma accepted it",
                     )
                     .before(if has_login { "a login Uptime Kuma refused" } else { "none" })
@@ -705,11 +761,11 @@ pub(crate) fn keep_kuma_login(host: &dyn Host, paths: &Paths, username: &str, pa
     let name_of = |key: &str| refs.iter().find(|r| r.key == key).map(|r| r.name.as_str());
     let kept_password = name_of("monitors.kuma.password");
     let password_name = kept_password.unwrap_or("kuma_password");
-    set(host, paths, password_name, password)?;
+    set(host, paths, password_name, password, "the Uptime Kuma login, which Uptime Kuma accepted")?;
     // the username belongs in moi.toml; one the owner refers to as a secret stays where it is
     let (username_line, kept_username) = match name_of("monitors.kuma.username") {
         Some(name) => {
-            set(host, paths, name, username)?;
+            set(host, paths, name, username, "the Uptime Kuma login, which Uptime Kuma accepted")?;
             (format!("username = \"secret:{name}\""), true)
         }
         None => {

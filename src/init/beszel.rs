@@ -409,22 +409,25 @@ fn email(s: &mut Session<'_>, question: &Question) -> Option<String> {
 
 fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Result<(), Error> {
     let name = crate::secret::name_for(s.host.as_ref(), s.paths, "beszel.password", beszel::SECRET);
-    crate::secret::set(s.host.as_ref(), s.paths, &name, password)?;
+    // the password is a change of its own, its value before kept in the archive (5N of QA pass 5)
+    crate::secret::set(s.host.as_ref(), s.paths, &name, password, why)?;
+    let was = crate::config::load(s.host.as_ref(), s.paths).ok().and_then(|l| l.config.beszel.email);
+    if was.as_deref() == Some(email) {
+        return Ok(());
+    }
+    let back =
+        crate::undo::keep_copy(s.host.as_ref(), &crate::undo::archive(s.host.as_ref(), s.paths), &s.paths.config);
     s.set("beszel", "email", &quoted(email))?;
     s.set("beszel", "password", &quoted(&format!("secret:{name}")))?;
     s.changed(
         Change::new(
             Place::Server,
-            format!(
-                "moi's login to Beszel's hub (beszel.email in {}, {} in {})",
-                s.paths.config.display(),
-                name,
-                s.paths.secrets.display()
-            ),
+            format!("moi's login to Beszel's hub (beszel.email in {})", s.paths.config.display()),
             why,
         )
-        .after(format!("{email}, and its password, which only root can read"))
-        .undo(format!("`moi init beszel` asks for another; `moi secret unset {name}` forgets the password")),
+        .before(was.unwrap_or_else(|| "none".to_string()))
+        .after(format!("{email}, its password as {name}"))
+        .undo(back),
     );
     Ok(())
 }

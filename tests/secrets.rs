@@ -39,7 +39,7 @@ fn set_appends_a_new_key_and_keeps_comments_and_order() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none → a new value (not\n      shown); because you ran `moi secret set`; undo: `moi secret unset\n      kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none → the value typed\n      (not shown); because you ran `moi secret set`; undo: `moi secret unset\n      kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(
         secrets(&host),
@@ -482,4 +482,51 @@ fn the_settings_of_the_docker_monitors_and_the_dokploy_key_load_and_are_said_to_
     let (code, out) = moi(&host, &["secret", "list"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.lines().any(|l| l.starts_with("dokploy_api_key") && l.ends_with("unused")), "{out}");
+}
+
+/// The undo a change names, without its backquotes, as words to run.
+fn undo_of(log: &str, what: &str) -> Vec<String> {
+    let text = log.split_whitespace().collect::<Vec<_>>().join(" ");
+    let at = text.find(what).unwrap_or_else(|| panic!("{what}: {text}"));
+    let undo = text[at..].split("undo: `").nth(1).unwrap().split('`').next().unwrap();
+    undo.split(' ').skip(1).map(str::to_string).collect()
+}
+
+/// 5N of QA pass 5: replacing a secret that has a value reads it first: the change says "the old
+/// value (not shown)", the old value is kept in moi's archive (root only), and the undo the change
+/// names, run as it is, puts it back. `moi secret unset` keeps the value the same way, and its undo
+/// puts it back too.
+#[test]
+fn a_secret_replaced_or_removed_is_kept_and_its_printed_undo_puts_it_back() {
+    let host = common::minimal_rw("secrets-replace-kept");
+    common::write_config(&host, "", Some("[secrets]\nbucket_key = \"FAKE-old-key\"\n"));
+    host.set_stdin("FAKE-new-key\n");
+    let (code, out) = moi(&host, &["secret", "set", "bucket_key", "--stdin"]);
+    assert_eq!(code, 0, "{out}");
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("bucket_key in /etc/moi/secrets.toml: the old value (not shown) → the value typed (not shown)"), "{out}");
+    assert!(secrets(&host).contains("FAKE-new-key"));
+    let undo = undo_of(&out, "secret bucket_key");
+    assert_eq!(&undo[..3], ["secret", "set", "bucket_key"], "{undo:?}");
+    assert_eq!(undo[3], "--from-file", "{undo:?}");
+    let kept = Path::new(&undo[4]);
+    assert!(kept.starts_with("/var/lib/moi/archive/secrets"), "{kept:?}");
+    assert_eq!(host.read_to_string(kept).unwrap(), "FAKE-old-key\n");
+    assert_eq!(host.metadata(kept).unwrap().mode, 0o600);
+    let args: Vec<&str> = undo.iter().map(String::as_str).collect();
+    let (code, out) = moi(&host, &args);
+    assert_eq!(code, 0, "{out}");
+    assert!(secrets(&host).contains("bucket_key = \"FAKE-old-key\""), "{}", secrets(&host));
+
+    // unset keeps the value the same way
+    host.advance(std::time::Duration::from_secs(5));
+    let (code, out) = moi(&host, &["secret", "unset", "bucket_key"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!secrets(&host).contains("bucket_key"));
+    let undo = undo_of(&out, "secret bucket_key");
+    assert_eq!(&undo[..4], ["secret", "set", "bucket_key", "--from-file"], "{undo:?}");
+    let args: Vec<&str> = undo.iter().map(String::as_str).collect();
+    let (code, out) = moi(&host, &args);
+    assert_eq!(code, 0, "{out}");
+    assert!(secrets(&host).contains("bucket_key = \"FAKE-old-key\""), "{}", secrets(&host));
 }

@@ -1796,9 +1796,7 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
                 return Err(Error::Usage(format!("`{name}` cannot be a secret name: use letters, digits and _ only")));
             }
             let value = secret::read_value(host.as_ref(), &paths, name, *stdin, from_file.as_deref())?;
-            let was = secret::names(host.as_ref(), &paths)?.contains(name);
-            secret::set(host.as_ref(), &paths, name, &value)?;
-            secret::stored(host.as_ref(), &paths, name, was, "you ran `moi secret set`");
+            secret::set(host.as_ref(), &paths, name, &value, "you ran `moi secret set`")?;
             let referenced = secret::referenced(host.as_ref(), &paths, name);
             let kuma = secret::try_kuma_login(&host, &paths, name).unwrap_or(None);
             if cli.json {
@@ -1819,33 +1817,19 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
             Ok(())
         }
         SecretCommand::Unset { name } => {
-            let removed = secret::unset(host.as_ref(), &paths, name)?;
-            if removed {
-                let used: Vec<String> = secret::references(host.as_ref(), &paths)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|r| r.name == *name)
-                    .map(|r| r.key)
-                    .collect();
-                let why = if used.is_empty() {
-                    "you ran `moi secret unset`".to_string()
-                } else {
-                    format!(
-                        "you ran `moi secret unset`; {} can no longer be read until it is set again",
-                        used.join(", ")
-                    )
-                };
-                crate::talk::changed(
-                    host.as_ref(),
-                    crate::talk::Change::new(
-                        crate::talk::Place::Server,
-                        format!("secret {name} in {}", paths.secrets.display()),
-                        why,
-                    )
-                    .before("a value (not shown)")
-                    .undo(format!("`moi secret set {name}` with the value")),
-                );
-            }
+            let used: Vec<String> = secret::references(host.as_ref(), &paths)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|r| r.name == *name)
+                .map(|r| r.key)
+                .collect();
+            let why = if used.is_empty() {
+                "you ran `moi secret unset`".to_string()
+            } else {
+                format!("you ran `moi secret unset`; {} can no longer be read until it is set again", used.join(", "))
+            };
+            // its value is kept in moi's archive, so that the undo can be run (5N of QA pass 5)
+            let removed = secret::unset(host.as_ref(), &paths, name, &why)?.is_some();
             if cli.json {
                 print_json(out, &json!({ "ok": true, "name": name, "removed": removed }));
             } else if !removed {

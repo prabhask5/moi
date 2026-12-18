@@ -427,21 +427,25 @@ fn start(s: &Session<'_>, docker: &Docker) -> Result<Found, String> {
 /// The username in `moi.toml`, the password among the secrets; recorded, because `why`.
 fn keep_login(s: &mut Session<'_>, login: &Login, why: &str) -> Result<(), Error> {
     let name = crate::secret::name_for(s.host.as_ref(), s.paths, "adguard.password", SECRET);
-    crate::secret::set(s.host.as_ref(), s.paths, &name, &login.password)?;
+    // the password is a change of its own, its value before kept in the archive (5N of QA pass 5)
+    crate::secret::set(s.host.as_ref(), s.paths, &name, &login.password, why)?;
+    let was = crate::config::load(s.host.as_ref(), s.paths).ok().and_then(|l| l.config.adguard.username);
+    if was.as_deref() == Some(login.username.as_str()) {
+        return Ok(());
+    }
+    let back =
+        crate::undo::keep_copy(s.host.as_ref(), &crate::undo::archive(s.host.as_ref(), s.paths), &s.paths.config);
     s.set("adguard", "username", &quoted(&login.username))?;
     s.set("adguard", "password", &quoted(&format!("secret:{name}")))?;
     s.changed(
         Change::new(
             Place::Server,
-            format!(
-                "moi's login to AdGuard Home (adguard.username in {}, {name} in {})",
-                s.paths.config.display(),
-                s.paths.secrets.display()
-            ),
+            format!("moi's login to AdGuard Home (adguard.username in {})", s.paths.config.display()),
             why,
         )
-        .after(format!("the user {}, and its password, which only root can read", login.username))
-        .undo(format!("`moi init adguard` asks for another; `moi secret unset {name}` forgets the password")),
+        .before(was.map_or_else(|| "none".to_string(), |user| format!("the user {user}")))
+        .after(format!("the user {}, its password as {name}", login.username))
+        .undo(back),
     );
     Ok(())
 }

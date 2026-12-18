@@ -276,17 +276,13 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
         format!("[context.share]\nbucket = {}\nregion = {}\n", quote(&share.bucket), quote(&share.region));
     let values = [&share.endpoint, &share.access_key_id, &share.secret_access_key];
     for ((key, name), value) in SECRETS.into_iter().zip(values) {
-        secret::set(host, paths, name, value.as_ref().map_or("", |v| v.expose()))?;
-        crate::talk::changed(
+        secret::set(
             host,
-            Change::new(
-                crate::talk::Place::Server,
-                format!("secret {name} in {}", paths.secrets.display()),
-                format!("the bucket {} took a file with these keys and deleted it again", share.bucket),
-            )
-            .after("the value typed (not shown)")
-            .undo(format!("`moi secret unset {name}`")),
-        );
+            paths,
+            name,
+            value.as_ref().map_or("", |v| v.expose()),
+            &format!("the bucket {} took a file with these keys and deleted it again", share.bucket),
+        )?;
         section.push_str(&format!("{key} = \"secret:{name}\"\n"));
     }
     let failed = |e| Error::host(format!("write {}", paths.config.display()), e);
