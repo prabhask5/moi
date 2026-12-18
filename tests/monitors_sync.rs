@@ -1482,3 +1482,42 @@ fn every_push_monitor_is_told_down_once_never_pending_and_up_again_under_kumas_r
     let beats = push_rules(&form, &[(100, true), (300, false), (400, true)], 450);
     assert_eq!(&beats[1..], &[(300, "down", true), (360, "pending", false), (400, "up", false)], "{beats:?}");
 }
+
+/// Sweep 7 of QA pass 5: every field of Kuma's that moi relies on is one moi sends, for each kind of
+/// monitor it makes; none is left to Kuma's form (5R: a push monitor took the form's retry interval of
+/// 60 s and went pending a minute after a down). Read from the fake Kuma, as moi sent it.
+#[test]
+fn every_monitor_moi_makes_sends_each_field_it_relies_on_for_its_kind() {
+    let s = Server::synced_with_adguard("sync-every-field");
+    let common = [
+        "interval",
+        "maxretries",
+        "retryInterval",
+        "resendInterval",
+        "upsideDown",
+        "accepted_statuscodes",
+        "notificationIDList",
+    ];
+    let state = s.kuma.state();
+    let mine: Vec<&Value> = state
+        .monitors
+        .values()
+        .filter(|m| m["description"].as_str().is_some_and(|d| d.starts_with("Managed by moi (")))
+        .collect();
+    let mut kinds = std::collections::BTreeSet::new();
+    for m in &mine {
+        let kind = m["type"].as_str().unwrap_or_default();
+        kinds.insert(kind.to_string());
+        let own: &[&str] = match kind {
+            "push" => &["pushToken"],
+            "dns" => &["hostname", "dns_resolve_server", "dns_resolve_type", "port"],
+            "http" | "keyword" => &["url", "method"],
+            _ => &[],
+        };
+        for field in common.iter().chain(own) {
+            assert!(!m[*field].is_null(), "{} ({kind}) leaves {field} to Uptime Kuma's form: {m}", m["name"]);
+        }
+        assert!(m["retryInterval"].as_u64().unwrap_or_default() > 0, "{}", m["name"]);
+    }
+    assert!(kinds.contains("push") && kinds.contains("dns"), "{kinds:?}");
+}
