@@ -3315,3 +3315,34 @@ fn route_add_without_a_container_names_each_command_whole() {
     assert!(out.contains("which container gets the name? `moi route add "), "{out}");
     assert!(!out.contains("<container>"), "{out}");
 }
+
+/// 5X of QA pass 5: dokploy runs as a Swarm task, and after the owner's yes moi's route answers
+/// dokploy.home in the place of dokploy's own file, keyed by the service (`lan:dokploy`). The key the
+/// look compared it with was built from the task's name, so moi's own route was taken for somebody
+/// else's: the routes job failed at every look and `moi route list` had dokploy without a name. Ten
+/// looks later the job is ok, with nothing to say, and the list names the service.
+#[test]
+fn mois_route_for_a_swarm_service_in_anothers_place_is_its_own_at_every_look() {
+    let s = Server::open("routes-swarm-over");
+    // the file that answers dokploy.home is one moi did not make, and leads outside Docker
+    s.write(
+        &format!("{DYNAMIC}/dokploy.yml"),
+        "http:\n  routers:\n    dokploy-router:\n      rule: Host(`dokploy.home`)\n      service: dokploy-service\n  services:\n    dokploy-service:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.20:3000\n",
+        0o644,
+    );
+    let kept = s.keep();
+    assert!(kept.waiting.iter().any(|p| p.contains("dokploy.home is answered already by")), "{kept:?}");
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["route", "edit", "dokploy.home"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.file().contains("\"key\":\"lan:dokploy\"") || s.file().contains("lan:dokploy"), "{}", s.file());
+    for _ in 0..10 {
+        let kept = s.keep();
+        assert!(kept.problems.is_empty(), "{kept:?}");
+        assert!(!kept.waiting.iter().any(|p| p.contains("dokploy.home")), "{kept:?}");
+    }
+    let (_, list) = s.moi(&["route", "list"]);
+    let row = list.lines().find(|l| l.contains("dokploy.home")).unwrap_or_else(|| panic!("{list}"));
+    assert!(row.contains("dokploy ") && !row.contains("dokploy.1."), "{list}");
+    assert!(!list.contains("without a name:\n  dokploy"), "{list}");
+}

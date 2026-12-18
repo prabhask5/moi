@@ -918,7 +918,8 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
         listing.rows.push(Row {
             name: one.name.clone().unwrap_or_default(),
             kind: if named { "home" } else { "none" },
-            container: one.container.clone(),
+            // a swarm task by its service, whose name outlives the task (5E of QA pass 5)
+            container: one.owner().to_string(),
             port: one.to.as_ref().and_then(port),
             who: "lan",
             health: one.health.unwrap_or_default().to_string(),
