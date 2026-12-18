@@ -341,8 +341,8 @@ fn etc_is_copied_verbatim_minus_exclusions() {
     let s = server("snap-etc");
     s.snapshot();
     assert_eq!(s.read("snapshot/files/etc/systemd/resolved.conf"), "[Resolve]\nDNSStubListener=no\nDNS=127.0.0.1\n");
-    assert!(s.has("snapshot/files/etc/dokploy/traefik/traefik.yml"));
-    for excluded in ["etc/dokploy/applications", "etc/dokploy/logs", "etc/ssl/certs", "etc/ld.so.cache"] {
+    // /etc/dokploy is Dokploy's data, kept by the backup and not the history (5G of QA pass 5)
+    for excluded in ["etc/dokploy", "etc/ssl/certs", "etc/ld.so.cache"] {
         assert!(!s.has(&format!("snapshot/files/{excluded}")), "{excluded}");
     }
     // symlinks stay symlinks, with their target in the manifest

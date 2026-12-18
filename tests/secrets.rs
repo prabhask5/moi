@@ -150,7 +150,7 @@ fn unset_removes_the_key_and_only_it() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; undo: `moi secret set a` with the value\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; the old one is in\n      /var/lib/moi/archive/secrets/a-2026-03-01T120000Z; undo: `moi secret\n      set a --from-file /var/lib/moi/archive/secrets/a-2026-03-01T120000Z`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(secrets(&host), "[secrets]\n# a's comment\nb = \"FAKE-2\" # b\n");
     let (code, out) = moi(&host, &["secret", "unset", "a"]);
@@ -250,7 +250,12 @@ fn setting_the_kuma_login_tries_it() {
     let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with("Kuma login ok\n\nWhat changed in this run (1 change):\n"), "{out}");
-    assert!(out.contains("- secret kuma_password in /etc/moi/secrets.toml: another value →"), "{out}");
+    assert!(out.contains("- secret kuma_password in /etc/moi/secrets.toml: the old value (not\n      shown) → the value typed (not shown);"), "{out}");
+    // the old one is kept, and the undo puts it back in one command (sweep 2 of QA pass 5)
+    assert!(
+        out.contains("`moi secret set kuma_password --from-file\n      /var/lib/moi/archive/secrets/kuma_password-"),
+        "{out}"
+    );
 }
 
 #[test]

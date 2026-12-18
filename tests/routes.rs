@@ -2837,7 +2837,9 @@ fn a_name_whose_page_one_look_does_not_find_stays_while_its_container_runs() {
     s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| Vec::new()));
     let kept = s.keep();
     assert!(kept.removed.is_empty() && s.file().contains("Host(`glances.home`)"), "{kept:?}");
-    assert!(kept.problems.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
+    // a note on the name, never a failure of the job (5X of QA pass 5)
+    assert!(kept.waiting.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
+    assert!(kept.problems.is_empty(), "{kept:?}");
 }
 
 #[test]
