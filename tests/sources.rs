@@ -126,6 +126,17 @@ const FACTS: &[Fact] = &[
         pattern: "/kuma.db\"",
         allowed: &["src/monitors/inventory.rs"],
     },
+    // sweep 3 of QA pass 5: one key per container, which knows Swarm services and tasks (5X, 5E)
+    Fact {
+        what: "the Swarm service a container is a task of (docker::service_of)",
+        pattern: "swarm.service.name\"",
+        allowed: &["src/docker.rs"],
+    },
+    Fact {
+        what: "whether a container is a Swarm task (docker::is_task)",
+        pattern: "swarm.task.id\"",
+        allowed: &["src/docker.rs"],
+    },
 ];
 
 #[test]

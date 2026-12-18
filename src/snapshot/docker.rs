@@ -105,7 +105,7 @@ pub(crate) fn normalize_containers(raw: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for c in raw {
         let (cfg, hc) = (&c["Config"], &c["HostConfig"]);
-        if cfg["Labels"].get("com.docker.swarm.task.id").is_some() {
+        if crate::docker::is_task(c) {
             continue;
         }
         let id = text(&c["Id"]);

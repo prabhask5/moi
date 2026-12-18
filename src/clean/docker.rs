@@ -180,7 +180,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             continue;
         }
         // the owner's own Swarm (no deployer runs there): a task is its service's
-        if labels["com.docker.swarm.task.id"].as_str().is_some_and(|t| !t.is_empty()) {
+        if crate::docker::is_task(container) {
             if running {
                 never(survey, format!("the container {name}"), "a workload's: a swarm service's running task");
             } else {
@@ -192,8 +192,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
                     Action::Container(id),
                 );
                 item.size = size;
-                item.starts =
-                    format!("a finished task of the service {}", text(&labels["com.docker.swarm.service.name"]));
+                item.starts = format!("a finished task of the service {}", crate::docker::service_of(container));
                 item.last_ran = finished;
                 survey.items.push(item);
             }

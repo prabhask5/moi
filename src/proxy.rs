@@ -464,7 +464,7 @@ fn task_of(docker: &Docker, service: &str) -> Option<Value> {
         .containers_inspect()
         .ok()?
         .into_iter()
-        .find(|c| c["Config"]["Labels"]["com.docker.swarm.service.name"] == service && c["State"]["Running"] == true)
+        .find(|c| crate::docker::service_of(c) == service && c["State"]["Running"] == true)
 }
 
 /// Where on this machine a port of a container is reached: the port itself on the host's network, else

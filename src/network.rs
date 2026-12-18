@@ -119,7 +119,7 @@ fn member(container: &Value, proxies: &[String]) -> Member {
     let name = name_of(container);
     let labels = &container["Config"]["Labels"];
     let mode = text(&container["HostConfig"]["NetworkMode"]);
-    let task = labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty());
+    let task = crate::docker::is_task(container);
     let fixed = if task {
         Some("a swarm service's task: its networks are the service's".to_string())
     } else if mode == "host" {

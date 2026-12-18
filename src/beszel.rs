@@ -163,7 +163,12 @@ pub fn place(host: &Arc<dyn Host>, config: &Config) -> Result<install::Found, St
 
 /// moi's login to the hub: `[beszel] email` and `password` (docs/sources.md).
 pub fn login(config: &Config) -> Option<(String, crate::config::Secret)> {
-    config.beszel.email.clone().zip(config.beszel.password.clone())
+    email(config).zip(config.beszel.password.clone())
+}
+
+/// The address moi signs in to the hub with, whether or not its password is set.
+pub fn email(config: &Config) -> Option<String> {
+    config.beszel.email.clone()
 }
 
 /// The hub, signed in.

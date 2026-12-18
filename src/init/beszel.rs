@@ -421,7 +421,7 @@ fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Re
     let name = crate::secret::name_for(s.host.as_ref(), s.paths, "beszel.password", beszel::SECRET);
     // the password is a change of its own, its value before kept in the archive (5N of QA pass 5)
     crate::secret::set(s.host.as_ref(), s.paths, &name, password, why)?;
-    let was = crate::config::load(s.host.as_ref(), s.paths).ok().and_then(|l| l.config.beszel.email);
+    let was = crate::config::load(s.host.as_ref(), s.paths).ok().and_then(|l| beszel::email(&l.config));
     if was.as_deref() == Some(email) {
         return Ok(());
     }
@@ -435,7 +435,7 @@ fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Re
             format!("moi's login to Beszel's hub (beszel.email in {})", s.paths.config.display()),
             why,
         )
-        .before(was.unwrap_or_else(|| "none".to_string()))
+        .before(was.unwrap_or_else(|| "none: no beszel.email".to_string()))
         .after(format!("{email}, its password as {name}"))
         .undo(back),
     );

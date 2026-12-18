@@ -63,7 +63,7 @@ pub(crate) fn name_of(container: &Value) -> String {
 /// The swarm service a task belongs to (`com.docker.swarm.service.name`); empty for a container that
 /// is no task.
 pub(crate) fn service_of(container: &Value) -> String {
-    container["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default().to_string()
+    crate::docker::service_of(container).to_string()
 }
 
 /// Who a container is to a person and to a route: its swarm service for a task (whose own name
@@ -269,7 +269,7 @@ pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option
 /// The port a route of the proxy that moi did not make leads to on this container, by its name or
 /// its swarm service's (`url: http://side-projects-app-x1y2z3:80` in a deploying tool's routing file).
 fn routed_port(taken: &[crate::proxy::Name], c: &Value) -> Option<u16> {
-    let names = [name_of(c), text(c, &["Config", "Labels", "com.docker.swarm.service.name"]).to_string()];
+    let names = [name_of(c), service_of(c)];
     taken.iter().filter(|route| !matches!(route.owner, Owner::Moi(_))).find_map(|route| {
         // `bookorbit`, `container bookorbit`, `service bookorbit`
         let target = route.to.rsplit(' ').next().unwrap_or_default();
@@ -394,7 +394,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             quiet: false,
             connect: None,
             health: None,
-            task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
+            task: crate::docker::is_task(c),
             service: service_of(c),
             steps: None,
             stands: false,
@@ -452,7 +452,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             .or_else(|| one.app.and_then(|app| app.lan).map(str::to_string))
             .unwrap_or_else(|| {
                 // a task's name changes with every update; its service's does not
-                let service = text(c, &["Config", "Labels", "com.docker.swarm.service.name"]);
+                let service = crate::docker::service_of(c);
                 label(if one.task && !service.is_empty() { service } else { &container })
             });
         if short.is_empty() {
@@ -622,7 +622,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             one.to = Some(To::Host { port });
         } else if swarm || on_host_network(proxy) {
             // a swarm service says in its own description where its port is on the server
-            let service = text(c, &["Config", "Labels", "com.docker.swarm.service.name"]);
+            let service = crate::docker::service_of(c);
             let by_service = || {
                 services.iter().filter(|s| s["Spec"]["Name"] == service && !service.is_empty()).find_map(|s| {
                     [&s["Endpoint"]["Ports"], &s["Spec"]["EndpointSpec"]["Ports"]]

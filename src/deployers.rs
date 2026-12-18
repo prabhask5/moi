@@ -79,12 +79,7 @@ pub struct Deployers {
     pub tools: Vec<Tool>,
 }
 
-fn labels(c: &Value) -> &Value {
-    ["/Config/Labels", "/Labels", "/labels"]
-        .iter()
-        .find_map(|at| c.pointer(at).filter(|l| l.is_object()))
-        .unwrap_or(&Value::Null)
-}
+use crate::docker::labels;
 
 fn label<'a>(c: &'a Value, key: &str) -> &'a str {
     labels(c)[key].as_str().unwrap_or_default()
@@ -168,12 +163,12 @@ impl Item {
         } else {
             name_of(c)
         };
-        let task = label(c, "com.docker.swarm.service.name");
+        let task = crate::docker::service_of(c);
         let service = if is_service {
             name.clone()
         } else if !task.is_empty() {
             task.to_string()
-        } else if !label(c, "com.docker.swarm.task.id").is_empty() {
+        } else if crate::docker::is_task(c) {
             name.split('.').next().unwrap_or_default().to_string()
         } else {
             String::new()

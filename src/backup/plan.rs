@@ -162,10 +162,7 @@ impl Plan {
                 .iter()
                 .filter(running)
                 .find(|c| c["Name"].as_str().is_some_and(|n| n.trim_start_matches('/') == db.name));
-            let task = containers
-                .iter()
-                .filter(running)
-                .find(|c| c["Config"]["Labels"]["com.docker.swarm.service.name"] == db.name.as_str());
+            let task = containers.iter().filter(running).find(|c| crate::docker::service_of(c) == db.name.as_str());
             let container = named.or(task);
             let env = container.map_or(&Value::Null, |c| &c["Config"]["Env"]);
             let image = container.and_then(|c| c["Config"]["Image"].as_str()).unwrap_or_default();

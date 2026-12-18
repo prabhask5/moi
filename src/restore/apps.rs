@@ -836,7 +836,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
                         .containers(false)
                         .unwrap_or_default()
                         .iter()
-                        .find(|c| c["Labels"]["com.docker.swarm.service.name"] == name.as_str())
+                        .find(|c| crate::docker::service_of(c) == name.as_str())
                         .and_then(|c| c["Id"].as_str().map(str::to_string))
                 };
                 let mut waited = 0;

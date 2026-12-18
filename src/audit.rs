@@ -291,7 +291,7 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
         for c in containers {
             let name = c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/').to_string();
             // task containers are the service's: `name.1.<task id>`
-            let name = match c["Labels"]["com.docker.swarm.service.name"].as_str() {
+            let name = match Some(crate::docker::service_of(&c)).filter(|s| !s.is_empty()) {
                 Some(service) => service.to_string(),
                 None => name,
             };

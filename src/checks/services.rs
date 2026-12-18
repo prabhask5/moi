@@ -246,7 +246,7 @@ fn restarted(cx: &Cx, memory: &mut Memory) -> BTreeMap<String, String> {
         |at: &serde_json::Value| at.as_str().and_then(host::parse_rfc3339).map_or(i64::MIN, host::unix_seconds);
     let mut counts = BTreeMap::new();
     for container in &containers {
-        if container["Config"]["Labels"]["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
+        if crate::docker::is_task(container) {
             continue;
         }
         let name = container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
@@ -302,11 +302,10 @@ impl Services {
         // swarm service scaled to 0 has no task and is not missed, one that is sick is)
         let mut total = 0;
         for container in cx.docker.containers_inspect().unwrap_or_default() {
-            let labels = &container["Config"]["Labels"];
-            if labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
+            if crate::docker::is_task(&container) {
                 let running = container["State"]["Status"] == "running";
                 if running && container["State"]["Health"]["Status"] == "unhealthy" {
-                    let service = labels["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+                    let service = crate::docker::service_of(&container);
                     if !settings.ignore.iter().any(|ignored| ignored == service) {
                         bad.entry(service, "unhealthy");
                     }
