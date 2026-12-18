@@ -138,11 +138,7 @@ pub fn left_out(cx: &Ctx) -> Vec<String> {
         .chain(cx.docker.services().unwrap_or_default())
         .collect();
     let host = cx.host.as_ref();
-    crate::deployers::remade(host, &items)
-        .into_iter()
-        .chain(crate::deployers::app_data_in_etc(host, &items))
-        .map(|(path, _)| path)
-        .collect()
+    crate::deployers::left_out(host, &items).into_iter().map(|(path, _)| path).collect()
 }
 
 /// Directories that never hold configuration, whatever tree they are found in.

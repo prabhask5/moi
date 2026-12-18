@@ -278,6 +278,15 @@ pub fn is_log(name: &str) -> bool {
     name.ends_with(".log") || name.contains(".log.") || name.contains(".log-") || name.ends_with("-log")
 }
 
+/// What a walker of the server's files that records its configuration (the snapshot's collectors,
+/// the watcher, the audit's custom files) leaves out: [`remade`] and [`app_data_in_etc`], with why.
+/// The one list (sweep 4 of QA pass 5): no walker composes its own. The backup takes [`remade`]
+/// alone, for an app's data in `/etc` is backed up.
+#[must_use]
+pub fn left_out(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
+    remade(host, items).into_iter().chain(app_data_in_etc(host, items)).collect()
+}
+
 /// The folders under `/etc` that a running container mounts read-write: that app's data, which it
 /// writes as it runs, and not the system's configuration. The snapshot's `/etc` leaves them out, and
 /// the audit does not count them as custom files of `/etc`; the backup keeps them through

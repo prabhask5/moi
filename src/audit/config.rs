@@ -203,9 +203,8 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         let skip_paths = GENERATED
             .iter()
             .map(ToString::to_string)
-            .chain(crate::deployers::remade(host, &items).into_iter().map(|(path, _)| path))
-            // an app's data in a folder of `/etc` it mounts read-write is not the system's configuration
-            .chain(crate::deployers::app_data_in_etc(host, &items).into_iter().map(|(path, _)| path))
+            // and an app's data in a folder of `/etc` it mounts read-write, which is not the system's
+            .chain(crate::deployers::left_out(host, &items).into_iter().map(|(path, _)| path))
             .collect();
         let walk = Walk { skip_paths, ..Walk::default() };
         let untouched_until = live.installed.map(|t| t + Duration::from_secs(86_400));

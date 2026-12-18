@@ -137,6 +137,17 @@ const FACTS: &[Fact] = &[
         pattern: "swarm.task.id\"",
         allowed: &["src/docker.rs"],
     },
+    // sweep 4 of QA pass 5: one list of what is made again by itself (5L, 5G, 5Y)
+    Fact {
+        what: "what a walker of the server's files leaves out (deployers::left_out)",
+        pattern: "app_data_in_etc(",
+        allowed: &["src/deployers.rs"],
+    },
+    Fact {
+        what: "what a walker of the server's files leaves out (deployers::left_out; the backup takes remade alone)",
+        pattern: "deployers::remade(",
+        allowed: &["src/deployers.rs", "src/backup.rs"],
+    },
 ];
 
 #[test]
