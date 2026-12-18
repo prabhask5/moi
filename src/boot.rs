@@ -91,16 +91,42 @@ pub fn keep_before(db: &Db) {
     }
 }
 
-/// The stacks that were stopped before the boot and ran when the boot job was done: their restart
-/// policy, or something else than moi, brought them back (`moi verify` names them). What the owner
-/// started after that is the owner's start, not the boot's (4AM of QA pass 4: Dozzle, started by
-/// hand minutes after the boot, "came back with the reboot").
+/// The stacks that were stopped before the boot and came back with it: their restart policy, or
+/// something else than moi, started them while the boot settled (`moi verify` names them). Decided by
+/// each container's own start time (`State.StartedAt`), read from Docker: a stack came back with the
+/// boot only when a container of it started between the boot and the end of its settling
+/// ([`crate::restore::verify::SETTLE`]). What started later is the owner's start, not the boot's (4AM
+/// of QA pass 4), and with no record of the boot to go by nothing is blamed on it (5D of QA pass 5:
+/// Dozzle, started by hand two days after a boot that froze no list, "came back with the reboot", and
+/// `moi verify` failed on it). The list frozen when the boot job was done is a cache of this answer.
 #[must_use]
 pub fn came_back(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
     if let Some(frozen) = db.setting(CAME_BACK).and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()) {
         return frozen;
     }
     came_back_now(host, db)
+}
+
+/// When the machine booted, from its uptime; `None` when it cannot be read.
+fn booted(host: &dyn Host) -> Option<i64> {
+    Some(crate::host::unix_seconds(host.now()) - crate::clean::files::uptime(host)?)
+}
+
+/// Whether a container of the stack in `dir` started with the boot: between the boot and the end of
+/// its settling. `false` when no start time or boot time can be read: no record is no verdict.
+fn started_with_boot(host: &Arc<dyn Host>, dir: &str) -> bool {
+    let Some(booted) = booted(host.as_ref()) else { return false };
+    let settled = booted + crate::restore::verify::SETTLE;
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    docker.containers_inspect().unwrap_or_default().iter().any(|c| {
+        c["Config"]["Labels"]["com.docker.compose.project.working_dir"].as_str() == Some(dir)
+            && c["State"]["Running"] == true
+            && c["State"]["StartedAt"]
+                .as_str()
+                .and_then(crate::host::parse_rfc3339)
+                .map(crate::host::unix_seconds)
+                .is_some_and(|started| (booted..=settled).contains(&started))
+    })
 }
 
 /// The boot job is done: what came back with the boot is what runs now, and stays so.
@@ -142,7 +168,7 @@ fn came_back_now(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|dir| up.contains(*dir))
+        .filter(|dir| up.contains(*dir) && started_with_boot(host, dir))
         .map(str::to_string)
         .collect()
 }

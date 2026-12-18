@@ -1049,3 +1049,49 @@ fn without_a_terminal_a_port_without_input_names_doctor_and_changes_nothing() {
     assert!(s.fixture.asked().iter().any(|q| q.contains("Let moi's firewall own INPUT, with these rules?")), "{out}");
     assert_eq!(s.read("/etc/moi/moi.toml"), config);
 }
+
+/// 5D of QA pass 5: a stack that was stopped before the boot and runs now came back with the boot only
+/// when Docker started it while the boot settled, read from its container's own start time. With no
+/// list frozen for the boot (a boot under an older moi, or a daemon stopped during the boot job), a
+/// start an hour after the boot is the owner's: no "came back", and `moi verify` has nothing to say of
+/// it. The same stack started by Docker 20 s after the boot came back.
+#[test]
+fn came_back_is_read_from_the_containers_start_time_and_never_from_a_missing_list() {
+    let s = server("boot-came-back-by-start");
+    let config = s.config();
+    let state = cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir));
+    state.ensure(s.host.as_ref()).unwrap();
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    db.set_setting("boot.stacks", r#"{"at":1,"running":[],"stopped":["/opt/services/old-wiki"]}"#);
+    cestmoi::boot::keep_before(&db);
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let booted = now - cestmoi::clean::files::uptime(s.host.as_ref()).unwrap();
+    let started = |at: i64| {
+        let mut list: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
+        )
+        .unwrap();
+        let labels = serde_json::json!({ "com.docker.compose.project.working_dir": "/opt/services/old-wiki" });
+        list.as_array_mut().unwrap().push(serde_json::json!({
+            "Id": "FAKEoldwiki", "Names": ["/old-wiki"], "State": "running", "Labels": labels,
+        }));
+        s.fixture.set_docker("/containers/json", &list.to_string());
+        let started = cestmoi::host::format_rfc3339(std::time::UNIX_EPOCH + std::time::Duration::from_secs(at as u64));
+        let inspected = serde_json::json!({
+            "Id": "FAKEoldwiki", "Name": "/old-wiki",
+            "Config": { "Labels": labels, "Image": "wiki:1" },
+            "State": { "Status": "running", "Running": true, "StartedAt": started },
+            "HostConfig": { "RestartPolicy": { "Name": "always" } },
+        });
+        s.fixture.set_docker("/containers/FAKEoldwiki/json", &inspected.to_string());
+        s.fixture.set_docker("/containers/old-wiki/json", &inspected.to_string());
+    };
+    // the owner started it an hour after the boot
+    started(booted + 3600);
+    assert!(cestmoi::boot::came_back(&s.host, &db).is_empty(), "not the boot's");
+    let (_, verified) = s.moi(&["verify"]);
+    assert!(!verified.contains("came back with the reboot"), "{verified}");
+    // Docker started it 20 s after the boot, by its restart policy
+    started(booted + 20);
+    assert_eq!(cestmoi::boot::came_back(&s.host, &db), ["/opt/services/old-wiki"]);
+}
