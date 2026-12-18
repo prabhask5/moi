@@ -829,7 +829,10 @@ pub(super) fn survey(
     // ---- directories nothing owns
     let claims = claimed(h, config, state, containers, &look);
     let mut names = accounts(h);
-    names.extend(system.manager().and_then(|m| m.installed(&cx)).unwrap_or_default().into_iter().map(|p| p.name));
+    let installed: Option<BTreeSet<String>> =
+        system.manager().and_then(|m| m.installed(&cx)).map(|packages| packages.into_iter().map(|p| p.name).collect());
+    names.extend(installed.iter().flatten().cloned());
+    let made = crate::system::made::Made::read(h, installed);
     for root in ["/opt", "/srv", "/var/lib"] {
         let mut entries = h.read_dir(Path::new(root)).unwrap_or_default();
         entries.sort();
@@ -839,8 +842,11 @@ pub(super) fn survey(
             if meta.kind != FileKind::Dir {
                 continue;
             }
+            let made = made.why(&path);
             let why = if !nobodys(Some(&owned), h, &path) || owned.owns_below(&path) {
                 Some("the system's: a package owns it or something in it")
+            } else if let Some(made) = &made {
+                Some(made.as_str())
             } else if claims.iter().any(|c| under(c, &path) || under(&path, c)) {
                 Some("in use: a container, a job, a mount, a user or moi's configuration names it")
             } else if root == "/var/lib"

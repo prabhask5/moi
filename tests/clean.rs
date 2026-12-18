@@ -472,3 +472,53 @@ fn the_image_moi_verify_probes_with_is_never_left_over() {
     }
     assert!(found.items.iter().any(|i| i.what == "alpine:3.20"), "an image nothing uses is offered: {:?}", found.items);
 }
+
+/// 5J of QA pass 5: directories no package's file list names, but which the system made, are never
+/// offered: one a package's install script makes for a package called like it, one systemd keeps for
+/// its DynamicUser= services, one a unit's StateDirectory= or a tmpfiles.d rule names, and a
+/// program's own default. A directory nothing explains is still offered.
+#[test]
+fn directories_the_system_made_are_never_offered() {
+    let mut build = server::named("zero");
+    let old = "2025-01-01T00:00:00Z";
+    for dir in [
+        "/var/lib/cloud",
+        "/opt/containerd",
+        "/var/lib/private",
+        "/var/lib/libuuid",
+        "/var/lib/tpm",
+        "/var/lib/tpm2-tss",
+        "/var/lib/python",
+        "/var/lib/oldapp",
+    ] {
+        build.dir(dir).file(&format!("{dir}/x"), "x").changed(&format!("{dir}/x"), old).changed(dir, old);
+    }
+    build.owned("cloud-init", "/usr/bin/cloud-init", "");
+    build.owned("containerd.io", "/usr/bin/containerd", "");
+    build.owned("libuuid1", "/usr/lib/libuuid.so.1", "");
+    build.owned("python3-minimal", "/usr/bin/python3", "");
+    build.owned("tpm-udev", "/usr/lib/tmpfiles.d/tpm-udev.conf", "d /var/lib/tpm 0755 tss tss -\n");
+    build.owned("tpm2-abrmd", "/usr/lib/systemd/system/tpm2-abrmd.service", "[Service]\nStateDirectory=tpm2-tss\n");
+    let server = build.open("clean-system-made");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let offered: Vec<&str> =
+        found.items.iter().filter(|i| i.group == "directories nothing owns").map(|i| i.what.as_str()).collect();
+    assert_eq!(offered, ["/var/lib/oldapp"], "{:?}", found.never);
+    for (dir, why) in [
+        ("/var/lib/cloud", "the package cloud-init, installed, is called like it"),
+        ("/opt/containerd", "containerd, installed, makes it for itself"),
+        ("/var/lib/private", "systemd keeps the directories of its DynamicUser= services in it"),
+        ("/var/lib/libuuid", "the package libuuid1, installed, is called like it"),
+        ("/var/lib/tpm", "a tmpfiles.d rule makes it"),
+        ("/var/lib/tpm2-tss", "the unit tpm2-abrmd.service makes it"),
+        ("/var/lib/python", "the package python3-minimal, installed, is called like it"),
+    ] {
+        assert!(
+            found.never.iter().any(|(what, whose)| what == dir && *whose == format!("the system's: {why}")),
+            "{dir}: {:?}",
+            found.never
+        );
+    }
+}
