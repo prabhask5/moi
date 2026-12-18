@@ -122,3 +122,45 @@ fn a_server_without_moi_s_state_has_an_empty_archive() {
     let (done, out) = run(&host, &["archive", "--json"]);
     assert!(done.is_ok() && out.contains("\"entries\""), "{done:?} {out}");
 }
+
+/// 5F and 5AC of QA pass 5: a saving of the firewall's rules is needed by the one command that puts it
+/// back, built from its own file, both families' files naming their saving; never a stored text with
+/// another tool in it. A file a change names without an undo of moi's is needed by no undo of moi's.
+#[test]
+fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("archive-firewall"))
+            .unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    let dir = Path::new("/var/lib/moi/archive/firewall");
+    host.create_dir_all(dir, 0o700).unwrap();
+    for family in ["v4", "v6"] {
+        host.write(&dir.join(format!("2026-12-14T221322Z.{family}.rules")), b"*filter\nCOMMIT\n", 0o600).unwrap();
+    }
+    let kept = Path::new("/var/lib/moi/archive/clean/1793528100-notes");
+    host.create_dir_all(kept, 0o700).unwrap();
+    host.write(&kept.join("x"), b"x", 0o600).unwrap();
+    // a change that names the kept folder without a command of moi's
+    talk::changed(
+        host.as_ref(),
+        Change::new(Place::Server, "notes", "moi clean")
+            .before("there")
+            .after("gone")
+            .undo(format!("none: kept in {}", kept.display())),
+    );
+    run(&host, &["config", "check"]).0.unwrap();
+    let (done, list) = run(&host, &["archive"]);
+    done.unwrap();
+    let back =
+        "needed by `moi firewall restore 2026-12-14T221322Z` (the firewall's rules as they were before that apply)";
+    for family in ["v4", "v6"] {
+        let at = list.find(&format!("2026-12-14T221322Z.{family}.rules")).unwrap_or_else(|| panic!("{list}"));
+        assert!(list[at..].lines().nth(1).is_some_and(|l| l.trim() == back), "{family}: {list}");
+    }
+    assert!(!list.contains("sudo") && !list.contains("iptables-restore"), "{list}");
+    let at = list.find("1793528100-notes").unwrap();
+    assert_eq!(list[at..].lines().nth(1).map(str::trim), Some("needed by no undo of moi's"), "{list}");
+}
