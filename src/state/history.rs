@@ -482,7 +482,12 @@ fn describe_list(noun: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> Vec<Stri
     out
 }
 
-/// Record the current state: commit if something changed and refresh `volatile/changelog.txt`.
+/// `volatile/` file of the last commits for a program to read: `<RFC 3339 time>\t<subject>` lines. The
+/// changelog is a person's, its times local with their zone, and is never parsed.
+pub const CHANGES: &str = "changes.tsv";
+
+/// Record the current state: commit if something changed and refresh `volatile/changelog.txt` and
+/// [`CHANGES`].
 pub fn record(host: &dyn Host, state: &StateDir) -> Result<Option<Entry>, Error> {
     let history = History::open(host, state)?;
     let committed = history.commit(host, state)?;
@@ -491,6 +496,13 @@ pub fn record(host: &dyn Host, state: &StateDir) -> Result<Option<Entry>, Error>
     if host.read_to_string(&changelog).ok().as_deref() != Some(text.as_str()) {
         host.create_dir_all(&state.volatile(), 0o700).map_err(|e| Error::host("cannot write changelog", e))?;
         host.write(&changelog, text.as_bytes(), 0o600).map_err(|e| Error::host("cannot write changelog", e))?;
+    }
+    let changes = state.volatile().join(CHANGES);
+    let lines: String =
+        history.log(CHANGELOG_COMMITS)?.iter().map(|e| format!("{}\t{}\n", e.time, e.subject)).collect();
+    if host.read_to_string(&changes).ok().as_deref() != Some(lines.as_str()) {
+        host.create_dir_all(&state.volatile(), 0o700).map_err(|e| Error::host("cannot write changes", e))?;
+        host.write(&changes, lines.as_bytes(), 0o600).map_err(|e| Error::host("cannot write changes", e))?;
     }
     Ok(committed)
 }
