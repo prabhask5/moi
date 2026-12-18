@@ -673,7 +673,11 @@ fn on_another_family_packages_are_listed_the_systems_own_files_stay_and_the_netw
     assert!(host.exists(Path::new("/etc/host-firewall")));
     assert_eq!(host.read_to_string(Path::new("/etc/nsswitch.conf")).unwrap(), "passwd: files sss systemd\n");
     assert!(!host.exists(Path::new("/etc/alternatives/editor")));
-    assert!(out.contains("files stay as Fedora Linux 45 (Server Edition) has them"), "{out}");
+    assert!(
+        out.contains(" of /etc stay as Fedora Linux 45 (Server Edition) has them")
+            || out.contains(" of /etc stays as Fedora Linux 45 (Server Edition) has them"),
+        "{out}"
+    );
     // no network configuration of the old machine is in force here: all of it is kept for reading
     assert!(!host.exists(Path::new("/etc/NetworkManager/system-connections/home.nmconnection")));
     assert!(!host.exists(Path::new("/etc/netplan")));
@@ -970,5 +974,69 @@ fn images_built_on_the_old_server_name_the_deployer_its_snapshot_shows() {
             ),
             "{test}"
         );
+    }
+}
+
+/// 5AA of QA pass 5: of /etc the rebuild puts back what is the owner's: a file no package owns, and a
+/// package's configuration file the owner changed. A package's file as it shipped stays as this
+/// system's package has it, and so do what package updates leave beside a file, the alternatives and
+/// what says which release this is. The dry run counts what stays, by why.
+#[test]
+fn the_rebuild_puts_back_only_the_owners_files_of_etc() {
+    use md5::Digest as _;
+    let host = new_machine("restore-etc-owners");
+    let md5 = |text: &str| md5::Md5::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let shipped = "setting = 1\n";
+    host.create_dir_all(Path::new("/var/lib/dpkg/info"), 0o755).unwrap();
+    host.write(
+        Path::new("/var/lib/dpkg/info/fakepkg.list"),
+        b"/etc/fake\n/etc/fake/changed.conf\n/etc/fake/same.conf\n/etc/fake/plain\n",
+        0o644,
+    )
+    .unwrap();
+    let status = host.read_to_string(Path::new("/var/lib/dpkg/status")).unwrap_or_default();
+    let stanza = format!(
+        "Package: fakepkg\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.0-1\nConffiles:\n /etc/fake/changed.conf {0}\n /etc/fake/same.conf {0}\n\n",
+        md5(shipped)
+    );
+    host.create_dir_all(Path::new("/var/lib/dpkg"), 0o755).unwrap();
+    host.write(Path::new("/var/lib/dpkg/status"), format!("{status}\n{stanza}").as_bytes(), 0o644).unwrap();
+    let bundle_etc = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc");
+    let old = |path: &str, text: &str| {
+        let file = bundle_etc.join(path);
+        host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+        host.write(&file, text.as_bytes(), 0o644).unwrap();
+    };
+    old("fake/changed.conf", "setting = 2\n");
+    old("fake/same.conf", shipped);
+    old("fake/plain", "as shipped\n");
+    old("mine.conf", "the owner's\n");
+    old("alternatives/editor", "/usr/bin/vim.basic\n");
+    old("debian_version", "trixie/sid\n");
+    old("fake/changed.conf.dpkg-old", "setting = 0\n");
+    let (_, out) = run(&host, &Options { dry_run: true, ..only(&["config"]) });
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    for why in [
+        "package configuration nobody changed (the old server's are in the bundle under snapshot/files): /etc/fake/same.conf",
+        "package files nobody changes (the old server's are in the bundle under snapshot/files): /etc/fake/plain",
+        "copies package updates left beside a configuration file (the old server's are in the bundle under snapshot/files): /etc/fake/changed.conf.dpkg-old",
+        "the system's alternatives, which its packages set (the old server's are in the bundle under snapshot/files): /etc/alternatives/editor",
+        "what says which release this is (the old server's are in the bundle under snapshot/files): /etc/debian_version",
+    ] {
+        assert!(flat.contains(&format!("1 file of /etc stays as Ubuntu 26.04.1 LTS has them: {why}")), "{why}\n{out}");
+    }
+    // put back for real: the changed configuration file and the owner's own, nothing else of these
+    let (_, out) = run(&host, &only(&["config"]));
+    let read = |path: &str| host.read_to_string(Path::new(path)).ok();
+    assert_eq!(read("/etc/fake/changed.conf").as_deref(), Some("setting = 2\n"), "{out}");
+    assert_eq!(read("/etc/mine.conf").as_deref(), Some("the owner's\n"), "{out}");
+    for (stays, old) in [
+        ("/etc/fake/same.conf", shipped),
+        ("/etc/fake/plain", "as shipped\n"),
+        ("/etc/fake/changed.conf.dpkg-old", "setting = 0\n"),
+        ("/etc/alternatives/editor", "/usr/bin/vim.basic\n"),
+        ("/etc/debian_version", "trixie/sid\n"),
+    ] {
+        assert_ne!(read(stays).as_deref(), Some(old), "{stays} was put back: {out}");
     }
 }

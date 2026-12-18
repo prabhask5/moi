@@ -96,21 +96,21 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
   would change restore phase data: before `mkdir -p /mnt/storage/media` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (restore the backed-up data from the off-site repository); undo: `moi restore --undo data` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
+    the packages of this system cannot be read: every file of /etc the snapshot kept is put back, the packages' own among them
     [dry-run] restore /etc/apparmor.d (1 file)
     [dry-run] restore /etc/chrony (1 file)
     [dry-run] restore /etc/default (1 file)
-    [dry-run] restore /etc/dokploy (6 files)
     [dry-run] restore /etc/host-firewall (2 files)
     [dry-run] restore /etc/hosts (1 file)
     [dry-run] restore /etc/ssh (2 files)
     [dry-run] restore /etc/sysctl.d (1 file)
     [dry-run] restore /etc/systemd/resolved.conf (1 file)
-    16 files under /etc would be put back
+    10 files under /etc would be put back
     [dry-run] hostnamectl set-hostname atlas
     [dry-run] timedatectl set-timezone America/New_York
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload ssh
-  would change restore phase config: this machine's own file (/etc/hosts), which the old server's replaces; 15 files of the old server's not here; before `hostnamectl set-hostname atlas` and 2 more commands → 16 files of the old server's put back, 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase config: this machine's own file (/etc/hosts), which the old server's replaces; 9 files of the old server's not here; before `hostnamectl set-hostname atlas` and 2 more commands → 10 files of the old server's put back, 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
