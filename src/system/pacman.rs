@@ -125,8 +125,10 @@ impl PackageManager for Pacman {
         }
     }
 
+    /// These packages alone: without `-s`, which would take the ones they alone needed, those moi keeps
+    /// among them; what they leave unneeded is offered at the next look.
     fn remove_unneeded(&self, packages: &[String]) -> Option<Cmd> {
-        (!packages.is_empty()).then(|| Cmd::new("pacman").args(["-Rns", "--noconfirm"]).args(packages.iter().cloned()))
+        (!packages.is_empty()).then(|| Cmd::new("pacman").args(["-Rn", "--noconfirm"]).args(packages.iter().cloned()))
     }
 
     /// `-Qu` compares with the lists as they are (never `-Sy`): a line `name old -> new` for each, and

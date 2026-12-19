@@ -22,8 +22,8 @@ pub const CONTAINER: &str = "uptime-kuma";
 /// The port Kuma listens on inside its container.
 pub const PORT: u16 = 3001;
 
-/// The first line of moi's compose file: how a file that is there is known as moi's.
-const BY_MOI: &str = "# Uptime Kuma, made by moi. The release is pinned: moi moves it on, nothing else does.";
+/// How the compose file of moi's own Uptime Kuma begins: what makes it moi's.
+pub const BY_MOI: &str = "# Uptime Kuma, made by moi. The release is pinned: moi moves it on, nothing else does.";
 
 /// Whether the compose project in [`DIR`] is the one moi wrote: by its first line.
 pub fn installed(host: &dyn Host) -> bool {

@@ -85,6 +85,12 @@ struct App {
     again: &'static str,
 }
 
+/// The directories of the apps moi installed here: its own, whoever they look unused to (sweep 6 of QA
+/// pass 5: the cleanup never offers them).
+pub fn own_stacks(host: &dyn Host) -> Vec<&'static str> {
+    APPS.iter().filter(|app| (app.ours)(host)).map(|app| app.dir).collect()
+}
+
 const APPS: [App; 4] = [
     App {
         name: "Uptime Kuma",

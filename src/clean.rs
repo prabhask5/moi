@@ -70,7 +70,8 @@ pub(crate) enum Action {
     Network(String),
     Volume(String),
     BuildCache,
-    Packages,
+    /// These packages, which nothing needs.
+    Packages(Vec<String>),
     /// A log: one that is still written to is emptied, an older generation deleted.
     Log {
         path: String,
@@ -430,7 +431,7 @@ fn archive(
                 let _ = writeln!(readme, "  docker/{kind}/{name}.json");
             }
             Action::BuildCache => readme.push_str("  nothing to keep: a build makes it again\n"),
-            Action::Packages => {
+            Action::Packages(_) => {
                 let _ = writeln!(readme, "  {} (the package manager installs them again)", item.note);
             }
             Action::Journal => readme.push_str("  older entries of the journal: not kept\n"),
@@ -493,7 +494,7 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
         Action::Network(id) => engine.remove_network(id).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::Volume(name) => engine.remove_volume(name).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::BuildCache => engine.build_prune().map(|_| ()).map_err(|e| e.to_string()),
-        Action::Packages => files::remove_packages(h),
+        Action::Packages(packages) => files::remove_packages(h, packages),
         Action::Log { path, live } => {
             if *live {
                 h.overwrite(Path::new(path), b"").map_err(|e| format!("cannot empty {path}: {e}"))
