@@ -835,7 +835,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 | src/devbox.rs `run_as` (new) | devbox's errors: `devbox pair: the pairing link expired before a key came: run `devbox pair` again` | 2 | the same through `commands_here`: `moi devbox pair: … run `moi devbox pair` again` |
 | everywhere (`sudo moi …`, 450 strings) | `sudo moi init`, `sudo moi doctor --fix`, … | 2 | `moi init`, `moi doctor --fix`: moi starts itself again through sudo (src/elevate.rs), so the command is typed as it is; `tests/talk.rs` `no_command_moi_names_starts_with_sudo` |
 | src/screen.rs, the devbox line (new) | `awake` / `asleep` | 1 | `awake: 13 min until it sleeps (last: <devbox's words>)`, `awake: running <what>`, `asleep since 22:14`, then ` · 2 devices: iPhone (devbox, server), Mac (server)` |
-| src/screen.rs, a problem (new) | — | 2 | `devbox's SSH has banned <devbox's sentence of the ban>`, command `moi devbox ssh unban <address>` |
+| src/screen.rs, a problem (new) | — | 2 | `devbox's SSH has banned <devbox's sentence of the ban>`, command `moi devbox ssh unban <address>`; only for an address that could be the owner's (`yours` or the house's), never a stranger's |
 
 ### moi firewall (src/firewall.rs, src/firewall/*, cli.rs `firewall`)
 

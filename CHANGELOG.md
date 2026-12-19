@@ -51,6 +51,9 @@ takes out of `moi.toml` the settings 1.0.0 no longer reads.
 - The rebuild's config phase puts back only the owner's files of `/etc`: a changed conffile, never a
   package's file as it was, nor another family's machinery; each group says why it stays (5AA).
 - `moi ssh up --dry-run` plans nothing on a server where everything is set (5W).
+- devbox's SSH ban of a stranger's address, a scanner's, is no problem: not a ✗ on the screen, not
+  counted in "I need you". A ban of an address that could be yours stays one, with
+  `moi devbox ssh unban <address>` (5AV).
 - The restore rehearsal shows restic's time local, with its zone (5Z), and so do the VM's last
   sleep in CONTEXT.md and the history's changelog.
 - The archive names `moi firewall restore <saving>` as a firewall saving's way back, and an undo

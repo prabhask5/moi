@@ -1127,6 +1127,71 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
 }
 
 #[test]
+fn a_strangers_ssh_ban_is_no_problem_anywhere_and_the_owners_is_one_with_its_unban() {
+    // 5AV of QA pass 5: a scanner's ban (`yours: false`) was a ✗ and counted in "I need you"
+    use cestmoi::screen::{self, State};
+    let s = server("devbox-screen-bans");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let look = || {
+        s.fixture.advance(std::time::Duration::from_secs(61));
+        screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker)
+    };
+    let line = |facts: &screen::Facts| {
+        let devbox = facts.services.iter().find(|service| service.name == "devbox").unwrap();
+        (devbox.state, devbox.says.clone())
+    };
+    let now_ms = cestmoi::host::unix_seconds(s.host.now()) * 1000;
+    let answer = |bans: serde_json::Value| {
+        serde_json::json!({
+            "v": 1, "state": "awake",
+            "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
+                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+            "ssh": { "banned": bans.as_array().unwrap().len(), "bannedAddresses": bans, "bans": 1, "failures": 5 }
+        })
+    };
+    gateway_answers(&s, "running", &[], Some(answer(serde_json::json!([]))));
+    let before = look();
+
+    // a stranger's ban: the line, the problems and the headline stay as they were
+    let stranger = serde_json::json!({ "address": "203.0.113.45", "until": now_ms + 600_000,
+        "after": "5 connections that offered no key", "house": false, "yours": false });
+    gateway_answers(&s, "running", &[], Some(answer(serde_json::json!([stranger]))));
+    let facts = look();
+    assert_eq!(line(&facts), line(&before));
+    assert_eq!(facts.problems.len(), before.problems.len(), "{:?}", facts.problems);
+    assert!(!facts.problems.iter().any(|p| p.what.contains("203.0.113.45")), "{:?}", facts.problems);
+    // nor in `moi status`, nor in CONTEXT.md
+    let (_, status) = s.moi(&["status"]);
+    assert!(!status.contains("203.0.113.45") && !status.contains("banned"), "{status}");
+    assert_eq!(s.moi(&["snapshot"]).0, 0);
+    let context = s.read("/var/lib/moi/state/CONTEXT.md");
+    assert!(!context.contains("203.0.113.45") && !context.contains("banned"), "{context}");
+
+    // the owner's own address: a problem, counted on the line, with the command that lifts the ban
+    let yours = serde_json::json!({ "address": "198.51.100.23", "until": now_ms + 600_000,
+        "after": "5 logins that failed: not a key of the devbox", "house": false, "yours": true });
+    gateway_answers(&s, "running", &[], Some(answer(serde_json::json!([stranger, yours]))));
+    let facts = look();
+    let (shows, says) = line(&facts);
+    assert!(shows == State::Good && says.ends_with("; 1 problem below"), "{says}");
+    assert_eq!(facts.problems.len(), before.problems.len() + 1, "{:?}", facts.problems);
+    let bans: Vec<_> = facts.problems.iter().filter(|p| p.command.starts_with("moi devbox ssh unban")).collect();
+    assert_eq!(bans.len(), 1, "{bans:?}");
+    assert_eq!(bans[0].command, "moi devbox ssh unban 198.51.100.23");
+    assert!(bans[0].what.starts_with("devbox's SSH has banned 198.51.100.23 until "), "{}", bans[0].what);
+    // and the headline counts it
+    let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+    cestmoi::screen::write(&s.host, &loaded.config, &paths.config, &state, &loaded.masker, true).unwrap();
+    let (code, shown) = s.moi(&[]);
+    assert_eq!(code, 0, "{shown}");
+    assert!(shown.contains("✗ devbox's SSH has banned 198.51.100.23") && !shown.contains("203.0.113.45"), "{shown}");
+}
+
+#[test]
 fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_problem_on_the_screen() {
     use cestmoi::screen;
     let s = server("devbox-daily");
