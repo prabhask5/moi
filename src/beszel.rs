@@ -41,6 +41,11 @@ const PAUSED: &str = "beszel.paused";
 const KEY: &str = "beszel.key";
 /// When moi first saw the devbox asleep, in Unix seconds: the time its journal line gives.
 const ASLEEP: &str = "beszel.asleep";
+/// [`ASLEEP`] when moi had no record of the VM before it found it asleep: when it fell asleep is not
+/// known.
+const FOUND: &str = "found:";
+/// [`ASLEEP`] when a look saw the VM awake.
+const AWAKE: &str = "awake";
 /// What moi was last told, where it neither paused nor resumed: said once for each change.
 const SAID: &str = "beszel.said";
 
@@ -437,12 +442,25 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
     match vm {
         crate::devbox::Vm::Asleep { .. } => {
             db.unset_setting(SAID);
-            let since = db.setting(ASLEEP).and_then(|at| at.parse::<i64>().ok()).unwrap_or_else(|| {
-                db.set_setting(ASLEEP, &now.to_string());
-                now
-            });
-            let clock = crate::monitors::clock(&crate::daemon::zone::load(h), since);
-            kept.standing.since = Some(since);
+            // when it fell asleep is known only after a look that saw it awake; without that record,
+            // moi knows only when it found it asleep (sweep 5 of QA pass 5)
+            let record = db.setting(ASLEEP);
+            let (since, known) = match record.as_deref().map(|at| (at.strip_prefix(FOUND), at)) {
+                Some((Some(found), _)) => (found.parse::<i64>().unwrap_or(now), false),
+                Some((None, at)) if at.parse::<i64>().is_ok() => (at.parse::<i64>().unwrap_or(now), true),
+                Some((None, _)) => {
+                    db.set_setting(ASLEEP, &now.to_string());
+                    (now, true)
+                }
+                None => {
+                    db.set_setting(ASLEEP, &format!("{FOUND}{now}"));
+                    (now, false)
+                }
+            };
+            let at = crate::monitors::clock(&crate::daemon::zone::load(h), since);
+            let clock =
+                if known { format!("since {at}") } else { format!("found asleep at {at}, when before is not known") };
+            kept.standing.since = known.then_some(since);
             if system.status == "paused" {
                 kept.standing.asleep = true;
                 return;
@@ -451,13 +469,13 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
                 Ok(()) => {
                     db.set_setting(PAUSED, &system.id);
                     kept.standing.asleep = true;
-                    kept.done.push(format!("the devbox sleeps (since {clock}): its system paused in the hub"));
+                    kept.done.push(format!("the devbox sleeps ({clock}): its system paused in the hub"));
                     changed(
                         h,
                         Change::new(
                             Place::Beszel,
                             format!("system {}", system.name),
-                            format!("the devbox sleeps (since {clock}), and the hub would call it down while it does"),
+                            format!("the devbox sleeps ({clock}), and the hub would call it down while it does"),
                         )
                         .before(format!("{}: the hub asks it every minute", system.status))
                         .after("paused: the hub does not ask it")
@@ -473,7 +491,8 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
             }
         }
         crate::devbox::Vm::Awake => {
-            db.unset_setting(ASLEEP);
+            // seen awake: the next look that finds it asleep knows it fell asleep since
+            db.set_setting(ASLEEP, AWAKE);
             db.unset_setting(SAID);
             match (system.status.as_str(), ours) {
                 ("paused", true) => match hub.set_status(&system.id, "pending") {

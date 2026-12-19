@@ -351,7 +351,7 @@ pub fn keep(host: &Arc<dyn Host>, docker: &Docker, config: &Config, db: &Db, act
         // gone: moi makes its own again; another's is for whoever made it
         if db.setting(MADE).as_deref() != Some(network) {
             kept.standing.problems.push(format!(
-                "the shared network {network} is gone, and moi did not make it, so it does not make it again: the proxy no longer reaches the apps on it by name. `moi init network` chooses or makes another"
+                "the shared network {network} is gone, and moi has no record of making it, so it does not make it again: the proxy no longer reaches the apps on it by name. `moi init network` chooses or makes another"
             ));
         } else if act
             && let Err(why) = create(docker, db, network, "moi made it for the shared network, and it was gone")
