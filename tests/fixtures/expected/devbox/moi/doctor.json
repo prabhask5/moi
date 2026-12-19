@@ -43,7 +43,7 @@
       "title": "There is room on disk for its memory"
     },
     {
-      "detail": "0 (0.0 GiB), none scheduled",
+      "detail": "none, none scheduled",
       "id": "snapshots",
       "result": "ok",
       "title": "Its snapshots"
@@ -91,7 +91,7 @@
       "title": "devbox.example.com port 22 is the gateway, from the internet"
     },
     {
-      "detail": "a login through the gateway works",
+      "detail": "the gateway takes this key and lets it reach where it should; a login needs its private half, which only the device holds, and was not tried",
       "id": "ssh-key-FAKEkeyFAKEkeyFAKEkey",
       "result": "ok",
       "title": "The key devbox up may reach the devbox (dev@)"

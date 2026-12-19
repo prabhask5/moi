@@ -1,4 +1,4 @@
-moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09T12:00:00Z)
+moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09 12:00 UTC)
 
 ==> phase: preflight — compare the old machine with this one; install base tools
   Source machine : arch  captured 2026-12-09T12:00:00Z
@@ -39,38 +39,15 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
 WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
-    [dry-run] restore /etc/arch-release (1 file)
-    [dry-run] restore /etc/bash.bash_logout (1 file)
-    [dry-run] restore /etc/bash.bashrc (1 file)
-    [dry-run] restore /etc/bindresvport.blacklist (1 file)
-    [dry-run] restore /etc/ca-certificates (3 files)
-    [dry-run] restore /etc/crypttab (1 file)
-    [dry-run] restore /etc/host.conf (1 file)
-    [dry-run] restore /etc/inputrc (1 file)
-    [dry-run] restore /etc/issue (1 file)
-    [dry-run] restore /etc/ld.so.conf (1 file)
     [dry-run] restore /etc/makepkg.conf (1 file)
-    [dry-run] restore /etc/makepkg.conf.d (2 files)
     [dry-run] restore /etc/myapp.conf (1 file)
-    [dry-run] restore /etc/netconfig (1 file)
-    [dry-run] restore /etc/nftables.conf (1 file)
-    [dry-run] restore /etc/nsswitch.conf (1 file)
-    [dry-run] restore /etc/pam.d (6 files)
-    [dry-run] restore /etc/profile (1 file)
-    [dry-run] restore /etc/profile.d/locale.sh (1 file)
-    [dry-run] restore /etc/protocols (1 file)
-    [dry-run] restore /etc/request-key.conf (1 file)
-    [dry-run] restore /etc/securetty (1 file)
-    [dry-run] restore /etc/shells (1 file)
-    [dry-run] restore /etc/skel (3 files)
-    [dry-run] restore /etc/ssl (2 files)
-    [dry-run] restore /etc/subgid (1 file)
-    [dry-run] restore /etc/subuid (1 file)
-    [dry-run] restore /etc/xattr.conf (1 file)
-    39 files under /etc would be put back
+    28 files of /etc stay as Arch Linux has them: package configuration nobody changed (the old server's are in the bundle under snapshot/files): /etc/bash.bash_logout /etc/bash.bashrc /etc/crypttab /etc/host.conf /etc/inputrc /etc/ld.so.conf /etc/makepkg.conf.d/fortran.conf /etc/makepkg.conf.d/rust.conf …
+    8 files of /etc stay as Arch Linux has them: package files nobody changes (the old server's are in the bundle under snapshot/files): /etc/arch-release /etc/bindresvport.blacklist /etc/ca-certificates/README /etc/ca-certificates/extracted/README /etc/ca-certificates/trust-source/README /etc/profile.d/locale.sh /etc/ssl/README /etc/ssl/cert.pem
+    1 file of /etc stays as Arch Linux has it: what says which release this is (the old server's is in the bundle under snapshot/files): /etc/issue
+    2 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
-  would change restore phase config: this machine's own files (/etc/arch-release, /etc/bash.bash_logout, /etc/bash.bashrc and 36 more), which the old server's replace; before `sysctl --system` → 39 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase config: this machine's own files (/etc/makepkg.conf, /etc/myapp.conf), which the old server's replace; before `sysctl --system` → 2 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]

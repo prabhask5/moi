@@ -1,7 +1,6 @@
 {
  "values": {
-  "cpu": "9332000 8048500",
-  "restarts": "{\"sonarr\": 0}"
+  "cpu": "9332000 8048500"
  },
  "sustained": {
   "cpu": 1,

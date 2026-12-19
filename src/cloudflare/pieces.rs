@@ -310,6 +310,7 @@ impl Account<'_> {
                 self.api.create_tunnel(self.id, &name).map_err(|e| format!("cannot create the tunnel {name}: {e}"))?;
             self.changed(
                 Change::new(Place::Cloudflare, format!("tunnel {name}"), reason("this server had no tunnel of moi's"))
+                    .before("none: this server had no tunnel of moi's")
                     .after(format!("made (id {id}); Cloudflare keeps its rules, and this server connects to it"))
                     .undo("`moi uninstall` deletes it once nothing of moi's uses it"),
             );
@@ -483,6 +484,7 @@ impl Account<'_> {
                         format!("DNS record {}", route.hostname),
                         reason(&format!("{} had no record, and moi serves it", route.hostname)),
                     )
+                    .before("none: the zone had none")
                     .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
                     .undo(away(&route.hostname, route.app_kind == "ssh")),
                 );
@@ -554,6 +556,7 @@ impl Account<'_> {
                         format!("Access policy \"{ONLY_ME}\" (who may pass the sign-in in front of moi's names)"),
                         reason("moi's names need a sign-in that lets only you in"),
                     )
+                    .before("none: the account had none")
                     .after(format!("only {email}, signed in for {SESSION}"))
                     .undo(SHARED),
                 );
@@ -606,6 +609,7 @@ impl Account<'_> {
                         format!("Access policy \"{PUBLIC_API}\" (lets everybody through, without a sign-in)"),
                         reason("paths that other programs call must be open to everybody"),
                     )
+                    .before("none: the account had none")
                     .after("everybody, no sign-in; used only for the paths you opened")
                     .undo(SHARED),
                 );
@@ -668,6 +672,7 @@ impl Account<'_> {
                         format!("Access application \"{name}\" (paths open to everybody)"),
                         reason("you opened these paths to everybody"),
                     )
+                    .before("none: the account had none")
                     .after(format!("no sign-in for {}", open.addresses.join(", ")))
                     .undo(format!(
                         "`moi route edit {} --public none` puts the sign-in back in front of these paths",
@@ -745,6 +750,7 @@ impl Account<'_> {
                 "Zero Trust sign-in method One-time PIN",
                 reason("the account had no way to sign in by e-mail, which moi's sign-in uses"),
             )
+            .before("none: the account had no way to sign in by e-mail")
             .after("switched on: Cloudflare e-mails a code to the address that signs in")
             .undo("none needed: it changes nothing until an application asks for it, and other applications of yours may use it"),
         );
@@ -793,6 +799,7 @@ impl Account<'_> {
                         format!("Access application \"{name}\" (the sign-in in front of {domain})"),
                         reason(&format!("{domain} is to be reached only after a sign-in")),
                     )
+                    .before("none: the account had none")
                     .after(format!("a visitor of {domain} signs in first, with a code e-mailed to the allowed address"))
                     .undo(away(domain.split('/').next().unwrap_or(domain), kind == "ssh")),
                 );

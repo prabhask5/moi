@@ -913,3 +913,41 @@ fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_ca
     let again = cards::plan(&first.text, &both, &first.kept, None).unwrap();
     assert_eq!((again.text.as_str(), again.added.len(), again.doubled.len()), (first.text.as_str(), 0, 0));
 }
+
+/// 5O of QA pass 5: a card of the owner's that moi counts as one of its names' but whose `container:`
+/// is another one's (its status dot shows the proxy, not the app) is asked about once, at a terminal.
+/// A yes sets that one line, with the file kept and an undo that puts it back; nobody at a terminal
+/// leaves it, and once asked it is not asked again.
+#[test]
+fn a_card_of_the_owners_that_names_another_container_is_asked_about_once() {
+    let mut b = build();
+    b.container(owners_homepage());
+    let wrong = "- Apps:\n    - Sonarr:\n        href: http://sonarr.home\n        server: my-docker\n        container: traefik\n";
+    b.file(&format!("{DIR}/services.yaml"), wrong);
+    b.file(&format!("{DIR}/docker.yaml"), "my-docker:\n  socket: /var/run/docker.sock\n");
+    let server = b.open("cards-wrong-container");
+    common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+    let run = Run::new(&server);
+    run.names(vec![entry("sonarr", "sonarr.home", "Sonarr", 8989)]);
+    // nobody at a terminal: nothing changes, nothing is asked
+    run.keep().unwrap();
+    assert_eq!(file(&server), wrong);
+    // asked: Now, If yes, If no and the undo; a yes sets the line
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = server.fixture.asked().join("\n");
+    assert!(asked.contains("Make its status dot show sonarr?"), "{asked}");
+    assert_eq!(file(&server), wrong.replace("container: traefik", "container: sonarr"));
+    let (_, log) = {
+        let mut out = Vec::new();
+        let done = cestmoi::cli::execute(&cestmoi::cli::parse(&["log"]).unwrap(), server.host.clone(), &mut out);
+        (done, String::from_utf8(out).unwrap())
+    };
+    let log = flat(&log);
+    assert!(log.contains("container: traefik → container: sonarr"), "{log}");
+    assert!(log.contains("undo: `moi undo "), "{log}");
+    // never asked again
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+}

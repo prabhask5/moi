@@ -495,9 +495,10 @@ fn job(db: &Db, name: &str) -> Option<(i64, String)> {
 }
 
 /// `### 2026-11-26 17:02 — changed: /etc/hosts`, a line of the history.
+/// A line of the history's [`crate::state::history::CHANGES`]: `<RFC 3339 time>\t<subject>`.
 fn change(line: &str) -> Option<Event> {
-    let (when, what) = line.strip_prefix("### ")?.split_once(" — ")?;
-    let at = host::parse_rfc3339(&format!("{}:00Z", when.replacen(' ', "T", 1)))?;
+    let (when, what) = line.split_once('\t')?;
+    let at = host::parse_rfc3339(when)?;
     Some(Event { at: host::unix_seconds(at), what: what.to_string() })
 }
 
@@ -560,7 +561,7 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
         events
             .push(Event { at: tidied.at, what: format!("weekly cleanup freed {}", crate::audit::human(tidied.freed)) });
     }
-    let log = host.read_to_string(&state.volatile().join("changelog.txt")).unwrap_or_default();
+    let log = host.read_to_string(&state.volatile().join(crate::state::history::CHANGES)).unwrap_or_default();
     events.extend(log.lines().filter_map(change));
     // devbox's updates, from its own record of them
     for update in crate::devbox::updates(host) {

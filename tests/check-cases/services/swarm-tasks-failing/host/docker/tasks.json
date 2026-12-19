@@ -1,0 +1,39 @@
+[
+ {
+  "ID": "FAKEtask1",
+  "ServiceID": "a54a5f78f67a88aad30d4b659",
+  "Status": {
+   "State": "failed",
+   "Timestamp": "2026-11-26T16:57:10.5Z",
+   "Err": "task: non-zero exit (1)"
+  },
+  "DesiredState": "shutdown"
+ },
+ {
+  "ID": "FAKEtask2",
+  "ServiceID": "a54a5f78f67a88aad30d4b659",
+  "Status": {
+   "State": "rejected",
+   "Timestamp": "2026-11-26T16:58:40.5Z"
+  },
+  "DesiredState": "shutdown"
+ },
+ {
+  "ID": "FAKEtask3",
+  "ServiceID": "a54a5f78f67a88aad30d4b659",
+  "Status": {
+   "State": "running",
+   "Timestamp": "2026-11-26T16:59:00.5Z"
+  },
+  "DesiredState": "running"
+ },
+ {
+  "ID": "FAKEtask4",
+  "ServiceID": "6b416dee40025f16314ff0fad",
+  "Status": {
+   "State": "failed",
+   "Timestamp": "2026-11-20T10:00:00.5Z"
+  },
+  "DesiredState": "shutdown"
+ }
+]

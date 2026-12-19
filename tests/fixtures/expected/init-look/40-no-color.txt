@@ -235,40 +235,42 @@ next:
 
 What changed in this run (7 changes):
   This server
-    - /etc/moi/moi.toml: none → moi's
-      configuration, written from what
-      runs here; the questions that
-      follow change it; because the
-      first `moi init` on this server
-      writes what it found; undo: `moi
-      undo 258810ac` takes
+    - /etc/moi/moi.toml: none: no such
+      file → moi's configuration,
+      written from what runs here; the
+      questions that follow change it;
+      because the first `moi init` on
+      this server writes what it found;
+      undo: `moi undo 258810ac` takes
       /etc/moi/moi.toml away again (into
       moi's archive)
-    - /etc/moi/firewall/rules4.txt: none
-      → the firewall's rules as they are
-      now, so that moi's first apply
-      changes nothing; because the first
-      `moi init` on this server writes
-      what it found; undo: `moi undo
+    - /etc/moi/firewall/rules4.txt:
+      none: no such file → the
+      firewall's rules as they are now,
+      so that moi's first apply changes
+      nothing; because the first `moi
+      init` on this server writes what
+      it found; undo: `moi undo
       ec6410fb` takes
       /etc/moi/firewall/rules4.txt away
       again (into moi's archive)
-    - /etc/moi/firewall/rules6.txt: none
-      → the firewall's rules as they are
-      now, so that moi's first apply
-      changes nothing; because the first
-      `moi init` on this server writes
-      what it found; undo: `moi undo
+    - /etc/moi/firewall/rules6.txt:
+      none: no such file → the
+      firewall's rules as they are now,
+      so that moi's first apply changes
+      nothing; because the first `moi
+      init` on this server writes what
+      it found; undo: `moi undo
       a71285ad` takes
       /etc/moi/firewall/rules6.txt away
       again (into moi's archive)
-    - /etc/moi/secrets.toml: none → a
-      file only root can read, for the
-      passwords and keys moi is given;
-      empty for now; because the first
-      `moi init` on this server writes
-      what it found; undo: `moi undo
-      e8b8446c` takes
+    - /etc/moi/secrets.toml: none: no
+      such file → a file only root can
+      read, for the passwords and keys
+      moi is given; empty for now;
+      because the first `moi init` on
+      this server writes what it found;
+      undo: `moi undo e8b8446c` takes
       /etc/moi/secrets.toml away again
       (into moi's archive)
     - the shared network (network.shared
@@ -277,13 +279,14 @@ What changed in this run (7 changes):
       what moi proposes; undo: `moi init
       network` chooses again
     - the history of this server in
-      /var/lib/moi/state: none → a first
-      snapshot: 162 files of its setup;
-      because the first `moi init`:
-      every later change of the server
-      is told from this one; undo: `moi
-      uninstall` asks whether the
-      history goes too
+      /var/lib/moi/state: none: no
+      snapshot of this server yet → a
+      first snapshot: 155 files of its
+      setup; because the first `moi
+      init`: every later change of the
+      server is told from this one;
+      undo: `moi uninstall` asks whether
+      the history goes too
     - the service moi.service
       (/etc/systemd/system/moi.service):
       none → enabled at boot and

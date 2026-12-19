@@ -606,7 +606,8 @@ fn the_daemon_snapshots_once_after_a_burst_and_keeps_up_with_continuous_change()
     let snapshot = &ran.iter().find(|(name, _)| name == "snapshot").expect("one snapshot").1;
     assert_eq!(
         (snapshot.status.as_str(), snapshot.message.as_str()),
-        ("ok", "160 files changed: initial snapshot of atlas; state bundle pushed")
+        // Traefik's files in /etc/dokploy are Dokploy's data since 5G of QA pass 5
+        ("ok", "154 files changed: initial snapshot of atlas; state bundle pushed")
     );
     assert_eq!(next(&daemon, "snapshot"), i64::MAX);
     s.fixture.advance(Duration::from_secs(600));
@@ -1128,10 +1129,23 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
     for (id, owner, name, kind, interval) in rows {
         let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
+        // as moi wants them (5R of QA pass 5): a push monitor has no retries and waits its own interval
+        // (this Kuma's database has no resend column, which moi then leaves alone)
+        let retries = i64::from(*kind != "push");
         conn.execute(
             // a monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, description, url) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7)",
-            (id, name, kind, interval, token, format!("Managed by moi ({owner})"), cestmoi::monitors::NO_ADDRESS),
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, retry_interval, push_token, description, url) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9)",
+            (
+                id,
+                name,
+                kind,
+                interval,
+                retries,
+                interval,
+                token,
+                format!("Managed by moi ({owner})"),
+                cestmoi::monitors::NO_ADDRESS,
+            ),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();
@@ -1543,4 +1557,42 @@ fn every_push_monitor_waits_longer_than_its_sender_takes_between_two_sends() {
             monitor.interval
         );
     }
+}
+
+/// 5R and 5S of QA pass 5 (sweep 7): every field Kuma's rules turn on is moi's to set, for every kind.
+/// A push monitor has no retry and waits its whole interval again while it is down, so a Kuma that
+/// waits the retry interval after a down never goes pending before moi's next report (and pending → up
+/// is never told). A check's monitor that reports several things has Kuma resend while it is down
+/// every 30 minutes, with the message of that moment; every other monitor tells once.
+#[test]
+fn every_monitor_sets_kumas_retry_and_resend_and_a_push_monitor_never_goes_pending() {
+    use cestmoi::monitors::Kind;
+    let s = server("daemon-push-retries");
+    StateDir::new("/var/lib/moi").ensure(s.host.as_ref()).unwrap();
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = loaded.config.clone();
+    let db = s.db();
+    let wanted =
+        cestmoi::monitors::desired(s.host.as_ref(), &config, &cestmoi::docker::Docker::new(s.host.clone()), &db);
+    assert!(wanted.rows.iter().any(|d| d.owner == "check:services"), "{:?}", wanted.rows);
+    for d in &wanted.rows {
+        assert!(d.retry_interval > 0, "{}: Kuma's form would choose its retry interval", d.owner);
+        let check = d.owner.strip_prefix("check:").unwrap_or_default();
+        if d.kind == Kind::Push {
+            assert_eq!((d.retries, d.retry_interval), (0, d.interval), "{}", d.owner);
+            // moi's next report comes within its sender's interval, which the monitor's is longer than
+            let report = s_interval(&config, check).unwrap_or(d.interval * 5 / 6);
+            assert!(report < d.retry_interval, "{} would go pending before moi's next report", d.owner);
+        }
+        let resend =
+            if ["services", "resources", "storage"].contains(&check) { 1800_u64.div_ceil(d.interval) } else { 0 };
+        assert_eq!(d.resend, resend, "{}", d.owner);
+    }
+    let services = wanted.rows.iter().find(|d| d.owner == "check:services").unwrap();
+    assert_eq!((services.interval, services.resend), (360, 5));
+}
+
+/// The interval of the check `name`, in seconds; `None` for what is no check (the backup).
+fn s_interval(config: &cestmoi::config::Config, name: &str) -> Option<u64> {
+    cestmoi::checks::enabled(config).into_iter().find(|c| c.name() == name).map(|c| c.interval(config).as_secs())
 }

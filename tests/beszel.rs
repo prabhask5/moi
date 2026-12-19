@@ -709,6 +709,33 @@ fn without_the_login_at_hand_moi_makes_the_superuser_and_never_shows_its_passwor
 
 // ------------------------------------------------------------------------------------- the devbox
 
+/// Sweep 5 of QA pass 5: a devbox moi first finds asleep, with no record of a look that saw it awake,
+/// has no "since": moi says when it found it asleep, and that before is not known (`tests/records.rs`
+/// names this case).
+#[test]
+fn a_devbox_found_asleep_with_no_record_has_no_since() {
+    let (server, _hub) = set_up("beszel-devbox-found-asleep", &|_| {});
+    let vm = Arc::new(std::sync::Mutex::new("stopped idle"));
+    devbox(&server, Some(fake::KEY), &vm);
+    // the first look gives the devbox its system in the hub; the next finds it asleep
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    let asleep = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(asleep.standing.asleep, "{asleep:?}");
+    assert_eq!(asleep.standing.since, None, "{asleep:?}");
+    assert!(
+        asleep.done.iter().any(|line| line.starts_with("the devbox sleeps (found asleep at ")
+            && line.contains(", when before is not known)")),
+        "{asleep:?}"
+    );
+    assert!(!asleep.done.iter().any(|line| line.contains("(since ")), "{asleep:?}");
+    // after a look that saw it awake, the next that finds it asleep knows since when
+    *vm.lock().unwrap() = "running idle";
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    *vm.lock().unwrap() = "stopped idle";
+    let again = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(again.standing.since.is_some(), "{again:?}");
+}
+
 #[test]
 fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     let (server, hub) = set_up("beszel-devbox", &|_| {});

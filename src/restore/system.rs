@@ -570,6 +570,27 @@ const OF_THE_SYSTEM: [&str; 30] = [
     "/etc/cloud",
 ];
 
+/// Why a file of /etc stays as this system has it whoever owns it, by its name alone: what package
+/// updates leave beside a configuration file, the alternatives, what says which release this is, and,
+/// on a system of another family, its own machinery.
+fn stays(path: &str, other_family: bool) -> Option<&'static str> {
+    const LEFT_BY_UPDATES: [&str; 8] =
+        [".dpkg-old", ".dpkg-dist", ".dpkg-new", ".ucf-old", ".ucf-dist", ".rpmnew", ".rpmsave", ".pacnew"];
+    const RELEASE: [&str; 6] =
+        ["/etc/debian_version", "/etc/os-release", "/etc/lsb-release", "/etc/issue", "/etc/issue.net", "/etc/.updated"];
+    if LEFT_BY_UPDATES.iter().any(|end| path.ends_with(end)) {
+        Some("copies package updates left beside a configuration file")
+    } else if path == "/etc/alternatives" || path.starts_with("/etc/alternatives/") {
+        Some("the system's alternatives, which its packages set")
+    } else if RELEASE.contains(&path) {
+        Some("what says which release this is")
+    } else if other_family && OF_THE_SYSTEM.iter().any(|own| Path::new(path).starts_with(own)) {
+        Some("the machinery of this system, of another family than the old server's")
+    } else {
+        None
+    }
+}
+
 pub(super) fn config(run: &mut Run<'_>) {
     // Everything under /etc the snapshot kept is there because it is the server's own: files the owner
     // wrote, package configuration they changed, what units and scripts read. All of it comes back,
@@ -579,24 +600,46 @@ pub(super) fn config(run: &mut Run<'_>) {
     names.sort();
     let paths: Vec<String> = names.into_iter().map(|n| format!("/etc/{n}")).collect();
     let mut restored = 0;
-    // on another system than the old server's, a file that one of this system's packages owns stays
-    // as the package has it: the old one was written for other programs in other places
-    let owned = run.crossing.and_then(|_| {
-        let read = crate::system::packages::Read { host: run.host.as_ref(), scratch: None };
-        let aliases = crate::system::packages::Aliases::read(run.host.as_ref());
-        run.system.manager()?.owned(&read, aliases, &|path| path.starts_with("/etc/"))
-    });
+    // of /etc, what is the owner's comes back: files no package owns, and package configuration files
+    // the owner changed. A package's file as the package has it stays as this system's package has it,
+    // and on another system than the old server's every file a package owns stays (5AA of QA pass 5)
+    let read = crate::system::packages::Read { host: run.host.as_ref(), scratch: None };
+    let aliases = crate::system::packages::Aliases::read(run.host.as_ref());
+    let owned = run.system.manager().and_then(|m| m.owned(&read, aliases, &|path| path.starts_with("/etc/")));
+    if owned.is_none() {
+        run.info("the packages of this system cannot be read: every file of /etc the snapshot kept is put back, the packages' own among them");
+    }
     let host = Arc::clone(run.host);
-    let kept: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+    let files = run.files.clone();
+    let crossing = run.crossing.is_some();
+    let kept: std::cell::RefCell<std::collections::BTreeMap<&'static str, Vec<String>>> =
+        std::cell::RefCell::new(std::collections::BTreeMap::new());
     let other_family = run.crossing == Some(crate::system::Crossing::Family);
     let theirs = |target: &Path| {
         let path = target.to_string_lossy();
-        let machinery = other_family && OF_THE_SYSTEM.iter().any(|own| target.starts_with(own));
-        if machinery || owned.as_ref().is_some_and(|owned| owned.owns(host.as_ref(), &path)) {
-            kept.borrow_mut().push(path.into_owned());
-            return false;
+        let why = stays(&path, other_family).or_else(|| {
+            let owned = owned.as_ref()?;
+            if let Some(conffile) = owned.conffiles.iter().find(|c| c.path == path) {
+                let data = host.read(&files.join(path.trim_start_matches('/'))).unwrap_or_default();
+                return match (crossing, conffile.differs(&data)) {
+                    (true, _) => Some("package files, which on another system are its packages' own"),
+                    (false, true) => None,
+                    (false, false) => Some("package configuration nobody changed"),
+                };
+            }
+            owned.owns(host.as_ref(), &path).then_some(if crossing {
+                "package files, which on another system are its packages' own"
+            } else {
+                "package files nobody changes"
+            })
+        });
+        match why {
+            Some(why) => {
+                kept.borrow_mut().entry(why).or_default().push(path.into_owned());
+                false
+            }
+            None => true,
         }
-        true
     };
     for path in paths {
         if ELSEWHERE.contains(&path.as_str()) {
@@ -614,14 +657,16 @@ pub(super) fn config(run: &mut Run<'_>) {
         }
         restored += run.restore_path_where(&path, false, &theirs);
     }
-    let kept = kept.into_inner();
-    if !kept.is_empty() {
+    for (why, paths) in kept.into_inner() {
         run.info(&format!(
-            "{} files stay as {} has them, because they belong to one of its packages or to the system itself (the old server's are in the bundle under snapshot/files): {}{}",
-            kept.len(),
+            "{} of /etc {} as {} has {}: {why} (the old server's {} in the bundle under snapshot/files): {}{}",
+            if paths.len() == 1 { "1 file".to_string() } else { format!("{} files", paths.len()) },
+            if paths.len() == 1 { "stays" } else { "stay" },
             run.system.name,
-            kept.iter().take(8).cloned().collect::<Vec<_>>().join(" "),
-            if kept.len() > 8 { " …" } else { "" }
+            if paths.len() == 1 { "it" } else { "them" },
+            if paths.len() == 1 { "is" } else { "are" },
+            paths.iter().take(8).cloned().collect::<Vec<_>>().join(" "),
+            if paths.len() > 8 { " …" } else { "" }
         ));
     }
     run.info(&format!(
@@ -868,8 +913,9 @@ pub(super) fn cron(run: &mut Run<'_>) {
             return;
         }
     }
-    // a system that came without cron (Arch, a minimal Fedora) gets it, or the jobs would never run
-    if !jobs.trim().is_empty() && !run.have("crontab") && run.install_tool(Tool::Cron, "cron") {
+    // a system that came without cron (Arch, a minimal Fedora) gets it, or the jobs would never run;
+    // and cron runs from now on, not from the next boot, where its package came enabled and stopped
+    if !jobs.trim().is_empty() && (run.have("crontab") || run.install_tool(Tool::Cron, "cron")) {
         let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Cron);
         run.act(&["systemctl", "enable", "--now", unit]);
     }

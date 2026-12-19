@@ -183,7 +183,7 @@
     },
     {
       "blocked": [],
-      "container": "compass-ui-a5b6.1.92a3925352edf88002c619712",
+      "container": "compass-ui-a5b6",
       "health": "",
       "kind": "none",
       "name": "",
@@ -194,7 +194,7 @@
     },
     {
       "blocked": [],
-      "container": "dokploy-beacon-c7d8.1.02f066bdfb2ff8281061b1bdb",
+      "container": "dokploy-beacon-c7d8",
       "health": "",
       "kind": "none",
       "name": "",
@@ -205,7 +205,7 @@
     },
     {
       "blocked": [],
-      "container": "dokploy-postgres.1.70129bcd5327002b39f022e98",
+      "container": "dokploy-postgres",
       "health": "",
       "kind": "none",
       "name": "",
@@ -216,7 +216,7 @@
     },
     {
       "blocked": [],
-      "container": "dokploy.1.95aca2b6ec54770bef3e7fc04",
+      "container": "dokploy",
       "health": "/api/trpc/settings.health",
       "kind": "none",
       "name": "dokploy.home",
@@ -370,7 +370,7 @@
     },
     {
       "blocked": [],
-      "container": "shelfmark-app-p9q1.1.e8331589c27aaeb94b5b55795",
+      "container": "shelfmark-app-p9q1",
       "health": "",
       "kind": "none",
       "name": "",
@@ -381,7 +381,7 @@
     },
     {
       "blocked": [],
-      "container": "shelfmark-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1",
+      "container": "shelfmark-redis-m3n4",
       "health": "",
       "kind": "none",
       "name": "",
@@ -404,7 +404,7 @@
     },
     {
       "blocked": [],
-      "container": "stencil-planner-x7k2.1.fa4b3671df183a27496e06d22",
+      "container": "stencil-planner-x7k2",
       "health": "",
       "kind": "none",
       "name": "",

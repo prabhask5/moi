@@ -358,6 +358,10 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     }
     // the copies `moi pull` brought, past their days (DD)
     crate::bundle::prune_pulled(host.as_ref(), std::path::Path::new(&core.config.state.dir));
+    // the settings moi no longer reads, taken out of moi.toml, each a change (5C of QA pass 5)
+    if let Err(e) = crate::config::retired::remove(host.as_ref(), &core.paths, "the daily job") {
+        log.warn(&format!("cannot take the settings moi no longer reads out of moi.toml: {e}"), &[("job", "daily")]);
+    }
     // a failure of Ubuntu's news service, left by a moi before this one that switched its timer off (J)
     crate::screen::login::forget_news_failure(host.as_ref());
     // what the VM's sleeps wrote in the last day, which devbox warns about past what a disk should take
@@ -514,6 +518,11 @@ fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Er
         return Ok(format!("firewall: {} is in charge, moi's own rules are not applied", charge.name()));
     }
     let db = core.state.open_db(core.host.as_ref())?;
+    let before: usize = Family::ALL
+        .iter()
+        .filter_map(|family| firewall::live(core.host.as_ref(), &core.config, *family))
+        .map(|live| live.lines().filter(|line| line.starts_with("-A ")).count())
+        .sum();
     let mut rules = 0;
     for family in Family::ALL {
         rules += firewall::apply(core.host.as_ref(), &core.config, &db, family, chains)?.rules;
@@ -525,6 +534,7 @@ fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Er
             format!("the firewall chains {}", chains.join(", ")),
             why,
         )
+        .before(format!("{before} rules in the chains"))
         .after(format!("{rules} rules, as configured"))
         .undo("none needed: these are the rules that were in force before the boot (`moi firewall status` shows them)"),
     );

@@ -324,6 +324,11 @@ impl Docker {
         self.list("/services?status=true")
     }
 
+    /// Swarm tasks, every service's, as `docker service ps` shows them: running, failed and done.
+    pub fn tasks(&self) -> Result<Vec<Value>> {
+        self.list("/tasks")
+    }
+
     /// Create a container (not started) from an Engine API description; returns its id.
     pub fn create_container(&self, name: &str, spec: &Value) -> Result<String> {
         let path = format!("/containers/create?name={}", http::encode(name));
@@ -689,4 +694,25 @@ impl Docker {
         })?;
         Ok(http::demux(&raw))
     }
+}
+
+/// The labels of a container in any of Docker's forms: `Config.Labels` of an inspect, `Labels` of a
+/// list, `labels` of a deploying tool's description.
+pub fn labels(c: &Value) -> &Value {
+    ["/Config/Labels", "/Labels", "/labels"]
+        .iter()
+        .find_map(|at| c.pointer(at).filter(|l| l.is_object()))
+        .unwrap_or(&Value::Null)
+}
+
+/// The Swarm service a container is a task of; empty for a container that is no task. The one reading
+/// of Docker's Swarm labels (sweep 3 of QA pass 5): every key, owner and card of a container that is
+/// a task goes by its service, whose name outlives the task.
+pub fn service_of(c: &Value) -> &str {
+    labels(c)["com.docker.swarm.service.name"].as_str().unwrap_or_default()
+}
+
+/// Whether a container is a Swarm task.
+pub fn is_task(c: &Value) -> bool {
+    labels(c)["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty())
 }

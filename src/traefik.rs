@@ -114,7 +114,7 @@ pub fn routers(host: &dyn Host, docker: &Docker) -> Vec<Router> {
     for container in docker.containers(true).unwrap_or_default() {
         let name = container["Names"][0].as_str().unwrap_or_default().trim_start_matches('/').to_string();
         let labels = &container["Labels"];
-        if labels.get("com.docker.swarm.task.id").is_some() {
+        if crate::docker::is_task(&container) {
             continue;
         }
         found.extend(label_routers(labels, &Backend::Container(name.clone()), &format!("label of {name}")));
@@ -412,7 +412,7 @@ pub fn paused(backend: &Backend, containers: &[Value], services: &[Value]) -> Op
             .filter(|c| {
                 c["Names"].as_array().is_some_and(|n| n.iter().any(|n| n == format!("/{name}").as_str()))
                     || c["Labels"]["com.docker.compose.service"] == name
-                    || c["Labels"]["com.docker.swarm.service.name"] == name
+                    || crate::docker::service_of(c) == name
             })
             .collect()
     };

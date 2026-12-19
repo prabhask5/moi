@@ -40,6 +40,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 pub use collect::{Collector, Ctx, Output, Walk, run_tool, walk_files, wildcard};
+
+/// The routes named in the routing files of an app's data in `/etc`, which the snapshot reads but does
+/// not keep (5G of QA pass 5): `host\ttarget\tsource` lines, volatile, for the context's routes.
+pub const ROUTING_HOSTS: &str = "routing-hosts.tsv";
+pub(crate) use docker::sh_quote;
 pub use firewall::stable_rules;
 pub(crate) use storage::of_a_running_instance;
 pub use storage::{Mount, mounts};

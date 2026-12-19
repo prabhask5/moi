@@ -90,7 +90,8 @@ pub fn dirs(host: &dyn Host, config: &Config, docker: &Docker) -> Vec<PathBuf> {
         .into_iter()
         .chain(docker.services().unwrap_or_default())
         .collect();
-    let remade: Vec<String> = crate::deployers::remade(host, &items).into_iter().map(|(path, _)| path).collect();
+    // and what an app writes in a folder of `/etc` it mounts read-write: the snapshot leaves them out
+    let remade: Vec<String> = crate::deployers::left_out(host, &items).into_iter().map(|(path, _)| path).collect();
     let excluded = |dir: &Path| {
         config.capture.etc_exclude.iter().any(|x| dir.starts_with(x))
             || remade.iter().any(|x| dir.starts_with(x))

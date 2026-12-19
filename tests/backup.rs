@@ -140,7 +140,7 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
         );
     }
     assert!(
-        out.contains("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\na real run (`moi backup`):\n  would change a new backup in /mnt/storage/backups: none → 4 database dumps"),
+        out.contains("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\na real run (`moi backup`):\n  would change a new backup in /mnt/storage/backups: none: a new directory, named for the run → 4 database dumps"),
         "{out}"
     );
     // nothing was written where backups go, no dump was run, no password is shown
@@ -164,7 +164,7 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
     // the log, in its format
     // the backup's own log, then what it changed
     let (log, changed) = out.split_once("\nWhat changed in this run").expect("the summary of what changed");
-    assert!(changed.contains(&format!("- the backup {RUN}: none → 4 database")), "{out}");
+    assert!(changed.contains(&format!("- the backup {RUN}: none: a new")), "{out}");
     let lines: Vec<&str> = log.lines().collect();
     assert_eq!(lines[0], "[2026-11-26 12:00:00] Dumping Postgres: bookorbit-db (user bookorbit)");
     assert!(lines.contains(&"[2026-11-26 12:00:00] Dumping Postgres: supabase-db (user supabase_admin)"));

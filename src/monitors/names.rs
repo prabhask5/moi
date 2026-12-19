@@ -171,3 +171,23 @@ pub fn forget(db: &Db, owner: &str) {
         }
     }
 }
+
+/// Why the next sync changes a monitor's name, where a command of the owner's asked for it: the
+/// reason comes from what made the change, not from the sync's own (5Q of QA pass 5). Taken by the
+/// sync that does it.
+static BECAUSE: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Say why the monitor of `owner` is renamed by the next sync.
+pub fn because(owner: &str, why: &str) {
+    if let Ok(mut said) = BECAUSE.lock() {
+        said.retain(|(o, _)| o != owner);
+        said.push((owner.to_string(), why.to_string()));
+    }
+}
+
+/// Why the monitor of `owner` is renamed now, when a command said it; taken once.
+pub fn take_because(owner: &str) -> Option<String> {
+    let mut said = BECAUSE.lock().ok()?;
+    let at = said.iter().position(|(o, _)| o == owner)?;
+    Some(said.remove(at).1)
+}

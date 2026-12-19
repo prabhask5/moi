@@ -117,6 +117,17 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     Some(s.or_nothing(&format!("sshd at {hostname} takes public keys only; {keys} keys may log in")))
 }
 
+/// The incus bridge a dnsmasq listens on (`0.0.0.0%incusbr0:67`): incus starts one for each of its
+/// networks, with its DHCP and DNS.
+fn incus_bridge<'a>(program: &str, address: &'a str) -> Option<&'a str> {
+    if program != "dnsmasq" {
+        return None;
+    }
+    let (_, interface) = address.split_once('%')?;
+    let bridge = interface.rsplit_once(':').map_or(interface, |(name, _)| name).trim_end_matches(']');
+    bridge.starts_with("incusbr").then_some(bridge)
+}
+
 pub(super) fn listeners(view: &View<'_>) -> Section {
     let mut s = Section::new("listeners", "Programs listening on the host outside Docker");
     const EXPECTED: [&str; 6] = ["docker-proxy", "systemd-resolve", "sshd", "systemd", "chronyd", "dockerd"];
@@ -148,6 +159,13 @@ pub(super) fn listeners(view: &View<'_>) -> Section {
                 (None, None) => String::new(),
             };
             if !seen.insert(format!("{proto} {address} {program}")) {
+                continue;
+            }
+            // 5H of QA pass 5: incus's own dnsmasq, serving the VMs of one of its bridges
+            if let Some(bridge) = incus_bridge(program, address) {
+                s.ok(format!(
+                    "{proto} {address} — {program}: incus's, for the network {bridge}, which incus makes with it again (for devbox's VM, `moi devbox up`)"
+                ));
                 continue;
             }
             if provider.is_empty() {

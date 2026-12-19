@@ -329,14 +329,15 @@ fn the_data_comes_back_from_the_latest_snapshot_of_the_old_servers_repository() 
     host.add_command(
         "restic snapshots --tag nightly --json",
         0,
-        r#"[{"time":"2026-11-24T03:31:00Z","id":"1111aaaa","short_id":"1111"},{"time":"2026-11-25T03:31:00Z","id":"2222bbbb","short_id":"2222"}]"#,
+        r#"[{"time":"2026-11-24T03:31:00Z","id":"1111aaaa","short_id":"1111"},{"time":"2026-11-24T22:31:00.123456789-05:00","id":"2222bbbb","short_id":"2222"}]"#,
     );
     host.add_command("restic restore 2222bbbb --target /", 0, "");
     host.add_command("mkdir -p /mnt/storage/media", 0, "");
     host.add_command("mkdir -p /var/lib/incus", 0, "");
     let (warnings, out) = run(&host, &only(&["data"]));
     assert_eq!(warnings, 0, "{out}");
-    assert!(out.contains("latest `nightly` snapshot: 2222 from 2026-11-25T03:31:00Z"), "{out}");
+    // 5Z of QA pass 5: restic's time as this server's clock reads it, with the zone
+    assert!(out.contains("latest `nightly` snapshot: 2222 from 2026-11-25 03:31 UTC"), "{out}");
     assert!(
         out.contains("not in the backup: /mnt/storage/media — media library — temporary, re-downloadable"),
         "{out}"
@@ -673,7 +674,11 @@ fn on_another_family_packages_are_listed_the_systems_own_files_stay_and_the_netw
     assert!(host.exists(Path::new("/etc/host-firewall")));
     assert_eq!(host.read_to_string(Path::new("/etc/nsswitch.conf")).unwrap(), "passwd: files sss systemd\n");
     assert!(!host.exists(Path::new("/etc/alternatives/editor")));
-    assert!(out.contains("files stay as Fedora Linux 45 (Server Edition) has them"), "{out}");
+    assert!(
+        out.contains(" of /etc stay as Fedora Linux 45 (Server Edition) has them")
+            || out.contains(" of /etc stays as Fedora Linux 45 (Server Edition) has them"),
+        "{out}"
+    );
     // no network configuration of the old machine is in force here: all of it is kept for reading
     assert!(!host.exists(Path::new("/etc/NetworkManager/system-connections/home.nmconnection")));
     assert!(!host.exists(Path::new("/etc/netplan")));
@@ -806,6 +811,53 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     assert!(toml.contains("manage = false") && !toml.contains("manage = true"), "{toml}");
 }
 
+/// What moi had opened in the firewall in charge on the old server (its record, which came back in
+/// moi.db) is opened again here for the same part of moi, without a question, before `verify` looks
+/// for it: seen in CI, the daemon's first look came after verify's, which found it closed.
+#[test]
+fn what_moi_had_opened_in_the_firewall_in_charge_is_opened_again_without_a_question() {
+    let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cases/firewalld");
+    let host = same_machine("restore-firewall-reopen", Some(&case));
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let dynamic: Arc<dyn Host> = host.clone();
+    state.ensure(dynamic.as_ref()).unwrap();
+    state
+        .open_db(dynamic.as_ref())
+        .unwrap()
+        .set_setting("firewall.firewalld.opened", r#"[{"owner":"homepage","port":3000,"proto":"tcp"}]"#);
+    for change in ["--permanent --zone=public --add-", "--zone=public --add-"] {
+        host.add_command(&format!("firewall-cmd {change}..."), 0, "success\n");
+    }
+    for query in ["--permanent --zone=public --query-port", "--zone=public --query-port"] {
+        host.add_command(&format!("firewall-cmd {query}=3000/tcp"), 1, "");
+    }
+    // nobody types yes to the old server's own ports: moi's are opened all the same
+    let (_, out) = run(&host, &only(&["firewall"]));
+    let added: Vec<String> = host
+        .commands_run()
+        .into_iter()
+        .filter(|c| c.starts_with("firewall-cmd") && c.contains("--add-port=3000/tcp"))
+        .collect();
+    assert_eq!(added.len(), 2, "for good and at once: {:?}\n{out}", host.commands_run());
+    assert!(!host.asked().iter().any(|q| q.contains("3000")), "moi's own is not asked: {:?}", host.asked());
+}
+
+/// The cron phase leaves cron running, not only enabled for the next boot, where its package was
+/// installed already and came stopped: seen in CI, `verify` found crond enabled and not running.
+#[test]
+fn the_cron_phase_starts_cron_where_it_was_installed_already() {
+    let host = same_machine("restore-cron-runs", None);
+    host.create_dir_all(Path::new("/usr/bin"), 0o755).unwrap();
+    host.write(Path::new("/usr/bin/crontab"), b"#!/bin/sh\n", 0o755).unwrap();
+    host.add_command("systemctl enable --now cron.service", 0, "");
+    let (_, out) = run(&host, &only(&["cron"]));
+    assert!(
+        host.commands_run().iter().any(|c| c == "systemctl enable --now cron.service"),
+        "{:?}\n{out}",
+        host.commands_run()
+    );
+}
+
 /// A live SQLite database goes off-site as its consistent copy, staged with the original's owner and
 /// mode under `/var/lib/moi/staging/sqlite/<its path>`. The restore puts each copy in its original's
 /// place, where stale write-ahead files would spoil it: the apps' and moi's own `moi.db`, whose state
@@ -927,7 +979,7 @@ fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
     for name in added {
         assert!(!host.exists(&Path::new("/etc/ssh/sshd_config.d").join(&name)), "{name} was added by the phase");
     }
-    assert!(out.contains("the phase config is undone: 16 file(s) as they were before it"), "{out}");
+    assert!(out.contains("the phase config is undone: 10 file(s) as they were before it"), "{out}");
     assert!(host.commands_run().iter().any(|c| c == "hostnamectl set-hostname myserver"));
     let mut again = Vec::new();
     let refused = cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), dynamic, &mut again);
@@ -970,5 +1022,69 @@ fn images_built_on_the_old_server_name_the_deployer_its_snapshot_shows() {
             ),
             "{test}"
         );
+    }
+}
+
+/// 5AA of QA pass 5: of /etc the rebuild puts back what is the owner's: a file no package owns, and a
+/// package's configuration file the owner changed. A package's file as it shipped stays as this
+/// system's package has it, and so do what package updates leave beside a file, the alternatives and
+/// what says which release this is. The dry run counts what stays, by why.
+#[test]
+fn the_rebuild_puts_back_only_the_owners_files_of_etc() {
+    use md5::Digest as _;
+    let host = new_machine("restore-etc-owners");
+    let md5 = |text: &str| md5::Md5::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let shipped = "setting = 1\n";
+    host.create_dir_all(Path::new("/var/lib/dpkg/info"), 0o755).unwrap();
+    host.write(
+        Path::new("/var/lib/dpkg/info/fakepkg.list"),
+        b"/etc/fake\n/etc/fake/changed.conf\n/etc/fake/same.conf\n/etc/fake/plain\n",
+        0o644,
+    )
+    .unwrap();
+    let status = host.read_to_string(Path::new("/var/lib/dpkg/status")).unwrap_or_default();
+    let stanza = format!(
+        "Package: fakepkg\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.0-1\nConffiles:\n /etc/fake/changed.conf {0}\n /etc/fake/same.conf {0}\n\n",
+        md5(shipped)
+    );
+    host.create_dir_all(Path::new("/var/lib/dpkg"), 0o755).unwrap();
+    host.write(Path::new("/var/lib/dpkg/status"), format!("{status}\n{stanza}").as_bytes(), 0o644).unwrap();
+    let bundle_etc = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc");
+    let old = |path: &str, text: &str| {
+        let file = bundle_etc.join(path);
+        host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+        host.write(&file, text.as_bytes(), 0o644).unwrap();
+    };
+    old("fake/changed.conf", "setting = 2\n");
+    old("fake/same.conf", shipped);
+    old("fake/plain", "as shipped\n");
+    old("mine.conf", "the owner's\n");
+    old("alternatives/editor", "/usr/bin/vim.basic\n");
+    old("debian_version", "trixie/sid\n");
+    old("fake/changed.conf.dpkg-old", "setting = 0\n");
+    let (_, out) = run(&host, &Options { dry_run: true, ..only(&["config"]) });
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    for why in [
+        "package configuration nobody changed (the old server's is in the bundle under snapshot/files): /etc/fake/same.conf",
+        "package files nobody changes (the old server's is in the bundle under snapshot/files): /etc/fake/plain",
+        "copies package updates left beside a configuration file (the old server's is in the bundle under snapshot/files): /etc/fake/changed.conf.dpkg-old",
+        "the system's alternatives, which its packages set (the old server's is in the bundle under snapshot/files): /etc/alternatives/editor",
+        "what says which release this is (the old server's is in the bundle under snapshot/files): /etc/debian_version",
+    ] {
+        assert!(flat.contains(&format!("1 file of /etc stays as Ubuntu 26.04.1 LTS has it: {why}")), "{why}\n{out}");
+    }
+    // put back for real: the changed configuration file and the owner's own, nothing else of these
+    let (_, out) = run(&host, &only(&["config"]));
+    let read = |path: &str| host.read_to_string(Path::new(path)).ok();
+    assert_eq!(read("/etc/fake/changed.conf").as_deref(), Some("setting = 2\n"), "{out}");
+    assert_eq!(read("/etc/mine.conf").as_deref(), Some("the owner's\n"), "{out}");
+    for (stays, old) in [
+        ("/etc/fake/same.conf", shipped),
+        ("/etc/fake/plain", "as shipped\n"),
+        ("/etc/fake/changed.conf.dpkg-old", "setting = 0\n"),
+        ("/etc/alternatives/editor", "/usr/bin/vim.basic\n"),
+        ("/etc/debian_version", "trixie/sid\n"),
+    ] {
+        assert_ne!(read(stays).as_deref(), Some(old), "{stays} was put back: {out}");
     }
 }

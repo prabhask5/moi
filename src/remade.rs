@@ -42,7 +42,7 @@ pub fn record(host: &dyn Host, containers: &[Value], db: &Db) {
         if started < booted {
             continue;
         }
-        let service = text(c, "/Config/Labels/com.docker.swarm.service.name");
+        let service = crate::docker::service_of(c);
         let name = if service.is_empty() { crate::deployers::name_of(c) } else { service.to_string() };
         let folders = c["Mounts"].as_array().into_iter().flatten().filter_map(|m| {
             let source = m["Source"].as_str()?;

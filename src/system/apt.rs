@@ -101,8 +101,15 @@ impl PackageManager for Apt {
         )
     }
 
-    fn remove_unneeded(&self, _packages: &[String]) -> Option<Cmd> {
-        Some(Cmd::new("apt-get").args(["autoremove", "-y", "-q"]).env("DEBIAN_FRONTEND", "noninteractive"))
+    /// These packages alone: `remove` takes nothing with them, and `autoremove` would take every
+    /// package nothing needs, those moi keeps among them.
+    fn remove_unneeded(&self, packages: &[String]) -> Option<Cmd> {
+        Some(
+            Cmd::new("apt-get")
+                .args(["remove", "-y", "-q"])
+                .env("DEBIAN_FRONTEND", "noninteractive")
+                .args(packages.iter().cloned()),
+        )
     }
 
     fn refresh(&self) -> Option<Cmd> {

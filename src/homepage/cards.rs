@@ -53,6 +53,10 @@ pub struct Record {
     pub since: i64,
     #[serde(default)]
     pub looked: i64,
+    /// The names whose card of the owner's names another container, which the owner was asked about
+    /// once (5O of QA pass 5): asked again only when the card changes.
+    #[serde(default)]
+    pub asked: Vec<String>,
 }
 
 impl Record {
@@ -117,6 +121,22 @@ pub struct Plan {
     /// moi's own cards taken out because a card of the owner's is the app's already (N of QA pass 3).
     pub doubled: Vec<String>,
     pub kept: Vec<Kept>,
+    /// Cards of the owner's that moi counts as one of its names' but whose `container:` is another
+    /// one's, so their status dot shows that container's state (5O of QA pass 5).
+    pub wrong: Vec<Wrong>,
+}
+
+/// A card of the owner's whose `container:` is not its name's container.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wrong {
+    /// The name on the LAN it opens.
+    pub name: String,
+    /// The card's own title.
+    pub title: String,
+    pub line: usize,
+    /// What it names, and the container of the name.
+    pub has: String,
+    pub want: String,
 }
 
 /// The cards of a kept one that are in the file: by its `container:` line, or by its address.
@@ -172,6 +192,24 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
                     || card.container.as_ref().is_some_and(|c| want.siblings.contains(c)))
         });
         if theirs {
+            // the owner's card that opens the name, naming another container than the name's
+            for card in read.cards() {
+                if !want.container.is_empty()
+                    && !there.contains(&card.line)
+                    && !mine.contains(&card.line)
+                    && card.address.as_deref().is_some_and(|a| opens(a, &want.name))
+                    && let Some(has) =
+                        card.container.as_ref().filter(|c| **c != want.container && !want.siblings.contains(c))
+                {
+                    plan.wrong.push(Wrong {
+                        name: want.name.clone(),
+                        title: card.name.clone(),
+                        line: card.line,
+                        has: has.clone(),
+                        want: want.container.clone(),
+                    });
+                }
+            }
             if was.is_some_and(|kept| kept.added) {
                 for line in there.into_iter().rev() {
                     plan.text = services::parse(&plan.text)?.remove(line)?;
@@ -385,6 +423,7 @@ fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: 
                 format!("card {name}"),
                 format!("{} has the name {name} at home, and every app with one gets a card", of(name)),
             )
+            .before(format!("none: {file} had no card opening http://{name}"))
             .after(format!("a card in the group {GROUP} of {file}, opening http://{name}"))
             .undo(format!("`moi route edit {name} --homepage no` takes it away, and moi makes none again")),
         );
@@ -438,7 +477,8 @@ fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now:
     let host: &dyn Host = cx.host.as_ref();
     let text = homepage.text(host).map_err(|e| e.to_string())?;
     let path = |reason| Error::Refused { path: homepage.path().unwrap_or_default(), reason }.to_string();
-    let plan = plan(&text, wants, before, homepage.docker_server(host).as_deref()).map_err(path)?;
+    let mut plan = plan(&text, wants, before, homepage.docker_server(host).as_deref()).map_err(path)?;
+    let fixed = set_right(cx, homepage, &mut plan, now);
     let mut synced = Synced {
         homepage: Some(homepage.container.clone()),
         cards: plan.kept.len(),
@@ -458,8 +498,67 @@ fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now:
     }
     let mut record = Record::load(cx.db);
     record.cards = plan.kept;
+    for asked in fixed {
+        if !record.asked.contains(&asked) {
+            record.asked.push(asked);
+        }
+    }
     record.save(cx.db);
     Ok(synced)
+}
+
+/// Ask once, at a terminal, whether a card of the owner's that names another container than its
+/// name's is set right; a yes changes that one line, with the file kept. Returns the names asked
+/// about, which are not asked about again.
+fn set_right(cx: &Cx<'_>, homepage: &Homepage, plan: &mut Plan, now: i64) -> Vec<String> {
+    let host = cx.host.as_ref();
+    let asked = Record::load(cx.db).asked;
+    let mut done = Vec::new();
+    if !host.at_terminal() {
+        return done;
+    }
+    let file = homepage.path().map(|p| p.display().to_string()).unwrap_or_else(|_| "services.yaml".to_string());
+    for wrong in plan.wrong.clone() {
+        let key = format!("{}={}", wrong.name, wrong.has);
+        if asked.contains(&key) {
+            continue;
+        }
+        done.push(key);
+        let question = crate::talk::Question::yes_no(
+            format!("The card \"{}\" in {file}", wrong.title),
+            format!("Make its status dot show {}?", wrong.want),
+            format!("the card stays as it is, its dot showing {}; moi does not ask again", wrong.has),
+        )
+        .now(format!(
+            "it opens http://{}, which is {}'s name at home, and says `container: {}`, so its dot shows {}'s state",
+            wrong.name, wrong.want, wrong.has, wrong.has
+        ))
+        .yes(format!(
+            "moi sets `container: {}` in that card, nothing else of it; the file as it was is kept in moi's archive",
+            wrong.want
+        ))
+        .undo(crate::undo::LISTED);
+        if crate::talk::ask_yes_no(host, &question, true) != Some(true) {
+            continue;
+        }
+        let Ok(read) = services::parse(&plan.text) else { continue };
+        let Ok(text) = read.set_container(wrong.line, &wrong.want) else { continue };
+        let Ok(copy) = archive(cx, now, &plan.text) else { continue };
+        plan.text = text;
+        changed(
+            host,
+            Change::new(
+                Place::Homepage,
+                format!("card \"{}\" (http://{})", wrong.title, wrong.name),
+                format!("you said yes: its status dot showed {}, not {}, whose name it opens", wrong.has, wrong.want),
+            )
+            .before(format!("container: {}", wrong.has))
+            .after(format!("container: {}", wrong.want))
+            .copy(copy.display().to_string())
+            .undo(crate::undo::file(&file, Some(&copy))),
+        );
+    }
+    done
 }
 
 /// Put moi's cards right: one for every name on the LAN the book has, none for a name that went.

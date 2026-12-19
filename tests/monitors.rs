@@ -224,14 +224,15 @@ fn desired_monitors_follow_the_config() {
     assert_eq!(
         brief,
         [
-            ("check:resources", "Server Resources", Kind::Push, 360, 1),
-            ("check:storage", "Server Storage", Kind::Push, 360, 1),
-            ("check:services", "Server Internal Services", Kind::Push, 360, 1),
-            ("check:backup", "Server Backup", Kind::Push, 90_000, 1),
+            // a push monitor has no retries (5R of QA pass 5)
+            ("check:resources", "Server Resources", Kind::Push, 360, 0),
+            ("check:storage", "Server Storage", Kind::Push, 360, 0),
+            ("check:services", "Server Internal Services", Kind::Push, 360, 0),
+            ("check:backup", "Server Backup", Kind::Push, 90_000, 0),
             // on by itself where backups are configured
-            ("backup:drill", "Server Backup Drill", Kind::Push, 691_200, 1),
-            ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 1),
-            ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 1),
+            ("backup:drill", "Server Backup Drill", Kind::Push, 691_200, 0),
+            ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 0),
+            ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 0),
             ("adguard:dns", "AdGuard DNS", Kind::Dns, 60, 0),
         ]
     );
@@ -522,6 +523,24 @@ fn a_push_monitor_that_gets_reports_moi_did_not_send_is_named_with_who_probably_
     assert_eq!(monitors::foreign(&db), Vec::<String>::new());
 }
 
+/// Sweep 5 of QA pass 5: with no record of what moi sent, no report is one moi did not send: the
+/// look says nothing of the monitor (`tests/records.rs` names this case).
+#[test]
+fn a_push_monitor_with_no_record_of_what_moi_sent_gets_no_foreign_reports() {
+    let s = server("monitors-foreign-no-record");
+    let copy = s.overlay.join(KUMA_DB.trim_start_matches('/'));
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::copy(common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
+    let db = s.db();
+    monitors::apply::bind(&db, "check:resources", 1, Some("FAKEresourcesTok01"), 0).unwrap();
+    monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    assert_eq!(monitors::foreign(&db), Vec::<String>::new());
+    // with the record, the same reports are another program's
+    db.set_setting("monitors.sent", &serde_json::json!({ "check:resources": [1_795_711_200, ["older"]] }).to_string());
+    monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    assert_eq!(monitors::foreign(&db).len(), 1);
+}
+
 // ------------------------------------------------------------------ the planner
 
 fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
@@ -532,6 +551,8 @@ fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
         kind,
         interval,
         retries: 1,
+        retry_interval: interval,
+        resend: 0,
         url: None,
         hostname: None,
         dns_server: None,

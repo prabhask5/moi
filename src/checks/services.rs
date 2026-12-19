@@ -6,6 +6,7 @@
 //! they matter most — the network is down and every one of them runs into its timeout — is the moment
 //! a sequential run would take longer than the check may. Results are reported in configured order.
 
+use std::collections::BTreeMap;
 use std::thread;
 use std::time::Duration;
 
@@ -37,7 +38,7 @@ pub(crate) struct Services {
 
 /// What is failing, in report order: the name a heal rule can refer to, and the text for the message.
 #[derive(Default)]
-struct Failing(Vec<(String, String)>);
+struct Failing(Vec<(String, String)>, Vec<String>);
 
 impl Failing {
     fn add(&mut self, name: &str, text: String) {
@@ -56,8 +57,19 @@ impl Failing {
         }
     }
 
+    /// Said only because it restarted: Docker restarts it already, so no heal rule fires for it (5P).
+    fn restarted(&mut self, name: &str, reason: &str) {
+        self.entry(name, reason);
+        self.1.push(name.to_string());
+    }
+
+    /// The first of `names` that is failing, for a heal rule.
     fn any(&self, names: &[String]) -> Option<&str> {
-        self.0.iter().map(|(name, _)| name.as_str()).find(|name| names.iter().any(|n| n == name))
+        self.0
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .filter(|name| !self.1.iter().any(|only| only == name))
+            .find(|name| names.iter().any(|n| n == name))
     }
 
     /// What is said of these names: "gluetun (running, unhealthy)".
@@ -216,19 +228,84 @@ fn failing(container: &serde_json::Value) -> bool {
         || crashed
 }
 
+/// Containers and Swarm services that restarted since the last look, with what is said of each
+/// (5P of QA pass 5): Docker resets its restart back-off for a container that ran more than 10 s, so
+/// one that crashes every 20 s is `running` at almost every look, and only its `RestartCount` tells.
+/// A container is counted against the count the last recorded run saw; one not seen then counts when
+/// it has restarted and started less than a look ago. A Swarm service counts its tasks that failed or
+/// were rejected since the last look. `memory` takes this look's counts, kept by a recorded run.
+fn restarted(cx: &Cx, memory: &mut Memory) -> BTreeMap<String, String> {
+    let settings = &cx.config.checks.services;
+    let mut said = BTreeMap::new();
+    let Ok(containers) = cx.docker.containers_inspect() else { return said };
+    let now = host::unix_seconds(cx.host.now());
+    let every = i64::try_from(settings.common.interval.as_secs()).unwrap_or(i64::MAX);
+    let looked = memory.values.get("looked").and_then(|v| v.parse::<i64>().ok());
+    let before = memory.values.get("restarts").and_then(|v| serde_json::from_str::<BTreeMap<String, u64>>(v).ok());
+    let seconds =
+        |at: &serde_json::Value| at.as_str().and_then(host::parse_rfc3339).map_or(i64::MIN, host::unix_seconds);
+    let mut counts = BTreeMap::new();
+    for container in &containers {
+        if crate::docker::is_task(container) {
+            continue;
+        }
+        let name = container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
+        let count = container["RestartCount"].as_u64().unwrap_or(0);
+        counts.insert(name.clone(), count);
+        if settings.ignore.contains(&name) {
+            continue;
+        }
+        let grew = match before.as_ref().and_then(|b| b.get(&name)) {
+            Some(old) => count.saturating_sub(*old),
+            // new since the last look: its restarts count when it started within one
+            None if count > 0 && now - seconds(&container["State"]["StartedAt"]) < every => count,
+            None => 0,
+        };
+        if grew > 0 {
+            let times = if grew == 1 { "once".to_string() } else { format!("{grew} times") };
+            said.insert(name, format!("restarted {times} since the last look"));
+        }
+    }
+    let since = looked.unwrap_or(now - every);
+    let mut failed: BTreeMap<String, u64> = BTreeMap::new();
+    let names: BTreeMap<String, String> = cx
+        .docker
+        .services_status()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| Some((s["ID"].as_str()?.to_string(), s["Spec"]["Name"].as_str()?.to_string())))
+        .collect();
+    for task in cx.docker.tasks().unwrap_or_default() {
+        let state = task["Status"]["State"].as_str().unwrap_or_default();
+        if matches!(state, "failed" | "rejected")
+            && seconds(&task["Status"]["Timestamp"]) > since
+            && let Some(service) = task["ServiceID"].as_str().and_then(|id| names.get(id))
+            && !settings.ignore.contains(service)
+        {
+            *failed.entry(service.clone()).or_default() += 1;
+        }
+    }
+    for (service, n) in failed {
+        let tasks = if n == 1 { "1 task".to_string() } else { format!("{n} tasks") };
+        said.insert(service, format!("{tasks} failed since the last look"));
+    }
+    memory.values.insert("restarts".to_string(), serde_json::to_string(&counts).unwrap_or_default());
+    memory.values.insert("looked".to_string(), now.to_string());
+    said
+}
+
 impl Services {
-    fn internal(cx: &Cx, bad: &mut Failing, healer: &Healer) -> String {
+    fn internal(cx: &Cx, bad: &mut Failing, healer: &Healer, restarts: &BTreeMap<String, String>) -> String {
         let settings = &cx.config.checks.services;
         // 1. containers in trouble (`failing`; one stopped on purpose is not; swarm tasks are counted by their
         // service, below; a running task that says it is unhealthy is named by its service here: a
         // swarm service scaled to 0 has no task and is not missed, one that is sick is)
         let mut total = 0;
         for container in cx.docker.containers_inspect().unwrap_or_default() {
-            let labels = &container["Config"]["Labels"];
-            if labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
+            if crate::docker::is_task(&container) {
                 let running = container["State"]["Status"] == "running";
                 if running && container["State"]["Health"]["Status"] == "unhealthy" {
-                    let service = labels["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+                    let service = crate::docker::service_of(&container);
                     if !settings.ignore.iter().any(|ignored| ignored == service) {
                         bad.entry(service, "unhealthy");
                     }
@@ -242,9 +319,13 @@ impl Services {
             }
             let state = container["State"]["Status"].as_str().unwrap_or_default();
             let health = container["State"]["Health"]["Status"].as_str().unwrap_or_default();
+            let again = restarts.get(name);
             if failing(&container) {
                 let health = if health.is_empty() { String::new() } else { format!(", {health}") };
-                bad.entry(name, &format!("{state}{health}"));
+                let again = again.map(|said| format!(", {said}")).unwrap_or_default();
+                bad.entry(name, &format!("{state}{health}{again}"));
+            } else if let Some(said) = again {
+                bad.restarted(name, said);
             }
         }
         // 1b. swarm services: every replica running
@@ -263,8 +344,13 @@ impl Services {
             .collect();
         services.sort();
         for (name, counts) in &services {
-            if let Some((running, wanted)) = counts.filter(|(running, wanted)| running != wanted) {
-                bad.entry(name, &format!("swarm {running}/{wanted}"));
+            let short = counts.filter(|(running, wanted)| running != wanted);
+            let again = restarts.get(name);
+            match (short, again) {
+                (Some((running, wanted)), Some(said)) => bad.entry(name, &format!("swarm {running}/{wanted}, {said}")),
+                (Some((running, wanted)), None) => bad.entry(name, &format!("swarm {running}/{wanted}")),
+                (None, Some(said)) => bad.restarted(name, said),
+                (None, None) => {}
             }
         }
         // 2. does each app answer, and does it report problems
@@ -341,7 +427,7 @@ impl Services {
 
     /// The edge's entries; returns how many it checked and the note naming the hosts whose backends are
     /// paused (with `public_urls = "traefik"`) or gone.
-    fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, Option<String>) {
+    fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, usize, Option<String>) {
         let edge = &cx.config.checks.edge;
         let mut lan: Vec<(String, String)> = edge.lan_hosts.iter().map(|h| (h.clone(), "/".to_string())).collect();
         let (public_urls, mut paused) = match &edge.public_urls {
@@ -355,6 +441,20 @@ impl Services {
             }
         };
         let host = cx.host.as_ref();
+        // a name with a monitor of its own is that monitor's: one problem, one alert (5T)
+        let own = if host.exists(&cx.state.db())
+            && let Ok(db) = cx.state.open_db(host)
+        {
+            crate::monitors::own_hosts(host, &cx.config, &db)
+        } else {
+            Vec::new()
+        };
+        let before = public_urls.len();
+        let public_urls: Vec<String> = public_urls
+            .into_iter()
+            .filter(|url| Url::parse(url).map_or(true, |u| !own.contains(&u.host.to_lowercase())))
+            .collect();
+        let owned = before - public_urls.len();
         // a name of moi's at home whose container is gone is not failing: it is gone, as its monitor is,
         // and the daemon takes it away after ten minutes (ARCHITECTURE.md § Routes)
         let gone = gone_names(cx);
@@ -421,7 +521,7 @@ impl Services {
                 }
             }
         }
-        (lan.len() + public_urls.len(), paused)
+        (lan.len() + public_urls.len(), owned, paused)
     }
 }
 
@@ -446,7 +546,7 @@ impl Check for Services {
         }
     }
 
-    fn run(&self, cx: &Cx, _memory: &mut Memory) -> Outcome {
+    fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {
         let healer = Healer {
             host: cx.host.clone(),
             docker: cx.docker.clone(),
@@ -456,14 +556,20 @@ impl Check for Services {
         let edge = &cx.config.checks.edge;
         let mut bad = Failing::default();
         let mut counted = Vec::new();
+        let mut restarts = BTreeMap::new();
         if self.part != Part::Edge {
-            counted.push(Self::internal(cx, &mut bad, &healer));
+            restarts = restarted(cx, memory);
+            counted.push(Self::internal(cx, &mut bad, &healer, &restarts));
         }
         let mut paused = None;
         if self.part != Part::Internal && edge.enabled {
-            let (checked, note) = Self::edge(cx, &mut bad, &self.name());
+            let (checked, owned, note) = Self::edge(cx, &mut bad, &self.name());
             counted.push(format!("{checked} edge"));
             paused = note;
+            if owned > 0 {
+                let note = format!("{owned} with a monitor of their own");
+                paused = Some(paused.map_or(note.clone(), |p| format!("{p}; {note}")));
+            }
         }
         if self.part != Part::Edge {
             // 4f. what rules that fired on their own since the last run have to report; a recorded run
@@ -498,7 +604,7 @@ impl Check for Services {
                 // the containers as they are now; nothing acts in this look
                 let mut now = Failing::default();
                 let looking = Healer { act: false, ..healer.clone() };
-                Self::internal(cx, &mut now, &looking);
+                Self::internal(cx, &mut now, &looking, &restarts);
                 for (rule, names, did) in again {
                     match now.any(names) {
                         None => {

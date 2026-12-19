@@ -570,18 +570,7 @@ pub fn request_for(
         let token = Secret::new(typed);
         match test(host, &token, name, scopes) {
             Tested::Good(trial) => {
-                crate::secret::set(host.as_ref(), paths, &key, token.expose())?;
-                crate::talk::changed(
-                    host.as_ref(),
-                    crate::talk::Change::new(
-                        crate::talk::Place::Server,
-                        format!("secret {key} in {}", paths.secrets.display()),
-                        "the token typed passed moi's trial",
-                    )
-                    .before(if stored.is_some() { "the token before (not shown)" } else { "none" })
-                    .after("the token typed (not shown)")
-                    .undo(format!("`moi secret set {key}` puts another value in its place")),
-                );
+                crate::secret::set(host.as_ref(), paths, &key, token.expose(), "the token typed passed moi's trial")?;
                 return Ok(Some((token, trial)));
             }
             Tested::Lacks { why: refused, .. } | Tested::Refused(refused) => {
@@ -687,6 +676,11 @@ pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Re
     let key = secret_name(host, paths);
     let reference = toml::Value::String(format!("secret:{key}")).to_string();
     let domain = domain.filter(|d| !d.is_empty());
+    let had_section = if edit::section(&before, "cloudflare") == before {
+        "[cloudflare] without them".to_string()
+    } else {
+        "none: no [cloudflare]".to_string()
+    };
     let (after, what) = if edit::section(&before, "cloudflare") == before {
         let mut after = before.clone();
         let mut what = Vec::new();
@@ -734,6 +728,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Re
                 None => "moi keeps the Cloudflare API token: the file now says where it is".to_string(),
             },
         )
+        .before(had_section)
         .after(what)
         .undo(back),
     );

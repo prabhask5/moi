@@ -350,47 +350,17 @@ pub(super) fn routes(doc: &mut Doc<'_>) {
     }
     // files: Traefik dynamic configuration, cloudflared ingress, nginx server_name, Caddyfile sites
     for file in v.lines("files.manifest.tsv").iter().filter_map(|l| l.split('\t').nth(3).map(str::to_string)) {
-        let name = file.rsplit('/').next().unwrap_or_default();
-        let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
-        let relevant = (yaml && (file.contains("traefik") || file.contains("cloudflared")))
-            || name.starts_with("Caddyfile")
-            || (file.contains("nginx") && (name.ends_with(".conf") || file.contains("sites-enabled")));
-        if !relevant {
+        if !routing_file(&file) {
             continue;
         }
         let Some(content) = v.file(&file) else { continue };
-        let mut tunnel_host: Option<String> = None;
-        let mut depth = 0i32;
-        for line in content.lines() {
-            let l = line.split('#').next().unwrap_or_default().trim();
-            if file.contains("traefik") && l.contains("Host") {
-                for host in traefik_hosts(l) {
-                    routes.insert((host, String::new(), format!("traefik file {file}")));
-                }
-            }
-            if file.contains("cloudflared") {
-                let item = l.trim_start_matches("- ").trim();
-                if let Some(h) = item.strip_prefix("hostname:") {
-                    tunnel_host = Some(h.trim().trim_matches(['"', '\'']).to_string());
-                } else if let (Some(service), Some(h)) = (item.strip_prefix("service:"), tunnel_host.take()) {
-                    routes.insert((h, service.trim().to_string(), format!("cloudflared tunnel {file}")));
-                }
-            }
-            if file.contains("nginx")
-                && let Some(names) = l.strip_prefix("server_name")
-            {
-                for host in names.trim_end_matches(';').split_whitespace().filter(|h| *h != "_") {
-                    routes.insert((host.to_string(), String::new(), format!("nginx {file}")));
-                }
-            }
-            if name.starts_with("Caddyfile") {
-                if depth == 0 && l.ends_with('{') && !l.starts_with(['(', '{']) {
-                    for host in l.trim_end_matches('{').replace(',', " ").split_whitespace() {
-                        routes.insert((host.to_string(), String::new(), format!("Caddyfile {file}")));
-                    }
-                }
-                depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
-            }
+        routes.extend(routes_in(&file, &content));
+    }
+    // and those in an app's data in `/etc`, which the snapshot reads without keeping (5G of QA pass 5)
+    for line in v.volatile_lines(crate::snapshot::ROUTING_HOSTS) {
+        let mut parts = line.splitn(3, '\t').map(str::to_string);
+        if let (Some(host), Some(target), Some(source)) = (parts.next(), parts.next(), parts.next()) {
+            routes.insert((host, target, source));
         }
     }
     if !routes.is_empty() {
@@ -1107,4 +1077,55 @@ pub(super) fn old_notes(doc: &mut Doc<'_>) {
         doc.heading(3, &heading);
         doc.line(body);
     }
+}
+
+/// Whether a file holds a proxy's or a tunnel's routes, by its path: Traefik's or cloudflared's YAML,
+/// a Caddyfile, nginx's configuration.
+pub(crate) fn routing_file(file: &str) -> bool {
+    let name = file.rsplit('/').next().unwrap_or_default();
+    let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
+    (yaml && (file.contains("traefik") || file.contains("cloudflared")))
+        || name.starts_with("Caddyfile")
+        || (file.contains("nginx") && (name.ends_with(".conf") || file.contains("sites-enabled")))
+}
+
+/// The routes a routing file names: (host, target, where it is defined).
+pub(crate) fn routes_in(file: &str, content: &str) -> Vec<(String, String, String)> {
+    let name = file.rsplit('/').next().unwrap_or_default();
+    let mut routes = std::collections::BTreeSet::new();
+    let mut tunnel_host: Option<String> = None;
+    let mut depth = 0i32;
+    for line in content.lines() {
+        let l = line.split('#').next().unwrap_or_default().trim();
+        if file.contains("traefik") && l.contains("Host") {
+            for host in traefik_hosts(l) {
+                routes.insert((host, String::new(), format!("traefik file {file}")));
+            }
+        }
+        if file.contains("cloudflared") {
+            let item = l.trim_start_matches("- ").trim();
+            if let Some(h) = item.strip_prefix("hostname:") {
+                tunnel_host = Some(h.trim().trim_matches(['"', '\'']).to_string());
+            } else if let (Some(service), Some(h)) = (item.strip_prefix("service:"), tunnel_host.take()) {
+                routes.insert((h, service.trim().to_string(), format!("cloudflared tunnel {file}")));
+            }
+        }
+        if file.contains("nginx")
+            && let Some(names) = l.strip_prefix("server_name")
+        {
+            for host in names.trim_end_matches(';').split_whitespace().filter(|h| *h != "_") {
+                routes.insert((host.to_string(), String::new(), format!("nginx {file}")));
+            }
+        }
+        if name.starts_with("Caddyfile") {
+            if depth == 0 && l.ends_with('{') && !l.starts_with(['(', '{']) {
+                for host in l.trim_end_matches('{').replace(',', " ").split_whitespace() {
+                    routes.insert((host.to_string(), String::new(), format!("Caddyfile {file}")));
+                }
+            }
+            depth += l.matches('{').count() as i32 - l.matches('}').count() as i32;
+        }
+    }
+
+    routes.into_iter().collect()
 }

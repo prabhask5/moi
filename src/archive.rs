@@ -138,9 +138,20 @@ fn entry(host: &dyn Host, db: Option<&Db>, what: &str, path: &Path, name: &str, 
         what: what.to_owned(),
         bytes: crate::backup::run::tree_size(host, path),
         at,
-        needed_by: db.map(|db| needed_by(db, &path_text)).unwrap_or_default(),
+        needed_by: firewall_saving(path)
+            .map_or_else(|| db.map(|db| needed_by(db, &path_text)).unwrap_or_default(), |back| vec![back]),
         path: path_text,
     }
+}
+
+/// A saving of the firewall's rules (`<archive>/firewall/2026-12-14T221322Z.v6.rules`) is the way
+/// back of its apply, named by the file itself: `moi firewall restore 2026-12-14T221322Z`, whichever
+/// of its families the file is (5F of QA pass 5). Never a stored text, which could name other tools.
+fn firewall_saving(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy();
+    let in_firewall = path.parent().and_then(Path::file_name).is_some_and(|dir| dir == "firewall");
+    let saving = name.strip_suffix(".v4.rules").or_else(|| name.strip_suffix(".v6.rules")).filter(|_| in_firewall)?;
+    Some(format!("`moi firewall restore {saving}` (the firewall's rules as they were before that apply)"))
 }
 
 /// The undos that need what is at `path`: stored `moi undo`s not done yet whose action names a path
@@ -169,7 +180,14 @@ fn needed_by(db: &Db, path: &str) -> Vec<String> {
             if undo.contains("`moi undo ") {
                 continue; // named above, by its code
             }
-            let command = undo.split('`').nth(1).map_or_else(|| what.clone(), |c| format!("`{c}` ({what})"));
+            // 5AC of QA pass 5: only a whole command of moi's is an undo that stops working; a text
+            // that names the file without one is no undo of moi's
+            let Some(command) =
+                undo.split('`').nth(1).filter(|c| crate::undo::is_a_moi_command(&format!("`{c}`")).is_ok())
+            else {
+                continue;
+            };
+            let command = format!("`{command}` ({what})");
             if !found.contains(&command) {
                 found.push(command);
             }

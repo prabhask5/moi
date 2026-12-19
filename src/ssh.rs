@@ -596,7 +596,10 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
     let sshd_trusts = kind != "ssh"
         || (ca.as_deref().is_some_and(|key| on_disk(ACCESS_CA).trim() == key)
-            && on_disk(ACCESS_DROP_IN) == access_drop_in());
+            && same_settings(&on_disk(ACCESS_DROP_IN), &access_drop_in()));
+    // 5W of QA pass 5: the second name that is there already, as moi makes it, is right
+    let alias_right =
+        alias_user.as_deref().is_none_or(|alias| alias_is_right(host.as_ref(), alias, &plan.settings.user));
     let who = format!("only {email} passes, with a code Cloudflare e-mails there at each sign-in (once a month)");
     let terminal = match (&browser, &alias_user) {
         (Ok(_), Some(alias)) => format!(
@@ -606,7 +609,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         (Ok(_), None) => format!("; https://{hostname}/ opens a terminal in the browser"),
         (Err(_), _) => String::new(),
     };
-    if [&policy, &method, &app].iter().all(|was| **was == Was::Right) && sshd_trusts && alias_user.is_none() {
+    if [&policy, &method, &app].iter().all(|was| **was == Was::Right) && sshd_trusts && alias_right {
         plan.step(
             "access",
             Action::Ok,
@@ -739,6 +742,33 @@ pub fn access_drop_in() -> String {
     format!(
         "# Written by `moi ssh up`; removed by `moi ssh down`. Cloudflare Access signs a short-lived certificate for each\n# terminal opened in a browser; `moi ssh up --no-browser` leaves this out.\nTrustedUserCAKeys {ACCESS_CA}\n"
     )
+}
+
+/// Whether two sshd configuration texts say the same: their settings, in order, without comments,
+/// blank lines, or how the words are spaced or the keywords written (sshd reads keywords in any case).
+/// A drop-in an older moi wrote with other comments is right (5W of QA pass 5).
+#[must_use]
+pub fn same_settings(a: &str, b: &str) -> bool {
+    let said = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| {
+                let mut words = l.split_whitespace();
+                let key = words.next().unwrap_or_default().to_lowercase();
+                std::iter::once(key).chain(words.map(str::to_string)).collect::<Vec<_>>().join(" ")
+            })
+            .collect()
+    };
+    said(a) == said(b)
+}
+
+/// Whether `alias` is a second name of `user` as moi makes it: the same id, group and home.
+fn alias_is_right(host: &dyn Host, alias: &str, user: &str) -> bool {
+    match (passwd_entry(host, alias), passwd_entry(host, user)) {
+        (Some((uid, gid, home, _)), Some((u, g, h, _))) => (uid, gid, home) == (u, g, h),
+        _ => false,
+    }
 }
 
 /// One line of `/etc/passwd`: (uid, gid, home, shell).
@@ -1061,12 +1091,17 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
                 format!("user name {alias} (a second name of {user}: the same account, the same home)"),
                 format!("Cloudflare's terminal in the browser logs in as the part before @ of {}", plan.email),
             )
+            .before(format!("none: /etc/passwd has no user {alias}"))
             .after(format!("{alias}, with {user}'s id {uid}, its password locked"))
             .undo(crate::undo::command(crate::undo::Action::UserGone { user: alias.to_string() })),
         );
     }
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
-    if on_disk(ACCESS_CA).trim() == key && on_disk(ACCESS_DROP_IN) == access_drop_in() {
+    let had = match (host.exists(Path::new(ACCESS_CA)), host.exists(Path::new(ACCESS_DROP_IN))) {
+        (false, false) => "none: neither file was there".to_string(),
+        _ => "sshd trusted another key or other settings for the terminal in the browser".to_string(),
+    };
+    if on_disk(ACCESS_CA).trim() == key && same_settings(&on_disk(ACCESS_DROP_IN), &access_drop_in()) {
         return Ok(None);
     }
     let write = |path: &str, text: &str| {
@@ -1092,6 +1127,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
             format!("sshd: {ACCESS_DROP_IN} and {ACCESS_CA}"),
             format!("the terminal in the browser at https://{hostname}/ logs in with a short-lived certificate Cloudflare Access signs"),
         )
+        .before(had)
         .after("sshd trusts certificates from Cloudflare Access for this name (reloaded; open sessions stayed)")
         .undo("`moi ssh up --no-browser` takes the terminal in the browser away again; `moi ssh down` takes all of it away"),
     );
@@ -1181,6 +1217,11 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
             format!("[ssh] in {config_path}"),
             "moi's daemon, check and monitor follow what is set up for SSH",
         )
+        .before(if remove_block(&existing) == existing {
+            "none: no [ssh] of moi's".to_string()
+        } else {
+            "moi's [ssh], with the settings of before".to_string()
+        })
         .after(format!(
             "hostname {}, alias {}, user {}, {}, {}",
             settings.hostname,
@@ -1249,6 +1290,9 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
             format!("timer {ROLLBACK_UNIT}"),
             "you are connected over SSH, through the way in this changes: if the change cuts you off, it undoes itself",
         )
+        .before(format!(
+            "none: the timer {ROLLBACK_UNIT} is made for this change, and goes once it has run or is stopped"
+        ))
         .after(format!(
             "armed: in {} minutes it puts back what was there, unless `moi ssh confirm` is run from a new connection",
             CONFIRM.as_secs() / 60

@@ -83,7 +83,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
     let containers = view.containers();
     let services = view.services();
     let both: Vec<serde_json::Value> = containers.iter().chain(services.iter()).cloned().collect();
-    let deployers = crate::deployers::Deployers::of(&both);
+    let deployers = crate::deployers::Deployers::on(view.host(), &both);
     for c in containers.iter().filter(|c| deployers.by(c).is_none()) {
         let name = c["name"].as_str().unwrap_or_default().to_string();
         if states.get(&name).is_some_and(|state| state != "running") {

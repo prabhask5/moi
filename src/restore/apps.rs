@@ -159,12 +159,14 @@ pub(super) fn data(run: &mut Run<'_>) {
                 .filter(|o| o.status == 0)
                 .and_then(|o| serde_json::from_slice(&o.stdout).ok())
                 .unwrap_or_default();
-            match snapshots.iter().max_by_key(|s| text(&s["time"]).to_string()) {
+            // restic's times carry the offset of the machine that made them: compared as instants
+            match snapshots.iter().max_by_key(|s| crate::host::parse_rfc3339(text(&s["time"]))) {
                 Some(latest) => {
                     run.info(&format!(
                         "latest `{tag}` snapshot: {} from {}",
                         text(&latest["short_id"]),
-                        text(&latest["time"])
+                        // restic's time, as this server's clock reads it (5Z of QA pass 5)
+                        crate::state::history::local(run.host.as_ref(), text(&latest["time"]))
                     ));
                     text(&latest["id"]).to_string()
                 }
@@ -834,7 +836,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
                         .containers(false)
                         .unwrap_or_default()
                         .iter()
-                        .find(|c| c["Labels"]["com.docker.swarm.service.name"] == name.as_str())
+                        .find(|c| crate::docker::service_of(c) == name.as_str())
                         .and_then(|c| c["Id"].as_str().map(str::to_string))
                 };
                 let mut waited = 0;
@@ -1314,6 +1316,40 @@ fn open_in_charge(
     crate::firewall::ports::record(run.host, &loaded.config, &state);
 }
 
+/// What moi had opened in the firewall in charge on the old server, by its record that came back in
+/// moi.db, is opened here again for the same part of moi: moi's own, put back without a question,
+/// before `verify` looks for it (seen in CI: the daemon's first look came after verify's).
+fn reopen_own(run: &mut Run<'_>, loaded: &crate::config::Loaded, charge: crate::firewall::ports::Charge) {
+    let state = StateDir::new(loaded.config.state.dir.clone());
+    let Ok(door) = crate::firewall::ports::ports(run.host, &loaded.config, &state, true) else { return };
+    let missing: Vec<crate::firewall::ports::Opened> = door
+        .opened()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|opened| !door.in_force(&opened.port).unwrap_or(true))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    if run.dry() {
+        let what: Vec<String> = missing.iter().map(|o| format!("{} for {}", o.port.what(), o.owner)).collect();
+        run.say(&format!("    [dry-run] opens again in {} what moi had opened: {}", charge.name(), what.join(", ")));
+        return;
+    }
+    for opened in &missing {
+        match door.allow(&opened.owner, &opened.port) {
+            Ok(change) => run.ok(&format!("{}: {}", door.name(), change.summary)),
+            Err(e) => run.warn(&format!(
+                "{} for {} was not opened again ({e}): on this server, {}",
+                opened.port.what(),
+                opened.owner,
+                super::verify::again(opened)
+            )),
+        }
+    }
+    crate::firewall::ports::record(run.host, &loaded.config, &state);
+}
+
 /// `manage = false` in `[firewall]` of the restored moi.toml: another firewall is in charge here,
 /// and moi's own rules are not applied next to it. moi's own setting, so moi writes it.
 fn manage_off(run: &mut Run<'_>) {
@@ -1396,6 +1432,8 @@ pub(super) fn firewall(run: &mut Run<'_>) {
             "{} runs on this machine and is in charge of its firewall: moi applies no rules of its own here, and closes nothing",
             charge.name()
         ));
+        // moi's own first, then the question about what else the old server let in
+        reopen_own(run, &loaded, charge);
         if loaded.config.firewall.manage {
             let text = run.host.read_to_string(Path::new(&loaded.config.firewall.rules_v4)).unwrap_or_default();
             let mut let_in: Vec<String> = Vec::new();

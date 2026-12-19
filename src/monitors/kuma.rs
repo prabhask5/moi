@@ -112,6 +112,8 @@ impl Kuma {
                 active: m["active"].as_bool().unwrap_or_else(|| m["active"].as_i64() != Some(0)),
                 interval: m["interval"].as_i64(),
                 retries: m["maxretries"].as_i64(),
+                retry_interval: m["retryInterval"].as_i64(),
+                resend: m["resendInterval"].as_i64(),
                 push_token: text(&m["pushToken"]),
                 docker_container: text(&m["docker_container"]),
                 docker_host: m["docker_host"].as_i64().filter(|id| *id != 0),
@@ -185,7 +187,8 @@ impl Kuma {
     }
 
     /// Create a monitor from the fields that matter; returns its id. Everything else gets the value
-    /// Kuma's own form would send.
+    /// Kuma's own form would send; what moi relies on (`interval`, `maxretries`, `retryInterval`,
+    /// `resendInterval`) the caller always gives.
     pub fn add_monitor(&mut self, fields: Value) -> Result<i64, String> {
         let mut monitor = json!({
             "retryInterval": 60,

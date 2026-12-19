@@ -98,7 +98,7 @@ struct Node {
 
 enum What {
     Group { children: Vec<Node>, inner: Option<usize>, empty_list: bool, ours: bool },
-    Card { body: Option<usize>, href: Option<Field>, card: Card },
+    Card { body: Option<usize>, href: Option<Field>, container: Option<Field>, card: Card },
 }
 
 /// A `services.yaml` that was understood from its first line to its last.
@@ -394,7 +394,7 @@ impl<'a> Reader<'a> {
     fn card(&mut self, line: usize, head: &Head, below: Option<usize>) -> Result<What, Refused> {
         let dash = self.lines[line].indent;
         let mut card = Card { name: head.name.clone(), line: line + 1, ..Card::default() };
-        let Some(first) = below else { return Ok(What::Card { body: None, href: None, card }) };
+        let Some(first) = below else { return Ok(What::Card { body: None, href: None, container: None, card }) };
         let body = self.lines[first].indent;
         if body == head.key {
             return stop(
@@ -406,6 +406,7 @@ impl<'a> Reader<'a> {
             return stop(first, "indented less than the name of the card above it");
         }
         let mut href = None;
+        let mut container = None;
         let mut seen: Vec<String> = Vec::new();
         while let Some(at) = self.peek() {
             let indent = self.lines[at].indent;
@@ -436,7 +437,10 @@ impl<'a> Reader<'a> {
             let Some(field) = field else { continue };
             match name.as_str() {
                 "icon" => card.icon = field.value,
-                "container" => card.container = field.value,
+                "container" => {
+                    card.container.clone_from(&field.value);
+                    container = Some(field);
+                }
                 "server" => card.server = field.value,
                 "siteMonitor" => card.site_monitor = field.value,
                 _ => {
@@ -445,7 +449,7 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        Ok(What::Card { body: Some(body), href, card })
+        Ok(What::Card { body: Some(body), href, container, card })
     }
 
     /// The value behind a key of a card. Any value must end on its line or stand under it; one of the
@@ -828,6 +832,21 @@ impl Services {
 
     /// The file with this address on the card that begins on this line: in the place of the one it has,
     /// written the way that one is, or as a new first line under the card's name.
+    /// The text with the `container:` of the card at `line` set to `container`, where it stands;
+    /// nothing else of the card changes. A card without one is refused: moi only puts one right.
+    pub fn set_container(&self, line: usize, container: &str) -> Result<String, Refused> {
+        let place = line.checked_sub(1).and_then(|head| find(&self.top, None, 0, head)).ok_or(Refused::NoCard(line))?;
+        let What::Card { container: Some(field), .. } = &place.siblings[place.index].what else {
+            return Err(Refused::NoCard(line));
+        };
+        let edit = if field.span.is_empty() {
+            (field.span.clone(), format!(" {}", scalar(container, None)))
+        } else {
+            (field.span.clone(), scalar(container, field.quote))
+        };
+        self.apply(vec![edit])
+    }
+
     pub fn set_address(&self, line: usize, address: &str) -> Result<String, Refused> {
         let place = line.checked_sub(1).and_then(|head| find(&self.top, None, 0, head)).ok_or(Refused::NoCard(line))?;
         let node = &place.siblings[place.index];

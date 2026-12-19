@@ -225,9 +225,16 @@ fn log_show_and_changelog() {
 
     assert_eq!(
         s.host.read_to_string(&s.state.volatile().join("changelog.txt")).unwrap(),
-        "### 2026-11-26 17:02 — changed: /etc/motd\nA\t/etc/motd\n\
-         ### 2026-11-26 17:01 — changed: /etc/hosts\nM\t/etc/hosts\n\
-         ### 2026-11-26 17:00 — initial snapshot of atlas\n"
+        // local, with the zone's name (sweep 8 of QA pass 5)
+        "### 2026-11-26 12:02 EST — changed: /etc/motd\nA\t/etc/motd\n\
+         ### 2026-11-26 12:01 EST — changed: /etc/hosts\nM\t/etc/hosts\n\
+         ### 2026-11-26 12:00 EST — initial snapshot of atlas\n"
+    );
+    // and the same for a program, its times as instants: the screen's "lately" reads it
+    assert_eq!(
+        s.host.read_to_string(&s.state.volatile().join(cestmoi::state::history::CHANGES)).unwrap(),
+        "2026-11-26T17:02:00Z\tchanged: /etc/motd\n2026-11-26T17:01:00Z\tchanged: /etc/hosts\n\
+         2026-11-26T17:00:00Z\tinitial snapshot of atlas\n"
     );
     // the changelog survives the next snapshot although no collector produces it
     s.snapshot();

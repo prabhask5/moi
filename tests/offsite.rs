@@ -385,7 +385,7 @@ fn push_stores_the_bundle_only_when_something_changed() {
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with(SAVED), "{out}");
     // the upload is a change, in the summary and kept for `moi log`
-    assert!(out.contains("    - moi's state in the off-site backup repository: none → a new"), "{out}");
+    assert!(out.contains("    - moi's state in the off-site backup repository: not known: moi.db has"), "{out}");
     assert_eq!(pushes(&s), 1);
     assert_eq!(
         s.restic().last().unwrap(),
@@ -511,7 +511,10 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     );
     // DD of QA pass 3: the copy is a change, with its size and when it goes
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains(&format!("{dir}: none → a copy of the bundle,")), "{out}");
+    assert!(
+        flat.contains(&format!("{dir}: none: a new directory, named for this pull → a copy of the bundle,")),
+        "{out}"
+    );
     assert!(flat.contains("moi's daily job removes it 14 days after it was pulled, the newest copy aside"), "{out}");
     // an older copy, past its days, goes; the newest stays whatever its age
     let old = "/var/lib/moi/restore/2026-10-01T120000Z";

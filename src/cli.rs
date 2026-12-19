@@ -1796,9 +1796,7 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
                 return Err(Error::Usage(format!("`{name}` cannot be a secret name: use letters, digits and _ only")));
             }
             let value = secret::read_value(host.as_ref(), &paths, name, *stdin, from_file.as_deref())?;
-            let was = secret::names(host.as_ref(), &paths)?.contains(name);
-            secret::set(host.as_ref(), &paths, name, &value)?;
-            secret::stored(host.as_ref(), &paths, name, was, "you ran `moi secret set`");
+            secret::set(host.as_ref(), &paths, name, &value, "you ran `moi secret set`")?;
             let referenced = secret::referenced(host.as_ref(), &paths, name);
             let kuma = secret::try_kuma_login(&host, &paths, name).unwrap_or(None);
             if cli.json {
@@ -1819,33 +1817,19 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
             Ok(())
         }
         SecretCommand::Unset { name } => {
-            let removed = secret::unset(host.as_ref(), &paths, name)?;
-            if removed {
-                let used: Vec<String> = secret::references(host.as_ref(), &paths)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|r| r.name == *name)
-                    .map(|r| r.key)
-                    .collect();
-                let why = if used.is_empty() {
-                    "you ran `moi secret unset`".to_string()
-                } else {
-                    format!(
-                        "you ran `moi secret unset`; {} can no longer be read until it is set again",
-                        used.join(", ")
-                    )
-                };
-                crate::talk::changed(
-                    host.as_ref(),
-                    crate::talk::Change::new(
-                        crate::talk::Place::Server,
-                        format!("secret {name} in {}", paths.secrets.display()),
-                        why,
-                    )
-                    .before("a value (not shown)")
-                    .undo(format!("`moi secret set {name}` with the value")),
-                );
-            }
+            let used: Vec<String> = secret::references(host.as_ref(), &paths)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|r| r.name == *name)
+                .map(|r| r.key)
+                .collect();
+            let why = if used.is_empty() {
+                "you ran `moi secret unset`".to_string()
+            } else {
+                format!("you ran `moi secret unset`; {} can no longer be read until it is set again", used.join(", "))
+            };
+            // its value is kept in moi's archive, so that the undo can be run (5N of QA pass 5)
+            let removed = secret::unset(host.as_ref(), &paths, name, &why)?.is_some();
             if cli.json {
                 print_json(out, &json!({ "ok": true, "name": name, "removed": removed }));
             } else if !removed {
@@ -2925,6 +2909,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             // one change, Uptime Kuma's, with the rename's undo (Q of QA pass 3: a rename was two changes,
             // and the second's undo was an edit by hand)
             monitors::names::set(&db, &owner, (!*default).then_some(new.as_str()));
+            if *default {
+                monitors::names::because(
+                    &owner,
+                    "you gave it moi's own name back with `moi monitors rename --default`",
+                );
+            }
             // renamed in place by a sync of this one monitor: its history stays
             let synced =
                 monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;
@@ -3484,6 +3474,16 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
+        // the settings moi no longer reads: moi's own, doing nothing, so taken out without a question (5C)
+        if fix {
+            match crate::config::retired::remove(host.as_ref(), &paths, "`moi doctor --fix`") {
+                Ok(0) => {}
+                Ok(_) => fixed = true,
+                Err(e) => {
+                    let _ = writeln!(out, "The settings moi no longer reads stay in {}: {e}", paths.config.display());
+                }
+            }
+        }
         // moi's tunnel connector: said first, as nothing that leads a name to this server works without it
         if let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(&host) {
             let _ = writeln!(
@@ -4403,12 +4403,14 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             if first {
                 would.push(
                     Change::new(Place::Server, paths.config.display().to_string(), why)
+                        .before("none: no such file")
                         .after("the configuration above")
                         .undo("`moi uninstall` asks whether it goes"),
                 );
                 for path in &files {
                     would.push(
                         Change::new(Place::Server, path.display().to_string(), why)
+                            .before("none: no such file")
                             .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
                             .undo("`moi uninstall` asks whether it goes"),
                     );
@@ -4416,6 +4418,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                 if !host.exists(&paths.secrets) {
                     would.push(
                         Change::new(Place::Server, paths.secrets.display().to_string(), why)
+                            .before("none: no such file")
                             .after("a file only root can read, for the passwords and keys moi is given")
                             .undo("`moi uninstall` asks whether it goes"),
                     );
@@ -4426,6 +4429,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                         init::UNIT_PATH,
                         "moi runs as a service: its checks, backups and monitors",
                     )
+                    .before(if host.exists(Path::new(init::UNIT_PATH)) {
+                        format!("{} there", init::UNIT_PATH)
+                    } else {
+                        "none: no such file".to_string()
+                    })
                     .after("enabled and running")
                     .undo("`moi uninstall`"),
                 );
@@ -4470,6 +4478,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         crate::talk::changed(
             host.as_ref(),
             Change::new(Place::Server, paths.config.display().to_string(), why)
+                .before("none: no such file")
                 .after("moi's configuration, written from what runs here; the questions that follow change it")
                 .undo(delete(&paths.config)),
         );
@@ -4482,6 +4491,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             crate::talk::changed(
                 host.as_ref(),
                 Change::new(Place::Server, path.display().to_string(), why)
+                    .before("none: no such file")
                     .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
                     .undo(delete(path)),
             );
@@ -4493,6 +4503,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             crate::talk::changed(
                 host.as_ref(),
                 Change::new(Place::Server, paths.secrets.display().to_string(), why)
+                    .before("none: no such file")
                     .after("a file only root can read, for the passwords and keys moi is given; empty for now")
                     .undo(delete(&paths.secrets)),
             );
@@ -4621,6 +4632,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                     format!("the history of this server in {}", state.state().display()),
                     "the first `moi init`: every later change of the server is told from this one",
                 )
+                .before("none: no snapshot of this server yet")
                 .after(format!("a first snapshot: {} files of its setup", report.stable_files))
                 .undo("`moi uninstall` asks whether the history goes too"),
             );
@@ -4958,6 +4970,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     format!("a new backup in {dir}"),
                     "a run keeps a copy of what makes this server itself",
                 )
+                .before("none: a new directory, named for the run")
                 .after(format!("{} database dumps and about {files} files", plan.dumps.len()))
                 .undo("none needed: it goes by itself once it is older than how long backups are kept here"),
             );
@@ -4988,6 +5001,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     format!("the backups in {there}"),
                     "a run copies what changed off this server",
                 )
+                .before("the snapshots of earlier runs, which stay as they were")
                 .after("one more snapshot")
                 .undo("none needed: it goes by itself once it is older than how long backups are kept off this server"),
             );
@@ -5200,7 +5214,7 @@ fn pull_with(
                 history::local(host.as_ref(), &pulled.time)
             ),
         )
-        .before("none")
+        .before("none: a new directory, named for this pull")
         .after(format!(
             "a copy of the bundle, {}; moi's daily job removes it {} days after it was pulled, the newest copy aside",
             crate::audit::human(size),

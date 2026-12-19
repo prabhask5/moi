@@ -315,10 +315,23 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             .read_to_string(&paths.config)
             .map_err(|e| Error::host(format!("read {}", paths.config.display()), e))?;
         let mut after = without_guard_token(&before);
-        secret::set(host.as_ref(), paths, KEY_ID, key_id.expose())?;
-        secret::set(host.as_ref(), paths, KEY_SECRET, key_secret.expose())?;
+        // what [context.share] held before this run, read before anything is written (5N of QA pass 5:
+        // the before was read after the write, and named the new bucket)
+        let share_before =
+            (!loaded.config.context.share.bucket.is_empty()).then(|| loaded.config.context.share.bucket.clone());
+        // each key replaced is kept in the archive, its undo the `moi secret set --from-file` that puts
+        // it back (5N: the old keys the backup used were lost, and the undo would have unset them)
+        let keys_why = "the S3 keys you made wrote and deleted a file in every bucket of moi's";
+        secret::set(host.as_ref(), paths, KEY_ID, key_id.expose(), keys_why)?;
+        secret::set(host.as_ref(), paths, KEY_SECRET, key_secret.expose(), keys_why)?;
         if let (true, Some(made)) = (want_context, &buckets.context) {
-            secret::set(host.as_ref(), paths, ENDPOINT, &endpoint(host.as_ref(), &account))?;
+            secret::set(
+                host.as_ref(),
+                paths,
+                ENDPOINT,
+                &endpoint(host.as_ref(), &account),
+                "the address of the account's R2, for `moi context share`",
+            )?;
             // the section whose bucket refused its keys is replaced, never written twice
             after = append(
                 &crate::context::share::setup::without_section(&after),
@@ -333,12 +346,24 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 Some(url) => format!("s3:{url}/{}", made.name),
                 None => super::repository(&account, &made.name),
             };
-            secret::set(host.as_ref(), paths, REPOSITORY, &repository)?;
+            secret::set(
+                host.as_ref(),
+                paths,
+                REPOSITORY,
+                &repository,
+                "the copy off this server goes into moi's own R2 bucket",
+            )?;
             // the password of a repository is made once: a second one would lock moi out of the first
             if crate::config::secret_named(host.as_ref(), paths, PASSWORD).is_none() {
                 let random =
                     host.random_bytes(32).map_err(|e| Error::host("cannot get random bytes for the password", e))?;
-                secret::set(host.as_ref(), paths, PASSWORD, &crate::context::share::hex(&random))?;
+                secret::set(
+                    host.as_ref(),
+                    paths,
+                    PASSWORD,
+                    &crate::context::share::hex(&random),
+                    "a new backup repository needs a password, made at random here",
+                )?;
             }
             after = match &offsite {
                 Offsite::OldBucket(_) => to_moi_bucket(&after).map_err(usage)?,
@@ -352,17 +377,6 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             if let Offsite::OldBucket(old) = &offsite {
                 buckets.old = Some(Old { bucket: old.clone(), verified: false, kept: false });
             }
-        }
-        for key in [KEY_ID, KEY_SECRET] {
-            setup.changed(
-                Change::new(
-                    Place::Server,
-                    format!("secret {key} in {}", paths.secrets.display()),
-                    "the S3 keys you made wrote and deleted a file in every bucket of moi's",
-                )
-                .after("the key typed (not shown)")
-                .undo(format!("`moi secret unset {key}`")),
-            );
         }
         let config_back =
             crate::undo::keep_copy(host.as_ref(), &crate::undo::archive(host.as_ref(), paths), &paths.config);
@@ -382,11 +396,12 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             )
             .before(if matches!(offsite, Offsite::OldBucket(_)) && want_backup {
                 "the backups went to the bucket moi did not make (kept under [backup.offsite.previous])".to_string()
-            } else if answers.repair_context {
-                format!(
-                    "[context.share] with the bucket {}, which refused its keys",
-                    loaded.config.context.share.bucket
-                )
+            } else if let (true, Some(bucket)) = (want_context, &share_before) {
+                if answers.repair_context {
+                    format!("[context.share] with the bucket {bucket}, which refused its keys")
+                } else {
+                    format!("[context.share] with the bucket {bucket}")
+                }
             } else {
                 "not there".to_string()
             })
@@ -525,6 +540,7 @@ impl Setup<'_> {
                                     format!("R2 bucket {name}"),
                                     format!("you said yes to moi's {role} bucket"),
                                 )
+                                .before("not there: Cloudflare has no bucket of that name")
                                 .after("made, private, empty")
                                 .undo("`moi uninstall` asks whether it goes, with its size"),
                             );

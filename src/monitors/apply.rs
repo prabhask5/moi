@@ -196,6 +196,8 @@ impl Context<'_> {
             "name": want.name,
             "interval": want.interval,
             "maxretries": want.retries,
+            "retryInterval": want.retry_interval,
+            "resendInterval": want.resend,
             "notificationIDList": self.notifications().unwrap_or_else(|| json!({})),
             "description": super::description(&want.owner),
         });
@@ -272,6 +274,8 @@ impl Context<'_> {
         set("name", json!(want.name));
         set("interval", json!(want.interval));
         set("maxretries", json!(want.retries));
+        set("retryInterval", json!(want.retry_interval));
+        set("resendInterval", json!(want.resend));
         match want.kind {
             Kind::Push | Kind::Dns if no_address => {
                 set("url", json!(super::NO_ADDRESS));
@@ -374,6 +378,7 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
             format!("the copy {}", path.display()),
             "before moi's first change to Uptime Kuma on this server, every monitor there is copied as it is",
         )
+        .before("none: moi had copied no monitors of this server's Uptime Kuma")
         .after(format!(
             "{} monitors, as Uptime Kuma describes them",
             list.as_array().map(Vec::len).or_else(|| list.as_object().map(serde_json::Map::len)).unwrap_or(0)

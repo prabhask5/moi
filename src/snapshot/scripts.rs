@@ -174,12 +174,14 @@ impl Collector for Scripts {
         let host = cx.host.as_ref();
         let capture = &cx.config.capture;
         let max_file = capture.max_file.bytes();
+        let left_out = super::collect::left_out(cx);
         let light = |max_depth: usize| Walk {
             max_depth,
             prune_names: LIGHT_PRUNE.iter().map(ToString::to_string).collect(),
+            skip_paths: left_out.clone(),
             skip_suffixes: DATA_SUFFIXES.iter().map(ToString::to_string).collect(),
             limit: 5000,
-            ..Walk::default()
+            skip_logs: true,
         };
         let mut out = Output::default();
         let mut candidates = BTreeSet::new();

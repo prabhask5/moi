@@ -201,7 +201,12 @@ fn the_context_bucket_is_made_recorded_and_used_only_after_its_keys_worked() {
     let name = r2::bucket_name(&cestmoi::host::short_hostname(s.host.as_ref()), "context");
     s.answers(&["y", KEY, SECRET]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
-    assert!(out.contains(&format!("R2 bucket {name}: none → made, private, empty")), "{out}");
+    assert!(
+        flat(&out).contains(&format!(
+            "R2 bucket {name}: not there: Cloudflare has no bucket of that name → made, private, empty"
+        )),
+        "{out}"
+    );
     let asked: Vec<String> = s.fixture.asked().iter().map(|a| flat(a)).collect();
     // no backups here, so only the share is asked about; the keys with the page and the scope
     assert!(
@@ -438,7 +443,10 @@ fn the_guard_fails_closed_without_the_token() {
 fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let s = Server::atlas("r2-old-bucket", 3 * GB);
     let out = s.moi(&["cloudflare", "r2", "--backup", "--yes", "--keys-from", "/etc/moi/r2-keys"]).unwrap();
-    assert!(flat(&out).contains("R2 bucket moi-atlas-backup: none → made"), "{out}");
+    assert!(
+        flat(&out).contains("R2 bucket moi-atlas-backup: not there: Cloudflare has no bucket of that name → made"),
+        "{out}"
+    );
     assert!(out.contains("The backup is in moi-atlas-backup and reads back whole."), "{out}");
     assert!(
         out.contains(

@@ -460,7 +460,7 @@ fn owner(router: &Router, proxy: &str, containers: &[Value]) -> Owner {
     let named = |target: &str| {
         containers.iter().find(|c| {
             name_of(c) == target
-                || label(c, "com.docker.swarm.service.name") == target
+                || crate::docker::service_of(c) == target
                 || label(c, "com.docker.compose.service") == target
         })
     };
