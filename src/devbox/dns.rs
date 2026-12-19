@@ -330,6 +330,7 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                 crate::talk::changed(
                     host,
                     Changed::new(Place::Cloudflare, format!("DNS record {kind} {}", plan.host), why.clone())
+                        .before("none: the zone had none")
                         .after(format!("{kind} {content}, DNS only (not proxied), kept current by moi's daemon"))
                         .undo(undo.clone()),
                 );
@@ -354,6 +355,7 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                 );
                 let mut change =
                     Changed::new(Place::Cloudflare, format!("DNS record {kind} {}", plan.host), why.clone())
+                        .before("none: the zone had none")
                         .after(format!("{kind} {content}, DNS only (not proxied), moi's, kept current by its daemon"))
                         .undo(back);
                 if let Some(was) = was(id) {

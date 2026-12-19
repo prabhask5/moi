@@ -106,6 +106,52 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The one `moi route add` that makes this public name again as it is (5U of QA pass 5): its
+    /// container, the whole name, and every setting a flag says (the port, who may open it, the health
+    /// path, the paths open, refused or alone let through, the keyword, how it is reached at home, the
+    /// key the monitor sends, video), so that it comes back with the same sign-in, record and monitor.
+    /// `route remove`, its DNS record's change and `moi uninstall` name it.
+    #[must_use]
+    pub fn add_command(&self) -> String {
+        let mut words = vec!["moi route add".to_string()];
+        if !self.container.is_empty() {
+            words.push(self.container.clone());
+        }
+        words.push(format!("--name {}", self.name));
+        if let To::Container { port, .. } | To::Host { port } = &self.to {
+            words.push(format!("--port {port}"));
+        }
+        words.push(format!("--who {}", if self.who == Who::Anyone { "anyone" } else { "me" }));
+        words.push(format!(
+            "--health {}",
+            if self.health.is_empty() { "none".to_string() } else { crate::snapshot::sh_quote(&self.health) }
+        ));
+        let paths = |list: &[String]| if list.is_empty() { "none".to_string() } else { list.join(",") };
+        if self.who == Who::Me {
+            words.push(format!("--public {}", paths(&self.open)));
+        }
+        if !self.blocked.is_empty() {
+            words.push(format!("--block {}", paths(&self.blocked)));
+        }
+        if !self.only.is_empty() {
+            words.push(format!("--only {}", paths(&self.only)));
+        }
+        if let Some(keyword) = &self.keyword {
+            words.push(format!("--keyword {}", crate::snapshot::sh_quote(keyword)));
+        }
+        if let Some(home) = self.home {
+            words.push(format!("--at-home {}", if home { "direct" } else { "cloudflare" }));
+        }
+        if self.key {
+            words.push("--health-key publishable".to_string());
+        }
+        if crate::apps::named(&self.app).is_some_and(|app| app.large) {
+            words.push("--video public".to_string());
+        }
+        words.push("--yes".to_string());
+        format!("`{}`", words.join(" "))
+    }
+
     /// moi's owner key for the route in the proxy.
     pub fn key(&self) -> String {
         if self.public { format!("public:{}", self.name) } else { format!("lan:{}", self.container) }
@@ -682,17 +728,13 @@ fn npm_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Optio
         match proxy::open(host, docker, Kind::NginxProxyManager, Some(&login)) {
             Err(e) => said = Some(e.to_string()),
             Ok(_) => {
-                crate::secret::set(host.as_ref(), &cx.loaded.paths, &name, &login.password)?;
-                crate::talk::changed(
+                crate::secret::set(
                     host.as_ref(),
-                    Change::new(
-                        Place::Server,
-                        format!("secret {name} in {}", cx.loaded.paths.secrets.display()),
-                        format!("Nginx Proxy Manager let moi in as {email}"),
-                    )
-                    .after("the password typed (not shown)")
-                    .undo(format!("`moi secret unset {name}`")),
-                );
+                    &cx.loaded.paths,
+                    &name,
+                    &login.password,
+                    &format!("Nginx Proxy Manager let moi in as {email}"),
+                )?;
                 write_section(
                     host.as_ref(),
                     &cx.loaded.paths,
@@ -759,6 +801,11 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
     let quote = |s: &str| toml::Value::String(s.to_string()).to_string();
     let mode = host.metadata(path).map_or(0o644, |m| m.mode & 0o777);
     let lines: Vec<&str> = before.lines().collect();
+    let had_routes = if lines.iter().any(|l| l.trim() == "[routes]") {
+        format!("[routes] without {}", keys.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", "))
+    } else {
+        "none: no [routes]".to_string()
+    };
     let text = match lines.iter().position(|l| l.trim() == "[routes]") {
         Some(at) => {
             let end = lines[at + 1..]
@@ -804,6 +851,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
             format!("[routes] in {}", path.display()),
             "where moi keeps how it reaches the reverse proxy",
         )
+        .before(had_routes)
         .after(set.join(", "))
         .undo(back),
     );
@@ -918,7 +966,8 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
         listing.rows.push(Row {
             name: one.name.clone().unwrap_or_default(),
             kind: if named { "home" } else { "none" },
-            container: one.container.clone(),
+            // a swarm task by its service, whose name outlives the task (5E of QA pass 5)
+            container: one.owner().to_string(),
             port: one.to.as_ref().and_then(port),
             who: "lan",
             health: one.health.unwrap_or_default().to_string(),

@@ -79,12 +79,7 @@ pub struct Deployers {
     pub tools: Vec<Tool>,
 }
 
-fn labels(c: &Value) -> &Value {
-    ["/Config/Labels", "/Labels", "/labels"]
-        .iter()
-        .find_map(|at| c.pointer(at).filter(|l| l.is_object()))
-        .unwrap_or(&Value::Null)
-}
+use crate::docker::labels;
 
 fn label<'a>(c: &'a Value, key: &str) -> &'a str {
     labels(c)[key].as_str().unwrap_or_default()
@@ -109,19 +104,34 @@ fn running(c: &Value) -> bool {
     }
 }
 
-/// The sources of its mounts from this machine (a container's, a task's, or a service's spec).
-fn sources(c: &Value) -> Vec<String> {
-    let mounts = c["Mounts"]
+/// The mounts of a container, a task, or a service's spec, in any of Docker's forms.
+fn mounts(c: &Value) -> impl Iterator<Item = &Value> {
+    c["Mounts"]
         .as_array()
         .or_else(|| c["mounts"].as_array())
-        .or_else(|| c.pointer("/Spec/TaskTemplate/ContainerSpec/Mounts").and_then(Value::as_array));
-    mounts
+        .or_else(|| c.pointer("/Spec/TaskTemplate/ContainerSpec/Mounts").and_then(Value::as_array))
         .into_iter()
         .flatten()
-        .filter_map(|m| m["Source"].as_str().or_else(|| m["source"].as_str()))
-        .map(|s| s.trim_end_matches('/').to_string())
-        .filter(|s| s.starts_with('/'))
-        .collect()
+}
+
+/// Whether a mount is read-only, in any of Docker's forms (`RW: false`, `ReadOnly: true`, `ro: true`).
+fn read_only(m: &Value) -> bool {
+    m["RW"] == false || m["ReadOnly"] == true || m["ro"] == true
+}
+
+fn source_of(m: &Value) -> Option<String> {
+    let source = m["Source"].as_str().or_else(|| m["source"].as_str())?.trim_end_matches('/');
+    source.starts_with('/').then(|| source.to_string())
+}
+
+/// The sources of its mounts from this machine (a container's, a task's, or a service's spec).
+fn sources(c: &Value) -> Vec<String> {
+    mounts(c).filter_map(source_of).collect()
+}
+
+/// The sources it mounts read-write: only what it can write in can it deploy into (5B of QA pass 5).
+fn writable(c: &Value) -> Vec<String> {
+    mounts(c).filter(|m| !read_only(m)).filter_map(source_of).collect()
 }
 
 /// Whether `path` is `dir` or inside it.
@@ -139,6 +149,7 @@ struct Item {
     workdir: String,
     running: bool,
     sources: Vec<String>,
+    writable: Vec<String>,
 }
 
 impl Item {
@@ -152,12 +163,12 @@ impl Item {
         } else {
             name_of(c)
         };
-        let task = label(c, "com.docker.swarm.service.name");
+        let task = crate::docker::service_of(c);
         let service = if is_service {
             name.clone()
         } else if !task.is_empty() {
             task.to_string()
-        } else if !label(c, "com.docker.swarm.task.id").is_empty() {
+        } else if crate::docker::is_task(c) {
             name.split('.').next().unwrap_or_default().to_string()
         } else {
             String::new()
@@ -168,6 +179,7 @@ impl Item {
             workdir: label(c, "com.docker.compose.project.working_dir").to_string(),
             running: is_service || running(c),
             sources: sources(c),
+            writable: writable(c),
         }
     }
 
@@ -178,16 +190,32 @@ impl Item {
 }
 
 impl Deployers {
-    /// The deployers among `items`: containers and Swarm services, in any of Docker's forms.
+    /// The deployers among `items`: containers and Swarm services, in any of Docker's forms. Where the
+    /// machine can be asked, [`Deployers::on`] also counts its filesystems' mount points as too wide.
     pub fn of(items: &[Value]) -> Self {
+        Self::with(items, &[])
+    }
+
+    /// [`Deployers::of`] on `host`: a folder that is a filesystem's mount point (from
+    /// `/proc/self/mountinfo`) is too wide to make a container a deployer, as `/opt` is (5B of QA
+    /// pass 5: Homepage mounts the socket and the whole data disk for its disk widget, which would have
+    /// made every Compose project on that disk "deployed by homepage").
+    pub fn on(host: &dyn crate::host::Host, items: &[Value]) -> Self {
+        let points: Vec<String> =
+            crate::snapshot::mounts(host).into_iter().map(|m| m.target).filter(|t| t != "/").collect();
+        Self::with(items, &points)
+    }
+
+    fn with(items: &[Value], points: &[String]) -> Self {
         let items: Vec<Item> = items.iter().map(Item::of).collect();
         let mut tools: Vec<Tool> = Vec::new();
         for it in items.iter().filter(|it| it.running) {
             let Some(socket) = it.sources.iter().find(|s| SOCKETS.contains(&s.as_str())) else { continue };
             let dirs: Vec<String> = it
-                .sources
+                .writable
                 .iter()
                 .filter(|s| !SOCKETS.contains(&s.as_str()) && !TOO_WIDE.contains(&s.as_str()))
+                .filter(|s| !points.contains(s))
                 .filter(|s| !s.starts_with("/var/lib/docker/"))
                 .cloned()
                 .collect();
@@ -240,19 +268,63 @@ impl Deployers {
 }
 
 /// Names of a folder that holds an app's logs.
-const LOGS: [&str; 2] = ["logs", "log"];
+pub const LOGS: [&str; 2] = ["logs", "log"];
+
+/// Whether a file's name is a log's: `app.log`, and the rotated ones (`app.log.2026-12-10`,
+/// `app.log-20261210`, `app.log.1.gz`, `.app-log`). 5L of QA pass 5: rotated logs did not end in
+/// `.log`, and changed every snapshot.
+#[must_use]
+pub fn is_log(name: &str) -> bool {
+    name.ends_with(".log") || name.contains(".log.") || name.contains(".log-") || name.ends_with("-log")
+}
+
+/// What a walker of the server's files that records its configuration (the snapshot's collectors,
+/// the watcher, the audit's custom files) leaves out: [`remade`] and [`app_data_in_etc`], with why.
+/// The one list (sweep 4 of QA pass 5): no walker composes its own. The backup takes [`remade`]
+/// alone, for an app's data in `/etc` is backed up.
+#[must_use]
+pub fn left_out(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
+    remade(host, items).into_iter().chain(app_data_in_etc(host, items)).collect()
+}
+
+/// The folders under `/etc` that a running container mounts read-write: that app's data, which it
+/// writes as it runs, and not the system's configuration. The snapshot's `/etc` leaves them out, and
+/// the audit does not count them as custom files of `/etc`; the backup keeps them through
+/// `backup.paths` (5G of QA pass 5). Decided by the mount alone, never by an app's name. A folder
+/// mounted read-only stays configuration.
+#[must_use]
+pub fn app_data_in_etc(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
+    use crate::host::FileKind;
+    let mut out: Vec<(String, String)> = Vec::new();
+    for c in items.iter().filter(|c| running(c)) {
+        let it = Item::of(c);
+        for source in &it.writable {
+            let under_etc = source.starts_with("/etc/") && source.matches('/').count() >= 2;
+            let dir = host.symlink_metadata(std::path::Path::new(source)).is_ok_and(|m| m.kind == FileKind::Dir);
+            if under_etc && dir && !out.iter().any(|(p, _)| inside(source, p)) {
+                out.retain(|(p, _)| !inside(p, source));
+                out.push((
+                    source.clone(),
+                    format!("data of {}: it mounts the folder read-write and writes it as it runs", it.own()),
+                ));
+            }
+        }
+    }
+    out.sort();
+    out
+}
 
 /// Folders that are made again by themselves, with why: never backed up, never a gap (pillar 1).
 ///
 /// - The working directory of a Compose project a deployer deploys, and of a Swarm service it
-///   deploys (a folder named after the service in one of the deployer's folders, at most two levels
-///   down): the deployer writes them again on a redeploy. The deployer's own folders and data stay
-///   identity.
+///   deploys (what its spec says: its working-dir label, or the folders it mounts inside the
+///   deployer's): the deployer writes them again on a redeploy. The deployer's own folders and data
+///   stay identity.
 /// - A logs folder (`logs`, `log`) of any app: a folder it mounts with that name, or one with that
 ///   name directly inside a folder it mounts.
 pub fn remade(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
     use crate::host::FileKind;
-    let deployers = Deployers::of(items);
+    let deployers = Deployers::on(host, items);
     let is_dir = |path: &str| host.symlink_metadata(std::path::Path::new(path)).is_ok_and(|m| m.kind == FileKind::Dir);
     let children = |dir: &str| -> Vec<String> {
         let mut names = host.read_dir(std::path::Path::new(dir)).unwrap_or_default();
@@ -279,21 +351,30 @@ pub fn remade(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, Str
                     ),
                 );
             }
-            Some(By::Swarm { name }) if it.service == it.name => {
+            // a Swarm service's working directory is only what its own spec says: the folders it mounts
+            // in the deployer's, or a working-dir label the deployer sets. Never a folder that only
+            // shares its name (5Y of QA pass 5: the deployer's monitoring numbers for the service)
+            Some(By::Swarm { name }) => {
                 let Some(tool) = deployers.tools.iter().find(|t| t.name == name) else { continue };
-                let found = tool.dirs.iter().flat_map(|d| {
-                    let first = children(d);
-                    let second: Vec<String> = first.iter().flat_map(|c| children(c)).collect();
-                    first.into_iter().chain(second)
-                });
-                for dir in found.filter(|d| d.rsplit('/').next() == Some(it.service.as_str())) {
+                if !it.workdir.is_empty() {
                     add(
-                        dir,
+                        it.workdir.clone(),
                         format!(
                             "the working directory of the Swarm service {}, which {name} deploys and writes again on a redeploy",
                             it.service
                         ),
                     );
+                }
+                for dir in it.sources.iter().filter(|s| tool.dirs.iter().any(|d| inside(s, d) && *s != d)) {
+                    if is_dir(dir) {
+                        add(
+                            dir.clone(),
+                            format!(
+                                "a folder the Swarm service {} mounts inside {name}'s, which {name} deploys and writes again on a redeploy",
+                                it.service
+                            ),
+                        );
+                    }
                 }
             }
             _ => {}

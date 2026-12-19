@@ -6,6 +6,7 @@
 //! parts of moi work on this machine ([`parts`]). No other module looks for `apt-get`, `rpm` or
 //! `/var/lib/dpkg`.
 
+pub mod made;
 pub mod names;
 pub mod packages;
 pub mod parts;

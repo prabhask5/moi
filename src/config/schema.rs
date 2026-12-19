@@ -449,7 +449,6 @@ pub struct ResourcesCheck {
     /// cpu/mem/temp alert only after this many consecutive runs over the limit.
     pub sustain_runs: u32,
     pub oom_window: Dur,
-    pub container_restarts: bool,
 }
 
 impl ResourcesCheck {
@@ -462,8 +461,8 @@ impl ResourcesCheck {
             temp_limit: t.u32_or(cx, "temp_limit", 85, 1),
             sustain_runs: t.u32_or(cx, "sustain_runs", 2, 1),
             oom_window: t.dur_or(cx, "oom_window", Dur::from_secs(360)),
-            container_restarts: t.bool_or(cx, "container_restarts", true),
         };
+        warn_retired(&mut t, cx, "checks.resources");
         t.finish(cx);
         this
     }
@@ -1486,17 +1485,26 @@ pub fn lan_ending(s: &str) -> Result<(), String> {
     Ok(())
 }
 
-impl Routes {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        // a key moi took a domain off another tool's app with, before 0.9.14: a file that still names
-        // it loads, and is told (the 1.0 cleanup removes even that)
-        if t.has("dokploy_api_key") {
+/// A file that still names a setting moi no longer reads loads, and is told; `moi doctor --fix` and
+/// the daily job take it out ([`super::retired`]).
+fn warn_retired(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, section: &str) {
+    for retired in super::retired::of(section) {
+        if t.has(retired.key) {
             cx.warn(
-                &t.span_of("dokploy_api_key"),
-                &t.key("dokploy_api_key"),
-                "is no longer used: moi takes no domain off another tool's apps (`moi doctor` offers to remove the secret it names)",
+                &t.span_of(retired.key),
+                &t.key(retired.key),
+                format!(
+                    "is no longer used: {}; `moi doctor --fix` takes it out, and the daemon does once a day",
+                    retired.why
+                ),
             );
         }
+    }
+}
+
+impl Routes {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        warn_retired(&mut t, cx, "routes");
         let this = Self {
             ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
             npm_user: t.string_opt(cx, "npm_user"),
@@ -1617,15 +1625,7 @@ impl Kuma {
         if enabled && !t.has("url") && !t.has("container") {
             t.missing(cx, "url");
         }
-        // docker monitors, before 0.9.14: a file that still names their settings loads, and is told
-        for (key, why) in [
-            ("containers", "Server Internal Services covers every container"),
-            ("docker_host", "moi makes no docker monitors, which were its only use"),
-        ] {
-            if t.has(key) {
-                cx.warn(&t.span_of(key), &t.key(key), format!("is no longer used: {why}"));
-            }
-        }
+        warn_retired(&mut t, cx, "monitors.kuma");
         let this = Self {
             enabled,
             url: t.checked(cx, "url", http_url),

@@ -137,7 +137,6 @@ url = "http://kuma.lan:3001"
     assert_eq!(r.common.timeout.as_duration(), Duration::from_secs(150), "half the interval");
     assert_eq!((r.cpu_limit, r.mem_limit, r.swap_limit, r.temp_limit, r.sustain_runs), (90, 90, 80, 85, 2));
     assert_eq!(r.oom_window.as_duration(), Duration::from_secs(360));
-    assert!(r.container_restarts);
 
     let s = &c.checks.storage;
     assert_eq!(s.common.interval.as_duration(), Duration::from_secs(600));

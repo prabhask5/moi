@@ -179,7 +179,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
         .collect();
     for container in containers {
         let labels = &container["Config"]["Labels"];
-        if labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
+        if crate::docker::is_task(&container) {
             continue;
         }
         let name = container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();

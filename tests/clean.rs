@@ -442,3 +442,509 @@ fn the_owners_rex_server_and_devboxs_key_block_are_never_offered() {
         }
     }
 }
+
+/// 5AB of QA pass 5: the image `moi verify` runs its `[[boot.reach]]` probes with is moi's: `docker run
+/// --rm` pulls it again at every boot, so the cleanup never offers it, by its default name or another.
+#[test]
+fn the_image_moi_verify_probes_with_is_never_left_over() {
+    let mut build = server::named("zero");
+    build.image(server::image(&["busybox:latest"], 4, true));
+    build.image(server::image(&["ghcr.io/someone/probe:2"], 5, true));
+    build.image(server::image(&["alpine:3.20"], 7, true));
+    let server = build.open("clean-own-images");
+    let config = config(
+        &server,
+        "[server]\nname = \"box\"\n\n[boot]\nreach = [\n  { name = \"a\", network = \"n\", host = \"db\", port = 5432 },\n  { name = \"b\", network = \"n\", host = \"x\", port = 1, image = \"ghcr.io/someone/probe:2\" },\n]\n",
+    );
+    let (state, db) = state(&server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    for own in ["busybox:latest", "ghcr.io/someone/probe:2"] {
+        assert!(!found.items.iter().any(|i| i.what == own), "{own}: {:?}", found.items);
+        assert!(
+            found
+                .never
+                .iter()
+                .any(|(what, whose)| what == &format!("the image {own}")
+                    && whose.starts_with("moi's: `moi verify` runs it")),
+            "{own}: {:?}",
+            found.never
+        );
+    }
+    assert!(found.items.iter().any(|i| i.what == "alpine:3.20"), "an image nothing uses is offered: {:?}", found.items);
+}
+
+/// 5J of QA pass 5: directories no package's file list names, but which the system made, are never
+/// offered: one a package's install script makes for a package called like it, one systemd keeps for
+/// its DynamicUser= services, one a unit's StateDirectory= or a tmpfiles.d rule names, and a
+/// program's own default. A directory nothing explains is still offered.
+#[test]
+fn directories_the_system_made_are_never_offered() {
+    let mut build = server::named("zero");
+    let old = "2025-01-01T00:00:00Z";
+    for dir in [
+        "/var/lib/cloud",
+        "/opt/containerd",
+        "/var/lib/private",
+        "/var/lib/libuuid",
+        "/var/lib/tpm",
+        "/var/lib/tpm2-tss",
+        "/var/lib/python",
+        "/var/lib/oldapp",
+    ] {
+        build.dir(dir).file(&format!("{dir}/x"), "x").changed(&format!("{dir}/x"), old).changed(dir, old);
+    }
+    build.owned("cloud-init", "/usr/bin/cloud-init", "");
+    build.owned("containerd.io", "/usr/bin/containerd", "");
+    build.owned("libuuid1", "/usr/lib/libuuid.so.1", "");
+    build.owned("python3-minimal", "/usr/bin/python3", "");
+    build.owned("tpm-udev", "/usr/lib/tmpfiles.d/tpm-udev.conf", "d /var/lib/tpm 0755 tss tss -\n");
+    build.owned("tpm2-abrmd", "/usr/lib/systemd/system/tpm2-abrmd.service", "[Service]\nStateDirectory=tpm2-tss\n");
+    let server = build.open("clean-system-made");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let offered: Vec<&str> =
+        found.items.iter().filter(|i| i.group == "directories nothing owns").map(|i| i.what.as_str()).collect();
+    assert_eq!(offered, ["/var/lib/oldapp"], "{:?}", found.never);
+    for (dir, why) in [
+        ("/var/lib/cloud", "the package cloud-init, installed, is called like it"),
+        ("/opt/containerd", "containerd, installed, makes it for itself"),
+        ("/var/lib/private", "systemd keeps the directories of its DynamicUser= services in it"),
+        ("/var/lib/libuuid", "the package libuuid1, installed, is called like it"),
+        ("/var/lib/tpm", "a tmpfiles.d rule makes it"),
+        ("/var/lib/tpm2-tss", "the unit tpm2-abrmd.service makes it"),
+        ("/var/lib/python", "the package python3-minimal, installed, is called like it"),
+    ] {
+        assert!(
+            found.never.iter().any(|(what, whose)| what == dir && *whose == format!("the system's: {why}")),
+            "{dir}: {:?}",
+            found.never
+        );
+    }
+}
+
+/// 5I of QA pass 5: the screen's "to free with moi clean" is what the last look found, and the audit's
+/// look is one: after it, the screen and the audit's line say the same, however old the daily look was.
+#[test]
+fn the_screen_and_the_audit_count_the_same_cleanup() {
+    let mut build = server::named("recreated");
+    build.build_cache(1500, false);
+    let server = build.open("clean-screen-audit");
+    common::write_config(&server.fixture, "[server]\nname = \"box\"\n", None);
+    let loaded = config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = Arc::new(loaded.config.clone());
+    let (state, db) = state(&server);
+    // a daily look of before, which found nothing
+    clean::keep_standing(server.host.as_ref(), &db, &clean::Survey::default());
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    cestmoi::snapshot::capture(&server.host, &config, &state, &db, &loaded.masker).unwrap();
+    let audit = cestmoi::audit::run(&server.host, &config, &state, &loaded.masker).unwrap();
+    let said = audit
+        .findings(cestmoi::audit::Level::Review)
+        .into_iter()
+        .find(|(id, _)| *id == "leftovers")
+        .map(|(_, t)| t.to_string());
+    let words = cestmoi::audit::human(found.marked_bytes());
+    assert!(said.as_deref().is_some_and(|s| s.contains(&format!("would free {words}"))), "{said:?}");
+    assert_eq!(clean::standing(&db).map(|s| s.bytes), Some(found.marked_bytes()));
+}
+
+/// One thing of a kind the cleanup can offer: what makes it, the server that has it, and the word its
+/// item would be offered under.
+struct Case {
+    whose: &'static str,
+    build: fn(&mut server::Build),
+    word: &'static str,
+    /// What moi.toml says besides the server's name.
+    toml: &'static str,
+}
+
+/// Where nothing of a kind can be made by one of moi, devbox or the system, why not.
+enum Made {
+    Case(Case),
+    /// Why not, which the table says so that a reader can disagree.
+    #[allow(dead_code)]
+    None(&'static str),
+}
+
+/// What moi, devbox and the system make of a kind, and one thing of it that is nobody's.
+struct Kind {
+    kind: &'static str,
+    made: [Made; 3],
+    nobodys: Option<Case>,
+}
+
+const DEVBOX_TOML: &str = "/etc/devbox/devbox.toml";
+const OLD: &str = "2025-01-01T00:00:00Z";
+
+fn devbox_is_here(b: &mut server::Build) {
+    b.file(DEVBOX_TOML, "[hosts]\nssh = \"devbox.example.com\"\n");
+}
+
+/// A directory of one file, unchanged since long ago: quiet, so only whose it is keeps it.
+fn quiet_dir(b: &mut server::Build, dir: &str) {
+    let file = format!("{dir}/x");
+    b.dir(dir).file(&file, "x").changed(&file, OLD).changed(dir, OLD);
+}
+
+fn unneeded(b: &mut server::Build, packages: &[&str]) {
+    let text: String = packages.iter().map(|p| format!("Remv {p} [1.0-1]\n")).collect();
+    b.command("apt-get -s -q autoremove", &text);
+}
+
+fn stopped_vm(b: &mut server::Build, name: &str) {
+    b.command("incus list --format json", &format!("[{{\"name\":\"{name}\",\"status\":\"Stopped\"}}]"));
+}
+
+/// Every kind of item the cleanup makes, by the first word of its id (`cron:…`), with its cases: what
+/// moi, devbox and the system make of it, and a thing of it that is nobody's, which is offered, so that
+/// each case is known to reach the cleanup's look. A new kind without its cases fails
+/// [`nothing_moi_devbox_or_the_system_made_is_ever_offered`].
+fn kinds() -> Vec<Kind> {
+    use Made::{Case as C, None as N};
+    let case = |whose, build, word| C(Case { whose, build, word, toml: "" });
+    let nobodys = |build, word| Some(Case { whose: "nobody's", build, word, toml: "" });
+    let trimmed = "it is trimmed, never removed, and what writes it keeps working";
+    vec![
+        Kind {
+            kind: "cron",
+            made: [
+                case(
+                    "moi's",
+                    |b| {
+                        b.file("/etc/cron.d/moi-tidy", "# Written by moi\n0 3 * * * root /usr/local/bin/moi-tidy\n");
+                    },
+                    "/etc/cron.d/moi-tidy",
+                ),
+                case(
+                    "devbox's",
+                    |b| {
+                        devbox_is_here(b);
+                        b.file("/etc/cron.d/devbox-tidy", "0 3 * * * root /usr/local/bin/devbox-tidy\n");
+                    },
+                    "/etc/cron.d/devbox-tidy",
+                ),
+                case(
+                    "the system's: a package's",
+                    |b| {
+                        b.owned(
+                            "sysstat",
+                            "/etc/cron.d/sysstat",
+                            "5-55/10 * * * * root /usr/lib/sysstat/debian-sa1 1 1\n",
+                        );
+                    },
+                    "/etc/cron.d/sysstat",
+                ),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.file("/etc/cron.d/old-job", "0 4 * * * root /usr/local/bin/gone.sh\n");
+                },
+                "/etc/cron.d/old-job",
+            ),
+        },
+        Kind {
+            kind: "unit",
+            made: [
+                case(
+                    "moi's",
+                    |b| {
+                        b.file(
+                            "/etc/systemd/system/moi-metrics-agent.service",
+                            &format!(
+                                "# Written by moi (`moi init`, the group Beszel); it goes when Beszel is turned off there.\n{}",
+                                server::unit("Metrics", "simple", "/opt/gone/agent")
+                            ),
+                        );
+                    },
+                    "moi-metrics-agent",
+                ),
+                case(
+                    "devbox's",
+                    |b| {
+                        devbox_is_here(b);
+                        b.file(
+                            "/etc/systemd/system/devbox-gateway.service",
+                            &server::unit("Gateway", "simple", "/opt/gone/gateway"),
+                        );
+                    },
+                    "devbox-gateway",
+                ),
+                case(
+                    "the system's: a package's",
+                    |b| {
+                        b.owned(
+                            "openssh-server",
+                            "/etc/systemd/system/sshd-keygen.service",
+                            &server::unit("Keys", "oneshot", "/opt/gone/keygen"),
+                        );
+                    },
+                    "sshd-keygen",
+                ),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.file("/etc/systemd/system/old.service", &server::unit("Old", "simple", "/opt/gone/run"));
+                },
+                "old.service",
+            ),
+        },
+        Kind {
+            kind: "packages",
+            made: [
+                // what moi runs, which apt installed only for another package that is gone
+                case("moi's", |b| unneeded(b, &["restic", "libold1"]), "restic"),
+                case(
+                    "devbox's",
+                    |b| {
+                        devbox_is_here(b);
+                        unneeded(b, &["incus", "libold1"]);
+                    },
+                    "incus",
+                ),
+                N(
+                    "the system's: the package manager's own list of what nothing needs leaves out what the system needs",
+                ),
+            ],
+            nobodys: nobodys(|b| unneeded(b, &["libold1"]), "libold1"),
+        },
+        Kind { kind: "log", made: [N(trimmed), N(trimmed), N(trimmed)], nobodys: None },
+        Kind { kind: "journal", made: [N(trimmed), N(trimmed), N(trimmed)], nobodys: None },
+        Kind { kind: "build-cache", made: [N(trimmed), N(trimmed), N(trimmed)], nobodys: None },
+        Kind {
+            kind: "dir",
+            made: [
+                // moi's stacks, with their data beside their compose.yaml, while none of their
+                // containers is there (Docker was reinstalled, or they are down)
+                case(
+                    "moi's",
+                    |b| {
+                        quiet_dir(b, "/opt/services");
+                        let compose = format!("{}services: {{}}\n", cestmoi::monitors::install::BY_MOI);
+                        b.file("/opt/services/uptime-kuma/compose.yaml", &compose);
+                        b.changed("/opt/services/uptime-kuma/compose.yaml", OLD);
+                    },
+                    "/opt/services",
+                ),
+                case(
+                    "devbox's",
+                    |b| {
+                        devbox_is_here(b);
+                        quiet_dir(b, "/var/lib/devbox");
+                    },
+                    "/var/lib/devbox",
+                ),
+                case(
+                    "the system's: a unit's StateDirectory=",
+                    |b| {
+                        quiet_dir(b, "/var/lib/tpm2-tss");
+                        b.owned(
+                            "tpm2-abrmd",
+                            "/usr/lib/systemd/system/tpm2-abrmd.service",
+                            "[Service]\nStateDirectory=tpm2-tss\n",
+                        );
+                    },
+                    "/var/lib/tpm2-tss",
+                ),
+            ],
+            nobodys: nobodys(|b| quiet_dir(b, "/var/lib/oldapp"), "/var/lib/oldapp"),
+        },
+        Kind {
+            kind: "vm",
+            made: [
+                N("moi makes no virtual machine but devbox's"),
+                case("devbox's", |b| stopped_vm(b, "devbox"), "devbox"),
+                N("the system makes no virtual machine"),
+            ],
+            nobodys: nobodys(|b| stopped_vm(b, "old-vm"), "old-vm"),
+        },
+        Kind {
+            kind: "image",
+            made: [
+                C(Case {
+                    whose: "moi's: what `moi verify` probes with",
+                    build: |b| {
+                        b.image(server::image(&["busybox:latest"], 4, true));
+                    },
+                    word: "busybox:latest",
+                    toml: "\n[boot]\nreach = [{ name = \"db\", network = \"n\", host = \"db\", port = 5432 }]\n",
+                }),
+                N("devbox runs no Docker image on this host: its VM is Incus's"),
+                N("the system makes no Docker image"),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.image(server::image(&["alpine:3.20"], 7, true));
+                },
+                "alpine:3.20",
+            ),
+        },
+        Kind {
+            kind: "network",
+            made: [
+                case(
+                    "moi's: the shared network",
+                    |b| {
+                        let mut network = server::network("homelab", "bridge");
+                        network["Labels"][cestmoi::network::MARK] = "1".into();
+                        b.network(network);
+                    },
+                    "homelab",
+                ),
+                N("devbox's gateway is on moi's shared network, and makes none of its own"),
+                case(
+                    "the system's: Docker's own",
+                    |b| {
+                        b.network(server::network("docker_gwbridge", "bridge"));
+                    },
+                    "docker_gwbridge",
+                ),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.network(server::network("old-net", "bridge"));
+                },
+                "old-net",
+            ),
+        },
+        Kind {
+            kind: "volume",
+            made: [
+                N("moi's stacks keep their data in directories beside their compose.yaml, never in a volume"),
+                N("devbox keeps nothing in a Docker volume"),
+                N("the system makes no Docker volume"),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.volume(server::volume("old-data"), 10);
+                },
+                "old-data",
+            ),
+        },
+        Kind {
+            kind: "stopped",
+            made: [
+                case(
+                    "moi's: a container of one of its stacks",
+                    |b| {
+                        b.container(
+                            server::container("uptime-kuma", "louislam/uptime-kuma:2")
+                                .compose("uptime-kuma", "uptime-kuma")
+                                .stopped("2026-01-01T00:00:00Z"),
+                        );
+                    },
+                    "uptime-kuma",
+                ),
+                N("devbox runs no container on this host"),
+                N("the system makes no container"),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.container(server::container("old-app", "alpine:3.20").stopped("2026-01-01T00:00:00Z"));
+                },
+                "old-app",
+            ),
+        },
+        Kind {
+            kind: "task",
+            made: [
+                N("moi runs nothing in the Swarm"),
+                N("devbox runs nothing in the Swarm"),
+                N("the system runs nothing in the Swarm"),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.container(
+                        server::container("batch.1.aaa", "alpine:3.20")
+                            .task_of("batch")
+                            .stopped("2026-01-01T00:00:00Z"),
+                    );
+                },
+                "batch.1.aaa",
+            ),
+        },
+        Kind {
+            kind: "replaced",
+            made: [
+                N("what moi replaces is the owner's, and is offered as that: moi does its job now"),
+                N("devbox's containers are none on this host"),
+                N("the system's containers are none"),
+            ],
+            nobodys: None,
+        },
+    ]
+}
+
+/// The kinds of item the cleanup's code makes: the first word of the id of each `Item::new(…)`.
+fn kinds_in_source() -> std::collections::BTreeSet<String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![dir.join("clean.rs")];
+    for entry in std::fs::read_dir(dir.join("clean")).unwrap() {
+        files.push(entry.unwrap().path());
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (at, call) in text.match_indices("Item::new(") {
+            let rest = text[at + call.len()..].trim_start();
+            let kind = if let Some(rest) = rest.strip_prefix("format!(\"") {
+                rest.split([':', '"']).next()
+            } else if let Some(rest) = rest.strip_prefix('"') {
+                rest.split('"').next()
+            } else if rest.starts_with("id") {
+                // `Item::new(id, …)`, the constructor's own signature
+                continue;
+            } else {
+                panic!(
+                    "{}: an Item::new whose id this test cannot read: {}",
+                    file.display(),
+                    &rest[..40.min(rest.len())]
+                );
+            };
+            out.insert(kind.unwrap().to_string());
+        }
+    }
+    out
+}
+
+/// Sweep 6 of QA pass 5: nothing moi, devbox or the system made is ever left over. Every kind of thing
+/// `moi clean` can offer, which `moi doctor` and `moi init` ask about from the same look, has its cases
+/// in [`kinds`]: each thing moi, devbox or the system makes of it is never offered, and a thing of it
+/// that is nobody's is, so that the case is known to be looked at. A kind the code makes and the table
+/// does not name fails here.
+#[test]
+fn nothing_moi_devbox_or_the_system_made_is_ever_offered() {
+    let table = kinds();
+    let named: std::collections::BTreeSet<String> = table.iter().map(|k| k.kind.to_string()).collect();
+    assert_eq!(kinds_in_source(), named, "every kind of item the cleanup makes has its cases here, and only those");
+    let mut faults = Vec::new();
+    for kind in &table {
+        let cases = kind.made.iter().filter_map(|m| match m {
+            Made::Case(case) => Some((case, false)),
+            Made::None(_) => None,
+        });
+        for (n, (case, offered)) in cases.chain(kind.nobodys.iter().map(|c| (c, true))).enumerate() {
+            let mut build = server::Build::debian();
+            (case.build)(&mut build);
+            let server = build.open(&format!("clean-sweep6-{}-{n}", kind.kind));
+            let config = config(&server, &format!("[server]\nname = \"box\"\n{}", case.toml));
+            let (state, db) = state(&server);
+            let found = clean::survey(&server.host, &config, &state, Some(&db));
+            let hit = found.items.iter().any(|i| {
+                i.id.starts_with(kind.kind)
+                    && (i.what.contains(case.word) || i.note.split_whitespace().any(|w| w == case.word))
+            });
+            if hit != offered {
+                faults.push(format!(
+                    "{} ({}): {} {}; never: {:?}",
+                    kind.kind,
+                    case.whose,
+                    case.word,
+                    if offered { "is not offered" } else { "is offered" },
+                    found.never
+                ));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}

@@ -107,6 +107,9 @@ pub struct Walk {
     pub skip_suffixes: Vec<String>,
     /// Stop after this many files.
     pub limit: usize,
+    /// Leave out logs: a folder named `log` or `logs`, and every file a log's name
+    /// ([`crate::deployers::is_log`]), rotated ones included.
+    pub skip_logs: bool,
 }
 
 impl Default for Walk {
@@ -117,8 +120,25 @@ impl Default for Walk {
             skip_paths: Vec::new(),
             skip_suffixes: Vec::new(),
             limit: usize::MAX,
+            skip_logs: false,
         }
     }
+}
+
+/// What every collector that copies files leaves out, from one place (sweep 4 of QA pass 5): what a
+/// deployer writes again and every app's logs folder (`deployers::remade`), and the folders of `/etc`
+/// a running container mounts read-write (`deployers::app_data_in_etc`). With the walk's
+/// [`Walk::skip_logs`] and [`DATA_SUFFIXES`] that is the whole list.
+pub fn left_out(cx: &Ctx) -> Vec<String> {
+    let items: Vec<serde_json::Value> = cx
+        .docker
+        .containers_inspect()
+        .unwrap_or_default()
+        .into_iter()
+        .chain(cx.docker.services().unwrap_or_default())
+        .collect();
+    let host = cx.host.as_ref();
+    crate::deployers::left_out(host, &items).into_iter().map(|(path, _)| path).collect()
 }
 
 /// Directories that never hold configuration, whatever tree they are found in.
@@ -152,12 +172,14 @@ pub fn walk_files(host: &dyn Host, root: &Path, walk: &Walk) -> Vec<PathBuf> {
             }
             match host.symlink_metadata(&path).map(|m| m.kind) {
                 Ok(FileKind::Dir) => {
-                    if depth < walk.max_depth && !walk.prune_names.contains(&name) {
+                    let logs = walk.skip_logs && crate::deployers::LOGS.contains(&name.as_str());
+                    if depth < walk.max_depth && !walk.prune_names.contains(&name) && !logs {
                         stack.push((path, depth + 1));
                     }
                 }
                 Ok(FileKind::File | FileKind::Symlink)
-                    if !walk.skip_suffixes.iter().any(|s| name.ends_with(s.as_str())) =>
+                    if !walk.skip_suffixes.iter().any(|s| name.ends_with(s.as_str()))
+                        && !(walk.skip_logs && crate::deployers::is_log(&name)) =>
                 {
                     out.insert(path);
                 }

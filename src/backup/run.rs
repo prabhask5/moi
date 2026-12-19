@@ -431,6 +431,7 @@ fn finish(
                 format!("the backup {dir}"),
                 "a backup run keeps a copy of what makes this server itself: its configuration, databases and app state",
             )
+            .before("none: a new directory, named for this run")
             .after(format!(
                 "{} database dumps and {} files, {}{}",
                 report.dumps.len(),

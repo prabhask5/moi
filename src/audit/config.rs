@@ -182,6 +182,8 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         HANDLED.iter().any(|h| under(path, h))
             || config.restore.etc_paths.iter().any(|p| under(path, p))
             || referenced.iter().any(|r| under(path, r))
+            // the backup holds it, and the restore's `data` phase puts it back (5G of QA pass 5)
+            || crate::backup::in_paths(&config.backup, path)
     };
     if !referenced.is_empty() {
         s.ok(format!(
@@ -201,7 +203,8 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         let skip_paths = GENERATED
             .iter()
             .map(ToString::to_string)
-            .chain(crate::deployers::remade(host, &items).into_iter().map(|(path, _)| path))
+            // and an app's data in a folder of `/etc` it mounts read-write, which is not the system's
+            .chain(crate::deployers::left_out(host, &items).into_iter().map(|(path, _)| path))
             .collect();
         let walk = Walk { skip_paths, ..Walk::default() };
         let untouched_until = live.installed.map(|t| t + Duration::from_secs(86_400));

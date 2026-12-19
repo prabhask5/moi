@@ -105,7 +105,7 @@ pub(crate) fn normalize_containers(raw: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for c in raw {
         let (cfg, hc) = (&c["Config"], &c["HostConfig"]);
-        if cfg["Labels"].get("com.docker.swarm.task.id").is_some() {
+        if crate::docker::is_task(c) {
             continue;
         }
         let id = text(&c["Id"]);
@@ -822,12 +822,16 @@ impl Collector for Docker {
             .map(|m| text(&m["source"]).to_string())
             .filter(|source| !source.is_empty())
             .collect();
+        let mut skip_paths = raw;
+        // what is made again by itself, and logs, as every collector leaves them out (5L of QA pass 5)
+        skip_paths.extend(super::collect::left_out(cx));
         let tree = Walk {
             max_depth: 4,
             prune_names: prune,
-            skip_paths: raw,
+            skip_paths,
             skip_suffixes: DATA_SUFFIXES.iter().map(ToString::to_string).collect(),
             limit: 2000,
+            skip_logs: true,
         };
         for p in &projects {
             let workdir = text(&p["workdir"]);

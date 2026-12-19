@@ -70,7 +70,8 @@ pub(crate) enum Action {
     Network(String),
     Volume(String),
     BuildCache,
-    Packages,
+    /// These packages, which nothing needs.
+    Packages(Vec<String>),
     /// A log: one that is still written to is emptied, an older generation deleted.
     Log {
         path: String,
@@ -430,7 +431,7 @@ fn archive(
                 let _ = writeln!(readme, "  docker/{kind}/{name}.json");
             }
             Action::BuildCache => readme.push_str("  nothing to keep: a build makes it again\n"),
-            Action::Packages => {
+            Action::Packages(_) => {
                 let _ = writeln!(readme, "  {} (the package manager installs them again)", item.note);
             }
             Action::Journal => readme.push_str("  older entries of the journal: not kept\n"),
@@ -493,7 +494,7 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
         Action::Network(id) => engine.remove_network(id).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::Volume(name) => engine.remove_volume(name).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::BuildCache => engine.build_prune().map(|_| ()).map_err(|e| e.to_string()),
-        Action::Packages => files::remove_packages(h),
+        Action::Packages(packages) => files::remove_packages(h, packages),
         Action::Log { path, live } => {
             if *live {
                 h.overwrite(Path::new(path), b"").map_err(|e| format!("cannot empty {path}: {e}"))
@@ -796,6 +797,10 @@ pub fn run(
             path.display()
         );
     }
+    // what is left now, for the screen
+    if !done.removed.is_empty() {
+        look(host, config, state, db);
+    }
     (found, done)
 }
 
@@ -812,6 +817,12 @@ pub struct Standing {
 /// Look, and keep what was found for the screen (the daily job).
 pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Standing {
     let found = survey(host, config, state, Some(db));
+    keep_standing(host.as_ref(), db, &found)
+}
+
+/// Keep what a look found for the screen: every look does, the audit's and `moi clean`'s after it
+/// removed what it did, so the screen and the audit say the same (5I of QA pass 5).
+pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
     let standing = Standing {
         at: host::unix_seconds(host.now()),
         bytes: found.marked_bytes(),

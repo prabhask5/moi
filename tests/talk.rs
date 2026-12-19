@@ -633,3 +633,140 @@ fn every_undo_that_names_a_moi_command_is_one_moi_parses() {
         .collect();
     assert!(refused.is_empty(), "undos moi would not run:\n{}", refused.join("\n"));
 }
+
+/// Sweep 1 of QA pass 5: every change says what was there before it, read and not assumed. A change
+/// without `.before(` prints "none →", which is a verdict ("nothing was there") that a read must
+/// make (5N: a secret replaced was "none →"). Each change gives its before, "none: <what was read>"
+/// for what was not there.
+#[test]
+fn every_change_in_the_source_says_what_was_there_before() {
+    let faults: Vec<String> = source_files()
+        .iter()
+        .flat_map(|(path, text)| {
+            let mut faults = Vec::new();
+            // `Changed` where a module names the type so
+            let starts =
+                text.match_indices("Change::new(").chain(text.match_indices("Changed::new(")).map(|(at, _)| at);
+            for at in starts {
+                let (mut depth, mut end) = (0_i32, at);
+                for (i, c) in text[at..].char_indices() {
+                    match c {
+                        '(' | '[' | '{' => depth += 1,
+                        ')' | ']' | '}' => {
+                            depth -= 1;
+                            if depth < 0 {
+                                end = at + i;
+                                break;
+                            }
+                        }
+                        ';' if depth == 0 => {
+                            end = at + i;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    end = at + i;
+                }
+                let statement = &text[at..end];
+                let line = text[..at].lines().count();
+                // a default said without a read: the before is what was read, or "none: <what was read>"
+                for default in [".before(\"none\")", ".before(\"UTC\")", "as its image came"] {
+                    if statement.contains(default) {
+                        faults.push(format!("{path}:{line}: {default} said without what was read"));
+                    }
+                }
+                if statement.contains(".before(") {
+                    continue;
+                }
+                let before: Vec<&str> = text[..at].lines().rev().take(2).collect();
+                let in_variable = before.iter().any(|l| l.trim_start().starts_with("let ") && l.contains('='));
+                let after: String = text[end..].lines().take(40).collect::<Vec<_>>().join("\n");
+                if in_variable
+                    && (after.contains(".before(")
+                        || after.contains(".before =")
+                        || after.contains(".before.clone_from("))
+                {
+                    continue;
+                }
+                faults.push(format!("{path}:{line}"));
+            }
+            faults
+        })
+        .collect();
+    assert!(
+        faults.is_empty(),
+        "{} changes that do not say what was there before them:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}
+
+/// What an undo may never say, in the code or in docs/cli-text.md: something a moi command does, typed
+/// by hand (sweep 2 of QA pass 5: 5F, 5K, 5N, 5U, 5AC).
+const BY_HAND: [&str; 7] = ["sudo ", "incus ", "iptables-restore", "`mv ", "`cp ", "`docker ", "with the value"];
+
+/// The undos docs/cli-text.md gives: the text after each `undo:` / `Undo:`, or after an `undo` / `Undo`
+/// followed by a backtick, up to the `;` or `|` that ends it. By line.
+fn doc_undos(text: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let mut at = 0;
+        while let Some(i) = line[at..].find("ndo").map(|i| at + i) {
+            at = i + 3;
+            if i == 0 || !matches!(&line[i - 1..i], "u" | "U") {
+                continue;
+            }
+            let before = line[..i - 1].chars().next_back();
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_' || c == '`' || c == '/' || c == '.') {
+                continue;
+            }
+            let rest = &line[at..];
+            let rest = if let Some(r) = rest.strip_prefix(':') {
+                r
+            } else if rest.starts_with(" `") || rest.starts_with(" \\`") {
+                rest
+            } else {
+                continue;
+            };
+            let end = rest.find(['|', ';']).unwrap_or(rest.len());
+            let undo = rest[..end].trim().replace("\\`", "`");
+            let undo = undo.trim_start_matches(['`', ' ']).trim().to_string();
+            found.push((n + 1, undo));
+        }
+    }
+    found
+}
+
+/// Sweep 2 of QA pass 5: every undo, in the code and in docs/cli-text.md, is one whole command of
+/// moi's (`moi …`, `moi devbox …` on the server, `devbox …` in the VM) or says "none: …" / "none
+/// needed: …", and none tells the owner to type what a command does.
+#[test]
+fn every_undo_in_the_code_and_the_text_is_a_command_or_none() {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/cli-text.md")).unwrap();
+    let undos = doc_undos(&text);
+    assert!(undos.len() > 50, "the undos of docs/cli-text.md were found: {}", undos.len());
+    let mut faults: Vec<String> = undos
+        .iter()
+        .filter(|(_, undo)| {
+            !(undo.starts_with("moi ") || undo.starts_with("devbox ") || undo.starts_with("none"))
+                || BY_HAND.iter().any(|word| undo.contains(word))
+        })
+        .map(|(line, undo)| format!("docs/cli-text.md:{line}: {undo}"))
+        .collect();
+    for (path, source) in source_files() {
+        for (at, _) in source.match_indices(".undo(") {
+            let statement: String = source[at..].chars().take(400).collect();
+            let statement =
+                &statement[..statement.find(");").or_else(|| statement.find("),\n")).unwrap_or(statement.len())];
+            if let Some(word) = BY_HAND.iter().find(|word| statement.contains(*word)) {
+                faults.push(format!("{path}:{}: says {word:?}", source[..at].lines().count()));
+            }
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{} undos that are not a command of moi's or none:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}

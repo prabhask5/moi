@@ -119,7 +119,7 @@ fn member(container: &Value, proxies: &[String]) -> Member {
     let name = name_of(container);
     let labels = &container["Config"]["Labels"];
     let mode = text(&container["HostConfig"]["NetworkMode"]);
-    let task = labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty());
+    let task = crate::docker::is_task(container);
     let fixed = if task {
         Some("a swarm service's task: its networks are the service's".to_string())
     } else if mode == "host" {
@@ -170,7 +170,7 @@ pub fn survey(host: &Arc<dyn Host>, docker: &Docker) -> Survey {
     let proxies: Vec<String> = crate::proxy::find(host, docker).into_iter().map(|p| p.container).collect();
     let containers = docker.containers_inspect().unwrap_or_default();
     // what another tool deploys is its own: moi puts none of it on a network (L of QA pass 3)
-    let deployers = crate::deployers::Deployers::of(&containers);
+    let deployers = crate::deployers::Deployers::on(host.as_ref(), &containers);
     let members: Vec<Member> =
         containers.iter().filter(|c| deployers.by(c).is_none()).map(|c| member(c, &proxies)).collect();
     let mut survey = Survey { proxies, members, ..Survey::default() };
@@ -284,6 +284,7 @@ pub fn create(docker: &Docker, db: &Db, name: &str, why: &str) -> Result<(), Str
     crate::talk::changed(
         docker.host().as_ref(),
         Change::new(Place::Server, format!("Docker network {name}"), why)
+            .before(format!("none: Docker had no network {name}"))
             .after("a bridge network, marked as moi's, that the proxy and the apps share")
             .undo(crate::undo::command(crate::undo::Action::NetworkGone { name: name.to_string() })),
     );
@@ -350,7 +351,7 @@ pub fn keep(host: &Arc<dyn Host>, docker: &Docker, config: &Config, db: &Db, act
         // gone: moi makes its own again; another's is for whoever made it
         if db.setting(MADE).as_deref() != Some(network) {
             kept.standing.problems.push(format!(
-                "the shared network {network} is gone, and moi did not make it, so it does not make it again: the proxy no longer reaches the apps on it by name. `moi init network` chooses or makes another"
+                "the shared network {network} is gone, and moi has no record of making it, so it does not make it again: the proxy no longer reaches the apps on it by name. `moi init network` chooses or makes another"
             ));
         } else if act
             && let Err(why) = create(docker, db, network, "moi made it for the shared network, and it was gone")

@@ -139,7 +139,6 @@ pub const KEYS: &[Key] = &[
     key("checks.edge.proxy_error_window", Default, ""),
     key("checks.edge.public_retry_after", Default, ""),
     key("checks.edge.public_urls", Found("server"), "`traefik`: read from its routers"),
-    key("checks.resources.container_restarts", Default, ""),
     key("checks.resources.cpu_limit", Default, ""),
     key("checks.resources.enabled", Found("server"), "on with the section, always written"),
     key("checks.resources.interval", Default, ""),

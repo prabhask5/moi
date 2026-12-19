@@ -98,7 +98,7 @@ moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt
 # what changed is summed up at the end, its lines wrapped: read as one line
 tr -s ' \n' ' ' < /root/init-domain.txt > /root/init-domain.flat
 grep -q 'moi-tunnel.service): none → cloudflared [0-9.]* enabled at boot and running, 4 connections to Cloudflare' /root/init-domain.flat
-grep -qF "DNS record *.$zone: none → CNAME → the tunnel moi-" /root/init-domain.flat
+grep -qF "DNS record *.$zone: none: the zone had none → CNAME → the tunnel moi-" /root/init-domain.flat
 # the backups' repository: a local one stands in for R2, which has no fake here
 cat >> /etc/moi/moi.toml <<'TOML'
 

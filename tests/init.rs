@@ -295,12 +295,17 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     let changes = &out[out.find("What changed in this run").unwrap()..];
     let flat = changes.split_whitespace().collect::<Vec<_>>().join(" ");
     let at = |what: &str| flat.find(what).unwrap_or_else(|| panic!("{what}\n{changes}"));
-    assert!(at("- /etc/moi/moi.toml: none → moi's configuration") < at("- /etc/moi/secrets.toml: none →"), "{changes}");
     assert!(
-        at("- the history of this server in /var/lib/moi/state: none → a first snapshot:")
-            < at(
-                "- the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running: /usr/local/bin/moi daemon"
-            ),
+        at("- /etc/moi/moi.toml: none: no such file → moi's configuration")
+            < at("- /etc/moi/secrets.toml: none: no such file →"),
+        "{changes}"
+    );
+    assert!(
+        at(
+            "- the history of this server in /var/lib/moi/state: none: no snapshot of this server yet → a first snapshot:"
+        ) < at(
+            "- the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running: /usr/local/bin/moi daemon"
+        ),
         "{changes}"
     );
     assert!(out.ends_with("`moi log` shows them again, with what made each.\n"), "{out}");
@@ -694,10 +699,15 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     assert_eq!(code, 0, "{out}");
     assert!(after_overview(&out).starts_with("/etc/moi/moi.toml would be:\n\n# moi.toml"), "{out}");
     assert!(
-        out.contains("\nwould change /etc/moi/firewall/rules4.txt: none → the firewall's rules as they are now"),
+        out.contains(
+            "\nwould change /etc/moi/firewall/rules4.txt: none: no such file → the firewall's rules as they are now"
+        ),
         "{out}"
     );
-    assert!(out.contains("\nwould change /etc/systemd/system/moi.service: none → enabled and running;"), "{out}");
+    assert!(
+        out.contains("\nwould change /etc/systemd/system/moi.service: none: no such file → enabled and running;"),
+        "{out}"
+    );
     assert!(!s.host.exists(Path::new("/etc/moi")) && !s.host.exists(Path::new("/var/lib/moi/state")));
     assert!(s.systemctl().is_empty() && s.fixture.asked().is_empty(), "nothing asked, nothing started");
     let (text, files) = dry_run(&s);

@@ -160,7 +160,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
     let df = engine.df().unwrap_or(Value::Null);
 
     // ---- containers
-    let deployers = crate::deployers::Deployers::of(containers);
+    let deployers = crate::deployers::Deployers::on(engine.host().as_ref(), containers);
     for container in containers {
         let name = text(&container["Name"]).trim_start_matches('/').to_string();
         let labels = &container["Config"]["Labels"];
@@ -180,7 +180,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             continue;
         }
         // the owner's own Swarm (no deployer runs there): a task is its service's
-        if labels["com.docker.swarm.task.id"].as_str().is_some_and(|t| !t.is_empty()) {
+        if crate::docker::is_task(container) {
             if running {
                 never(survey, format!("the container {name}"), "a workload's: a swarm service's running task");
             } else {
@@ -192,8 +192,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
                     Action::Container(id),
                 );
                 item.size = size;
-                item.starts =
-                    format!("a finished task of the service {}", text(&labels["com.docker.swarm.service.name"]));
+                item.starts = format!("a finished task of the service {}", crate::docker::service_of(container));
                 item.last_ran = finished;
                 survey.items.push(item);
             }
@@ -254,6 +253,14 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
         let name = tags.first().cloned().unwrap_or_else(|| format!("untagged {}", short(&id)));
         if let Err(whose) = image_free(image, &held) {
             never(survey, format!("the image {name}"), whose);
+            continue;
+        }
+        if tags.iter().any(|tag| crate::boot::own_images(config).iter().any(|own| crate::boot::same_image(tag, own))) {
+            never(
+                survey,
+                format!("the image {name}"),
+                "moi's: `moi verify` runs it after each boot, to try what [[boot.reach]] names",
+            );
             continue;
         }
         let (class, group, note) = if tags.is_empty() {

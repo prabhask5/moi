@@ -287,7 +287,7 @@ pub fn sleeps_warning(host: &dyn Host, config: &Config, db: &Db) -> Option<(Stri
 
 /// How the devbox stands on the screen, in devbox's words: asleep since when, or awake and why
 /// (what runs, or when it sleeps and what last kept it up); which devices may reach what; and the
-/// addresses the gateway's SSH server has banned.
+/// addresses the gateway's SSH server has banned that could be the owner's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
     /// devbox's own line ([`now_kept`]): `asleep since 22:14 UTC, its memory saved`, `awake, running:
@@ -295,6 +295,7 @@ pub struct Seen {
     pub how: Option<String>,
     /// Each key that is let in, with where it may go: (`iPhone`, [`devbox`, `server`]).
     pub devices: Vec<(String, Vec<String>)>,
+    /// The bans of addresses that could be the owner's (`yours`, or the house's); a stranger's is left out.
     pub bans: Vec<devbox_core::setup::ssh::Ban>,
 }
 
@@ -321,7 +322,12 @@ impl Seen {
 pub fn seen(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Seen {
     let mut seen = Seen { how: now_kept(host, config, db), ..Seen::default() };
     if let Some(status) = status_kept(host, config, db) {
-        seen.bans = serde_json::from_value(status["ssh"]["bannedAddresses"].clone()).unwrap_or_default();
+        let bans: Vec<devbox_core::setup::ssh::Ban> =
+            serde_json::from_value(status["ssh"]["bannedAddresses"].clone()).unwrap_or_default();
+        // a stranger's ban is the guard working, as devbox's doctor says: only an address that could
+        // be the owner's (a let-in key came from it, or it is the house's) shuts a device out (5AV of
+        // QA pass 5: a scanner's ban was a ✗ and counted in "I need you")
+        seen.bans = bans.into_iter().filter(|ban| ban.yours || ban.house).collect();
     }
     let options = devbox_core::setup::ssh::SshOptions { paths: Paths::from_env(&DevboxHost(host.as_ref())) };
     if let Ok(report) = devbox_core::setup::ssh::keys(&DevboxHost(host.as_ref()), &options) {

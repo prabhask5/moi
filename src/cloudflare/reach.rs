@@ -128,6 +128,7 @@ pub fn ensure(host: &Arc<dyn Host>, api: &Api, db: &Db, server: &str) -> Result<
             format!("the Worker {}", worker.script),
             "it tries devbox's SSH port from outside your home: a try from inside proves nothing",
         )
+        .before("none: moi.db held no Worker of moi's")
         .after(format!("answers at {} (only with moi's key)", worker.url))
         .undo("`moi uninstall` removes it, or Workers & Pages at Cloudflare"),
     );

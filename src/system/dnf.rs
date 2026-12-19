@@ -154,8 +154,13 @@ impl PackageManager for Dnf {
         Some(names)
     }
 
-    fn remove_unneeded(&self, _packages: &[String]) -> Option<Cmd> {
-        Some(Cmd::new("dnf").args(["-y", "autoremove"]))
+    /// These packages alone, without what dnf would take with them.
+    fn remove_unneeded(&self, packages: &[String]) -> Option<Cmd> {
+        Some(
+            Cmd::new("dnf")
+                .args(["-y", "remove", "--setopt=clean_requirements_on_remove=False"])
+                .args(packages.iter().cloned()),
+        )
     }
 
     /// `-C`: from the lists dnf has, never fetching. It ends with 100 when there are updates and prints

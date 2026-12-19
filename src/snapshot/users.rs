@@ -51,7 +51,9 @@ impl Collector for Users {
         let walk = Walk {
             max_depth: 4,
             prune_names: LIGHT_PRUNE.iter().map(ToString::to_string).collect(),
+            skip_paths: super::collect::left_out(cx),
             limit: 2000,
+            skip_logs: true,
             ..Walk::default()
         };
         for (_, _, home) in people(&passwd) {

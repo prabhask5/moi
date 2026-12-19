@@ -744,8 +744,23 @@ pub(super) fn survey(
         }
     }
 
-    // ---- packages nothing needs
-    if let Some(packages) = system.manager().and_then(|m| m.unneeded(h)).filter(|p| !p.is_empty()) {
+    // ---- packages nothing needs, but for those of the programs moi runs or installs, devbox's Incus
+    // among them, which only another package brought (sweep 6 of QA pass 5)
+    let needs = needed(&system);
+    let unneeded = system.manager().and_then(|m| m.unneeded(h)).map(|all| {
+        let (kept, rest): (Vec<String>, Vec<String>) =
+            all.into_iter().partition(|p| needs.iter().any(|(package, _)| package == p));
+        for package in kept {
+            let program = needs.iter().find(|(p, _)| *p == package).map_or("", |(_, program)| *program);
+            never(
+                survey,
+                &format!("the package {package}"),
+                &format!("moi's: it gives {program}, which moi or devbox runs"),
+            );
+        }
+        rest
+    });
+    if let Some(packages) = unneeded.filter(|p| !p.is_empty()) {
         let mut item = Item::new(
             "packages".to_string(),
             Class::Shown,
@@ -754,7 +769,7 @@ pub(super) fn survey(
                 "{} that came with others and that nothing needs now",
                 super::count(packages.len(), "package", "packages")
             ),
-            Action::Packages,
+            Action::Packages(packages.clone()),
         );
         item.note = packages.join(" ");
         survey.items.push(item);
@@ -829,7 +844,21 @@ pub(super) fn survey(
     // ---- directories nothing owns
     let claims = claimed(h, config, state, containers, &look);
     let mut names = accounts(h);
-    names.extend(system.manager().and_then(|m| m.installed(&cx)).unwrap_or_default().into_iter().map(|p| p.name));
+    let installed: Option<BTreeSet<String>> =
+        system.manager().and_then(|m| m.installed(&cx)).map(|packages| packages.into_iter().map(|p| p.name).collect());
+    names.extend(installed.iter().flatten().cloned());
+    let made = crate::system::made::Made::read(h, installed);
+    // moi's and devbox's own, whatever uses them now (sweep 6 of QA pass 5)
+    let stacks = crate::uninstall::own_stacks(h);
+    let devbox = devbox_core::setup::Paths::from_env(&crate::devbox::DevboxHost(h));
+    let devboxs = [devbox.state.to_string_lossy().into_owned(), devbox.lib.to_string_lossy().into_owned()];
+    let own = |path: &str| -> Option<String> {
+        if let Some(stack) = stacks.iter().find(|stack| under(stack, path) || under(path, stack)) {
+            Some(format!("moi's own: it holds {stack}, an app moi installed"))
+        } else {
+            devboxs.iter().any(|dir| under(dir, path) || under(path, dir)).then(|| "devbox's own".to_string())
+        }
+    };
     for root in ["/opt", "/srv", "/var/lib"] {
         let mut entries = h.read_dir(Path::new(root)).unwrap_or_default();
         entries.sort();
@@ -839,8 +868,14 @@ pub(super) fn survey(
             if meta.kind != FileKind::Dir {
                 continue;
             }
+            let made = made.why(&path);
+            let own = own(&path);
             let why = if !nobodys(Some(&owned), h, &path) || owned.owns_below(&path) {
                 Some("the system's: a package owns it or something in it")
+            } else if let Some(own) = &own {
+                Some(own.as_str())
+            } else if let Some(made) = &made {
+                Some(made.as_str())
             } else if claims.iter().any(|c| under(c, &path) || under(&path, c)) {
                 Some("in use: a container, a job, a mount, a user or moi's configuration names it")
             } else if root == "/var/lib"
@@ -905,10 +940,24 @@ fn latest_change(host: &dyn Host, dir: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// Remove the packages nothing needs, with the system's own package manager.
-pub(super) fn remove_packages(host: &dyn Host) -> Result<(), String> {
+/// The packages of the programs moi runs or installs for the owner on this system, with the program.
+fn needed(system: &crate::system::System) -> Vec<(String, &'static str)> {
+    crate::system::names::Tool::ALL
+        .iter()
+        .filter_map(|tool| crate::system::names::cell(system, *tool).map(|cell| (cell, tool.program())))
+        .flat_map(|(cell, program)| cell.packages.iter().map(move |p| ((*p).to_string(), program)))
+        .collect()
+}
+
+/// Remove the packages of the list that nothing needs still, with the system's own package manager:
+/// those alone, never what the package manager would take with them.
+pub(super) fn remove_packages(host: &dyn Host, listed: &[String]) -> Result<(), String> {
     let manager = crate::system::detect(host).installer(host)?;
-    let packages = manager.unneeded(host).unwrap_or_default();
+    let packages: Vec<String> =
+        manager.unneeded(host).unwrap_or_default().into_iter().filter(|p| listed.contains(p)).collect();
+    if packages.is_empty() {
+        return Ok(());
+    }
     let cmd = manager.remove_unneeded(&packages).ok_or("this package manager has no command for it")?;
     let out = host
         .run(&cmd.timeout(Duration::from_secs(1800)))

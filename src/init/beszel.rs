@@ -350,6 +350,14 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
         .task("installing Beszel's hub")
         .explain("its image is downloaded and its container started")
         .expect(Duration::from_secs(40));
+    let had_hub = {
+        let file = std::path::Path::new(install::DIR).join("compose.yaml");
+        if s.host.exists(&file) {
+            format!("{} there, its containers not running", file.display())
+        } else {
+            format!("none: {} had no compose.yaml", install::DIR)
+        }
+    };
     let done = install::install(s.host, docker, network, container);
     task.end(done.is_ok(), done.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = done {
@@ -361,6 +369,7 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
     let why = because(s, s.flags.beszel_flags.beszel.then_some("--beszel"));
     s.changed(
         Change::new(Place::Server, format!("Beszel's hub in {}", install::DIR), why)
+            .before(had_hub)
             .after(format!(
                 "the container {container} runs {}:{} on the network {network}, from {}/compose.yaml; what it records is in {}",
                 install::IMAGE,
@@ -384,6 +393,7 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
                 format!("backup.paths in {}", s.paths.config.display()),
                 "the hub's key and what it recorded are part of this server, and a rebuild needs them",
             )
+            .before(format!("backup.paths without {}", install::DIR))
             .after(format!("{} is backed up with the rest every night", install::DIR))
             .undo(crate::undo::command(crate::undo::Action::ConfigRemove {
                 section: "backup".into(),
@@ -409,22 +419,25 @@ fn email(s: &mut Session<'_>, question: &Question) -> Option<String> {
 
 fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Result<(), Error> {
     let name = crate::secret::name_for(s.host.as_ref(), s.paths, "beszel.password", beszel::SECRET);
-    crate::secret::set(s.host.as_ref(), s.paths, &name, password)?;
+    // the password is a change of its own, its value before kept in the archive (5N of QA pass 5)
+    crate::secret::set(s.host.as_ref(), s.paths, &name, password, why)?;
+    let was = crate::config::load(s.host.as_ref(), s.paths).ok().and_then(|l| beszel::email(&l.config));
+    if was.as_deref() == Some(email) {
+        return Ok(());
+    }
+    let back =
+        crate::undo::keep_copy(s.host.as_ref(), &crate::undo::archive(s.host.as_ref(), s.paths), &s.paths.config);
     s.set("beszel", "email", &quoted(email))?;
     s.set("beszel", "password", &quoted(&format!("secret:{name}")))?;
     s.changed(
         Change::new(
             Place::Server,
-            format!(
-                "moi's login to Beszel's hub (beszel.email in {}, {} in {})",
-                s.paths.config.display(),
-                name,
-                s.paths.secrets.display()
-            ),
+            format!("moi's login to Beszel's hub (beszel.email in {})", s.paths.config.display()),
             why,
         )
-        .after(format!("{email}, and its password, which only root can read"))
-        .undo(format!("`moi init beszel` asks for another; `moi secret unset {name}` forgets the password")),
+        .before(was.unwrap_or_else(|| "none: no beszel.email".to_string()))
+        .after(format!("{email}, its password as {name}"))
+        .undo(back),
     );
     Ok(())
 }
@@ -510,6 +523,7 @@ fn superuser(s: &mut Session<'_>, container: &str, ending: &str) -> Result<(), E
             format!("a superuser {address} of the hub's database"),
             "you said yes, to set a new password for your user",
         )
+        .before("not known: moi does not read the hub's superusers; `superuser upsert` makes the user or gives it the new password")
         .after("a superuser, with the password you typed (moi does not keep it)")
         .undo("none from moi: the hub's admin page deletes it under Superusers"),
     );
@@ -568,6 +582,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                     format!("the hub's first user {address}"),
                     "the hub was new and had no user",
                 )
+                .before("none: the hub was new and had no user")
                 .after("its admin, with a password moi made")
                 .undo("none needed: the user is yours, and `moi init beszel` asks for its login again when you change it on the hub's page"),
             );

@@ -161,7 +161,6 @@ public_urls = []
 [checks.edge.paths]
 
 [checks.resources]
-container_restarts = true
 cpu_limit = 90
 enabled = false
 interval = "5m"

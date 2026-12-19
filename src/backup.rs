@@ -38,6 +38,19 @@ pub const HOST_SYSTEM_PATHS: [&str; 18] = [
     "/etc/ssl",
 ];
 
+/// Whether `path` is in the backup by the owner's own setting: under `backup.paths`, and not left out
+/// by `backup.exclude` (a pattern with `*` as the backup reads it). The restore's `data` phase puts
+/// exactly that back, so the audit counts it as restored (5G of QA pass 5).
+#[must_use]
+pub fn in_paths(backup: &crate::config::Backup, path: &str) -> bool {
+    backup.paths.iter().any(|p| under(path, p))
+        && !backup.exclude.iter().any(
+            |x| {
+                if x.contains('*') { crate::snapshot::wildcard(x, path) } else { under(path, x) }
+            },
+        )
+}
+
 /// True if `path` is `base` or inside it.
 pub fn under(path: &str, base: &str) -> bool {
     let base = base.trim_end_matches('/');

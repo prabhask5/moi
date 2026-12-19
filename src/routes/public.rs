@@ -1597,6 +1597,11 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         return Err(Error::Usage(format!("{name} is not a public name of moi's (`moi route list` shows them)")));
     }
     let mut done = Vec::new();
+    // the one command that makes it again as it is, read before anything goes (5U of QA pass 5)
+    let again = book
+        .entry(name)
+        .filter(|e| e.public)
+        .map_or_else(|| format!("`moi route add --name {name}`"), super::Entry::add_command);
     // first: nothing leads to the app any more
     let applied = opened.proxy.remove(name).map_err(|e| Error::Usage(e.to_string()))?;
     if !applied.in_force {
@@ -1616,7 +1621,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             )
             .before(format!("{name} → the app, over HTTPS"))
             // one whole command, as the record's line has it (4Q of QA pass 4)
-            .undo(format!("`moi route add --name {name}` makes it again, with its sign-in and record")),
+            .undo(format!("{} makes it again, with its sign-in and record", again.as_str())),
         );
     }
     if let Some(route) = pieces.route(name).cloned() {
@@ -1648,7 +1653,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                 host.as_ref(),
                 Change::new(Place::Cloudflare, what, why.clone())
                     .before(before)
-                    .undo(format!("`moi route add --name {name}` makes the name again, with its sign-in and record")),
+                    .undo(format!("{} makes the name again, with its sign-in and record", again.as_str())),
             );
         };
         if let Some(id) = &route.record {

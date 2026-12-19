@@ -492,12 +492,15 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
         .map(|c| format!("{}: {}", c.what, c.transition()))
         .collect();
     assert_eq!(at_cloudflare.len(), 5, "{at_cloudflare:#?}");
-    assert!(at_cloudflare[0].starts_with("tunnel moi-atlas: none → made"), "{at_cloudflare:#?}");
+    assert!(
+        at_cloudflare[0].starts_with("tunnel moi-atlas: none: this server had no tunnel of moi's → made"),
+        "{at_cloudflare:#?}"
+    );
     assert!(at_cloudflare.contains(&"rule for example.com in the tunnel moi-atlas (where the tunnel sends a visitor of that name): none → example.com → https://127.0.0.1:443".to_string()), "{at_cloudflare:#?}");
     assert!(at_cloudflare.contains(&"rule for *.example.com in the tunnel moi-atlas (where the tunnel sends a visitor of that name): none → *.example.com → https://127.0.0.1:443".to_string()), "{at_cloudflare:#?}");
     assert_eq!(
         at_cloudflare.last().unwrap(),
-        "DNS record *.example.com: none → CNAME → the tunnel moi-atlas (proxied through Cloudflare)"
+        "DNS record *.example.com: none: the zone had none → CNAME → the tunnel moi-atlas (proxied through Cloudflare)"
     );
     assert!(
         changes.iter().filter(|c| c.place == cestmoi::talk::Place::Cloudflare).all(|c| c.why.contains("*.example.com")),
@@ -1585,7 +1588,7 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     assert_eq!(s.cards().summary(), None);
     // and yes again
     let (_, out) = s.moi(&["route", "edit", "sonarr.home", "--homepage", "yes"]);
-    assert!(card_changed(&out, "sonarr.home", "none → a card"), "{out}");
+    assert!(card_changed(&out, "sonarr.home", "had no card opening http://sonarr.home → a card"), "{out}");
     assert!(s.read(SERVICES).contains("container: sonarr\n"));
 
     // a name that is switched off loses its card with it, at once
@@ -1752,7 +1755,7 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
     s.keep();
     assert_eq!(s.cards().summary(), None, "and it does not come back");
     let (_, out) = s.moi(&["route", "edit", "code", "--homepage", "yes"]);
-    assert!(card_changed(&out, "code.home", "none → a card"), "{out}");
+    assert!(card_changed(&out, "code.home", "had no card opening http://code.home → a card"), "{out}");
 
     // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
     with(&s, &|cx, docker| {
@@ -2805,10 +2808,12 @@ fn a_name_an_app_lists_is_kept_and_never_given_up_for_one_another_route_answers(
     let kept = s.keep();
     assert!(kept.removed.is_empty(), "{kept:?}");
     assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    // a note on the name, never a failure of the job (5X of QA pass 5)
     let said: Vec<&String> =
-        kept.problems.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
+        kept.waiting.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
     assert_eq!(said.len(), 1, "{kept:?}");
     assert!(said[0].contains("start.home is answered by a route moi did not make"), "{said:?}");
+    assert!(!kept.problems.iter().any(|p| p.contains("stays the name of homepage")), "{kept:?}");
 }
 
 #[test]
@@ -2832,7 +2837,9 @@ fn a_name_whose_page_one_look_does_not_find_stays_while_its_container_runs() {
     s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| Vec::new()));
     let kept = s.keep();
     assert!(kept.removed.is_empty() && s.file().contains("Host(`glances.home`)"), "{kept:?}");
-    assert!(kept.problems.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
+    // a note on the name, never a failure of the job (5X of QA pass 5)
+    assert!(kept.waiting.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
+    assert!(kept.problems.is_empty(), "{kept:?}");
 }
 
 #[test]
@@ -3314,4 +3321,123 @@ fn route_add_without_a_container_names_each_command_whole() {
     assert_ne!(code, 0, "{out}");
     assert!(out.contains("which container gets the name? `moi route add "), "{out}");
     assert!(!out.contains("<container>"), "{out}");
+}
+
+/// 5X of QA pass 5: dokploy runs as a Swarm task, and after the owner's yes moi's route answers
+/// dokploy.home in the place of dokploy's own file, keyed by the service (`lan:dokploy`). The key the
+/// look compared it with was built from the task's name, so moi's own route was taken for somebody
+/// else's: the routes job failed at every look and `moi route list` had dokploy without a name. Ten
+/// looks later the job is ok, with nothing to say, and the list names the service.
+#[test]
+fn mois_route_for_a_swarm_service_in_anothers_place_is_its_own_at_every_look() {
+    let s = Server::open("routes-swarm-over");
+    // the file that answers dokploy.home is one moi did not make, and leads outside Docker
+    s.write(
+        &format!("{DYNAMIC}/dokploy.yml"),
+        "http:\n  routers:\n    dokploy-router:\n      rule: Host(`dokploy.home`)\n      service: dokploy-service\n  services:\n    dokploy-service:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.20:3000\n",
+        0o644,
+    );
+    let kept = s.keep();
+    assert!(kept.waiting.iter().any(|p| p.contains("dokploy.home is answered already by")), "{kept:?}");
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["route", "edit", "dokploy.home"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.file().contains("\"key\":\"lan:dokploy\"") || s.file().contains("lan:dokploy"), "{}", s.file());
+    for _ in 0..10 {
+        let kept = s.keep();
+        assert!(kept.problems.is_empty(), "{kept:?}");
+        assert!(!kept.waiting.iter().any(|p| p.contains("dokploy.home")), "{kept:?}");
+    }
+    let (_, list) = s.moi(&["route", "list"]);
+    let row = list.lines().find(|l| l.contains("dokploy.home")).unwrap_or_else(|| panic!("{list}"));
+    assert!(row.contains("dokploy ") && !row.contains("dokploy.1."), "{list}");
+    assert!(!list.contains("without a name:\n  dokploy"), "{list}");
+}
+
+/// 5U of QA pass 5: `route remove`'s undo is the one `moi route add` that makes the name again as it
+/// was: the container and every setting a flag gave it. Run as printed, it gives the same route in the
+/// proxy, the same sign-in (none, for `--who anyone`), the same record and the same kind of monitor.
+#[test]
+fn route_removes_undo_run_as_printed_makes_the_same_name_again() {
+    let s = Server::open("routes-remove-undo");
+    s.public();
+    let (code, out) =
+        s.moi(&["route", "add", "seerr", "--name", "media-requests", "--who", "anyone", "--block", "/admin", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    let entry = |s: &Server| s.book().names.into_iter().find(|e| e.public && e.name == NAME);
+    let made = entry(&s).expect("the public name");
+    let route = |s: &Server| s.file().lines().filter(|l| l.contains(NAME)).map(str::to_string).collect::<Vec<_>>();
+    let routed = route(&s);
+    let records = s.api.records_of(NAME).len();
+    let (code, out) = s.moi(&["route", "remove", NAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(entry(&s).is_none());
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let at = flat.find(&format!("route {NAME} in the reverse proxy")).unwrap_or_else(|| panic!("{out}"));
+    let undo = flat[at..].split("undo: `").nth(1).unwrap().split('`').next().unwrap().to_string();
+    assert!(undo.starts_with("moi route add seerr --name media-requests.example.com --port "), "{undo}");
+    assert!(undo.contains("--who anyone") && undo.contains("--block /admin"), "{undo}");
+    // the words a shell gives the command: single quotes hold a word together
+    let mut words: Vec<String> = Vec::new();
+    let (mut word, mut quoted, mut any) = (String::new(), false, false);
+    for c in undo.chars() {
+        match c {
+            '\'' => (quoted, any) = (!quoted, true),
+            ' ' if !quoted => {
+                if any || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            c => word.push(c),
+        }
+    }
+    words.push(word);
+    let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+    // the program of the tunnel went with moi's last public name: the fixture has it again
+    s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
+    let (code, out) = s.moi(&args);
+    assert_eq!(code, 0, "{undo}\n{out}");
+    let again = entry(&s).expect("made again");
+    assert_eq!(
+        (again.container.as_str(), again.who, &again.blocked, &again.to, again.health.as_str(), &again.keyword),
+        (made.container.as_str(), made.who, &made.blocked, &made.to, made.health.as_str(), &made.keyword)
+    );
+    assert_eq!(route(&s), routed);
+    assert_eq!(s.api.records_of(NAME).len(), records);
+    assert!(s.api.app(NAME).is_none(), "no sign-in for a name anyone may open");
+}
+
+/// 5T of QA pass 5: a public name of moi's has its own monitor, which asks it from outside; the
+/// services check leaves it out of its edge section, so one problem gives one alert, and says how many
+/// it left to their own monitors.
+#[test]
+fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section() {
+    let s = Server::open("routes-own-monitor-edge");
+    let (_, before) = s.moi(&["check", "services"]);
+    assert!(!before.contains("with a monitor of their own"), "{before}");
+    let db = s.db();
+    let mut book = Book::load(&db);
+    book.names.push(routes::Entry {
+        name: "notes.example.com".into(),
+        public: true,
+        container: "notes".into(),
+        to: cestmoi::proxy::To::Container { name: "notes".into(), port: 3000 },
+        app: "Notes".into(),
+        who: routes::Who::Anyone,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    });
+    book.save(&db);
+    let (_, after) = s.moi(&["check", "services"]);
+    assert!(!after.contains("public:notes.example.com"), "{after}");
+    assert!(after.contains("1 with a monitor of their own"), "{after}");
 }

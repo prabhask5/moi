@@ -20,6 +20,9 @@ pub struct KumaMonitor {
     pub active: bool,
     pub interval: Option<i64>,
     pub retries: Option<i64>,
+    /// `retryInterval` and `resendInterval`.
+    pub retry_interval: Option<i64>,
+    pub resend: Option<i64>,
     pub push_token: Option<String>,
     pub docker_container: Option<String>,
     pub docker_host: Option<i64>,
@@ -208,6 +211,8 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         "dns_resolve_type",
         "description",
         "headers",
+        "retry_interval",
+        "resend_interval",
     ];
     let sql = format!("SELECT {} FROM monitor ORDER BY id", wanted.map(column).join(", "));
     let text = |r: &rusqlite::Row<'_>, i: usize| r.get::<_, Option<String>>(i).ok().flatten().filter(|s| !s.is_empty());
@@ -223,6 +228,8 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
                     active: int(r, 3).unwrap_or(1) != 0,
                     interval: int(r, 4),
                     retries: int(r, 5),
+                    retry_interval: int(r, 17),
+                    resend: int(r, 18),
                     push_token: text(r, 6),
                     docker_container: text(r, 7),
                     docker_host: int(r, 8).filter(|id| *id != 0),

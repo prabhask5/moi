@@ -113,6 +113,8 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
             None,
         ),
     )?;
+    let earlier: Option<String> =
+        db.conn().query_row("SELECT value FROM settings WHERE key = 'bundle.pushed'", [], |r| r.get(0)).ok();
     let stamp = host::unix_seconds(host.now()).to_string();
     for (key, value) in [("bundle.pushed", now.as_str()), ("bundle.pushed_at", stamp.as_str())] {
         db.conn()
@@ -131,6 +133,10 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
                 "moi's state changed: the copy a new server is rebuilt from is kept current"
             },
         )
+        .before(match &earlier {
+            Some(when) => format!("the copies pushed before, the last at {when}"),
+            None => "not known: moi.db has no record of an earlier copy".to_string(),
+        })
         .after(format!("a new copy of {} and {CONFIG_DIR} (tag {BUNDLE_TAG})", state.state().display()))
         .undo("none needed: only the last 30 copies are kept, and older ones are forgotten"),
     );
@@ -225,9 +231,9 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
         )));
     }
     let snapshots: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap_or_default();
-    // restic lists oldest first; the time is RFC 3339, which sorts as text
+    // restic's times carry the offset of the machine that made them: compared as instants
     let latest =
-        snapshots.iter().max_by_key(|s| s["time"].as_str().unwrap_or_default().to_string()).ok_or_else(|| {
+        snapshots.iter().max_by_key(|s| s["time"].as_str().and_then(host::parse_rfc3339)).ok_or_else(|| {
             Error::Usage(
                 "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `moi pull` again"
                     .to_string(),

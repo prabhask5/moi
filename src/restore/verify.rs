@@ -787,7 +787,7 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
 
 /// The command that lets a port moi opened in again: the one that opened it (an `init` group,
 /// `moi devbox up`), or `moi firewall open` for a port the owner opened through moi.
-fn again(opened: &crate::firewall::ports::Opened) -> String {
+pub(crate) fn again(opened: &crate::firewall::ports::Opened) -> String {
     let port = &opened.port;
     match opened.owner.as_str() {
         "owner" => {

@@ -693,7 +693,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         host.create_dir_all(Path::new(LOG).parent().unwrap_or(Path::new("/")), 0o700)
             .map_err(|e| Error::host("cannot create the restore log's directory", e))?;
     }
-    let stamp = host::format_rfc3339(host.now());
+    let stamp = crate::state::history::local(host.as_ref(), &host::format_rfc3339(host.now()));
     run.say(&format!(
         "moi restore{}  bundle: {}  ({stamp})",
         if options.dry_run { " (DRY RUN — nothing will change)" } else { "" },

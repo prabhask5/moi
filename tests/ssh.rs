@@ -558,7 +558,7 @@ fn a_fresh_account_is_led_through_its_zero_trust_organisation() {
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         out.contains("sign-in by a code sent by e-mail (one-time PIN) switched on for the account")
-            && flat.contains("- Zero Trust sign-in method One-time PIN: none → switched on"),
+            && flat.contains("- Zero Trust sign-in method One-time PIN: none: the account had no way to sign in by e-mail → switched on"),
         "{out}"
     );
     let pin = s.api.state().sign_ins[0]["id"].clone();
@@ -1099,7 +1099,7 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     assert!(out.contains("where me@example.com logs in as me, a second name made for the account owner"), "{out}");
     assert!(
         out.split_whitespace().collect::<Vec<_>>().join(" ").contains(
-            "- user name me (a second name of owner: the same account, the same home): none → me, with owner's id 1000, its password locked"
+            "- user name me (a second name of owner: the same account, the same home): none: /etc/passwd has no user me → me, with owner's id 1000, its password locked"
         ),
         "{out}"
     );
@@ -1636,4 +1636,40 @@ fn a_rebuild_brings_back_the_connector_of_a_tunnel_made_for_the_public_names_alo
     assert!(s.host.exists(Path::new(tunnel::UNIT)) && tunnel::PROGRAM.installed(s.host.as_ref()), "{out}");
     assert_eq!(s.read(tunnel::TOKEN_FILE).trim(), format!("FAKEtunnelsecret-of-{}", kept.tunnel.unwrap()));
     assert_eq!(s.api.changes().len(), made, "nothing at Cloudflare is made twice: {:?}", s.api.changes());
+}
+
+/// 5W of QA pass 5: on a server where the terminal in the browser is set up, `moi ssh up` plans
+/// nothing for the access: the second name that is there is right, and the drop-in an older moi wrote,
+/// with other comments, says the same as moi's. A second run changes nothing and reloads nothing.
+#[test]
+fn ssh_up_on_a_server_where_everything_is_set_up_plans_ok_everywhere() {
+    let s = fresh("ssh-up-twice");
+    s.world();
+    s.fixture.add_command("useradd -o -u 1000 -g 1000 -d /home/owner -M -s /bin/bash -c owner, signing in through Cloudflare Access (moi) me", 0, "");
+    s.fixture.add_command("passwd -q -l me", 0, "");
+    s.fixture.answer("me@example.com");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    // what useradd made, and the drop-in as an older moi wrote it
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    s.write(
+        "/etc/passwd",
+        &format!("{passwd}me:x:1000:1000:owner, signing in through Cloudflare Access (moi):/home/owner:/bin/bash\n"),
+        0o644,
+    );
+    s.write(
+        cestmoi::ssh::ACCESS_DROP_IN,
+        &format!("# Written by `moi ssh up`.\ntrustedusercakeys   {}\n", cestmoi::ssh::ACCESS_CA),
+        0o644,
+    );
+    let before = s.fixture.commands_run().len();
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("change  access"), "{out}");
+    assert!(out.lines().any(|l| l.trim_start().starts_with("ok") && l.contains("access")), "{out}");
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    let ran = &s.fixture.commands_run()[before..];
+    assert!(!ran.iter().any(|c| c.contains("reload") || c.starts_with("useradd")), "{ran:?}");
+    assert!(!out.contains("What changed in this run"), "{out}");
 }
