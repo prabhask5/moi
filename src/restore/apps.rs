@@ -1432,6 +1432,8 @@ pub(super) fn firewall(run: &mut Run<'_>) {
             "{} runs on this machine and is in charge of its firewall: moi applies no rules of its own here, and closes nothing",
             charge.name()
         ));
+        // moi's own first, then the question about what else the old server let in
+        reopen_own(run, &loaded, charge);
         if loaded.config.firewall.manage {
             let text = run.host.read_to_string(Path::new(&loaded.config.firewall.rules_v4)).unwrap_or_default();
             let mut let_in: Vec<String> = Vec::new();
@@ -1447,7 +1449,6 @@ pub(super) fn firewall(run: &mut Run<'_>) {
             open_in_charge(run, &loaded, charge, &let_in);
             manage_off(run);
         }
-        reopen_own(run, &loaded, charge);
         return;
     }
     if !loaded.config.firewall.manage {
