@@ -5,7 +5,7 @@ whatever another tool or a script reads from moi, and settings that moi no longe
 
 ## 0.9.15
 
-Fixes from the fifth pass over a real server, on devbox-core 0.9.16: the last 0.9 before 1.0.0. It
+Fixes from the fifth pass over a real server, on devbox-core 0.9.17: the last 0.9 before 1.0.0. It
 takes out of `moi.toml` the settings 1.0.0 no longer reads.
 
 ### Breaking
@@ -51,6 +51,12 @@ takes out of `moi.toml` the settings 1.0.0 no longer reads.
 - The rebuild's config phase puts back only the owner's files of `/etc`: a changed conffile, never a
   package's file as it was, nor another family's machinery; each group says why it stays (5AA).
 - `moi ssh up --dry-run` plans nothing on a server where everything is set (5W).
+- With devbox-core 0.9.17, `moi devbox` says what devbox now says: a sleep that is near or under
+  way with its step ("warning: goes to sleep in 42s …", "saving its memory …; this can't be
+  stopped"), what last kept the VM awake, `moi devbox sleep` answered within its deadline and never
+  hanging, "sleeps at" and "in N min" from one deadline, a computer's block that keeps a Mac's key
+  in its Keychain with an undo block, and `moi devbox doctor` saying only what it asked of a key
+  ("the gateway takes this key …; a login … was not tried") (5AN–5AU).
 - devbox's SSH ban of a stranger's address, a scanner's, is no problem: not a ✗ on the screen, not
   counted in "I need you". A ban of an address that could be yours stays one, with
   `moi devbox ssh unban <address>` (5AV).
