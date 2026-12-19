@@ -1316,6 +1316,40 @@ fn open_in_charge(
     crate::firewall::ports::record(run.host, &loaded.config, &state);
 }
 
+/// What moi had opened in the firewall in charge on the old server, by its record that came back in
+/// moi.db, is opened here again for the same part of moi: moi's own, put back without a question,
+/// before `verify` looks for it (seen in CI: the daemon's first look came after verify's).
+fn reopen_own(run: &mut Run<'_>, loaded: &crate::config::Loaded, charge: crate::firewall::ports::Charge) {
+    let state = StateDir::new(loaded.config.state.dir.clone());
+    let Ok(door) = crate::firewall::ports::ports(run.host, &loaded.config, &state, true) else { return };
+    let missing: Vec<crate::firewall::ports::Opened> = door
+        .opened()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|opened| !door.in_force(&opened.port).unwrap_or(true))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    if run.dry() {
+        let what: Vec<String> = missing.iter().map(|o| format!("{} for {}", o.port.what(), o.owner)).collect();
+        run.say(&format!("    [dry-run] opens again in {} what moi had opened: {}", charge.name(), what.join(", ")));
+        return;
+    }
+    for opened in &missing {
+        match door.allow(&opened.owner, &opened.port) {
+            Ok(change) => run.ok(&format!("{}: {}", door.name(), change.summary)),
+            Err(e) => run.warn(&format!(
+                "{} for {} was not opened again ({e}): on this server, {}",
+                opened.port.what(),
+                opened.owner,
+                super::verify::again(opened)
+            )),
+        }
+    }
+    crate::firewall::ports::record(run.host, &loaded.config, &state);
+}
+
 /// `manage = false` in `[firewall]` of the restored moi.toml: another firewall is in charge here,
 /// and moi's own rules are not applied next to it. moi's own setting, so moi writes it.
 fn manage_off(run: &mut Run<'_>) {
@@ -1413,6 +1447,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
             open_in_charge(run, &loaded, charge, &let_in);
             manage_off(run);
         }
+        reopen_own(run, &loaded, charge);
         return;
     }
     if !loaded.config.firewall.manage {

@@ -811,6 +811,53 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     assert!(toml.contains("manage = false") && !toml.contains("manage = true"), "{toml}");
 }
 
+/// What moi had opened in the firewall in charge on the old server (its record, which came back in
+/// moi.db) is opened again here for the same part of moi, without a question, before `verify` looks
+/// for it: seen in CI, the daemon's first look came after verify's, which found it closed.
+#[test]
+fn what_moi_had_opened_in_the_firewall_in_charge_is_opened_again_without_a_question() {
+    let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cases/firewalld");
+    let host = same_machine("restore-firewall-reopen", Some(&case));
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let dynamic: Arc<dyn Host> = host.clone();
+    state.ensure(dynamic.as_ref()).unwrap();
+    state
+        .open_db(dynamic.as_ref())
+        .unwrap()
+        .set_setting("firewall.firewalld.opened", r#"[{"owner":"homepage","port":3000,"proto":"tcp"}]"#);
+    for change in ["--permanent --zone=public --add-", "--zone=public --add-"] {
+        host.add_command(&format!("firewall-cmd {change}..."), 0, "success\n");
+    }
+    for query in ["--permanent --zone=public --query-port", "--zone=public --query-port"] {
+        host.add_command(&format!("firewall-cmd {query}=3000/tcp"), 1, "");
+    }
+    // nobody types yes to the old server's own ports: moi's are opened all the same
+    let (_, out) = run(&host, &only(&["firewall"]));
+    let added: Vec<String> = host
+        .commands_run()
+        .into_iter()
+        .filter(|c| c.starts_with("firewall-cmd") && c.contains("--add-port=3000/tcp"))
+        .collect();
+    assert_eq!(added.len(), 2, "for good and at once: {:?}\n{out}", host.commands_run());
+    assert!(!host.asked().iter().any(|q| q.contains("3000")), "moi's own is not asked: {:?}", host.asked());
+}
+
+/// The cron phase leaves cron running, not only enabled for the next boot, where its package was
+/// installed already and came stopped: seen in CI, `verify` found crond enabled and not running.
+#[test]
+fn the_cron_phase_starts_cron_where_it_was_installed_already() {
+    let host = same_machine("restore-cron-runs", None);
+    host.create_dir_all(Path::new("/usr/bin"), 0o755).unwrap();
+    host.write(Path::new("/usr/bin/crontab"), b"#!/bin/sh\n", 0o755).unwrap();
+    host.add_command("systemctl enable --now cron.service", 0, "");
+    let (_, out) = run(&host, &only(&["cron"]));
+    assert!(
+        host.commands_run().iter().any(|c| c == "systemctl enable --now cron.service"),
+        "{:?}\n{out}",
+        host.commands_run()
+    );
+}
+
 /// A live SQLite database goes off-site as its consistent copy, staged with the original's owner and
 /// mode under `/var/lib/moi/staging/sqlite/<its path>`. The restore puts each copy in its original's
 /// place, where stale write-ahead files would spoil it: the apps' and moi's own `moi.db`, whose state

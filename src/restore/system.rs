@@ -913,8 +913,9 @@ pub(super) fn cron(run: &mut Run<'_>) {
             return;
         }
     }
-    // a system that came without cron (Arch, a minimal Fedora) gets it, or the jobs would never run
-    if !jobs.trim().is_empty() && !run.have("crontab") && run.install_tool(Tool::Cron, "cron") {
+    // a system that came without cron (Arch, a minimal Fedora) gets it, or the jobs would never run;
+    // and cron runs from now on, not from the next boot, where its package came enabled and stopped
+    if !jobs.trim().is_empty() && (run.have("crontab") || run.install_tool(Tool::Cron, "cron")) {
         let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Cron);
         run.act(&["systemctl", "enable", "--now", unit]);
     }
