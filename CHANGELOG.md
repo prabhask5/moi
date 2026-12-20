@@ -5,7 +5,7 @@ whatever another tool or a script reads from moi, and settings that moi no longe
 
 ## Unreleased
 
-Fixes from the sixth pass over a real server.
+Fixes from the sixth pass over a real server, on devbox-core 0.9.18.
 
 ### Breaking
 
@@ -109,6 +109,8 @@ Fixes from the sixth pass over a real server.
 
 ### Fixed
 
+- With devbox-core 0.9.18, `moi devbox` says what devbox now says: `moi devbox doctor` has one more
+  check, "The VM runs the devbox this host runs" (`vm-devbox` in `--json`).
 - **An Uptime Kuma 1.x is said to tell once, and is offered the move to Uptime Kuma 2** (6E). Kuma
   1.23 never repeats the alert of a monitor moi reports to, whatever its resend is; Kuma 2 does.
   `moi doctor` names the version and what its alerts can do; `moi doctor --fix` and `moi init
@@ -118,8 +120,9 @@ Fixes from the sixth pass over a real server.
 - **A Kuma 2 that was just started or busy no longer leaves moi's first question unanswered** (6E):
   moi waits until Kuma has greeted it.
 - **A file an app rewrites by itself no longer fills the history** (6C). A captured file that changed
-  in 3 snapshots in a row, alone and with no command in between, is kept outside the history from the
-  fourth on: no entry, no "lately" line, no state bundle uploaded for it. The backup holds it as
+  in 3 snapshots in a row, alone and with no command in between, or alone 3 times in 7 days with no
+  command in the hour before (what an app rewrites once a day), is kept outside the history from the
+  next change on: no entry, no "lately" line, no state bundle uploaded for it. The backup holds it as
   before, a command's change of it is still recorded, the audit names it, and `moi audit --forget
   <path>` takes it back.
 - **A devbox that sleeps and wakes is no change of the server** (6C). The snapshot leaves out whether
