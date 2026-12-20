@@ -1508,8 +1508,10 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
             );
         } else {
             s.leave_open(format!(
-                "{} left over on this server, nobody's, and still work: `moi doctor` at a terminal asks whether each stays",
+                "{} left over on this server, nobody's, and still {}: `moi doctor` at a terminal asks whether {} stays",
                 super::count(asked, "thing is", "things are"),
+                if asked == 1 { "works" } else { "work" },
+                if asked == 1 { "it" } else { "each" },
             ));
         }
     }

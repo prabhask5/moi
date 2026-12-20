@@ -8,10 +8,14 @@ name = "atlas"
 [capture]
 data_roots = ["/home", "/mnt/storage", "/opt"]
 
-# These look like media or downloads. Declared replaceable, they are never backed up and never
-# reported as unprotected. Remove any that you could not get back.
+# These look like media or downloads. Declared data that can be had again, they are never backed up,
+# never reported as unprotected and never cleaned up. `moi data forget <path>` takes one out,
+# `moi data` lists them.
 [data]
 fungible = ["/mnt/storage/media"]
+
+[data.fungible_reason]
+"/mnt/storage/media" = "a container mounts it, and `media` in its path says media or downloads, which can be had again"
 
 # ------------------------------------------------------------------ checks
 [checks.resources]

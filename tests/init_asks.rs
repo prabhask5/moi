@@ -134,12 +134,15 @@ fn init_yes_without_a_terminal_removes_nothing_moi_did_not_make() {
     let requests = server.fixture.docker_requests();
     assert!(!requests.iter().any(|r| r.starts_with("DELETE") || r.contains("/prune")), "{requests:?}");
     assert!(!server.fixture.commands_run().iter().any(|c| c.contains("disable") && !c.contains("moi.service")));
-    // the questions about removing are not answered by --yes: the weekly cleanup stays off and open
-    let text = toml(&server);
-    assert!(!text.lines().any(|l| l.trim() == "weekly = true"), "{text}");
+    // the question about what still works is not answered by --yes: it stays open, and says where it is asked
     assert!(out.contains("left open:\n"), "{out}");
-    assert!(flat(&out).contains("nothing was removed: `moi clean` at a terminal shows them and asks"), "{out}");
-    assert!(flat(&out).contains("whether moi may clear Docker's leftovers every week"), "{out}");
+    assert!(
+        flat(&out).contains(
+            "1 thing is left over on this server, nobody's, and still works: `moi doctor` at a terminal asks whether it stays"
+        ),
+        "{out}"
+    );
+    let text = toml(&server);
     // what has a default was taken: the one network the proxy and the apps share
     assert!(text.contains("[network]\nshared = \"web\"\n"), "{text}");
 }
@@ -310,18 +313,6 @@ fn a_no_to_connecting_a_container_is_remembered_until_the_group_is_named() {
 fn a_named_group_says_what_is_there_and_enter_keeps_what_was_decided() {
     let server = server::named("shared").open("init-enter-keeps");
     assert_eq!(moi(&server, &["init", "--yes"]).0, 0);
-    // a no to the weekly cleanup: asked again when named, said as it is, and Enter keeps the no
-    server.fixture.answer("n");
-    assert_eq!(moi(&server, &["init", "cleanup"]).0, 0);
-    assert!(toml(&server).contains("weekly = false"), "{}", toml(&server));
-    server.fixture.answer("");
-    let (_, out) = moi(&server, &["init", "cleanup"]);
-    let asked = flat(server.fixture.asked().iter().rev().find(|q| q.contains("Clear them every week?")).unwrap());
-    assert!(
-        asked.contains("Now: Docker's leftovers are cleared only when you say so") && asked.ends_with("[y/N]"),
-        "{asked}"
-    );
-    assert!(toml(&server).contains("weekly = false"), "{out}");
     // a no to the screen at login: Enter keeps it a no
     server.fixture.answer("n");
     assert_eq!(moi(&server, &["init", "login"]).0, 0);
