@@ -504,3 +504,143 @@ fn ubuntus_login_news_failing_is_named_as_harmless() {
     let (_, out) = s.moi(&["verify"]);
     assert!(out.contains("✗ failed units: certbot.service (motd-news.service failed:"), "{out}");
 }
+
+/// 6V of QA pass 6: 24 seconds after a boot the screen said "All is well" beside "✗ sites 3 not
+/// answering", and `moi verify` said "2 of 26 checks FAILED" for a swarm service at 0 of 1 and the sites,
+/// while `check services` in the same run said "starting after a reboot (47s)". Thirteen minutes later
+/// everything passed. Until the start's limit what is not back is starting, on the screen, in `moi
+/// verify` and in `moi status`; past it, it fails.
+#[test]
+fn right_after_a_boot_what_is_not_back_yet_is_starting_and_fails_only_past_the_limit() {
+    use cestmoi::daemon::zone::Zone;
+    use cestmoi::screen::{self, Live, State, draw};
+    let s = Server::healthy("verify-starting");
+    let state = StateDir::new("/var/lib/moi");
+    // before the boot a swarm service ran with one replica
+    let mut expect = Expect::load(s.host.as_ref(), &state).unwrap();
+    expect.services = vec![("dokploy".to_string(), 1)];
+    expect.save(s.host.as_ref(), &state).unwrap();
+    // the machine boots; thirty seconds later the service is at 0 of 1 and three sites do not answer
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    s.fixture.advance(Duration::from_secs(30));
+    let mut services: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(common::fixture_dir("atlas").join("docker/services.json")).unwrap())
+            .unwrap();
+    for service in services.as_array_mut().unwrap().iter_mut().filter(|s| s["Spec"]["Name"] == "dokploy") {
+        service["ServiceStatus"] = serde_json::json!({ "RunningTasks": 0, "DesiredTasks": 1 });
+    }
+    s.fixture.set_docker("/services", &services.to_string());
+    let sites = "starting after a reboot (30s): Failing: public:books.example.com/ (HTTP 521) traefik-lan:dokploy.home (HTTP 502) traefik-lan:jellyfin.home (HTTP 502) ";
+    s.db()
+        .conn()
+        .execute(
+            "INSERT INTO check_results (check_name, at, status, message) VALUES ('services', ?1, 'up', ?2)",
+            (cestmoi::host::unix_seconds(s.host.now()), sites),
+        )
+        .unwrap();
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let drawn = |s: &Server| {
+        let mut facts = screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+        // (the fixture's Cloudflare token cannot be tried after a tick: a problem of its own, said first)
+        facts.problems.retain(|p| !p.what.starts_with("Cloudflare: "));
+        assert_eq!(facts.problems, [], "nothing that may still be starting is a problem");
+        let now = cestmoi::host::unix_seconds(s.host.now());
+        let live =
+            Live { now, system: "Ubuntu 26.04".into(), uptime: Some(40), vitals: Default::default(), running: true };
+        let text =
+            draw::screen(&facts, &live, &Zone::utc(), cestmoi::ui::Style { width: 400, ..cestmoi::ui::Style::PLAIN });
+        (facts, text)
+    };
+    let (facts, text) = drawn(&s);
+    let line = |name: &str| facts.services.iter().find(|s| s.name == name).unwrap().clone();
+    assert_eq!(
+        (line("sites").state, line("sites").says.as_str()),
+        (State::Unknown, "3 not answering; starting after a reboot (30s)")
+    );
+    assert!(facts.services.iter().all(|s| s.state != State::Bad), "{:?}", facts.services);
+    assert!(text.contains("Starting after a reboot (30s); still starting: "), "{text}");
+    assert!(!text.contains("All is well") && !text.contains("x sites"), "{text}");
+
+    // `moi verify`: starting, not failed, and it exits 0
+    let (code, out) = s.moi(&["verify"]);
+    assert_eq!(code, 0, "{out}");
+    let at = out.lines().position(|l| l == "? swarm services at their replicas: dokploy (0/1)").expect(&out);
+    assert_eq!(
+        out.lines().nth(at + 1).unwrap(),
+        "    → starting after a reboot (30s): it fails when it is not back 10m 0s after the start"
+    );
+    assert!(!out.contains('✗') && !out.contains("FAILED"), "{out}");
+    assert!(out.lines().last().unwrap().ends_with(" still starting after a reboot"), "{out}");
+    let (code, json) = s.moi(&["--json", "verify"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!((code, &json["failed"]), (0, &serde_json::json!(0)));
+    assert!(json["starting"].as_u64().unwrap() >= 1);
+    assert!(json["checks"].as_array().unwrap().iter().any(|c| c["starting"] == true && c["ok"] == false));
+    // nothing is recorded as the boot's verdict, and the screen says what that look found
+    assert!(verify::last(&s.db()).is_none() && verify::pending(&s.db()).is_some());
+    let (facts, text) = drawn(&s);
+    let starting = facts.starting.clone().unwrap();
+    assert_eq!(starting.back + starting.still.len(), starting.total);
+    assert!(starting.still.contains(&"swarm services at their replicas: dokploy (0/1)".to_string()), "{starting:?}");
+    assert!(text.contains("Starting after a reboot (30s): ") && !text.contains("All is well"), "{text}");
+    let line = verify::starting_line(s.host.as_ref(), &s.db()).unwrap();
+    assert!(line.starts_with("starting after a reboot (30s): ") && line.contains(" back; still starting: "), "{line}");
+
+    // past the limit the same is a failure
+    s.fixture.advance(Duration::from_secs(600));
+    let (code, out) = s.moi(&["verify"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ swarm services at their replicas: dokploy (0/1)\n") && out.contains("FAILED"), "{out}");
+    let (facts, text) = drawn(&s);
+    assert!(facts.starting.is_none() && !text.contains("Starting after a reboot"), "{text}");
+}
+
+/// 6B of QA pass 6: the screen opened with "I need you for one thing" and "not back since the last
+/// boot: /opt/services/dozzle came back with the reboot … since Dec 15 21:05", days after that boot; a
+/// `moi verify` a minute later passed 26 of 26. The latest verification is the verdict: one that passes,
+/// by hand or by the daemon, replaces the boot's record; and a daemon that starts later looks again by
+/// itself.
+#[test]
+fn a_verification_that_passes_replaces_what_an_older_boot_left() {
+    let s = Server::healthy("verify-latest");
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let state = StateDir::new("/var/lib/moi");
+    let old = cestmoi::host::unix_seconds(s.host.now()) - 4 * 86_400;
+    let left = serde_json::json!({
+        "at": old, "total": 25,
+        "failed": ["/opt/services/dozzle came back with the reboot: it was stopped before"],
+    });
+    s.db().set_setting("verify.result", &left.to_string());
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    assert!(facts.problems.iter().any(|p| p.what.starts_with("not back since the last boot: ")));
+    // a daemon that starts days later (an update of moi restarted the service) looks again by itself
+    let boot = s.host.read_to_string(Path::new("/proc/sys/kernel/random/boot_id")).unwrap();
+    s.db().set_setting("daemon.boot_id", boot.trim());
+    let daemon = s.daemon();
+    assert!(verify::pending(&s.db()).is_none(), "no boot to judge");
+    let start = cestmoi::host::unix_seconds(s.host.now());
+    assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, start + 300);
+
+    // a verification passes, the owner's or the daemon's look again: it is the verdict. (The daemon is
+    // the one thing a fixture cannot have running, so its line is left out, and the rest handed to what
+    // `moi verify` and the daemon's job both call.)
+    let config = Arc::new(loaded.config.clone());
+    let mut items = verify::verify(&s.host, &config, &loaded.paths, &state, &s.db()).unwrap();
+    items.retain(|item| item.what != "the moi daemon is not running");
+    assert!(items.iter().all(|item| item.ok), "{items:?}");
+    verify::clear_what_holds_no_longer(s.host.as_ref(), &s.db(), &items);
+    let now = verify::last(&s.db()).unwrap();
+    assert!(now.failed.is_empty() && now.at == start && now.total > 0, "{now:?}");
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    assert!(!facts.problems.iter().any(|p| p.what.contains("the last boot")), "{:?}", facts.problems);
+    let boot = facts.services.iter().find(|s| s.name == "last boot").unwrap();
+    assert_eq!((boot.state, boot.at), (cestmoi::screen::State::Good, Some(start)));
+    assert_eq!(boot.says, format!("{0} of {0} checks", now.total));
+    // one that fails still replaces nothing: it only takes off what holds no longer (4B)
+    s.db().set_setting("verify.result", &left.to_string());
+    s.stop_container("jellyfin");
+    assert_eq!(s.moi(&["verify"]).0, 1);
+    let kept = verify::last(&s.db()).unwrap();
+    assert!(kept.at == old && kept.total == 25 && kept.failed.is_empty(), "{kept:?}");
+}

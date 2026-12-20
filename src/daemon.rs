@@ -609,6 +609,11 @@ impl Daemon {
         let mut verify = on_demand("verify".to_string(), Work::Verify);
         if crate::restore::verify::pending(&db).is_some() {
             verify.next = self.started + i64::try_from(core.config.boot.verify_after.as_secs()).unwrap_or(240);
+        } else if crate::restore::verify::last(&db).is_some_and(|boot| !boot.failed.is_empty()) {
+            // what the last boot left not back is looked at again by a daemon that starts later too
+            // (6B of QA pass 6: after an update of moi restarted the service nothing looked again,
+            // and a verdict of days ago stood until the owner ran `moi verify`)
+            verify.next = self.started + LOOK_AGAIN;
         }
         self.jobs.push(verify);
         Ok(())

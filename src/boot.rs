@@ -134,8 +134,30 @@ pub fn keep_before(db: &Db) {
 /// `moi verify` failed on it). The list frozen when the boot job was done is a cache of this answer.
 #[must_use]
 pub fn came_back(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
-    if let Some(frozen) = db.setting(CAME_BACK).and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()) {
-        return frozen;
+    match db.setting(CAME_BACK).and_then(|v| serde_json::from_str::<Value>(&v).ok()) {
+        // frozen by this way of judging
+        Some(Value::Object(frozen)) => {
+            return frozen["dirs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d.as_str().map(str::to_string))
+                .collect();
+        }
+        // a bare list is an older release's, which judged otherwise: looked at again with today's way,
+        // once (6B of QA pass 6: such a list named a stack the owner had started by hand, for days).
+        // What no longer runs from its start with the boot is dropped
+        Some(Value::Array(old)) => {
+            let again: Vec<String> = old
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|dir| started_with_boot(host, dir))
+                .map(str::to_string)
+                .collect();
+            freeze(db, &again);
+            return again;
+        }
+        _ => {}
     }
     came_back_now(host, db)
 }
@@ -162,9 +184,14 @@ fn started_with_boot(host: &Arc<dyn Host>, dir: &str) -> bool {
     })
 }
 
+/// Keep the answer, with the way it was judged by: each container's own start time.
+fn freeze(db: &Db, dirs: &[String]) {
+    db.set_setting(CAME_BACK, &json!({ "by": "StartedAt", "dirs": dirs }).to_string());
+}
+
 /// The boot job is done: what came back with the boot is what runs now, and stays so.
 pub fn boot_done(host: &Arc<dyn Host>, db: &Db) {
-    db.set_setting(CAME_BACK, &json!(came_back_now(host, db)).to_string());
+    freeze(db, &came_back_now(host, db));
 }
 
 /// A stack of the list that was stopped at the daemon's last look and runs now, after the boot was

@@ -3209,8 +3209,16 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     let devbox = config.as_ref().and_then(|config| crate::devbox::problems(&host, config));
     let devbox_now = devbox_now(&host, config.as_ref());
     let told = told(&host, config.as_ref());
+    // a boot that still settles: what is not back yet is starting, here as on the screen (6V)
+    let starting: Option<String> = with_db(&host, config.as_ref(), |db| {
+        crate::restore::verify::starting_line(host.as_ref(), db).into_iter().collect()
+    })
+    .pop();
     if cli.json {
         let mut status = status;
+        if let Some(line) = &starting {
+            status["starting"] = json!(line);
+        }
         if let Some(now) = &devbox_now {
             status["devbox_now"] = json!(now);
         }
@@ -3237,6 +3245,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         when(&status["started"]),
         status["version"].as_str().unwrap_or_default()
     );
+    if let Some(line) = &starting {
+        let _ = writeln!(out, "{line}");
+    }
     if let Some(line) = daemon_outdated(&status) {
         let _ = writeln!(out, "{line}");
     }
@@ -6082,15 +6093,26 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
     let items = verify::verify(&host, &config, &loaded.paths, &state, &db)?;
-    // the boot's record is the daemon's: this run only takes off it what holds no longer
-    verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
+    if verify::settling(host.as_ref(), &db).is_some() {
+        // the boot still settles: its verdict is the daemon's, at the start's limit; the screen says
+        // what this look found
+        verify::looked(&db, &items);
+    } else {
+        // one that passes is the verdict; one that fails takes off the boot's record what holds no longer
+        verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
+    }
     // the screen says so at once, where a daemon keeps one
     if host.exists(Path::new(crate::screen::FACTS)) {
         let _ = crate::screen::write(&host, &config, &loaded.paths.config, &state, &loaded.masker, false);
     }
-    let failed = items.iter().filter(|i| !i.ok).count();
+    let failed = items.iter().filter(|i| i.failed()).count();
+    let starting = items.iter().filter(|i| i.starting).count();
     if cli.json {
-        print_json(out, &json!({ "ok": true, "failed": failed, "checks": items }));
+        let mut answer = json!({ "ok": true, "failed": failed, "checks": items });
+        if starting > 0 {
+            answer["starting"] = json!(starting);
+        }
+        print_json(out, &answer);
     } else {
         let _ = write!(out, "{}", loaded.masker.mask(&verify::render(&items)));
     }

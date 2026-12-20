@@ -63,6 +63,21 @@ pub struct Facts {
     pub services: Vec<Service>,
     pub lately: Vec<Event>,
     pub waiting: Vec<Waiting>,
+    /// A boot that still settles: said first, and never "All is well" (6V of QA pass 6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starting: Option<Starting>,
+}
+
+/// A boot that still settles: until its limit, what is not back yet is starting, not broken.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Starting {
+    /// When the daemon first started after the boot.
+    pub since: i64,
+    /// What the last look found: how much is back, of how much, and what is not yet. No look yet: 0 of 0.
+    pub back: usize,
+    pub total: usize,
+    pub still: Vec<String>,
 }
 
 /// Something that wants the owner.
@@ -404,8 +419,9 @@ fn services(
     if let Some(elapsed) = verify::settling(host.as_ref(), db) {
         add("last boot", State::Unknown, verify::starting(elapsed), None);
     } else if let Some(boot) = verify::last(db) {
+        // with when it was judged: a verdict of days ago is read as one (6B of QA pass 6)
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
-        add("last boot", good(boot.failed.is_empty()), says, None);
+        add("last boot", good(boot.failed.is_empty()), says, Some(boot.at));
     }
     // a firewall of the system's own: what the last look at it stored (the daily job, the boot, and
     // every port moi opens or closes); the screen asks no firewall itself
@@ -482,8 +498,21 @@ fn services(
             None => add(shown, State::Unknown, "not checked yet".to_string(), None),
         }
     }
+    // until the start's limit, what does not answer may still be starting: no ✗ beside "starting"
+    // (6V of QA pass 6: "✗ sites 3 not answering" 24 seconds after a boot, counted from a check's
+    // message that began with "starting after a reboot")
+    if let Some(elapsed) = verify::settling(host.as_ref(), db) {
+        for service in out.iter_mut().filter(|s| s.state == State::Bad && MAY_START.contains(&s.name.as_str())) {
+            service.state = State::Unknown;
+            service.says = format!("{}; {}", service.says, verify::starting(elapsed));
+        }
+    }
     out
 }
+
+/// The lines whose ✗ may be something that still starts after a boot: what runs in containers or
+/// answers through them. A backup or a drill that failed did so before the boot.
+const MAY_START: [&str; 7] = ["containers", "dns", "sites", "monitors", "firewall", "metrics", "tunnel"];
 
 /// When a job last ran, and how it ended.
 fn job(db: &Db, name: &str) -> Option<(i64, String)> {
@@ -575,7 +604,7 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
     events
 }
 
-fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now: i64) -> Vec<Problem> {
+fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now: i64, starting: bool) -> Vec<Problem> {
     let mut out = Vec::new();
     for check in checks::enabled(config) {
         let name = check.name();
@@ -596,11 +625,14 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     for what in crate::monitors::foreign(db) {
         out.push(Problem { what, since: None, command: "moi monitors list".to_string() });
     }
-    for wrong in crate::routes::recheck::kept(db) {
+    // (a name that does not answer while a boot settles may be behind a proxy that is not up yet: 6V)
+    for wrong in crate::routes::recheck::kept(db).into_iter().filter(|_| !starting) {
         out.push(Problem { what: wrong.line(), since: None, command: wrong.command() });
     }
+    // the last boot's verdict, until the next boot is being judged
     if let Some(boot) = verify::last(db)
         && !boot.failed.is_empty()
+        && !starting
     {
         out.push(Problem {
             what: format!("not back since the last boot: {}", boot.failed.join("; ")),
@@ -659,10 +691,10 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     }
     // a name of moi's that does not work, as the daemon's last look at the names found
     let book = crate::routes::Book::load(db);
-    if let Some(why) = &book.stopped {
+    if let Some(why) = book.stopped.as_ref().filter(|_| !starting) {
         out.push(Problem { what: format!("names: {why}"), since: None, command: "moi route list".to_string() });
     }
-    for entry in &book.names {
+    for entry in book.names.iter().filter(|_| !starting) {
         if let Some(why) = &entry.problem {
             out.push(Problem {
                 what: format!("{}: {why}", entry.name),
@@ -673,7 +705,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     }
     // the house: its DNS server, the certificate for the names answered at home, devbox's port
     let house = crate::house::kept(db);
-    if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok) {
+    if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok && !starting) {
         out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi init adguard".to_string() });
     }
     if let Some((address, since)) = house.lease.as_ref().filter(|_| house.in_use) {
@@ -866,7 +898,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         checks: enabled.len(),
         unchecked: checked.values().filter(|runs| runs.is_empty()).count(),
         problems: {
-            let mut all = problems(config, db, &checked, now);
+            let mut all = problems(config, db, &checked, now, verify::settling(h, db).is_some());
             // a part in use that cannot work on this system (§ The system, Parts)
             let system = crate::system::detect(host.as_ref());
             // who is in charge of the firewall is what the daemon's last look stored
@@ -912,7 +944,25 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         services: services(host, config, db, &latest, devbox.len()),
         lately: lately(h, state, db, &checked, now),
         waiting: waiting(h, config, state, db),
+        starting: None,
     };
+    if let Some((since, look)) = verify::starting_look(h, db) {
+        let look = look.unwrap_or_default();
+        // before the first look at the boot, the lines themselves say what still starts
+        let still = if look.total == 0 {
+            facts
+                .services
+                .iter()
+                .filter(|s| {
+                    s.state == State::Unknown && s.name != "last boot" && s.says.contains("starting after a reboot")
+                })
+                .map(|s| s.name.clone())
+                .collect()
+        } else {
+            look.still.iter().map(|what| masker.mask(what)).collect()
+        };
+        facts.starting = Some(Starting { since, back: look.back, total: look.total, still });
+    }
     for text in facts
         .problems
         .iter_mut()

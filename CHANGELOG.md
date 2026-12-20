@@ -25,6 +25,17 @@ Fixes from the sixth pass over a real server.
   takes a one-time link that is good for ten minutes. On a server that has the name already, the
   daemon's daily look at Cloudflare opens it once, as a change in `moi log`; `moi route list` shows
   the path, and `moi route edit <name> --public none` closes it for good.
+- **Right after a boot everything says starting, until the start's limit** (6V): the screen's top
+  line is "Starting after a reboot (2m 5s): 25 of 26 back; still starting: …", never "All is well"
+  beside a ✗; sites, names, the DNS server, monitors, metrics and the tunnel are `?` with "starting
+  after a reboot" until ten minutes after the start; `moi verify` shows what is not back as `?` and
+  exits 0 until then, and `moi status` says the same line. `moi verify --json` gains `"starting"`
+  (a count, and `true` on each such check), only while a boot settles.
+- **The latest verification is the boot's verdict** (6B): a `moi verify` that passes, yours or the
+  daemon's, replaces what an older boot left, and the "last boot" line says when it was judged. A
+  daemon that starts later (after an update of moi) looks again by itself at what a boot left not
+  back; a "came back with the reboot" an older release judged is judged again by the containers'
+  start times.
 - **`moi restore --dry-run` ends every phase with what it would change** (6H): one line, before →
   after, why and the undo, or "nothing to change". `data` names the backup's paths that are on this
   machine and written over, and says that restic keeps no `.pre-moi` copy of them; `dirs`, `ssh`,

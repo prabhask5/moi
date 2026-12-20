@@ -196,9 +196,17 @@ impl FakeConn {
                         .ok()
                         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
                 };
-                let mut services = read("services.json").unwrap_or_else(|| serde_json::json!([]));
+                // a test's own answer for `/services` is taken as it is, with the counts it gives
+                let mut services = override_body
+                    .as_ref()
+                    .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+                    .or_else(|| read("services.json"))
+                    .unwrap_or_else(|| serde_json::json!([]));
                 let status = read("service-status.json").unwrap_or_default();
                 for service in services.as_array_mut().into_iter().flatten() {
+                    if service["ServiceStatus"].is_object() {
+                        continue;
+                    }
                     let wanted = service["Spec"]["Mode"]["Replicated"]["Replicas"].as_u64().unwrap_or(1);
                     let counts = status[service["Spec"]["Name"].as_str().unwrap_or_default()].as_str().and_then(|s| {
                         let (running, wanted) = s.split_once('/')?;

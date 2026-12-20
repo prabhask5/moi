@@ -805,6 +805,7 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     // still starting: nothing is recorded, nobody is alerted, and it is looked at again (4AH)
     let settling = verify::settling(host.as_ref(), &db);
     if let Some(elapsed) = settling.filter(|_| !failed.is_empty()) {
+        verify::looked(&db, &items);
         let back = items.len() - failed.len();
         let still: Vec<&str> = failed.iter().map(|i| i.what.as_str()).collect();
         return Ok((

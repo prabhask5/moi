@@ -188,6 +188,18 @@ fn sentence(facts: &Facts, live: &Live, zone: &Zone) -> (Tone, String) {
         (Tone::Bad, "I need you for one thing.".to_string())
     } else if !facts.problems.is_empty() {
         (Tone::Bad, format!("I need you for {} things.", facts.problems.len()))
+    } else if let Some(starting) = &facts.starting {
+        // never "All is well" while a boot still settles (6V of QA pass 6)
+        let said =
+            format!("Starting after a reboot ({})", took(u64::try_from(live.now - starting.since).unwrap_or(0) * 1000));
+        let still = starting.still.join(if starting.total == 0 { ", " } else { "; " });
+        let said = match (starting.total, still.is_empty()) {
+            (0, true) => format!("{said}."),
+            (0, false) => format!("{said}; still starting: {still}."),
+            (_, true) => format!("{said}: {} of {} back.", starting.back, starting.total),
+            (_, false) => format!("{said}: {} of {} back; still starting: {still}.", starting.back, starting.total),
+        };
+        (Tone::Warn, said)
     } else if facts.unchecked > 0 {
         (Tone::Warn, format!("I'm still looking around. {up}"))
     } else if facts.checks == 0 {
