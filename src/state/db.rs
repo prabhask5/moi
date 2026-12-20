@@ -231,6 +231,15 @@ pub const MIGRATIONS: &[Migration] = &[
         ) WITHOUT ROWID;
     ",
     },
+    Migration {
+        version: 12,
+        name: "files that change by themselves now and then",
+        sql: "
+        -- unix seconds, comma separated: when the file changed alone with no command in the hour
+        -- before, within the days the rule counts (src/snapshot/files.rs)
+        ALTER TABLE self_changing ADD COLUMN times TEXT NOT NULL DEFAULT '';
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

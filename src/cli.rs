@@ -2325,7 +2325,7 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
                 format!("the history of {}", recorded.join(", ")),
                 "you ran `moi audit --forget` for it",
             )
-            .before("out of the history: it changed by itself, in several snapshots in a row")
+            .before("out of the history: it changed by itself, several times with no command before it")
             .after("every change of it is an entry again, from the next snapshot on")
             .undo("none needed: a file that changes by itself again is taken out again after as many snapshots"),
         );

@@ -246,8 +246,10 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
     // a file an app rewrites while it runs: named here, not an entry of the history every time
     if !live.by_itself.is_empty() {
         s.ok(format!(
-            "changes by itself (in {} snapshots in a row, with nothing else and no command in between), so its changes are out of the history and the backup holds it as before: {}. `moi audit --forget {}` puts its changes into the history again",
+            "changes by itself (in {} snapshots in a row, or {} times in {} days, each time with nothing else and no command before it), so its changes are out of the history and the backup holds it as before: {}. `moi audit --forget {}` puts its changes into the history again",
             crate::snapshot::IN_A_ROW,
+            crate::snapshot::TIMES,
+            crate::snapshot::TIMES_DAYS,
             live.by_itself.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", "),
             live.by_itself.first().map_or("<file>", String::as_str),
         ));

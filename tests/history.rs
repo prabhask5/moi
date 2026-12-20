@@ -383,7 +383,7 @@ fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() 
     let said = s.host.read_to_string(&state.join("audit.md")).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         said.contains(&format!(
-            "changes by itself (in 3 snapshots in a row, with nothing else and no command in between), so its changes are out of the history and the backup holds it as before: `{FILE}`"
+            "changes by itself (in 3 snapshots in a row, or 3 times in 7 days, each time with nothing else and no command before it), so its changes are out of the history and the backup holds it as before: `{FILE}`"
         )),
         "{said}"
     );
@@ -415,8 +415,8 @@ fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() 
     assert_eq!(capture().expect("recorded again").subject, format!("changed: {FILE}"));
 }
 
-/// 6C: a file somebody edits now and then is not one that changes by itself: changes a day apart or
-/// more are not "in a row", and neither are changes that come with something else.
+/// A file somebody edits now and then is not one that changes by itself: two changes in a week are
+/// neither "in a row" nor three in seven days, and neither are changes that come with something else.
 #[test]
 fn a_file_edited_now_and_then_or_together_with_something_else_stays_in_the_history() {
     const FILE: &str = "/opt/services/cloudflared/config.yml";
@@ -425,11 +425,48 @@ fn a_file_edited_now_and_then_or_together_with_something_else_stays_in_the_histo
     for round in 1..=5 {
         s.write(FILE, &format!("# edited by hand, day {round}\n"));
         assert!(s.snapshot().is_some(), "round {round}");
-        s.fixture.advance(Duration::from_secs(2 * 86_400));
+        s.fixture.advance(Duration::from_secs(4 * 86_400));
     }
     for round in 1..=5 {
         s.write(FILE, &format!("# edited with its container, {round}\n"));
         s.change_container("cloudflared", |c| c["Config"]["Env"] = serde_json::json!([format!("ROUND={round}")]));
         assert!(s.snapshot().is_some(), "round {round}");
     }
+}
+
+/// Seen on a real server: files an app rewrites once a day (an indexer's definitions, a list of
+/// releases) were an entry every day, and never "in a row". A file that changed alone three times in
+/// seven days, each time with no command in the hour before, changes by itself too; a change within
+/// the hour after a command does not count.
+#[test]
+fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
+    const FILE: &str = "/opt/services/cloudflared/config.yml";
+    let s = server("hist-once-a-day");
+    let state = s.state.state();
+    let day = Duration::from_secs(86_400);
+    s.snapshot();
+    // a command of the owner's, then the file within the hour: that change is the command's
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "the tunnel's rules", "asked for");
+    change.by = "moi route add".to_string();
+    cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
+    drop(db);
+    s.fixture.advance(Duration::from_secs(600));
+    s.snapshot();
+    s.fixture.advance(Duration::from_secs(1800));
+    s.write(FILE, "# written after the command\n");
+    assert!(s.snapshot().is_some());
+    // three days, once a day: each an entry, as any change is
+    for round in 1..=3 {
+        s.fixture.advance(day);
+        s.write(FILE, &format!("# written by the app, day {round}\n"));
+        assert_eq!(s.snapshot().expect("recorded").subject, format!("changed: {FILE}"), "day {round}");
+    }
+    // the fourth day: out of the history, and still kept
+    s.fixture.advance(day);
+    s.write(FILE, "# written by the app, day 4\n");
+    assert_eq!(s.snapshot(), None);
+    let kept = |tree: &str| s.host.read_to_string(&state.join(format!("{tree}/files{FILE}"))).ok();
+    assert_eq!(kept("volatile").as_deref(), Some("# written by the app, day 4\n"));
+    assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, day 3\n"));
 }
