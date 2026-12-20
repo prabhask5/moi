@@ -28,7 +28,6 @@ pub struct Flags {
     pub network: Option<String>,
     /// Switch backups on, with the archive in this directory.
     pub backup_dir: Option<String>,
-    /// Let the daemon clear Docker's leftovers every week.
     /// Show moi's screen at login.
     pub login_screen: bool,
     /// What names on the home network end in.
@@ -225,8 +224,8 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "cleanup",
         title: "the cleanup",
-        what: "what is left over on this server, and whether Docker's leftovers are cleared every week",
-        needs: "everything before it: moi's own tools proven, and a full backup in this run",
+        what: "what is left over on this server, and whether what still works stays",
+        needs: "everything before it: moi's own tools proven",
         stage: Stage::Running,
         first: None,
         look: Some(cleanup_look),

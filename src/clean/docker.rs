@@ -1,6 +1,5 @@
 //! What is left over in Docker: images and networks nothing uses, the build cache, finished task
-//! containers, stopped containers and unused volumes; and what the daemon clears every week
-//! (ARCHITECTURE.md § Cleanup (Whose it is)).
+//! containers, stopped containers and unused volumes (ARCHITECTURE.md § Cleanup (Whose it is)).
 //!
 //! A workload owns its containers, images, volumes and networks: every running container, every
 //! compose project and every swarm service at any number of replicas. An image of a repository that a

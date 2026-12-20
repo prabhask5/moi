@@ -585,7 +585,6 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
         };
         events.push(Event { at, what });
     }
-    // what the weekly cleanup freed, as it stored it
     // the cleanup of the daily job: what it removed, or why it did not run
     if let Some(daily) = crate::clean::last_daily(db) {
         if !daily.skipped.is_empty() {
