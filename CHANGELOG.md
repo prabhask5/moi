@@ -124,8 +124,8 @@ Fixes from the sixth pass over a real server, on devbox-core 0.9.18.
   command in the hour before (what an app rewrites once a day), is kept outside the history from the
   next change on: no entry, no "lately" line, no state bundle uploaded for it. The backup holds it as
   before. Taking a file out is a change in `moi log`, with why and its undo, `moi audit --forget
-  <path>`, and the audit names it. A command's change of it is still recorded, and so is a change of
-  it together with anything else (an edit, a redeploy). Nothing in `/etc/moi` or moi's state
+  <path>`, and the audit names it. From then on it is in no entry, alone or with anything else; only
+  a command whose change names the file has it recorded once more. Nothing in `/etc/moi` or moi's state
   directory is ever taken out.
 - **A devbox that sleeps and wakes is no change of the server** (6C). The snapshot leaves out whether
   Incus holds a machine's memory (`stateful:`), its card on the host (`tap…`), whether a bridge has

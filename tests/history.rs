@@ -384,14 +384,19 @@ fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() 
             format!("`moi audit --forget {FILE}`")
         )]
     );
-    // when something else changes with it, that is an edit or a redeploy: both are recorded
+    // anything else that changes is recorded as before, without it: it is in no entry, alone or not
     s.write(FILE, "# written by the app, round 6\n");
     s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.7.10 atlas\n");
-    let both = capture().expect("both files");
-    assert!(both.body.contains("/etc/hosts") && both.body.contains(FILE), "{both:?}");
-    assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, round 6\n"));
-    assert_eq!(kept("volatile"), None);
-    // … and alone again, it stays out
+    let other = capture().expect("the other file");
+    assert_eq!(other.subject, "changed: /etc/hosts");
+    assert!(!other.body.contains(FILE), "{other:?}");
+    // … and neither after a command that has nothing to do with it
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "a card in Homepage", "asked for");
+    change.by = "moi route edit".to_string();
+    cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
+    drop(db);
+    s.fixture.advance(Duration::from_secs(60));
     s.write(FILE, "# written by the app, round 6 and a half\n");
     assert_eq!(capture(), None);
 
@@ -412,9 +417,10 @@ fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() 
     );
     assert!(said.contains(&format!("`moi audit --forget {FILE}`")), "{said}");
 
-    // a command of the owner's in between: what the file holds then is recorded
+    // a command of the owner's that names the file: what it holds then is recorded
     let db = s.state.open_db(s.host.as_ref()).unwrap();
-    let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "the tunnel's rules", "asked for");
+    let mut change =
+        cestmoi::talk::Change::new(cestmoi::talk::Place::Server, format!("the tunnel's rules in {FILE}"), "asked for");
     change.by = "moi route add".to_string();
     cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
     drop(db);
