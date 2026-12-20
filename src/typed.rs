@@ -1,5 +1,5 @@
-//! A word that must be typed before something that cannot be undone (ARCHITECTURE.md § How moi
-//! talks, "What must be typed").
+//! A word that must be typed before something that cannot be undone
+//! (ARCHITECTURE.md § How moi talks (What must be typed)).
 //!
 //! The question shows the word in quotes, so that it is told apart from the words around it. Enter,
 //! no answer and no terminal keep everything. Anything else that is not the word is not taken for a
