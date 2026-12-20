@@ -351,8 +351,10 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     let now = cestmoi::host::unix_seconds(s.host.now());
     assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, now + 300, "looked at again");
 
-    // a restart of the service is not a boot: nothing to verify
-    assert_eq!(s.daemon().jobs().iter().find(|j| j.name == "verify").unwrap().next, i64::MAX);
+    // a restart of the service is not a boot: nothing to verify, but what the boot left not back is
+    // looked at again by the daemon that starts now too (6B of QA pass 6)
+    assert_eq!(s.daemon().jobs().iter().find(|j| j.name == "verify").unwrap().next, now + 300);
+    assert!(verify::pending(&s.db()).is_none());
     // the next boot, everything up: OK everywhere
     s.host
         .write(Path::new("/proc/sys/kernel/random/boot_id"), b"99999999-2222-3333-4444-555555555555\n", 0o644)

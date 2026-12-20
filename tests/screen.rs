@@ -385,6 +385,8 @@ fn a_site_that_fails_is_not_a_container_that_fails() {
     s.daemon().tick().unwrap();
     let state = StateDir::new("/var/lib/moi");
     let db = state.open_db(s.host.as_ref()).unwrap();
+    // the boot is judged: while it settles, a site that does not answer is starting (6V of QA pass 6)
+    cestmoi::restore::verify::verified(&db);
     let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let states = |message: &str| {
         db.conn()

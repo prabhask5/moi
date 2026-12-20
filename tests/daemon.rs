@@ -440,7 +440,7 @@ fn status_says_what_ran_and_what_comes_next() {
     let status = daemon.status();
     assert_eq!(
         (status["running"].as_bool(), status["started"].as_str(), status["jobs"].as_array().unwrap().len()),
-        (Some(true), Some(START), 15)
+        (Some(true), Some(START), 16)
     );
     assert_eq!(
         status["jobs"][0],
@@ -494,7 +494,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
     let told = s.fixture.notifications();
     assert_eq!(told[0], "READY=1");
-    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=15 jobs, "), "{told:?}");
+    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=16 jobs, "), "{told:?}");
     assert!(
         !told.iter().any(|t| t.contains("heal:")),
         "jobs that wait to be asked for are not announced as next: {told:?}"
@@ -504,11 +504,13 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], format!("daemon: running since 12:00 EST (moi {})", env!("CARGO_PKG_VERSION")));
-    assert!(lines[1].starts_with("  check:resources    up at 12:00 EST"), "{out}");
-    assert!(lines[1].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
-    assert_eq!(lines[2], "                     next 12:05 EST");
-    assert_eq!(lines[7], "  daily              not run yet");
-    assert_eq!(lines[8], "                     next tomorrow 05:00 EST");
+    // the daemon's first start since the boot: until its limit, what is not back is starting (6V)
+    assert_eq!(lines[1], "starting after a reboot (0s)");
+    assert!(lines[2].starts_with("  check:resources    up at 12:00 EST"), "{out}");
+    assert!(lines[2].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
+    assert_eq!(lines[3], "                     next 12:05 EST");
+    assert_eq!(lines[8], "  daily              not run yet");
+    assert_eq!(lines[9], "                     next tomorrow 05:00 EST");
     // every job says when it runs: a job with no time of its own, what starts it
     assert!(
         out.contains(
