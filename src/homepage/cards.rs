@@ -134,9 +134,12 @@ pub struct Wrong {
     /// The card's own title.
     pub title: String,
     pub line: usize,
-    /// What it names, and the container of the name.
+    /// What it names, and the container of the name: the app's title where the name is a swarm
+    /// task's, whose container has another name after every update.
     pub has: String,
     pub want: String,
+    /// Where a swarm task is asked instead: the card's `siteMonitor`.
+    pub monitor: Option<String>,
 }
 
 /// The cards of a kept one that are in the file: by its `container:` line, or by its address.
@@ -193,8 +196,10 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
         });
         if theirs {
             // the owner's card that opens the name, naming another container than the name's
+            // (a swarm task's name too, which has no container to name: 6F of QA pass 6, the owner's
+            // card for Dokploy's name said `container: dokploy-traefik` and was never asked about)
             for card in read.cards() {
-                if !want.container.is_empty()
+                if (!want.container.is_empty() || want.monitor.is_some())
                     && !there.contains(&card.line)
                     && !mine.contains(&card.line)
                     && card.address.as_deref().is_some_and(|a| opens(a, &want.name))
@@ -206,7 +211,8 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
                         title: card.name.clone(),
                         line: card.line,
                         has: has.clone(),
-                        want: want.container.clone(),
+                        want: if want.container.is_empty() { want.title.clone() } else { want.container.clone() },
+                        monitor: want.monitor.clone().filter(|_| want.container.is_empty()),
                     });
                 }
             }
@@ -523,26 +529,48 @@ fn set_right(cx: &Cx<'_>, homepage: &Homepage, plan: &mut Plan, now: i64) -> Vec
         if asked.contains(&key) {
             continue;
         }
-        done.push(key);
-        let question = crate::talk::Question::yes_no(
-            format!("The card \"{}\" in {file}", wrong.title),
-            format!("Make its status dot show {}?", wrong.want),
-            format!("the card stays as it is, its dot showing {}; moi does not ask again", wrong.has),
-        )
-        .now(format!(
-            "it opens http://{}, which is {}'s name at home, and says `container: {}`, so its dot shows {}'s state",
-            wrong.name, wrong.want, wrong.has, wrong.has
-        ))
-        .yes(format!(
-            "moi sets `container: {}` in that card, nothing else of it; the file as it was is kept in moi's archive",
-            wrong.want
-        ))
+        let question = match &wrong.monitor {
+            None => crate::talk::Question::yes_no(
+                format!("The card \"{}\" in {file}", wrong.title),
+                format!("Make its status dot show {}?", wrong.want),
+                format!("the card stays as it is, its dot showing {}; moi does not ask again", wrong.has),
+            )
+            .now(format!(
+                "it opens http://{}, which is {}'s name at home, and says `container: {}`, so its dot shows {}'s state",
+                wrong.name, wrong.want, wrong.has, wrong.has
+            ))
+            .yes(format!(
+                "moi sets `container: {}` in that card, nothing else of it; the file as it was is kept in moi's archive",
+                wrong.want
+            )),
+            // a swarm task has no container name that lasts: its card asks where the proxy reaches it
+            Some(monitor) => crate::talk::Question::yes_no(
+                format!("The card \"{}\" in {file}", wrong.title),
+                format!("Make its status dot show {}?", wrong.want),
+                format!("the card stays as it is, its dot showing {}; moi does not ask again", wrong.has),
+            )
+            .now(format!(
+                "it opens http://{}, which is {}'s name at home, and says `container: {}`, so its dot shows {}'s state. {} runs as a swarm service, whose container has another name after every update",
+                wrong.name, wrong.want, wrong.has, wrong.has, wrong.want
+            ))
+            .yes(format!(
+                "moi replaces `container: {}` in that card with `siteMonitor: {monitor}`, so its dot shows whether {} answers; nothing else of the card changes, and the file as it was is kept in moi's archive",
+                wrong.has, wrong.want
+            )),
+        }
         .undo(crate::undo::LISTED);
-        if crate::talk::ask_yes_no(host, &question, true) != Some(true) {
+        // only an answer is remembered: a question nobody answered is asked again
+        let Some(answer) = crate::talk::ask_yes_no(host, &question, true) else { continue };
+        done.push(key);
+        if !answer {
             continue;
         }
         let Ok(read) = services::parse(&plan.text) else { continue };
-        let Ok(text) = read.set_container(wrong.line, &wrong.want) else { continue };
+        let set = match &wrong.monitor {
+            None => read.set_container(wrong.line, &wrong.want),
+            Some(monitor) => read.monitor_instead(wrong.line, monitor),
+        };
+        let Ok(text) = set else { continue };
         let Ok(copy) = archive(cx, now, &plan.text) else { continue };
         plan.text = text;
         changed(
@@ -553,7 +581,10 @@ fn set_right(cx: &Cx<'_>, homepage: &Homepage, plan: &mut Plan, now: i64) -> Vec
                 format!("you said yes: its status dot showed {}, not {}, whose name it opens", wrong.has, wrong.want),
             )
             .before(format!("container: {}", wrong.has))
-            .after(format!("container: {}", wrong.want))
+            .after(match &wrong.monitor {
+                None => format!("container: {}", wrong.want),
+                Some(monitor) => format!("siteMonitor: {monitor}"),
+            })
             .copy(copy.display().to_string())
             .undo(crate::undo::file(&file, Some(&copy))),
         );

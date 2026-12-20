@@ -3685,6 +3685,21 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             {
                 ask_about_paused_monitors(&host, config, &paths, &db, out);
             }
+            // a card of the owner's in Homepage that opens one of moi's names and shows another
+            // container: asked once, here too (6F of QA pass 6: doctor never looked at the cards)
+            if fix
+                && host.at_terminal()
+                && !cli.json
+                && config.homepage.on()
+                && let Ok(loaded) = crate::config::load(host.as_ref(), &paths)
+            {
+                let state = StateDir::new(PathBuf::from(&config.state.dir));
+                let cx = crate::routes::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+                let docker = crate::docker::Docker::new(Arc::clone(&host));
+                if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
+                    let _ = writeln!(out, "moi: {}", loaded.masker.mask(&summary));
+                }
+            }
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }

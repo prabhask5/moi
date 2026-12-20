@@ -25,6 +25,9 @@ Fixes from the sixth pass over a real server.
   takes a one-time link that is good for ten minutes. On a server that has the name already, the
   daemon's daily look at Cloudflare opens it once, as a change in `moi log`; `moi route list` shows
   the path, and `moi route edit <name> --public none` closes it for good.
+- **Your Homepage card for a swarm service's name is asked about** (6F): a card that opens such a
+  name (Dokploy's) and shows another container was never compared. `moi init homepage` and `moi
+  doctor --fix` ask once, and a yes makes its dot show whether the app answers (`siteMonitor`).
 - **A monitor renamed twice in a row leaves no second copy inside Uptime Kuma 1.x** (6G), which
   alerted once more under the old name: such a Kuma keeps a copy of a push monitor that is changed
   within its interval of its last start, so moi waits that interval out first, and says so. Kuma 2

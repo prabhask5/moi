@@ -951,3 +951,81 @@ fn a_card_of_the_owners_that_names_another_container_is_asked_about_once() {
     run.keep().unwrap();
     assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
 }
+
+/// 6F of QA pass 6: the owner's card for `dokploy.home` said `container: dokploy-traefik`, and neither
+/// `moi doctor --fix` nor `moi init homepage` at a terminal ever asked about it. Dokploy is a swarm
+/// task, whose want names no container (its name changes with every update), and only a want with a
+/// container was compared with the owner's card. Asked once; a yes makes the card ask where the proxy
+/// reaches the task, as moi's own card for a task does.
+#[test]
+fn a_card_of_the_owners_for_a_swarm_tasks_name_that_shows_another_container_is_asked_about_once() {
+    let mut b = build();
+    b.container(owners_homepage());
+    let wrong = "- Apps:\n    - Dokploy:\n        href: http://dokploy.home\n        server: my-docker\n        container: dokploy-traefik\n";
+    b.file(&format!("{DIR}/services.yaml"), wrong);
+    b.file(&format!("{DIR}/docker.yaml"), "my-docker:\n  socket: /var/run/docker.sock\n");
+    let server = b.open("cards-wrong-container-task");
+    common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+    let run = Run::new(&server);
+    run.names(vec![Entry {
+        to: To::Host { port: 3000 },
+        health: "/api/trpc/settings.health".into(),
+        task: true,
+        ..entry("dokploy.1.95aca2b6ec54770bef3e7fc04", "dokploy.home", "Dokploy", 3000)
+    }]);
+    // nobody at a terminal: nothing changes, nothing is asked, and nothing is marked as asked
+    run.keep().unwrap();
+    assert_eq!(file(&server), wrong);
+    assert_eq!(Record::load(&run.db).asked, Vec::<String>::new());
+    // asked at a terminal; a yes makes the dot show whether Dokploy answers
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("Make its status dot show Dokploy?"), "{asked}");
+    assert!(asked.contains("says `container: dokploy-traefik`, so its dot shows dokploy-traefik's state"), "{asked}");
+    assert!(
+        asked.contains("moi replaces `container: dokploy-traefik` in that card with `siteMonitor: http://"),
+        "{asked}"
+    );
+    let now = file(&server);
+    assert!(!now.contains("dokploy-traefik"), "{now}");
+    assert!(now.contains("        siteMonitor: http://") && now.contains(":3000/api/trpc/settings.health\n"), "{now}");
+    assert!(
+        now.contains("    - Dokploy:\n        href: http://dokploy.home\n"),
+        "the rest of the card is the owner's: {now}"
+    );
+    // never asked again, and no second card beside the owner's
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(file(&server).matches("dokploy.home").count(), 1);
+}
+
+/// 6F: `moi doctor --fix` at a terminal asks about such a card too; without a terminal it asks
+/// nothing and marks nothing.
+#[test]
+fn doctor_fix_asks_about_a_card_of_the_owners_that_shows_another_container() {
+    let mut b = build();
+    b.container(owners_homepage());
+    let wrong = "- Apps:\n    - Sonarr:\n        href: http://sonarr.home\n        server: my-docker\n        container: traefik\n";
+    b.file(&format!("{DIR}/services.yaml"), wrong);
+    b.file(&format!("{DIR}/docker.yaml"), "my-docker:\n  socket: /var/run/docker.sock\n");
+    let server = b.open("cards-wrong-container-doctor");
+    common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+    let run = Run::new(&server);
+    run.names(vec![entry("sonarr", "sonarr.home", "Sonarr", 8989)]);
+    let doctor = || {
+        let mut out = Vec::new();
+        let _ =
+            cestmoi::cli::execute(&cestmoi::cli::parse(&["doctor", "--fix"]).unwrap(), server.host.clone(), &mut out);
+        String::from_utf8(out).unwrap()
+    };
+    doctor();
+    assert_eq!(file(&server), wrong);
+    assert_eq!(Record::load(&run.db).asked, Vec::<String>::new());
+    server.fixture.answer("y");
+    let out = doctor();
+    let asked = server.fixture.asked().join("\n");
+    assert!(asked.contains("Make its status dot show sonarr?"), "{asked}\n{out}");
+    assert_eq!(file(&server), wrong.replace("container: traefik", "container: sonarr"), "{asked}");
+}
