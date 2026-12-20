@@ -84,7 +84,8 @@ pub fn find(host: &Arc<dyn Host>, config: &Config, version: &str) -> Result<Foun
         .ok_or("moi.toml names no container for it, so moi cannot tell how it was started")?;
     let container = docker.container(&name).map_err(|e| format!("Docker does not show the container {name}: {e}"))?;
     let label = |key: &str| container["Config"]["Labels"][key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
-    if let Some(service) = label("com.docker.swarm.service.name") {
+    let service = crate::docker::service_of(&container);
+    if !service.is_empty() {
         return Err(format!("it runs as the swarm service {service}, which whatever deployed it moves on"));
     }
     let (Some(dir), Some(files)) =
@@ -164,7 +165,7 @@ pub fn question(found: &Found, backups: bool) -> Question {
         found.data.display()
     ))
     .undo(format!(
-        "`moi undo <code>`, one command, which moi prints when the move is done: it stops Uptime Kuma, puts {} and the compose file back as the archive holds them and starts the old Uptime Kuma; what Uptime Kuma 2 recorded since then is kept beside the copy, not in the old one",
+        "`moi undo` with the code moi prints when the move is done, one command: it stops Uptime Kuma, puts {} and the compose file back as the archive holds them and starts the old Uptime Kuma; what Uptime Kuma 2 recorded since then is kept beside the copy, not in the old one",
         found.data.display()
     ))
 }

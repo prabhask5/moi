@@ -442,9 +442,12 @@ fn the_daemon_pushes_after_a_change_at_most_once_an_hour() {
     daemon.tick().unwrap();
     let pushes =
         |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag moi-bundle")).count();
+    // each change is of another file: one file changing alone, time after time, changes by itself and
+    // leaves the history
     let mut change = |n: u32| {
-        s.host.write(Path::new("/etc/hosts"), format!("127.0.0.1 localhost v{n}\n").as_bytes(), 0o644).unwrap();
-        daemon.file_changed(Path::new("/etc/hosts"));
+        let file = if n % 2 == 0 { "/etc/hosts" } else { "/etc/sysctl.d/99-homelab.conf" };
+        s.host.write(Path::new(file), format!("# v{n}\n").as_bytes(), 0o644).unwrap();
+        daemon.file_changed(Path::new(file));
         s.fixture.advance(Duration::from_secs(120));
         daemon
             .tick()
@@ -462,7 +465,8 @@ fn the_daemon_pushes_after_a_change_at_most_once_an_hour() {
     }
     assert_eq!(pushes(&s), 1);
     s.fixture.advance(Duration::from_secs(3600));
-    assert!(change(5).ends_with("; state bundle pushed"));
+    let fifth = change(5);
+    assert!(fifth.ends_with("; state bundle pushed"), "{fifth}");
     assert_eq!(pushes(&s), 2);
 }
 

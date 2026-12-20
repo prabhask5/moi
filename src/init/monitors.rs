@@ -235,8 +235,8 @@ fn move_to_2(s: &mut Session<'_>) -> Result<(), Error> {
     if !monitors::upgrade::before_2(&version) {
         return Ok(());
     }
-    let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
-    let db = state.open_db(s.host.as_ref())?;
+    // on a first run the state directory is made here: nothing before this group needed it
+    let (_, state, db) = s.state()?;
     let shared = Arc::new(loaded.config.clone());
     let cx = monitors::upgrade::Cx {
         host: s.host,

@@ -1625,7 +1625,7 @@ fn a_kuma_of_before_2_is_named_offered_the_move_and_put_back_by_one_command() {
     assert!(asked.contains("Uptime Kuma 1.23.17 in the container uptime-kuma"), "{asked}");
     assert!(asked.contains("Now: it tells you once when a monitor moi reports to goes down"), "{asked}");
     assert!(asked.contains(&format!("copies {DIR}/data whole into its archive")), "{asked}");
-    assert!(asked.contains("Undo: `moi undo <code>`, one command"), "{asked}");
+    assert!(asked.contains("Undo: `moi undo` with the code moi prints when the move is done, one command"), "{asked}");
     assert_eq!(s.host.read_to_string(Path::new(&compose)).unwrap(), before);
     let moves = || s.fixture.asked().iter().filter(|q| q.contains("Move it to Uptime Kuma")).count();
     assert_eq!(moves(), 1);

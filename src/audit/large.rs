@@ -313,7 +313,11 @@ pub fn forget(
             )
             .before(format!("{path} in it"))
             .after("not in it: out of the backup, and a gap in the audit again")
-            .undo(format!("`moi data {} {path}`", if section == "backup" { "keep" } else { "fungible" })),
+            .undo(if section == "backup" {
+                format!("`moi data keep {path}`")
+            } else {
+                format!("`moi data fungible {path}`")
+            }),
         );
         gone.push(format!("{section}.{key}"));
     }
