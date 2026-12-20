@@ -8,14 +8,13 @@
 //! back (a deploying tool's rollbacks) stay.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::{Action, Class, Item, Survey, Tidied};
+use super::{Action, Class, Item, Survey};
 use crate::config::Config;
 use crate::docker::Docker;
-use crate::host::{self, Host};
+use crate::host;
 use crate::state::db::Db;
 
 /// Containers moi took the job of, by name: written by the part of moi that did (the `settings` table).
@@ -354,6 +353,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             .find(|v| v["Name"] == name.as_str())
             .and_then(|v| v["UsageData"]["Size"].as_u64());
         item.starts = "no container or swarm service mounts it".to_string();
+        item.data = volume["Mountpoint"].as_str().map(str::to_string);
         item.last_ran = unix(text(&volume["CreatedAt"]));
         if let Some(made) = item.last_ran.take() {
             item.note = format!("made {}", super::when(survey.zone.as_ref(), made));
@@ -381,52 +381,4 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
         item.note = "the next build makes again what it needs".to_string();
         survey.items.push(item);
     }
-}
-
-/// What the daemon clears every week after the owner's yes: the build cache, untagged images nothing
-/// uses and finished task containers. Never an image a workload holds: not that of a service at zero
-/// replicas, not an earlier build kept for going back.
-pub fn tidy(host: &Arc<dyn Host>, engine: &Docker, config: &Config, db: &Db) -> Tidied {
-    let mut found = Survey::default();
-    let containers = engine.containers_inspect().unwrap_or_default();
-    survey(engine, config, Some(db), &containers, &mut found);
-    let mut tidied = Tidied { at: host::unix_seconds(host.now()), ..Tidied::default() };
-    for item in &found.items {
-        let ours = match &item.action {
-            Action::BuildCache => true,
-            Action::Container(_) => item.group == "finished task containers",
-            Action::Image(_) => item.what.starts_with("untagged "),
-            _ => false,
-        };
-        if !ours {
-            continue;
-        }
-        let removed = match &item.action {
-            Action::BuildCache => engine.build_prune().map(|_| ()),
-            Action::Container(id) => engine.remove_container(id),
-            Action::Image(id) => engine.remove_image(id),
-            _ => continue,
-        };
-        match removed {
-            Ok(()) => {
-                tidied.freed += item.bytes();
-                tidied.removed += 1;
-                crate::talk::changed(
-                    host.as_ref(),
-                    crate::talk::Change::new(
-                        crate::talk::Place::Server,
-                        item.what.clone(),
-                        "the weekly cleanup of Docker's leftovers, which you allowed in `moi init` (nothing uses it)",
-                    )
-                    .before(format!("left over, {}", crate::audit::human(item.bytes())))
-                    .undo("none needed: Docker makes it again when a build or a task needs it"),
-                );
-            }
-            // an untagged image another image is built on: Docker keeps it, and so does moi
-            Err(e) if e.is_conflict() => {}
-            Err(e) => tidied.problems.push(format!("{}: {e}", item.what)),
-        }
-    }
-    super::keep_tidied(db, &tidied);
-    tidied
 }

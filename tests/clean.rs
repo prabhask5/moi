@@ -7,7 +7,7 @@ mod common;
 use std::path::Path;
 use std::sync::Arc;
 
-use cestmoi::clean::{self, Class};
+use cestmoi::clean::{self, Class, Goes};
 use cestmoi::config::{self, Config, Paths};
 use cestmoi::state::StateDir;
 use common::server::{self, Server};
@@ -30,8 +30,7 @@ fn listed(test: &str, name: &str) -> (clean::Survey, String) {
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
     let found = clean::survey(&server.host, &config, &state, Some(&db));
-    let marks = found.items.iter().enumerate().filter(|(_, i)| i.class == Class::Marked).map(|(n, _)| n).collect();
-    let mut text = found.list(&marks, true);
+    let mut text = found.list(server.host.as_ref(), &config, &state, &db);
     text.push_str("\nnever offered:\n");
     for (what, whose) in &found.never {
         text.push_str(&format!("  {what}: {whose}\n"));
@@ -139,97 +138,113 @@ fn the_archive_is_written_before_anything_is_removed() {
     }
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
-    // the nightly job still runs, so it is only shown: the owner marks it, then says yes
-    server.fixture.answer("+3");
-    server.fixture.answer("y");
+    // one yes for what goes by itself; then the job that still works is asked about, and goes after a yes
+    for _ in 0..6 {
+        server.fixture.answer("y");
+    }
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);
+    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
     let text = String::from_utf8(out).unwrap();
-    let archive = done.archive.clone().expect(&text);
-    assert!(server.host.exists(&archive), "{text}");
-    assert!(server.host.metadata(&archive).unwrap().size > 0);
     assert!(done.failed.is_empty(), "{:?}", done.failed);
-    // the job and the script only it starts are gone, and both are in the archive
-    assert!(!server.host.exists(Path::new("/etc/cron.d/sync-photos")));
+    // the job and the script only it starts are gone, and both are in the archive its change names
+    assert!(!server.host.exists(Path::new("/etc/cron.d/sync-photos")), "{text}");
     assert!(!server.host.exists(Path::new("/usr/local/bin/sync-photos.sh")));
+    let changes = server.host.changes().since(0);
+    let job = changes.iter().find(|c| c.what.contains("sync-photos")).expect("the job's removal is recorded");
+    let archive = std::path::PathBuf::from(job.copy.clone().expect("its change names the archive"));
+    assert!(server.host.metadata(&archive).unwrap().size > 0);
     let listing = common::tar_names(&server.host.read(&archive).unwrap());
     assert!(listing.iter().any(|n| n.ends_with("etc/cron.d/sync-photos")), "{listing:?}");
     assert!(listing.iter().any(|n| n.ends_with("usr/local/bin/sync-photos.sh")), "{listing:?}");
     // what a package owns stays, and so does the script two jobs share once both jobs are gone with it
     assert!(server.host.exists(Path::new("/etc/cron.d/sysstat")));
-    assert!(text.contains(&archive.display().to_string()), "the owner is told where it is:\n{text}");
-    // each removal is a change, with the archive as its copy and how to put it back
-    let changes = server.host.changes().since(0);
-    let job = changes.iter().find(|c| c.what.contains("sync-photos")).expect("the job's removal is recorded");
-    assert_eq!(job.copy.as_deref(), Some(archive.display().to_string().as_str()), "{changes:#?}");
+    // each removal is a change with how to put it back, and nothing asked for anything typed
     assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{changes:#?}");
+    let asked = server.fixture.asked().join("\n");
+    assert!(!asked.contains("Type ") && !asked.contains("[x]"), "{asked}");
 }
 
-/// 4M of QA pass 4: `moi doctor` asks about each thing left over, one at a time, with its size; a yes
-/// archives and removes it as a change with its undo, a no is kept and never asked again.
+/// One question for each thing that is nobody's and still works, the first time it is found: a yes
+/// archives and removes it as a change with its undo, a no keeps it as the owner's, and neither is
+/// asked again. What goes by itself is never asked about.
 #[test]
-fn each_leftover_is_asked_about_once_with_its_size_and_a_no_is_kept() {
-    let server = server::named("zero").open("clean-offer-each");
+fn what_still_works_is_asked_about_once_and_both_answers_are_remembered() {
+    let open = |test: &str| {
+        let server = server::named("cron").open(test);
+        for path in ["/etc/cron.d/sync-photos", "/usr/local/bin/sync-photos.sh"] {
+            let text = server.host.read(Path::new(path)).unwrap();
+            server.host.write(Path::new(path), &text, 0o755).unwrap();
+        }
+        server
+    };
+    // a yes
+    let server = open("clean-offer-each");
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
-    // the old image: yes; the build cache: no
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let asked_about: Vec<&str> =
+        found.items.iter().filter(|i| i.goes == Goes::Asked).map(|i| i.what.as_str()).collect();
+    assert_eq!(asked_about, ["cron job /etc/cron.d/sync-photos"], "{:#?}", found.items);
     server.fixture.answer("y");
-    server.fixture.answer("n");
     let mut out = Vec::new();
     let done = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut out);
     let text = String::from_utf8(out).unwrap();
     let asked = server.fixture.asked();
-    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert_eq!(asked.len(), 1, "what goes by itself is not asked about: {asked:#?}");
     let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        first.starts_with("registry.example/old-tool:1 (250 MB)") && first.ends_with("Remove it? [y/N]"),
-        "{first}"
-    );
-    // its date is local, with the zone's name
-    assert!(first.contains("made 2025-06-15 15:06 UTC"), "{first}");
-    assert_eq!(done.removed, ["registry.example/old-tool:1"], "{text}");
+    assert!(first.starts_with("cron job /etc/cron.d/sync-photos (93 B)") && first.ends_with("Remove it? [y/N]"), "{first}");
+    assert!(first.contains("it still works") && first.contains("where it stays 2 weeks"), "{first}");
+    assert_eq!(done.removed, ["cron job /etc/cron.d/sync-photos"], "{text}");
     assert!(done.failed.is_empty(), "{:?}", done.failed);
-    assert!(text.contains("Removed 1 left over"), "{text}");
     let changes = server.host.changes().since(0);
-    let change = changes.iter().find(|c| c.what == "registry.example/old-tool:1").expect("the removal is a change");
+    let change = changes.iter().find(|c| c.what.contains("sync-photos")).expect("the removal is a change");
     assert!(change.why.contains("`moi doctor`"), "{change:#?}");
     assert!(change.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{change:#?}");
-    // asked again: the cache was kept, and the image is gone
     let again = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut Vec::new());
     assert!(again.removed.is_empty());
-    assert_eq!(server.fixture.asked().len(), 2, "nothing more was asked");
-    // `moi clean` shows the cache as the owner's own now
+    assert_eq!(server.fixture.asked().len(), 1, "nothing more was asked");
+
+    // a no: it is the owner's, never asked about again, and the daily cleanup leaves it
+    let server = open("clean-offer-each-no");
+    let (state, db) = self::state(&server);
+    server.fixture.answer("n");
+    let done = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut Vec::new());
+    assert!(done.removed.is_empty());
+    server.fixture.answer("y");
+    clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut Vec::new());
+    assert_eq!(server.fixture.asked().len(), 1, "nothing more was asked");
     let found = clean::survey(&server.host, &config, &state, Some(&db));
-    assert!(found.kept.iter().any(|k| k.contains("build cache")), "{:?}", found.kept);
+    assert!(found.kept.iter().any(|k| k.contains("sync-photos")), "{:?}", found.kept);
+    let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
+    assert!(daily.skipped.is_empty(), "{daily:?}");
+    assert!(server.host.exists(Path::new("/etc/cron.d/sync-photos")));
+    assert!(!server.host.changes().since(0).iter().any(|c| c.what.contains("sync-photos")));
 }
 
-/// 4M of QA pass 4: `moi init` ends with the same questions as `moi doctor`, one for each leftover,
-/// and a yes there is said to be init's.
+/// `moi init` ends with the same question as `moi doctor`, for what still works only: what goes by
+/// itself is not asked about there.
 #[test]
-fn init_asks_about_each_leftover_as_doctor_does() {
-    let server = server::named("zero").open("clean-init-each");
+fn init_asks_only_about_what_still_works() {
+    let server = server::named("cron").open("clean-init-each");
+    for path in ["/etc/cron.d/sync-photos", "/usr/local/bin/sync-photos.sh"] {
+        let text = server.host.read(Path::new(path)).unwrap();
+        server.host.write(Path::new(path), &text, 0o755).unwrap();
+    }
     let _ = config(&server, "[server]\nname = \"box\"\n");
     let _ = state(&server);
     server.fixture.answer("y");
-    server.fixture.answer("n");
     let mut out = Vec::new();
     let _ = cestmoi::cli::execute(&cestmoi::cli::parse(&["init", "cleanup"]).unwrap(), server.host.clone(), &mut out);
     let text = String::from_utf8(out).unwrap();
     let asked: Vec<String> =
         server.fixture.asked().iter().map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
     assert!(
-        asked.iter().any(|a| a.starts_with("registry.example/old-tool:1 (250 MB)") && a.ends_with("Remove it? [y/N]")),
+        asked.iter().any(|a| a.starts_with("cron job /etc/cron.d/sync-photos") && a.ends_with("Remove it? [y/N]")),
         "{asked:#?}\n{text}"
     );
-    assert!(!asked.iter().any(|a| a.contains("marked [x]")), "never the list of `moi clean`: {asked:#?}");
-    // a change of init's run, with init's reason and an undo
+    assert!(!asked.iter().any(|a| a.contains("/etc/cron.d/report")), "what goes by itself is not asked about: {asked:#?}");
     let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        said.contains(
-            "registry.example/old-tool:1: left over, 250 MB → gone; because you said yes to removing it in `moi init`"
-        ),
-        "{text}"
-    );
+    assert!(said.contains("you said yes to removing it in `moi init`"), "{text}");
 }
 
 /// 4S of QA pass 4: one image already gone (removed between the list and the yes) made the whole
@@ -248,7 +263,7 @@ fn an_item_gone_before_the_yes_is_said_so_and_the_rest_is_removed() {
     let (state, db) = state(&server);
     server.fixture.answer("y");
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);
+    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(done.failed.is_empty(), "{:?}\n{text}", done.failed);
     assert!(text.contains("registry.example/old-tool:1 is gone already: nothing to do"), "{text}");
@@ -270,7 +285,7 @@ fn nothing_is_removed_when_the_archive_cannot_be_written() {
     let (state, db) = state(&server);
     server.fixture.answer("y");
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);
+    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(done.removed.is_empty(), "{text}");
     assert!(done.archive.is_none());
@@ -279,32 +294,30 @@ fn nothing_is_removed_when_the_archive_cannot_be_written() {
     assert!(text.contains("Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written"), "{text}");
 }
 
+/// Data goes only once an off-site backup holds it: where none is set up, a yes removes nothing of
+/// it, takes no backup, and says why it stays.
 #[test]
-fn data_is_not_offered_without_a_backup_in_this_run_and_needs_the_groups_name() {
+fn data_stays_where_no_off_site_backup_can_hold_it() {
     let server = server::named("stopped").open("clean-data");
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
-    // no backup: a yes removes what is marked and the stopped container is not even asked about
     server.fixture.answer("y");
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);
+    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup can hold it"), &mut out);
+    let text = String::from_utf8(out).unwrap();
     let requests = server.fixture.docker_requests();
     assert!(
         !requests.iter().any(|r| r.starts_with("DELETE /containers/") || r.starts_with("DELETE /volumes/")),
         "{requests:?}"
     );
-    assert!(!done.removed.iter().any(|r| r.contains("old-blog")), "{:?}", done.removed);
-    // with one: a plain yes is still not enough for data
-    server.fixture.answer("y");
-    server.fixture.answer("y");
-    let mut out = Vec::new();
-    clean::run(&server.host, &config, &state, &db, true, &mut out);
+    assert!(done.removed.is_empty(), "{:?}", done.removed);
+    assert!(text.contains("stays: old-blog (no off-site backup is set up to hold it (`moi init backup`))"), "{text}");
+    assert!(text.contains("stays: scratch-data ("), "{text}");
+    // the daily cleanup leaves them too, and counts them as waiting
+    let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
+    assert_eq!((daily.removed, daily.waiting), (0, 2), "{daily:?}");
     let requests = server.fixture.docker_requests();
-    assert!(
-        !requests.iter().any(|r| r.starts_with("DELETE /volumes/")),
-        "{requests:?}\n{}",
-        String::from_utf8_lossy(&out)
-    );
+    assert!(!requests.iter().any(|r| r.starts_with("DELETE")), "{requests:?}");
 }
 
 #[test]
@@ -313,7 +326,7 @@ fn without_a_terminal_the_list_is_all_there_is() {
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
     let mut out = Vec::new();
-    let (found, done) = clean::run(&server.host, &config, &state, &db, true, &mut out);
+    let (found, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("nobody to ask"), &mut out);
     assert!(!found.items.is_empty());
     assert!(done.removed.is_empty() && done.archive.is_none());
     let requests = server.fixture.docker_requests();
@@ -321,12 +334,12 @@ fn without_a_terminal_the_list_is_all_there_is() {
 }
 
 #[test]
-fn the_weekly_cleanup_leaves_the_images_an_app_could_go_back_to() {
+fn the_daily_cleanup_leaves_the_images_an_app_could_go_back_to() {
     let server = server::named("rollback").open("clean-weekly");
-    let config = config(&server, "[server]\nname = \"box\"\n\n[clean]\nweekly = true\n");
-    let (_, db) = state(&server);
-    let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
-    let tidied = clean::tidy(&server.host, &engine, &config, &db);
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
+    assert!(daily.problems.is_empty(), "{daily:?}");
     let requests = server.fixture.docker_requests();
     let deleted: Vec<&String> = requests.iter().filter(|r| r.starts_with("DELETE")).collect();
     // no deployer runs in this Swarm: it is the owner's own, and a finished task of it goes (moi 0.9.14)
@@ -336,7 +349,11 @@ fn the_weekly_cleanup_leaves_the_images_an_app_could_go_back_to() {
         assert!(!deleted.iter().any(|r| r.contains(&server::id(kept))), "{kept} was deleted: {deleted:?}");
     }
     assert!(requests.iter().any(|r| r.starts_with("POST /build/prune")), "{requests:?}");
-    assert_eq!(clean::tidied(&db).unwrap().removed, tidied.removed);
+    assert_eq!(clean::last_daily(&db).unwrap().removed, daily.removed);
+    // what a build or a pull makes again has no archive to come back from, and says so
+    let changes = server.host.changes().since(0);
+    let image = changes.iter().find(|c| c.what.contains("untagged")).expect("the image's removal is a change");
+    assert_eq!(image.undo.as_deref(), Some("none needed: a pull or a build makes it again"), "{image:#?}");
 }
 
 /// moi 0.9.14, rule A: where a deployer runs in the Swarm (a task that mounts the Docker socket and a
@@ -354,7 +371,7 @@ fn a_finished_task_is_left_to_a_deployer_that_runs_in_the_swarm() {
             .exposes(3000),
     );
     let server = build.open("clean-weekly-deployer");
-    let config = config(&server, "[server]\nname = \"box\"\n\n[clean]\nweekly = true\n");
+    let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     assert!(!found.items.iter().any(|i| i.what == "shop-x1.1.old"), "{:?}", found.items);
@@ -364,49 +381,71 @@ fn a_finished_task_is_left_to_a_deployer_that_runs_in_the_swarm() {
         "{:?}",
         found.never
     );
-    let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
-    clean::tidy(&server.host, &engine, &config, &db);
+    clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
     let requests = server.fixture.docker_requests();
     let deleted: Vec<&String> = requests.iter().filter(|r| r.starts_with("DELETE")).collect();
     assert!(!deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
     assert!(deleted.iter().any(|r| r.contains(&server::id("<none>:<none>"))), "{deleted:?}");
 }
 
-/// The screen reads what the jobs stored: the daemon's look at the network, the daily look at what is
-/// left over, and what the weekly cleanup freed.
+/// The screen reads what the jobs stored: the daemon's look at the network, and what the cleanup of
+/// the daily job removed, or why it did not run.
 #[test]
-fn the_screen_says_what_waits_and_what_the_weekly_cleanup_freed() {
+fn the_screen_says_what_the_daily_cleanup_removed_or_why_it_did_not_run() {
     let mut build = server::named("recreated");
     build.build_cache(1500, false);
     let server = build.open("clean-screen");
-    common::write_config(
-        &server.fixture,
-        "[server]\nname = \"box\"\n\n[network]\nshared = \"web\"\n\n[clean]\nweekly = true\n",
-        None,
-    );
+    common::write_config(&server.fixture, "[server]\nname = \"box\"\n\n[network]\nshared = \"web\"\n", None);
     let loaded = config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let config = Arc::new(loaded.config.clone());
     let masker = loaded.masker.clone();
+    let paths = loaded.paths.clone();
     let (state, db) = state(&server);
-    assert!(clean::look(&server.host, &config, &state, &db).bytes >= clean::WORTH_SAYING);
     let mut daemon = cestmoi::daemon::Daemon::new(server.host.clone(), loaded).unwrap();
-    // the plan holds the two jobs of this step
+    // no job of its own: the cleanup is the daily job's
     let status = daemon.status();
     let names: Vec<String> =
         status["jobs"].as_array().unwrap().iter().map(|j| j["name"].as_str().unwrap().to_string()).collect();
-    assert!(names.contains(&"network".to_string()) && names.contains(&"clean".to_string()), "{names:?}");
+    assert!(names.contains(&"network".to_string()) && !names.contains(&"clean".to_string()), "{names:?}");
     daemon.tick().unwrap();
     let facts = cestmoi::screen::read(server.host.as_ref()).unwrap();
     let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
     assert!(waiting.contains(&("1 web page off the shared network, see", "moi init network")), "{waiting:?}");
-    assert!(waiting.contains(&("1.5 GB to free with", "moi clean")), "{waiting:?}");
-    // the weekly cleanup ran: the screen says what it freed, and asks Docker nothing for that
-    let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
-    clean::tidy(&server.host, &engine, &config, &db);
+    assert!(!waiting.iter().any(|(_, command)| *command == "moi clean"), "nothing waits for a cleanup: {waiting:?}");
+    // the cleanup ran: the screen says what it removed, and asks Docker nothing for that
+    let daily = clean::daily(&server.host, &config, &paths, &state, &db);
+    assert!(daily.removed > 0, "{daily:?}");
     let before = server.fixture.docker_requests().len();
     let facts = cestmoi::screen::gather(&server.host, &config, &state, &db, &masker);
-    assert!(facts.lately.iter().any(|e| e.what.starts_with("weekly cleanup freed ")), "{:?}", facts.lately);
+    assert!(
+        facts.lately.iter().any(|e| e.what.starts_with("cleaned up: ") && e.what.ends_with("`moi log clean` lists them")),
+        "{:?}",
+        facts.lately
+    );
     assert_eq!(server.fixture.docker_requests().len(), before, "the screen asked Docker");
+    // a night whose backup failed: the cleanup skips, and the screen says why
+    common::write_config(
+        &server.fixture,
+        "[server]\nname = \"box\"\n\n[backup]\nlocal_dir = \"/srv/backups\"\n",
+        None,
+    );
+    let with_backup =
+        Arc::new(config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config);
+    db.conn()
+        .execute(
+            "INSERT INTO backup_runs (at, status, bytes, duration_s, message) VALUES (?1, 'failed', 0, 1, 'restic backup failed (1)')",
+            [cestmoi::host::unix_seconds(server.host.now())],
+        )
+        .unwrap();
+    let skipped = clean::daily(&server.host, &with_backup, &paths, &state, &db);
+    assert_eq!(skipped.skipped, "the last backup failed (restic backup failed (1))");
+    assert_eq!(skipped.removed, 0);
+    let facts = cestmoi::screen::gather(&server.host, &with_backup, &state, &db, &masker);
+    assert!(
+        facts.lately.iter().any(|e| e.what.starts_with("the cleanup did not run: the last backup failed")),
+        "{:?}",
+        facts.lately
+    );
 }
 
 /// The server's own shell through devbox's gateway (`moi devbox up --host-shell`) leaves the owner's
@@ -539,13 +578,13 @@ fn the_screen_and_the_audit_count_the_same_cleanup() {
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     cestmoi::snapshot::capture(&server.host, &config, &state, &db, &loaded.masker).unwrap();
     let audit = cestmoi::audit::run(&server.host, &config, &state, &loaded.masker).unwrap();
+    // nothing of it is the owner's to do: the audit has no line to review for it
     let said = audit
         .findings(cestmoi::audit::Level::Review)
         .into_iter()
         .find(|(id, _)| *id == "leftovers")
         .map(|(_, t)| t.to_string());
-    let words = cestmoi::audit::human(found.marked_bytes());
-    assert!(said.as_deref().is_some_and(|s| s.contains(&format!("would free {words}"))), "{said:?}");
+    assert_eq!(said, None);
     assert_eq!(clean::standing(&db).map(|s| s.bytes), Some(found.marked_bytes()));
 }
 
@@ -947,4 +986,160 @@ fn nothing_moi_devbox_or_the_system_made_is_ever_offered() {
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// Every kind of thing the cleanup removes by itself, through the daily job: what moi, devbox or the
+/// system made of that kind is never taken, and what is nobody's goes only the way its kind goes: at
+/// once into the archive, never without a backup that holds it where it is data, and never without
+/// the owner's answer where it still works.
+#[test]
+fn the_daily_cleanup_never_takes_a_used_thing_of_any_kind() {
+    let mut faults = Vec::new();
+    for kind in &kinds() {
+        let cases = kind.made.iter().filter_map(|m| match m {
+            Made::Case(case) => Some((case, false)),
+            Made::None(_) => None,
+        });
+        for (n, (case, nobodys)) in cases.chain(kind.nobodys.iter().map(|c| (c, true))).enumerate() {
+            let mut build = server::Build::debian();
+            (case.build)(&mut build);
+            build.file("/usr/bin/apt-get", "").command("apt-get...", "");
+            let server = build.open(&format!("clean-daily-{}-{n}", kind.kind));
+            let config = config(&server, &format!("[server]\nname = \"box\"\n{}", case.toml));
+            let (state, db) = state(&server);
+            let found = clean::survey(&server.host, &config, &state, Some(&db));
+            let item = found.items.iter().find(|i| {
+                i.id.starts_with(kind.kind)
+                    && (i.what.contains(case.word) || i.note.split_whitespace().any(|w| w == case.word))
+            });
+            // the fixture's own files cannot be removed: the ones the cleanup may remove are written over them
+            for path in item.iter().flat_map(|i| {
+                i.with.iter().map(|(p, _)| p.clone()).chain(i.id.split_once(':').map(|(_, p)| p.to_string()))
+            }) {
+                if let Ok(text) = server.host.read(Path::new(&path)) {
+                    server.host.write(Path::new(&path), &text, 0o644).unwrap();
+                }
+            }
+            let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
+            let changes = server.host.changes().since(0);
+            let by_the_cleanup = |what: &str| changes.iter().any(|c| c.why.starts_with("the daily cleanup") && c.what == what);
+            let taken = match item {
+                Some(item) => by_the_cleanup(&item.what),
+                None => {
+                    changes.iter().any(|c| c.why.starts_with("the daily cleanup") && c.what.contains(case.word))
+                        || server.fixture.commands_run().iter().any(|c| c.contains("remove") && c.contains(case.word))
+                }
+            };
+            let goes = item.map(|i| i.goes);
+            let should = nobodys && goes == Some(Goes::Daily);
+            if taken != should || !daily.problems.is_empty() {
+                faults.push(format!(
+                    "{} ({}): {} {} by the daily cleanup (it goes {goes:?}); problems: {:?}",
+                    kind.kind,
+                    case.whose,
+                    case.word,
+                    if taken { "was taken" } else { "was not taken" },
+                    daily.problems
+                ));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// `moi keep` makes something left over the owner's, `moi keep --list` shows it, and its undo takes
+/// that back; what is not left over cannot be kept, and the answer says what lists what is.
+#[test]
+fn moi_keep_keeps_a_leftover_as_the_owners_and_its_undo_takes_that_back() {
+    let server = server::named("cron").open("clean-keep");
+    // two jobs that cannot work: the script each runs is gone
+    for name in ["report-old", "rotate-old"] {
+        let line = format!("0 3 * * * root /usr/local/bin/{name}.sh\n");
+        server.host.write(Path::new(&format!("/etc/cron.d/{name}")), line.as_bytes(), 0o644).unwrap();
+    }
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let moi = |args: &[&str]| {
+        let mut out = Vec::new();
+        let result = cestmoi::cli::execute(&cestmoi::cli::parse(args).unwrap(), server.host.clone(), &mut out);
+        (result.map_err(|e| e.to_string()), String::from_utf8(out).unwrap())
+    };
+    let (kept, text) = moi(&["keep", "/etc/cron.d/report-old"]);
+    assert!(kept.is_ok() && text.contains("kept as yours: cron job /etc/cron.d/report-old"), "{kept:?}\n{text}");
+    let (_, list) = moi(&["keep", "--list"]);
+    assert!(list.contains("cron job /etc/cron.d/report-old"), "{list}");
+    // the daily cleanup takes the other job that cannot work, and leaves this one
+    let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
+    let changes = server.host.changes().since(0);
+    assert!(changes.iter().any(|c| c.what.contains("/etc/cron.d/rotate-old")), "{daily:?} {changes:#?}");
+    assert!(server.host.exists(Path::new("/etc/cron.d/report-old")) && !server.host.exists(Path::new("/etc/cron.d/rotate-old")));
+    // its undo: a code of moi's, which makes it nobody's again
+    let (_, undos) = moi(&["undo"]);
+    let line = undos.lines().find(|l| l.contains("no longer keeps")).unwrap_or_else(|| panic!("{undos}"));
+    let code = line.split("moi undo ").nth(1).unwrap().split(['`', ' ']).next().unwrap().to_string();
+    let (undone, text) = moi(&["undo", &code, "--yes"]);
+    assert!(undone.is_ok(), "{undone:?}\n{text}");
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    assert!(found.items.iter().any(|i| i.what == "cron job /etc/cron.d/report-old"), "{:#?}", found.items);
+    // what is in use is not left over, and cannot be kept
+    let (refused, _) = moi(&["keep", "/etc/cron.d/sysstat"]);
+    assert!(refused.as_ref().is_err_and(|e| e.contains("`moi clean` lists what is")), "{refused:?}");
+}
+
+/// `moi data`: a path is declared data that can be had again with its reason, kept in the backup, or
+/// taken back, by a command each, never by editing moi.toml; each is a change whose undo is another
+/// of these commands, and the file loads after every one of them.
+#[test]
+fn moi_data_declares_keeps_and_forgets_a_path_without_an_edit_of_the_file() {
+    let server = server::named("cron").open("clean-data-commands");
+    common::write_config(
+        &server.fixture,
+        "[server]\nname = \"box\"\n\n[data]\nfungible = [\"/srv/mirror\"]\nfungible_reason = { \"/srv/mirror\" = \"a mirror of a public archive\" }\n\n[backup]\nlocal_dir = \"/srv/backups\"\npaths = [\"/etc/moi\"]\n",
+        None,
+    );
+    let _ = state(&server);
+    let moi = |args: &[&str]| {
+        let mut out = Vec::new();
+        let result = cestmoi::cli::execute(&cestmoi::cli::parse(args).unwrap(), server.host.clone(), &mut out);
+        (result.map_err(|e| e.to_string()), String::from_utf8(out).unwrap())
+    };
+    let load = || config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config;
+
+    // declared, with its reason, beside the one the file had
+    let (done, text) = moi(&["data", "fungible", "/srv/films", "--why", "ripped from discs on the shelf"]);
+    assert!(done.is_ok(), "{done:?}\n{text}");
+    let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(said.contains("undo: `moi data forget /srv/films`"), "its undo is a command: {text}");
+    let now = load();
+    assert_eq!(now.data.fungible, ["/srv/mirror", "/srv/films"]);
+    assert_eq!(now.data.fungible_reason["/srv/films"], "ripped from discs on the shelf");
+    assert_eq!(now.data.fungible_reason["/srv/mirror"], "a mirror of a public archive");
+    let (_, list) = moi(&["data"]);
+    assert!(list.contains("/srv/films") && list.contains("ripped from discs on the shelf"), "{list}");
+    assert!(list.contains("a mirror of a public archive"), "{list}");
+
+    // what is declared cannot also be kept: the answer names the command that takes it back
+    let (refused, _) = moi(&["data", "keep", "/srv/films"]);
+    assert!(refused.as_ref().is_err_and(|e| e.contains("`moi data forget /srv/films`")), "{refused:?}");
+
+    // forgotten: the path and its reason go, and the other stays
+    let (done, text) = moi(&["data", "forget", "/srv/mirror"]);
+    assert!(done.is_ok(), "{done:?}\n{text}");
+    let now = load();
+    assert_eq!(now.data.fungible, ["/srv/films"]);
+    assert!(!now.data.fungible_reason.contains_key("/srv/mirror"));
+    let (done, _) = moi(&["data", "forget", "/srv/films"]);
+    assert!(done.is_ok(), "{done:?}");
+    assert!(load().data.fungible.is_empty());
+
+    // kept in the backup, once; and taken out again
+    let (done, text) = moi(&["data", "keep", "/srv/photos"]);
+    assert!(done.is_ok() && text.contains("/srv/photos is in the backup from the next one on."), "{done:?}\n{text}");
+    assert!(load().backup.paths.contains(&"/srv/photos".to_string()));
+    let (_, text) = moi(&["data", "keep", "/srv/photos"]);
+    assert!(text.contains("in the backup already: nothing to change"), "{text}");
+    let (done, text) = moi(&["data", "forget", "/srv/photos"]);
+    let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(done.is_ok() && said.contains("undo: `moi data keep /srv/photos`"), "{done:?}\n{text}");
+    assert!(!load().backup.paths.contains(&"/srv/photos".to_string()));
 }

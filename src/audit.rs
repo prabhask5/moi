@@ -337,22 +337,27 @@ fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<
     if found.items.is_empty() {
         return None;
     }
-    let mut section = Section::new("leftovers", "What a cleanup would offer");
-    let marked = found.items.iter().filter(|i| i.class == crate::clean::Class::Marked).count();
-    section.review(format!(
-        "{} left over that {} nobody's; removing the {marked} marked would free {}: `moi clean`",
-        found.items.len(),
-        if found.items.len() == 1 { "is" } else { "are" },
-        human(found.marked_bytes())
-    ));
-    let marks = found
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, i)| i.class == crate::clean::Class::Marked)
-        .map(|(n, _)| n)
-        .collect();
-    let lines: Vec<String> = found.list(&marks, true).lines().skip(1).map(str::to_string).collect();
+    let mut section = Section::new("leftovers", "What the cleanup removes");
+    let asked = found.items.iter().filter(|i| i.goes == crate::clean::Goes::Asked).count();
+    let rest = found.items.len() - asked;
+    if rest > 0 {
+        section.ok(format!(
+            "{rest} left over that {} nobody's: the daily cleanup removes {}, what is not data into moi's archive first and what is data once a backup holds it",
+            if rest == 1 { "is" } else { "are" },
+            if rest == 1 { "it" } else { "them" },
+        ));
+    }
+    if asked > 0 {
+        section.review(format!(
+            "{asked} left over that {} nobody's and still {}: `moi doctor` at a terminal asks once whether each stays",
+            if asked == 1 { "is" } else { "are" },
+            if asked == 1 { "works" } else { "work" },
+        ));
+    }
+    let lines: Vec<String> = match &db {
+        Some(db) => found.list(host.as_ref(), config, state, db).lines().skip(1).map(str::to_string).collect(),
+        None => Vec::new(),
+    };
     section.code(&lines, 200);
     Some(section)
 }

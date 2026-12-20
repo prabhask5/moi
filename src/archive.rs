@@ -264,7 +264,7 @@ fn capitalized(text: &str) -> String {
 }
 
 /// An age as people say it: "2 weeks", "30 days", "12 hours".
-fn age_words(secs: u64) -> String {
+pub(crate) fn age_words(secs: u64) -> String {
     let (n, unit) = match secs {
         s if s % (7 * 86_400) == 0 => (s / (7 * 86_400), "week"),
         s if s % 86_400 == 0 => (s / 86_400, "day"),
@@ -323,30 +323,10 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
     }
     let (mut removed, mut gone_bytes, mut failed) = (0, 0, Vec::new());
     for entry in chosen {
-        let path = Path::new(&entry.path);
-        let gone = match host.symlink_metadata(path) {
-            Ok(meta) if meta.kind == FileKind::Dir => crate::init::remove_tree(host, path),
-            Ok(_) => host.remove_file(path),
-            // gone already: nothing to do, and nothing that needs it can use it
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        };
-        match gone {
+        match remove(host, db, entry, now, "you asked `moi archive clean` and typed delete") {
             Ok(()) => {
                 removed += 1;
                 gone_bytes += entry.bytes;
-                db.set_setting(&format!("{REMOVED}{}", entry.path), &now.to_string());
-                talk::changed(
-                    host,
-                    Change::new(
-                        Place::Server,
-                        format!("moi's archive: {}", entry.path),
-                        "you asked `moi archive clean` and typed delete",
-                    )
-                    .before(format!("kept, {}: {}", size_words(entry.bytes), entry.what))
-                    .after("removed for good")
-                    .undo(format!("none: removed for good; this no longer works: {}", entry.needed())),
-                );
             }
             Err(why) => failed.push(format!("{} ({why})", entry.path)),
         }
@@ -356,6 +336,70 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
         let _ = writeln!(out, "  ✗ couldn't remove {failure}; it stays");
     }
     removed
+}
+
+/// Remove one entry for good: a change that says which undo stops working, and remembered, so that
+/// `moi undo` can say why its copy is gone.
+fn remove(host: &dyn Host, db: &Db, entry: &Entry, now: i64, why: &str) -> std::io::Result<()> {
+    let path = Path::new(&entry.path);
+    match host.symlink_metadata(path) {
+        Ok(meta) if meta.kind == FileKind::Dir => crate::init::remove_tree(host, path)?,
+        Ok(_) => host.remove_file(path)?,
+        // gone already: nothing to do, and nothing that needs it can use it
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    db.set_setting(&format!("{REMOVED}{}", entry.path), &now.to_string());
+    talk::changed(
+        host,
+        Change::new(Place::Server, format!("moi's archive: {}", entry.path), why)
+            .before(format!("kept, {}: {}", size_words(entry.bytes), entry.what))
+            .after("removed for good")
+            .undo(format!("none: removed for good; this no longer works: {}", entry.needed())),
+    );
+    Ok(())
+}
+
+/// What the daily job did to the archive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pruned {
+    pub removed: usize,
+    pub freed: u64,
+    pub failed: Vec<String>,
+}
+
+/// The archive cleans itself (the daily job): what was kept longer ago than `archive.keep` goes, and
+/// past `archive.max_size` the oldest goes first until the archive is under it. What has no date
+/// counts as the oldest only for the size, never for the age: nothing says how old it is.
+pub fn prune(host: &dyn Host, db: &Db, state: &StateDir, config: &crate::config::Archive) -> Pruned {
+    let now = crate::host::unix_seconds(host.now());
+    let keep = i64::try_from(config.keep.as_secs()).unwrap_or(i64::MAX / 2);
+    let mut entries = entries(host, state, Some(db));
+    entries.sort_by_key(|e| e.at.unwrap_or(0));
+    let mut size = total(&entries);
+    let mut pruned = Pruned::default();
+    for entry in &entries {
+        let old = entry.at.is_some_and(|at| at <= now - keep);
+        let why = if old {
+            format!("it was kept more than {} ago (`archive.keep`), and the daily job clears the archive", age_words(config.keep.as_secs()))
+        } else if size > config.max_size.bytes() {
+            format!(
+                "the archive held more than {} (`archive.max_size`), and the daily job removes the oldest first",
+                size_words(config.max_size.bytes())
+            )
+        } else {
+            continue;
+        };
+        match remove(host, db, entry, now, &why) {
+            Ok(()) => {
+                pruned.removed += 1;
+                pruned.freed += entry.bytes;
+                size = size.saturating_sub(entry.bytes);
+            }
+            Err(e) => pruned.failed.push(format!("{} ({e})", entry.path)),
+        }
+    }
+    pruned
 }
 
 /// Asks for `delete`, typed: a word that is not it is said and asked again, three times at most;

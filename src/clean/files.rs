@@ -922,6 +922,11 @@ pub(super) fn survey(
                 let mut item =
                     Item::new(format!("vm:{name}"), Class::Data, "other VMs", name.clone(), Action::Vm(name));
                 item.note = "stopped".to_string();
+                item.last_ran = instance["last_used_at"]
+                    .as_str()
+                    .and_then(host::parse_rfc3339)
+                    .map(host::unix_seconds)
+                    .filter(|at| *at > 0);
                 survey.items.push(item);
             }
         }

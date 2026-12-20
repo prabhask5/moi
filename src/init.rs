@@ -427,10 +427,19 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         out.push_str(&format!("[capture]\ndata_roots = {}\n\n", list(&found.data_roots)));
     }
     if !found.fungible.is_empty() {
-        out.push_str("# These look like media or downloads. Declared replaceable, they are never backed up and never\n# reported as unprotected. Remove any that you could not get back.\n");
-        out.push_str(&format!("[data]\nfungible = {}\n", list(&found.fungible)));
-        if found.devbox && found.fungible.iter().any(|p| p == "/var/lib/incus") {
-            out.push_str("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }\n");
+        out.push_str("# These look like media or downloads. Declared data that can be had again, they are never backed up,\n# never reported as unprotected and never cleaned up. `moi data forget <path>` takes one out,\n# `moi data` lists them.\n");
+        out.push_str(&format!("[data]\nfungible = {}\n\n[data.fungible_reason]\n", list(&found.fungible)));
+        for path in &found.fungible {
+            let why = if found.devbox && path == "/var/lib/incus" {
+                "devbox VM, rebuilt by `moi devbox up`".to_string()
+            } else {
+                let word = path.split('/').find(|part| FUNGIBLE.contains(&part.to_lowercase().as_str()));
+                format!(
+                    "a container mounts it, and `{}` in its path says media or downloads, which can be had again",
+                    word.unwrap_or_default()
+                )
+            };
+            out.push_str(&format!("{path:?} = {why:?}\n"));
         }
         out.push('\n');
     }

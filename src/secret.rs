@@ -339,68 +339,49 @@ pub fn retire_to(host: &dyn Host, paths: &Paths, file: &Path, name: &str) -> Res
 /// The secrets the owner kept when asked whether to remove them (`moi doctor`).
 const UNUSED_KEPT: &str = "secrets.unused.kept";
 
-/// `moi doctor` at a terminal (4H of QA pass 4): one question for each secret nothing in the
-/// configuration uses. A yes keeps its value in the archive and removes it, as a change whose undo puts
-/// it back; a no is remembered, and it is not asked about again.
-pub fn offer_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::state::db::Db) -> usize {
-    if !host.at_terminal() {
-        return 0;
-    }
-    let Ok(entries) = list(host, paths) else { return 0 };
-    let mut kept: Vec<String> =
-        db.setting(UNUSED_KEPT).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default();
-    let mut removed = 0;
-    let asked: Vec<&Entry> =
-        entries.iter().filter(|e| e.state == State::Set && e.used_by.is_empty() && !kept.contains(&e.name)).collect();
-    for entry in asked {
+/// The secrets the daily cleanup removed: one the owner set again is theirs, and stays.
+const UNUSED_REMOVED: &str = "secrets.unused.removed";
+
+/// The daily cleanup: each secret nothing in the configuration uses has its value kept in the
+/// archive, in a file only root reads, and is removed from `secrets.toml`, a change whose undo puts
+/// it back. One the owner said no about before (`secrets.unused.kept`), or set again after moi
+/// removed it, stays. Returns how many went, and what could not be removed.
+pub fn remove_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::state::db::Db) -> (usize, Vec<String>) {
+    let Ok(entries) = list(host, paths) else { return (0, Vec::new()) };
+    let lines = |key: &str| -> Vec<String> {
+        db.setting(key).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
+    };
+    let kept = lines(UNUSED_KEPT);
+    let mut before = lines(UNUSED_REMOVED);
+    let (mut removed, mut failed) = (0, Vec::new());
+    for entry in entries.iter().filter(|e| e.state == State::Set && e.used_by.is_empty()) {
         let name = &entry.name;
+        if kept.contains(name) || before.contains(name) {
+            continue;
+        }
         let file = kept_file(host, archive, name);
-        let question = Question::yes_no(
-            format!("The secret {name}"),
-            "Remove it?",
-            "it stays in secrets.toml, and moi does not ask about it again (`moi secret list` still says unused).",
-        )
-        .now(format!("{name} is in {}, and nothing in moi's configuration uses it.", paths.secrets.display()))
-        .yes(format!(
-            "moi keeps its value in {}, a file only root reads, then removes it from secrets.toml.",
-            file.display()
-        ))
-        .undo(format!("`moi secret set {name} --from-file {}` puts it back from that file.", file.display()));
-        match crate::talk::ask_yes_no(host, &question, false) {
-            Some(true) => match retire_to(host, paths, &file, name) {
-                Ok(file) => {
-                    removed += 1;
-                    crate::talk::changed(
-                        host,
-                        Change::new(
-                            Place::Server,
-                            format!("the secret {name} in {}", paths.secrets.display()),
-                            "nothing used it, and you said yes in `moi doctor`",
-                        )
-                        .before("stored, unused")
-                        .after(format!("removed; its value kept in {} (root only)", file.display()))
-                        .copy(file.display().to_string())
-                        .undo(format!("`moi secret set {name} --from-file {}`", file.display())),
-                    );
-                }
-                Err(e) => {
-                    crate::talk::changed(
-                        host,
-                        Change::new(Place::Server, format!("the secret {name}"), "you said yes in `moi doctor`")
-                            .before("stored, unused")
-                            .after(format!("left as it was: {e}"))
-                            .undo("none needed: nothing changed"),
-                    );
-                }
-            },
-            Some(false) => {
-                kept.push(name.clone());
-                db.set_setting(UNUSED_KEPT, &kept.join("\n"));
+        match retire_to(host, paths, &file, name) {
+            Ok(file) => {
+                removed += 1;
+                before.push(name.clone());
+                crate::talk::changed(
+                    host,
+                    Change::new(
+                        Place::Server,
+                        format!("the secret {name} in {}", paths.secrets.display()),
+                        "the daily cleanup: nothing in moi's configuration uses it",
+                    )
+                    .before("stored, unused")
+                    .after(format!("removed; its value kept in {} (root only)", file.display()))
+                    .copy(file.display().to_string())
+                    .undo(format!("`moi secret set {name} --from-file {}`", file.display())),
+                );
             }
-            None => break,
+            Err(e) => failed.push(format!("the secret {name}: {e}")),
         }
     }
-    removed
+    db.set_setting(UNUSED_REMOVED, &before.join("\n"));
+    (removed, failed)
 }
 
 /// Where a secret's value is.

@@ -18,7 +18,9 @@ pub struct Retired {
     pub why: &'static str,
 }
 
-pub const RETIRED: [Retired; 4] = [
+pub const RETIRED: [Retired; 6] = [
+    Retired { section: "clean", key: "weekly", why: "the cleanup runs every day, with the daily job" },
+    Retired { section: "clean", key: "schedule", why: "the cleanup runs every day, with the daily job" },
     Retired { section: "monitors.kuma", key: "containers", why: "Server Internal Services covers every container" },
     Retired {
         section: "monitors.kuma",

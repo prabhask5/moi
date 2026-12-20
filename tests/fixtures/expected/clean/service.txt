@@ -1,14 +1,16 @@
 Left over on box: what is not moi's, not the system's and not a running app's.
 
-Shown, not marked (432 B)
+Still works: moi asks once whether it goes, at a terminal (432 B)
   timers and units
-    1 [ ] timer prune-tmp.timer  238 B
+    timer prune-tmp.timer  238 B
           systemd starts prune-tmp.service: OnCalendar=daily; last ran 2026-03-01 00:00 UTC
           with /usr/local/sbin/prune-tmp  38 B
   services somebody wrote
-    2 [ ] service doorbell.service  129 B
+    service doorbell.service  129 B
           systemd starts it at boot; running since 2026-02-19 12:00 UTC, 18.0 MB of memory, 0.5 % of a processor
           with /opt/doorbell/listen  27 B
+
+`moi keep <name>` keeps one of these as yours: the cleanup leaves it from then on.
 
 never offered:
   /etc/cron.daily/logrotate: the system's: a package owns it

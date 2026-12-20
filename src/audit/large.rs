@@ -45,7 +45,7 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, dirs: &[(String, String)])
         )
         .now(format!("{dir} holds {size} and is not in the backup: a broken disk or a lost server loses it."))
         .yes(format!("it is added to `backup.paths` in {}: the next backup keeps it.", paths.config.display()))
-        .undo(format!("`moi audit --forget {dir}`"));
+        .undo(format!("`moi data forget {dir}`"));
         match talk::ask_yes_no(host, &keep, false) {
             Some(true) => {
                 add(host, paths, "backup", "paths", dir, "kept by the backup from the next one on")?;
@@ -65,7 +65,7 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, dirs: &[(String, String)])
             "it is added to `data.fungible` in {}: the audit no longer counts it as a gap, and the backup leaves it out.",
             paths.config.display()
         ))
-        .undo(format!("`moi audit --forget {dir}`"));
+        .undo(format!("`moi data forget {dir}`"));
         match talk::ask_yes_no(host, &fungible, false) {
             Some(true) => {
                 add(host, paths, "data", "fungible", dir, "declared replaceable: not a gap, not backed up")?;
@@ -93,21 +93,190 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, dirs: &[(String, String)])
 }
 
 fn add(host: &dyn Host, paths: &Paths, section: &str, key: &str, dir: &str, after: &str) -> Result<(), Error> {
+    add_said(host, paths, section, key, dir, after, &format!("your yes in `moi audit` about {dir}"))
+}
+
+fn add_said(
+    host: &dyn Host,
+    paths: &Paths,
+    section: &str,
+    key: &str,
+    dir: &str,
+    after: &str,
+    said: &str,
+) -> Result<(), Error> {
     crate::init::edit::apply(host, paths, |text| {
         crate::init::edit::append(text, section, key, &crate::secret::quote(dir))
     })?;
     talk::changed(
         host,
-        Change::new(
-            Place::Server,
-            format!("{section}.{key} in {}", paths.config.display()),
-            format!("your yes in `moi audit` about {dir}"),
-        )
-        .before("not in the backup, a gap")
-        .after(format!("{dir}: {after}"))
-        .undo(format!("`moi audit --forget {dir}`")),
+        Change::new(Place::Server, format!("{section}.{key} in {}", paths.config.display()), said)
+            .before("not in the backup, a gap")
+            .after(format!("{dir}: {after}"))
+            .undo(format!("`moi data forget {dir}`")),
     );
     Ok(())
+}
+
+/// `text` with the reason of a fungible path: in the table `[data.fungible_reason]`, or in the
+/// one-line table where the file has that.
+fn with_reason(text: &str, path: &str, why: &str) -> String {
+    use crate::init::edit;
+    let (key, value) = (crate::secret::quote(path), crate::secret::quote(why));
+    if let Some(span) = edit::has(text, "data.fungible_reason", path) {
+        return format!("{}{value}{}", &text[..span.start], &text[span.end..]);
+    }
+    match edit::has(text, "data", "fungible_reason") {
+        Some(span) if text[span.clone()].trim_end().ends_with('}') => {
+            let inner = text[span.clone()].trim_end().trim_end_matches('}').trim_end();
+            let comma = if inner.ends_with('{') { " " } else { ", " };
+            format!("{}{inner}{comma}{key} = {value} }}{}", &text[..span.start], &text[span.end..])
+        }
+        _ => edit::set(text, "data.fungible_reason", &key, &value),
+    }
+}
+
+/// `text` without the reason of a path, wherever it is written.
+fn without_reason(text: &str, path: &str) -> String {
+    use crate::init::edit;
+    let Some(span) = edit::has(text, "data.fungible_reason", path) else { return text.to_string() };
+    let one_line = edit::has(text, "data", "fungible_reason").is_some_and(|table| !text[table].contains('\n'));
+    if !one_line {
+        return edit::unset(text, "data.fungible_reason", path);
+    }
+    // `{ "a" = "x", "b" = "y" }`: the entry goes with the comma on one of its sides
+    let start = text[..span.start].rfind(['{', ',']).map_or(span.start, |at| at + 1);
+    let (before, after) = (&text[..start], &text[span.end..]);
+    if let Some(rest) = after.trim_start().strip_prefix(',') {
+        format!("{before}{rest}")
+    } else {
+        format!("{}{after}", before.trim_end().trim_end_matches(','))
+    }
+}
+
+fn absolute(path: &str) -> Result<&str, Error> {
+    let path = if path == "/" { path } else { path.trim_end_matches('/') };
+    if path.starts_with('/') {
+        Ok(path)
+    } else {
+        Err(Error::Usage(format!("{path} is no absolute path: give the directory from /, as `moi data` lists them")))
+    }
+}
+
+/// One path of `moi data`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Declared {
+    pub path: String,
+    /// `fungible` (data that can be had again) or `kept` (in the backup because the owner said so).
+    pub how: &'static str,
+    pub why: String,
+    pub bytes: Option<u64>,
+}
+
+/// `moi data`: the paths declared data that can be had again, each with its reason and its size.
+/// A path that is a file system of its own is sized by what the file system says is used, not by
+/// reading every file of a media library.
+pub fn declared(host: &dyn Host, config: &crate::config::Config) -> Vec<Declared> {
+    let used = |fs: crate::host::FsUsage| fs.blocks.saturating_sub(fs.blocks_free) * fs.block_size;
+    config
+        .data
+        .fungible
+        .iter()
+        .map(|path| {
+            let at = std::path::Path::new(path);
+            let own = host.statvfs(at).ok().filter(|fs| {
+                at.parent().and_then(|p| host.statvfs(p).ok()).is_some_and(|parent| parent.blocks != fs.blocks)
+            });
+            let bytes = match own {
+                Some(fs) => Some(used(fs)),
+                None if host.exists(at) => Some(crate::backup::run::tree_size(host, at)),
+                None => None,
+            };
+            Declared {
+                path: path.clone(),
+                how: "fungible",
+                why: config.data.fungible_reason.get(path).cloned().unwrap_or_default(),
+                bytes,
+            }
+        })
+        .collect()
+}
+
+/// `moi data fungible <path> [--why …]`: data that can be had again, never backed up and never a
+/// gap, with its reason. A change whose undo is `moi data forget`.
+///
+/// # Errors
+/// When the path is in the backup, or `moi.toml` cannot be written.
+pub fn fungible(
+    host: &dyn Host,
+    paths: &Paths,
+    config: &crate::config::Config,
+    path: &str,
+    why: Option<&str>,
+) -> Result<(), Error> {
+    let path = absolute(path)?;
+    if config.backup.paths.iter().any(|p| p.trim_end_matches('/') == path) {
+        return Err(Error::Usage(format!(
+            "{path} is kept in the backup (`backup.paths`): `moi data forget {path}` takes it out first"
+        )));
+    }
+    let why = why.unwrap_or("you said it can be had again");
+    if config.data.fungible.iter().any(|p| p.trim_end_matches('/') == path) {
+        let before = config.data.fungible_reason.get(path).cloned().unwrap_or_default();
+        if before == why {
+            return Ok(());
+        }
+        crate::init::edit::apply(host, paths, |text| with_reason(text, path, why))?;
+        talk::changed(
+            host,
+            Change::new(Place::Server, format!("why {path} is data that can be had again"), "`moi data fungible --why`")
+                .before(if before.is_empty() { "no reason".to_string() } else { before.clone() })
+                .after(why.to_string())
+                .undo(if before.is_empty() {
+                    format!("`moi data forget {path}` takes the path out, with its reason")
+                } else {
+                    format!("`moi data fungible {path} --why {}`", crate::secret::quote(&before))
+                }),
+        );
+        return Ok(());
+    }
+    add_said(
+        host,
+        paths,
+        "data",
+        "fungible",
+        path,
+        &format!("data that can be had again ({why}): not a gap, not backed up, never removed by the cleanup"),
+        &format!("you ran `moi data fungible {path}`"),
+    )?;
+    crate::init::edit::apply(host, paths, |text| with_reason(text, path, why))
+}
+
+/// `moi data keep <path>`: into the backup from the next one on. A change whose undo is `moi data
+/// forget`.
+///
+/// # Errors
+/// When the path is declared data that can be had again, or `moi.toml` cannot be written.
+pub fn keep(host: &dyn Host, paths: &Paths, config: &crate::config::Config, path: &str) -> Result<bool, Error> {
+    let path = absolute(path)?;
+    if config.data.fungible.iter().any(|p| p.trim_end_matches('/') == path) {
+        return Err(Error::Usage(format!(
+            "{path} is declared data that can be had again (`data.fungible`): `moi data forget {path}` takes that back first"
+        )));
+    }
+    if config.backup.paths.iter().any(|p| p.trim_end_matches('/') == path) {
+        return Ok(false);
+    }
+    add_said(
+        host,
+        paths,
+        "backup",
+        "paths",
+        path,
+        "kept by the backup from the next one on",
+        &format!("you ran `moi data keep {path}`"),
+    )?;
+    Ok(true)
 }
 
 /// `moi audit --forget PATH` for a directory: out of `backup.paths` and `data.fungible`, and asked
@@ -127,7 +296,9 @@ pub fn forget(
             continue;
         }
         crate::init::edit::apply(host, paths, |text| {
-            crate::init::edit::remove(text, section, key, &crate::secret::quote(path))
+            let text = crate::init::edit::remove(text, section, key, &crate::secret::quote(path));
+            // a reason without its path is an error of the configuration: it goes with it
+            if section == "data" { without_reason(&text, path) } else { text }
         })?;
         talk::changed(
             host,
@@ -138,7 +309,7 @@ pub fn forget(
             )
             .before(format!("{path} in it"))
             .after("not in it: out of the backup, and a gap in the audit again")
-            .undo("`moi audit` at a terminal asks about it again"),
+            .undo(format!("`moi data {} {path}`", if section == "backup" { "keep" } else { "fungible" })),
         );
         gone.push(format!("{section}.{key}"));
     }

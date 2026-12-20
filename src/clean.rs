@@ -8,6 +8,7 @@
 
 mod docker;
 pub mod files;
+pub mod held;
 mod works;
 
 use std::collections::BTreeSet;
@@ -27,7 +28,6 @@ use crate::state::StateDir;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place, Question};
 
-pub use docker::tidy;
 
 /// From how much on the screen says that a cleanup would free space. *Why 1 GB:* the line stands on a
 /// screen that is read at every login, and below that a cleanup changes no decision about a disk.
@@ -36,8 +36,8 @@ pub const WORTH_SAYING: u64 = 1 << 30;
 const KEPT: &str = "clean.kept";
 /// What the daily look found, for the screen.
 const STANDING: &str = "clean.standing";
-/// What the weekly cleanup last did, for the screen.
-const TIDIED: &str = "clean.tidied";
+/// What the cleanup of the daily job last did, for the screen.
+const DAILY: &str = "clean.daily";
 
 /// How an item is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -50,6 +50,29 @@ pub enum Class {
     /// Holds data: never marked, never archived, removed only after its group's name was typed, and
     /// offered only after a full backup in the same run.
     Data,
+}
+
+/// How an item goes (ARCHITECTURE.md § Cleanup, the table of what goes when).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Goes {
+    /// With the daily cleanup: nothing uses it, and it cannot work or comes back by itself.
+    Daily,
+    /// At the first cleanup after an off-site backup that holds it: it holds data.
+    AfterBackup,
+    /// After one question, the first time it is found: somebody wrote it, and it still works.
+    Asked,
+}
+
+impl Goes {
+    fn of(class: Class, group: &str) -> Self {
+        match class {
+            Class::Marked => Self::Daily,
+            Class::Data => Self::AfterBackup,
+            Class::Shown if ["packages nothing needs", "large logs", "the journal"].contains(&group) => Self::Daily,
+            Class::Shown => Self::Asked,
+        }
+    }
 }
 
 /// How an item is removed.
@@ -108,6 +131,11 @@ pub struct Item {
     /// What goes with it: the scripts only it starts.
     pub with: Vec<(String, u64)>,
     pub note: String,
+    /// How it goes: with the daily cleanup, once a backup holds it, or after the owner's answer.
+    pub goes: Goes,
+    /// Where its data is on this machine, where that is not said by what it is (a volume's files).
+    #[serde(skip)]
+    pub(crate) data: Option<String>,
     #[serde(skip)]
     pub(crate) action: Action,
 }
@@ -125,6 +153,8 @@ impl Item {
             running: None,
             with: Vec::new(),
             note: String::new(),
+            goes: Goes::of(class, group),
+            data: None,
             action,
         }
     }
@@ -144,6 +174,8 @@ pub struct Survey {
     pub never: Vec<(String, String)>,
     /// What the owner kept before.
     pub kept: Vec<String>,
+    /// What the owner kept and is no longer on this server, by what `moi keep` was given.
+    pub kept_gone: Vec<String>,
     /// Nothing says which files packages own: every file counts as the system's.
     pub ownership_unknown: bool,
     /// The server's zone, for the times a person reads (sweep 1 of QA pass 4).
@@ -191,8 +223,7 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
         zone: Some(crate::daemon::zone::load(host.as_ref())),
         ..Survey::default()
     };
-    let kept: BTreeSet<String> =
-        db.and_then(|db| db.setting(KEPT)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let kept: BTreeSet<String> = db.map(kept_ids).unwrap_or_default();
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(120));
     let docker = engine.ping();
     let containers = if docker { engine.containers_inspect().unwrap_or_default() } else { Vec::new() };
@@ -202,6 +233,11 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     }
     // what the owner kept before is theirs
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
+    survey.kept_gone = kept
+        .iter()
+        .filter(|id| !survey.items.iter().any(|i| &i.id == *id))
+        .map(|id| named(id).to_string())
+        .collect();
     survey.items.retain(|i| !kept.contains(&i.id));
     let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
     survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
@@ -214,12 +250,11 @@ impl Survey {
         self.items.iter().filter(|i| i.class == Class::Marked).map(Item::bytes).sum()
     }
 
-    /// The list, as `moi clean` shows it. `marks` are the items chosen for removal, by their place in
-    /// `items`; `data` says whether a full backup succeeded in this run.
-    pub fn list(&self, marks: &BTreeSet<usize>, data: bool) -> String {
+    /// The list, as `moi clean` shows it: what is left over, in the three ways it goes, each data
+    /// item with whether a backup holds it.
+    pub fn list(&self, host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> String {
         let mut out = String::new();
-        let offered = |i: &Item| data || i.class != Class::Data;
-        if !self.items.iter().any(offered) {
+        if self.items.is_empty() {
             let _ = writeln!(out, "Nothing is left over on {}.", self.server);
         } else {
             let _ = writeln!(
@@ -228,32 +263,30 @@ impl Survey {
                 self.server
             );
         }
-        for class in [Class::Marked, Class::Shown, Class::Data] {
-            let of_class: Vec<(usize, &Item)> =
-                self.items.iter().enumerate().filter(|(_, i)| i.class == class && offered(i)).collect();
-            if of_class.is_empty() {
+        for goes in [Goes::Daily, Goes::AfterBackup, Goes::Asked] {
+            let of_kind: Vec<&Item> = self.items.iter().filter(|i| i.goes == goes).collect();
+            if of_kind.is_empty() {
                 continue;
             }
-            let total: u64 = of_class.iter().map(|(_, i)| i.bytes()).sum();
+            let total: u64 = of_kind.iter().map(|i| i.bytes()).sum();
             let _ = writeln!(
                 out,
                 "\n{} ({})",
-                match class {
-                    Class::Marked => "Marked for removal",
-                    Class::Shown => "Shown, not marked",
-                    Class::Data => "Data: not marked, not archived, removed only after you type its group's name",
+                match goes {
+                    Goes::Daily => "Goes with the daily cleanup, into moi's archive first",
+                    Goes::AfterBackup => "Holds data: goes with the daily cleanup once an off-site backup holds it",
+                    Goes::Asked => "Still works: moi asks once whether it goes, at a terminal",
                 },
                 human(total)
             );
             let mut group = "";
-            for (n, item) in of_class {
+            for item in of_kind {
                 if item.group != group {
                     group = item.group;
                     let _ = writeln!(out, "  {group}");
                 }
-                let mark = if marks.contains(&n) { 'x' } else { ' ' };
                 let size = item.size.map_or_else(|| "size not known".to_string(), human);
-                let _ = writeln!(out, "  {:>3} [{mark}] {}  {size}", n + 1, item.what);
+                let _ = writeln!(out, "    {}  {size}", item.what);
                 let mut facts: Vec<String> = Vec::new();
                 if !item.starts.is_empty() {
                     facts.push(item.starts.clone());
@@ -273,6 +306,12 @@ impl Survey {
                 if !item.note.is_empty() {
                     facts.push(item.note.clone());
                 }
+                if goes == Goes::AfterBackup {
+                    facts.push(match held::holds(host, config, state, db, item) {
+                        Ok(held) => format!("the backup of {} holds it", when(self.zone.as_ref(), held.at)),
+                        Err(why) => why,
+                    });
+                }
                 if !facts.is_empty() {
                     let _ = writeln!(out, "          {}", facts.join("; "));
                 }
@@ -281,22 +320,19 @@ impl Survey {
                 }
             }
         }
-        let held: Vec<&Item> = self.items.iter().filter(|i| !offered(i)).collect();
-        if !held.is_empty() {
+        if !self.items.is_empty() {
             let _ = writeln!(
                 out,
-                "\nNot offered, because no full backup succeeded in this run: {} that hold data ({}).",
-                count(held.len(), "thing", "things"),
-                human(held.iter().map(|i| i.bytes()).sum())
+                "\n`moi keep <name>` keeps one of these as yours: the cleanup leaves it from then on."
             );
         }
         if !self.kept.is_empty() {
-            let _ = writeln!(out, "\nKept by you before, and not asked about again: {}.", self.kept.join(", "));
+            let _ = writeln!(out, "\nKept by you, and left alone (`moi keep --list`): {}.", self.kept.join(", "));
         }
         if self.ownership_unknown {
             let _ = writeln!(
                 out,
-                "\nNo file is offered: nothing here says which files the system's packages own, so every file counts as the system's."
+                "\nNo file is removed: nothing here says which files the system's packages own, so every file counts as the system's."
             );
         }
         out
@@ -316,27 +352,10 @@ pub struct Done {
     pub freed: u64,
     /// Where what was removed is kept.
     pub archive: Option<PathBuf>,
-}
-
-/// The marks an answer asks for: `+3 -5 7` marks 3 and 7 and unmarks 5. `None` when it is no such
-/// answer.
-fn marks_from(answer: &str, marks: &BTreeSet<usize>, items: usize) -> Option<BTreeSet<usize>> {
-    let mut out = marks.clone();
-    let mut any = false;
-    for word in answer.split([' ', ',']).filter(|w| !w.is_empty()) {
-        let (add, number) = match word.strip_prefix('-') {
-            Some(rest) => (false, rest),
-            None => (true, word.strip_prefix('+').unwrap_or(word)),
-        };
-        let n: usize = number.parse().ok().filter(|n| (1..=items).contains(n))?;
-        if add {
-            out.insert(n - 1);
-        } else {
-            out.remove(&(n - 1));
-        }
-        any = true;
-    }
-    any.then_some(out)
+    /// The undo that puts back what the archive holds.
+    pub undo: Option<String>,
+    /// When the backup started that holds the data removed.
+    pub held_at: Option<i64>,
 }
 
 /// The archive while it is written.
@@ -383,7 +402,11 @@ fn archive(
     let dir = state.archive().join("clean");
     host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let stamp = host::format_rfc3339(host.now()).replace(':', "");
-    let target = dir.join(format!("{stamp}.tar.gz"));
+    // two archives of one second (what goes by itself, then what the owner answered) are two files
+    let target = (1..)
+        .map(|n| dir.join(if n == 1 { format!("{stamp}.tar.gz") } else { format!("{stamp}-{n}.tar.gz") }))
+        .find(|path| !host.exists(path))
+        .unwrap_or_else(|| dir.join(format!("{stamp}.tar.gz")));
     let failed = |e: std::io::Error| format!("cannot write {}: {e}", target.display());
     let out = host.create(&target, 0o600).map_err(failed)?;
     let mut pack =
@@ -520,35 +543,59 @@ fn gone_is_done(e: crate::docker::DockerError) -> Result<(), crate::docker::Dock
     if e.is_not_found() { Ok(()) } else { Err(e) }
 }
 
-/// What removes the items the owner said yes to, and the reason its changes give.
+/// What removes items, and the reason its changes give.
 struct Removal<'a> {
     host: &'a Arc<dyn Host>,
     engine: &'a Docker,
-    /// Why, for what is not data: the yes the owner gave, and where.
+    state: &'a StateDir,
+    db: &'a Db,
+    /// Why: the owner's yes and where it was given, or the daily cleanup.
     said: &'a str,
+}
+
+/// Where what is removed can come back from.
+enum Back<'a> {
+    /// The archive moi wrote first, with the undo that unpacks it.
+    Archive(&'a Path, &'a str),
+    /// The off-site backup that holds it.
+    Backup(&'a held::Held),
+}
+
+/// Whether the archive is how an item comes back: not what a pull, a build or the package manager
+/// brings again, and not journal entries, which are not kept.
+fn in_archive(item: &Item) -> bool {
+    match &item.action {
+        Action::Image(_) | Action::BuildCache | Action::Packages(_) | Action::Journal => false,
+        Action::Container(_) => item.group != "finished task containers",
+        _ => true,
+    }
 }
 
 impl Removal<'_> {
     /// Everything into one archive first, then each removed: one that fails, or is gone already, never
     /// stops the others (sweep 4 of QA pass 4). False when the archive could not be written, and then
     /// nothing was removed.
-    fn archive_and_take(
-        &self,
-        state: &StateDir,
-        items: &[&Item],
-        done: &mut Done,
-        out: &mut dyn std::io::Write,
-    ) -> bool {
-        match archive(self.host, state, self.engine, items) {
+    fn archive_and_take(&self, items: &[&Item], done: &mut Done, out: &mut dyn std::io::Write) -> bool {
+        if items.is_empty() {
+            return true;
+        }
+        match archive(self.host, self.state, self.engine, items) {
             Ok((path, gone_already)) => {
+                // what the archive puts back is the owner's from then on: the next cleanup leaves it
+                let ids: Vec<String> = items.iter().filter(|i| in_archive(i)).map(|i| i.id.clone()).collect();
+                let undo = crate::undo::command(crate::undo::Action::all(vec![
+                    crate::undo::Action::Unpack { archive: path.display().to_string() },
+                    crate::undo::Action::Kept { ids, kept: true },
+                ]));
                 for item in items {
                     if gone_already.contains(&item.id) {
                         let _ = writeln!(out, "{} is gone already: nothing to do", item.what);
                         continue;
                     }
-                    self.take(item, done, out, Some(&path));
+                    self.take(item, done, out, &Back::Archive(&path, &undo));
                 }
                 done.archive = Some(path);
+                done.undo = Some(undo);
                 true
             }
             Err(why) => {
@@ -556,38 +603,50 @@ impl Removal<'_> {
                     out,
                     "Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written ({why})."
                 );
+                done.failed.push(("moi's archive".to_string(), why));
                 false
             }
         }
     }
 
-    /// Remove one item, with the scripts only it started, each a change; `copy` is the archive that
-    /// holds it, none for data.
-    fn take(&self, item: &Item, done: &mut Done, out: &mut dyn std::io::Write, copy: Option<&Path>) {
+    /// Remove one item, with the scripts only it started, each a change with its way back.
+    fn take(&self, item: &Item, done: &mut Done, out: &mut dyn std::io::Write, back: &Back<'_>) {
         let host = self.host;
+        // the way back of data is worked out while it is still there
+        let restore = match back {
+            Back::Backup(_) => held::way_back(self.state, item).map(crate::undo::command),
+            Back::Archive(..) => None,
+        };
         match remove(host, self.engine, item) {
             Ok(()) => {
                 done.freed += item.size.unwrap_or(0);
                 done.removed.push(item.what.clone());
                 let gone = |what: &str, size: Option<u64>| {
-                    let mut change = Change::new(
-                        Place::Server,
-                        what.to_string(),
-                        match copy {
-                            Some(_) => self.said.to_string(),
-                            None => format!("you typed {} in `moi clean`", item.group),
-                        },
-                    )
-                    .before(size.map_or_else(|| "left over".to_string(), |b| format!("left over, {}", human(b))));
-                    change = match copy {
-                        Some(archive) => change.copy(archive.display().to_string()).undo(crate::undo::command(
-                            crate::undo::Action::Unpack { archive: archive.display().to_string() },
-                        )),
-                        None => change.undo("none: data is not put into the archive"),
+                    let mut change = Change::new(Place::Server, what.to_string(), self.said.to_string())
+                        .before(size.map_or_else(|| "left over".to_string(), |b| format!("left over, {}", human(b))));
+                    change = match back {
+                        Back::Archive(archive, undo) if in_archive(item) => {
+                            change.copy(archive.display().to_string()).undo((*undo).to_string())
+                        }
+                        Back::Archive(..) => change.undo(match &item.action {
+                            Action::Packages(_) => "none needed: the system's package manager installs them again",
+                            Action::Journal => "none: the journal's older entries are not kept",
+                            Action::Container(_) => "none needed: its service starts a new task when it needs one",
+                            _ => "none needed: a pull or a build makes it again",
+                        }),
+                        Back::Backup(held) => change
+                            .after(format!(
+                                "removed; the backup of {} holds it",
+                                when(Some(&crate::daemon::zone::load(host.as_ref())), held.at)
+                            ))
+                            .undo(restore.clone().unwrap_or_else(|| "none: moi cannot restore it".to_string())),
                     };
                     talk::changed(host.as_ref(), change);
                 };
                 gone(&item.what, item.size);
+                if matches!(back, Back::Backup(_)) {
+                    held::gone(host.as_ref(), self.state, self.db, item);
+                }
                 // the scripts only it started
                 for (path, size) in &item.with {
                     match host.remove_file(Path::new(path)) {
@@ -605,12 +664,140 @@ impl Removal<'_> {
             }
         }
     }
+
+    /// Remove what goes by itself: everything but data through the archive, and data once the backup
+    /// holds it. What the last backup does not hold is handed to the next one; `backup` takes one
+    /// now, where the caller has a way to. Returns what stays for now, each with why.
+    fn sweep(
+        &self,
+        config: &Config,
+        found: &Survey,
+        done: &mut Done,
+        out: &mut dyn std::io::Write,
+        backup: Option<&mut dyn FnMut() -> bool>,
+    ) -> Vec<(String, String)> {
+        let h = self.host.as_ref();
+        let data: Vec<&Item> = found.items.iter().filter(|i| i.goes == Goes::AfterBackup).collect();
+        held::settle(h, self.state, self.db, &data);
+        let daily: Vec<&Item> = found.items.iter().filter(|i| i.goes == Goes::Daily).collect();
+        if !self.archive_and_take(&daily, done, out) {
+            return Vec::new();
+        }
+        let holds = |item: &Item| held::holds(h, config, self.state, self.db, item);
+        let offsite = config.backup.enabled && config.backup.offsite.enabled;
+        let mut stays: Vec<(String, String)> = Vec::new();
+        let mut handed = 0;
+        for item in data.iter().filter(|i| holds(i).is_err()) {
+            if !offsite {
+                continue;
+            }
+            match held::want(self.host, self.state, self.db, item) {
+                Ok(()) => handed += 1,
+                Err(why) => stays.push((item.what.clone(), why)),
+            }
+        }
+        if handed > 0
+            && let Some(backup) = backup
+        {
+            let _ = writeln!(
+                out,
+                "A backup first: the last one does not hold {} that would go.",
+                count(handed, "thing", "things")
+            );
+            if !backup() {
+                let _ = writeln!(out, "The backup did not succeed, so nothing that holds data is removed.");
+            }
+        }
+        let mut by: Option<i64> = None;
+        for item in &data {
+            if stays.iter().any(|(what, _)| what == &item.what) {
+                continue;
+            }
+            match holds(item) {
+                Ok(held) => {
+                    by = Some(held.at);
+                    self.take(item, done, out, &Back::Backup(&held));
+                }
+                Err(why) => stays.push((item.what.clone(), why)),
+            }
+        }
+        done.held_at = by;
+        stays
+    }
 }
 
-/// `moi doctor` at a terminal (4M of QA pass 4): one question for each thing left over that nobody
-/// uses, with its size and what it is, never data (that needs `moi clean`'s backup first). A yes puts
-/// it into the archive and removes it, as a change with its undo; a no is kept, and it is not asked
-/// about again. Returns what was done; nothing without a terminal.
+/// What is the owner's from now on, or no longer (`moi keep`, the answer to "Remove it?", an undo).
+pub fn keep(db: &Db, ids: &[String], kept: bool) {
+    let mut all = kept_ids(db);
+    for id in ids {
+        if kept {
+            all.insert(id.clone());
+        } else {
+            all.remove(id);
+        }
+    }
+    db.set_setting(KEPT, &serde_json::to_string(&all).unwrap_or_default());
+}
+
+fn kept_ids(db: &Db) -> BTreeSet<String> {
+    db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// What an id says after its kind: the path, the unit or the name the owner typed.
+fn named(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(_, name)| name)
+}
+
+/// `moi keep <path|unit|container>`: what is left over under that name is the owner's from now on,
+/// a change with its undo. Returns what was kept, as the list names it.
+///
+/// # Errors
+/// When nothing left over has that name.
+pub fn keep_named(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    db: &Db,
+    name: &str,
+) -> Result<String, crate::error::Error> {
+    let name = name.trim_end_matches('/');
+    if kept_ids(db).iter().any(|id| named(id) == name) {
+        return Ok(format!("{name} (kept before)"));
+    }
+    let found = survey(host, config, state, Some(db));
+    let Some(item) = found.items.iter().find(|i| {
+        named(&i.id) == name
+            || i.what == name
+            || i.what.rsplit(' ').next() == Some(name)
+            || i.with.iter().any(|(path, _)| path == name)
+    }) else {
+        return Err(crate::error::Error::Usage(format!(
+            "{name} is not among what is left over on this server, so there is nothing to keep: `moi clean` lists what is, and what is in use or the system's is never removed"
+        )));
+    };
+    keep(db, std::slice::from_ref(&item.id), true);
+    held::gone(host.as_ref(), state, db, item);
+    talk::changed(
+        host.as_ref(),
+        Change::new(Place::Server, format!("whose {} is", item.what), format!("you ran `moi keep {name}`"))
+            .before("nobody's: the cleanup would remove it, or ask about it")
+            .after("yours: the cleanup leaves it, and `moi keep --list` shows it")
+            .undo(crate::undo::command(crate::undo::Action::Kept { ids: vec![item.id.clone()], kept: false })),
+    );
+    keep_standing(host.as_ref(), db, &survey(host, config, state, Some(db)));
+    Ok(item.what.clone())
+}
+
+/// `moi keep --list`: what the owner kept, as it is named, and what of it is no longer there.
+pub fn kept_list(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> (Vec<String>, Vec<String>) {
+    let found = survey(host, config, state, Some(db));
+    (found.kept, found.kept_gone)
+}
+
+/// One question for each thing that is nobody's and still works, the first time it is found at a
+/// terminal (`moi clean`, `moi doctor`, `moi init`): removed after a yes, into the archive first, a
+/// change with its undo; a no keeps it as the owner's, and it is not asked about again. An item gone
+/// before the yes is said so (4S). Everything else that is left over goes by itself.
 pub fn offer_each(
     host: &Arc<dyn Host>,
     config: &Config,
@@ -624,29 +811,29 @@ pub fn offer_each(
         return done;
     }
     let found = survey(host, config, state, Some(db));
-    let mut kept: BTreeSet<String> = db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let mut yes: Vec<&Item> = Vec::new();
-    for item in found.items.iter().filter(|i| i.class != Class::Data) {
+    for item in found.items.iter().filter(|i| i.goes == Goes::Asked) {
         let size = item.size.map(|b| format!(" ({})", human(b))).unwrap_or_default();
         let ran = item.last_ran.map(|at| format!(", last ran {}", when(found.zone.as_ref(), at))).unwrap_or_default();
         let question = Question::yes_no(
             format!("{}{size}", item.what),
             "Remove it?",
-            "it stays as it is, and moi does not ask about it again (`moi clean` still lists it as kept).",
+            "it is yours from now on: the cleanup leaves it, moi does not ask about it again, and `moi keep --list` shows it.",
         )
         // what starts it and why it is here, as `moi clean` lists them; never an empty reason
         .now({
             let said: Vec<&str> =
                 [item.starts.as_str(), item.note.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
             if said.is_empty() {
-                format!("{}{ran}. Nothing on this server uses it.", item.what)
+                format!("{}{ran}. Nobody on this server owns it, and it still works.", item.what)
             } else {
-                format!("{}: {}{ran}. Nothing on this server uses it.", item.what, said.join("; "))
+                format!("{}: {}{ran}. Nobody on this server owns it, and it still works.", item.what, said.join("; "))
             }
         })
         .yes(format!(
-            "moi puts it into an archive in {} first, then removes it{}.",
+            "moi puts it into an archive in {} first, where it stays {}, then removes it{}.",
             state.archive().display(),
+            crate::archive::age_words(config.archive.keep.as_secs()),
             if item.with.is_empty() {
                 String::new()
             } else {
@@ -659,20 +846,17 @@ pub fn offer_each(
         .undo("`moi undo` lists it with its code afterwards, and `moi undo` with that code puts it back from the archive.");
         match talk::ask_yes_no(host.as_ref(), &question, false) {
             Some(true) => yes.push(item),
-            Some(false) => {
-                kept.insert(item.id.clone());
-            }
+            Some(false) => keep(db, std::slice::from_ref(&item.id), true),
             None => break,
         }
     }
-    db.set_setting(KEPT, &serde_json::to_string(&kept).unwrap_or_default());
     if yes.is_empty() {
         return done;
     }
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
-    let said = format!("you said yes to removing it in `{asked_in}`");
-    let by = Removal { host, engine: &engine, said: &said };
-    by.archive_and_take(state, &yes, &mut done, out);
+    let said = format!("nobody owned it, and you said yes to removing it in `{asked_in}`");
+    let by = Removal { host, engine: &engine, state, db, said: &said };
+    by.archive_and_take(&yes, &mut done, out);
     if !done.removed.is_empty() {
         let _ = writeln!(
             out,
@@ -684,124 +868,161 @@ pub fn offer_each(
     done
 }
 
-/// Show what is left over and, at a terminal, remove what the owner says. `backed_up` says whether a
-/// full backup succeeded in this run: without one nothing that holds data is offered. Without a
-/// terminal the list is all there is.
+/// `moi clean`: show what is left over and how each goes and, at a terminal, do now what the daily
+/// cleanup would do, after one yes. `backup` takes a backup, and is called only when something that
+/// would go holds data the last off-site backup does not hold as it is now. Without a terminal the
+/// list is all there is.
 pub fn run(
     host: &Arc<dyn Host>,
     config: &Config,
     state: &StateDir,
     db: &Db,
-    backed_up: bool,
+    backup: &mut dyn FnMut() -> bool,
     out: &mut dyn std::io::Write,
 ) -> (Survey, Done) {
     let found = survey(host, config, state, Some(db));
     let mut done = Done::default();
-    let offered = |i: &Item| backed_up || i.class != Class::Data;
-    let mut marks: BTreeSet<usize> =
-        found.items.iter().enumerate().filter(|(_, i)| i.class == Class::Marked).map(|(n, _)| n).collect();
-    // without a terminal the list is all there is: it shows everything that could be offered
+    let _ = write!(out, "{}", found.list(host.as_ref(), config, state, db));
     if !host.at_terminal() {
-        let _ = write!(out, "{}", found.list(&marks, true));
         return (found, done);
     }
-    let _ = write!(out, "{}", found.list(&marks, backed_up));
-    if !found.items.iter().any(offered) {
-        return (found, done);
-    }
-    // the question `--yes` never answers: what moi did not make goes only after a yes typed here
-    let chosen = loop {
-        let free: u64 = marks.iter().filter_map(|n| found.items.get(*n)).map(Item::bytes).sum();
-        let question = Question::text(
-            format!("The {} marked [x] above ({})", marks.len(), human(free)),
-            "y to remove them, or numbers to mark and unmark (+7 -3):",
-            "nothing is removed, and nothing changes.",
+    let goes: Vec<&Item> = found.items.iter().filter(|i| i.goes != Goes::Asked).collect();
+    if !goes.is_empty() {
+        let question = Question::yes_no(
+            format!(
+                "{} left over that go by themselves ({})",
+                count(goes.len(), "thing", "things"),
+                human(goes.iter().map(|i| i.bytes()).sum())
+            ),
+            "Remove them now?",
+            "nothing is removed now: the daily cleanup removes them, as their lines above say.",
         )
         .now("each is left over: nothing on this server uses or starts it. Its line above says what it is, its size, what starts it and when it last ran.")
-        .yes("y: moi puts them all into one archive first, then removes them; what was proposed and you unmarked is not proposed again. Numbers change the marks, and the list is shown again.")
-        .undo(format!(
-            "`moi undo` lists each removal with the code that puts it back from the archive moi makes first (in {})",
-            state.archive().display()
-        ));
-        let Some(answer) = talk::ask_line(host.as_ref(), &question) else { break false };
-        let answer = answer.as_str();
-        match answer.to_lowercase().as_str() {
-            "y" | "yes" => break true,
-            "" | "n" | "no" => break false,
-            _ => match marks_from(answer, &marks, found.items.len()) {
-                Some(new) => {
-                    marks = new.into_iter().filter(|n| found.items.get(*n).is_some_and(offered)).collect();
-                    let _ = write!(out, "\n{}", found.list(&marks, backed_up));
-                }
-                None => {
-                    let _ = writeln!(
-                        out,
-                        "`{answer}` is neither y nor numbers to mark (such as +7 -3): nothing was changed."
-                    );
-                }
-            },
-        }
-    };
-    if !chosen || marks.is_empty() {
-        let _ = writeln!(out, "Nothing was removed: everything listed stays as it is.");
-        return (found, done);
-    }
-    // what was proposed and unmarked is the owner's from now on
-    let mut kept: BTreeSet<String> = db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    kept.extend(
-        found
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(n, i)| i.class == Class::Marked && !marks.contains(n))
-            .map(|(_, i)| i.id.clone()),
-    );
-    db.set_setting(KEPT, &serde_json::to_string(&kept).unwrap_or_default());
-    let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
-    let selected: Vec<&Item> = marks.iter().filter_map(|n| found.items.get(*n)).collect();
-    let (data, rest): (Vec<&Item>, Vec<&Item>) = selected.into_iter().partition(|i| i.class == Class::Data);
-    let by = Removal { host, engine: &engine, said: "it was marked in `moi clean` and you said yes" };
-    if !rest.is_empty() && !by.archive_and_take(state, &rest, &mut done, out) {
-        return (found, done);
-    }
-    // data: group by group, each after its name was typed
-    let groups: Vec<&'static str> =
-        GROUPS.iter().map(|(g, _)| *g).filter(|g| data.iter().any(|i| i.group == *g)).collect();
-    for group in groups {
-        let of_group: Vec<&&Item> = data.iter().filter(|i| i.group == group).collect();
-        let size: u64 = of_group.iter().map(|i| i.bytes()).sum();
-        let names: Vec<&str> = of_group.iter().map(|i| i.what.as_str()).collect();
-        let question = Question::text(
-            format!("{} of {group}, which hold data ({})", count(of_group.len(), "item", "items"), human(size)),
-            format!("Type {group} to delete them for good:"),
-            "they stay as they are.",
-        )
-        .now(format!("{}: nothing uses them, and they hold data.", names.join(", ")))
-        .yes("moi deletes them for good. Data is not put into the archive (it would fill the disk it frees).")
-        .undo("none from this server: the full backup this run just made holds what of them was backed up.");
-        if talk::ask_line(host.as_ref(), &question).is_some_and(|a| a == group) {
-            for item in of_group {
-                by.take(item, &mut done, out, None);
+        .yes("moi puts what is not data into one archive first, then removes it. What holds data goes only when an off-site backup holds it as it is now: moi takes a backup first where the last one does not.")
+        .undo("`moi undo` lists each removal with the code that puts it back: from moi's archive, or what held data from the backup");
+        if talk::ask_yes_no(host.as_ref(), &question, false) == Some(true) {
+            let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
+            let by = Removal {
+                host,
+                engine: &engine,
+                state,
+                db,
+                said: "nothing on this server used it, and you said yes in `moi clean`",
+            };
+            let mut took = false;
+            let mut taking = || {
+                took = true;
+                backup()
+            };
+            let stays = by.sweep(config, &found, &mut done, out, Some(&mut taking));
+            if let Some(at) = done.held_at.filter(|_| !took) {
+                let zone = crate::daemon::zone::load(host.as_ref());
+                let _ = writeln!(
+                    out,
+                    "No backup was needed: the backup of {} holds everything removed here.",
+                    crate::monitors::clock(&zone, at)
+                );
+            }
+            for (what, why) in &stays {
+                let _ = writeln!(out, "stays: {what} ({why})");
+            }
+            let _ = writeln!(out, "\nFreed {} on this server.", human(done.freed));
+            if let (Some(path), Some(undo)) = (&done.archive, &done.undo) {
+                let _ = writeln!(
+                    out,
+                    "What was removed and is not data is in {} (its README says what is in it): `moi archive` lists it, and {undo}.",
+                    path.display()
+                );
             }
         } else {
-            let _ = writeln!(out, "kept: {group} (nothing of it was removed)");
+            let _ = writeln!(out, "Nothing was removed: everything listed stays as it is.");
         }
     }
-    let _ = writeln!(out, "\nFreed {} on this server.", human(done.freed));
-    if let Some(path) = &done.archive {
-        // what puts it back is a command of moi's, never one to type after sudo (sweep 2 of QA pass 4)
-        let undo = crate::undo::command(crate::undo::Action::Unpack { archive: path.display().to_string() });
-        let _ = writeln!(
-            out,
-            "What was removed is in {} (its README says what is in it): `moi archive` lists it, and {undo} puts it all back.",
-            path.display()
-        );
-    }
+    // what somebody wrote and still works: asked about once
+    let asked = offer_each(host, config, state, db, "moi clean", out);
+    done.removed.extend(asked.removed);
+    done.failed.extend(asked.failed);
+    done.freed += asked.freed;
     // what is left now, for the screen
-    if !done.removed.is_empty() {
-        look(host, config, state, db);
-    }
+    look(host, config, state, db);
     (found, done)
+}
+
+/// What the cleanup of the daily job did, for the screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Daily {
+    pub at: i64,
+    pub removed: usize,
+    pub freed: u64,
+    /// Why it did not run, when it did not.
+    pub skipped: String,
+    /// What holds data and waits for a backup to hold it.
+    pub waiting: usize,
+    pub problems: Vec<String>,
+}
+
+/// Whether the cleanup may run: where backups are on, the last one must have succeeded within the
+/// last day (26 hours: the backup and the daily job are hours apart). `Err` says why not.
+fn after_the_backup(host: &dyn Host, config: &Config, db: &Db) -> Result<(), String> {
+    if !config.backup.enabled {
+        return Ok(());
+    }
+    let last = db
+        .conn()
+        .query_row("SELECT at, status, message FROM backup_runs ORDER BY id DESC LIMIT 1", [], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        })
+        .ok();
+    match last {
+        None => Err("no backup has run yet".to_string()),
+        Some((_, status, message)) if status != "ok" => Err(format!("the last backup failed ({message})")),
+        Some((at, ..)) if host::unix_seconds(host.now()) - at > 26 * 3600 => {
+            Err("no backup ran in the last day".to_string())
+        }
+        Some(_) => Ok(()),
+    }
+}
+
+/// The cleanup of the daily job (ARCHITECTURE.md § Cleanup, Every day): after the night's backup
+/// succeeded, everything left over that goes by itself is removed, what is not data into the archive
+/// first and what is data only once the backup holds it; the secrets nothing uses go into the
+/// archive; the archive drops what is older than it keeps. Nothing is asked.
+pub fn daily(host: &Arc<dyn Host>, config: &Config, paths: &crate::config::Paths, state: &StateDir, db: &Db) -> Daily {
+    let mut daily = Daily { at: host::unix_seconds(host.now()), ..Daily::default() };
+    if let Err(why) = after_the_backup(host.as_ref(), config, db) {
+        daily.skipped = why;
+        db.set_setting(DAILY, &serde_json::to_string(&daily).unwrap_or_default());
+        return daily;
+    }
+    let found = survey(host, config, state, Some(db));
+    let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
+    let by = Removal {
+        host,
+        engine: &engine,
+        state,
+        db,
+        said: "the daily cleanup: nothing on this server uses it (`moi keep` keeps such a thing)",
+    };
+    let mut done = Done::default();
+    let stays = by.sweep(config, &found, &mut done, &mut std::io::sink(), None);
+    daily.waiting = stays.len();
+    daily.removed = done.removed.len();
+    daily.freed = done.freed;
+    daily.problems = done.failed.iter().map(|(what, why)| format!("{what}: {why}")).collect();
+    let (secrets, failed) = crate::secret::remove_unused(host.as_ref(), paths, &state.archive(), db);
+    daily.removed += secrets;
+    daily.problems.extend(failed);
+    let pruned = crate::archive::prune(host.as_ref(), db, state, &config.archive);
+    daily.problems.extend(pruned.failed.iter().map(|f| format!("moi's archive: {f}")));
+    db.set_setting(DAILY, &serde_json::to_string(&daily).unwrap_or_default());
+    look(host, config, state, db);
+    daily
+}
+
+/// The last cleanup of the daily job.
+pub fn last_daily(db: &Db) -> Option<Daily> {
+    serde_json::from_str(&db.setting(DAILY)?).ok()
 }
 
 /// What the daily look stores for the screen.
@@ -809,9 +1030,11 @@ pub fn run(
 #[serde(default)]
 pub struct Standing {
     pub at: i64,
-    /// What removing everything marked would free.
+    /// What removing everything that goes with the daily cleanup would free.
     pub bytes: u64,
     pub items: usize,
+    /// What is nobody's and still works, which waits for the owner's answer.
+    pub asked: usize,
 }
 
 /// Look, and keep what was found for the screen (the daily job).
@@ -827,6 +1050,7 @@ pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
         at: host::unix_seconds(host.now()),
         bytes: found.marked_bytes(),
         items: found.items.iter().filter(|i| i.class == Class::Marked).count(),
+        asked: found.items.iter().filter(|i| i.goes == Goes::Asked).count(),
     };
     db.set_setting(STANDING, &serde_json::to_string(&standing).unwrap_or_default());
     standing
@@ -835,23 +1059,4 @@ pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
 /// The last daily look.
 pub fn standing(db: &Db) -> Option<Standing> {
     serde_json::from_str(&db.setting(STANDING)?).ok()
-}
-
-/// What the weekly cleanup did.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Tidied {
-    pub at: i64,
-    pub freed: u64,
-    pub removed: usize,
-    pub problems: Vec<String>,
-}
-
-/// The last weekly cleanup.
-pub fn tidied(db: &Db) -> Option<Tidied> {
-    serde_json::from_str(&db.setting(TIDIED)?).ok()
-}
-
-pub(crate) fn keep_tidied(db: &Db, tidied: &Tidied) {
-    db.set_setting(TIDIED, &serde_json::to_string(tidied).unwrap_or_default());
 }

@@ -391,7 +391,11 @@ impl Context<'_> {
         let copy = json!({
             "monitor": kuma.monitor(id)?,
             "heartbeats": if self.inventory.db.is_empty() { Value::Null } else { heartbeats(host, &self.inventory.db, id) },
-            "why": format!("replaced by moi's monitor for {}", step.owner),
+            "why": if step.action == Action::Delete {
+                format!("deleted by moi: {}", step.why)
+            } else {
+                format!("replaced by moi's monitor for {}", step.owner)
+            },
             "archived_at": host::format_rfc3339(host.now()),
         });
         let path = archive_path(self.state, now, id, &step.monitor);
@@ -560,10 +564,9 @@ pub fn apply(
                     report.resumed += 1;
                 }
                 (Action::Delete, Some(id), _) => {
-                    // a kind moi no longer makes: its settings are kept in the archive first
-                    if super::retired(owner) {
-                        copy = Some(cx.archive(kuma, step, id, now)?.display().to_string());
-                    }
+                    // its settings are kept in the archive first, whatever it watched: a kind moi no
+                    // longer makes, or what has been gone for seven days (§ Cleanup, Every day)
+                    copy = Some(cx.archive(kuma, step, id, now)?.display().to_string());
                     kuma.delete(id)?;
                     unbind(db, owner).map_err(|e| e.to_string())?;
                     super::absent::forget(db, owner);

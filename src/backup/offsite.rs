@@ -264,6 +264,8 @@ pub fn run(
         log("warning: some files could not be read (snapshot still saved)");
     }
     set(db, "offsite.last_upload", &host::unix_seconds(host.now()).to_string());
+    // what this upload holds, as of when it began: the cleanup removes data only once it is here
+    crate::clean::held::record(db, now, &upload.paths, &upload.excludes);
     let (place, there) = place(db);
     talk::changed(
         host.as_ref(),
@@ -320,6 +322,7 @@ pub fn run(
         .and_then(|out| serde_json::from_slice::<Value>(&out.stdout).ok())
         .and_then(|v| v["total_size"].as_u64())
         .unwrap_or(0);
+    set(db, crate::clean::held::REPOSITORY, &bytes.to_string());
     log(&format!("repository size: {} MB (limit {} GB)", bytes / (1 << 20), offsite.max_repo.bytes() / GB));
     if bytes >= offsite.max_repo.bytes() {
         return fail(log, "repository near the free tier");

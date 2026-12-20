@@ -269,19 +269,6 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
                 }
             })
         }
-        Work::Tidy => {
-            let db = core.state.open_db(core.host.as_ref())?;
-            let docker =
-                crate::docker::Docker::new(Arc::clone(&core.host)).with_timeout(std::time::Duration::from_secs(600));
-            let tidied = crate::clean::tidy(&core.host, &docker, &core.config, &db);
-            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-            let message = format!("freed {} ({} removed)", crate::audit::human(tidied.freed), tidied.removed);
-            log.info(&format!("clean: {message}"), &[("job", "clean")]);
-            for problem in &tidied.problems {
-                log.warn(&format!("clean: {problem}"), &[("job", "clean")]);
-            }
-            Ok((if tidied.problems.is_empty() { "ok" } else { "failed" }.to_string(), message))
-        }
         Work::Stacks => {
             let db = core.state.open_db(core.host.as_ref())?;
             Ok(match crate::boot::renew(&core.host, &core.config, &db) {
@@ -416,7 +403,17 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
                 None => db.unset_setting(crate::system::packages::UPDATES),
             }
         }
-        // what a cleanup would free, for the screen
+        // the cleanup: what is left over goes, after the night's backup succeeded (§ Cleanup, Every day)
+        let cleaned = crate::clean::daily(host, &core.config, &core.paths, &core.state, &db);
+        if !cleaned.skipped.is_empty() {
+            log.info(&format!("clean: skipped, {}", cleaned.skipped), &[("job", "daily")]);
+        } else if cleaned.removed > 0 {
+            log.info(
+                &format!("clean: {} removed, {} freed", cleaned.removed, crate::audit::human(cleaned.freed)),
+                &[("job", "daily")],
+            );
+        }
+        // what waits for an answer, for the screen
         crate::clean::look(host, &core.config, &core.state, &db);
         let stale: Vec<&str> = report.failed().map(|c| c.name.as_str()).collect();
         let mut message = format!("snapshot OK, {changes} changes today");
@@ -425,6 +422,10 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
         }
         if !stale.is_empty() {
             message.push_str(&format!(" (stale: {})", stale.join(", ")));
+        }
+        // the cleanup itself failing is the one thing of it that alerts: the job fails with what it said
+        if !cleaned.problems.is_empty() {
+            return Err(Error::Usage(format!("the cleanup could not remove: {}", cleaned.problems.join("; "))));
         }
         if audit.gaps() > 0 {
             log.warn(&format!("audit: {} gaps (moi audit)", audit.gaps()), &[("job", "daily")]);

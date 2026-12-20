@@ -586,9 +586,24 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
         events.push(Event { at, what });
     }
     // what the weekly cleanup freed, as it stored it
-    if let Some(tidied) = crate::clean::tidied(db).filter(|t| t.removed > 0) {
-        events
-            .push(Event { at: tidied.at, what: format!("weekly cleanup freed {}", crate::audit::human(tidied.freed)) });
+    // the cleanup of the daily job: what it removed, or why it did not run
+    if let Some(daily) = crate::clean::last_daily(db) {
+        if !daily.skipped.is_empty() {
+            events.push(Event {
+                at: daily.at,
+                what: format!("the cleanup did not run: {}; it runs after the next backup that succeeds", daily.skipped),
+            });
+        } else if daily.removed > 0 {
+            events.push(Event {
+                at: daily.at,
+                what: format!(
+                    "cleaned up: {} {}, {}; `moi log clean` lists them",
+                    daily.removed,
+                    if daily.removed == 1 { "thing" } else { "things" },
+                    crate::audit::human(daily.freed)
+                ),
+            });
+        }
     }
     let log = host.read_to_string(&state.volatile().join(crate::state::history::CHANGES)).unwrap_or_default();
     events.extend(log.lines().filter_map(change));
@@ -817,9 +832,17 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         }
         _ => {}
     }
-    // from a size worth a line: below it the cleanup is something to do some day, not something that waits
-    if let Some(left) = crate::clean::standing(db).filter(|left| left.bytes >= crate::clean::WORTH_SAYING) {
-        add(format!("{} to free with", crate::audit::human(left.bytes)), "moi clean");
+    // what is nobody's and still works waits for one answer each; the rest goes by itself
+    if let Some(left) = crate::clean::standing(db).filter(|left| left.asked > 0) {
+        add(
+            format!(
+                "{} left over, nobody's, that still {}: say whether {} with",
+                left.asked,
+                if left.asked == 1 { "works" } else { "work" },
+                if left.asked == 1 { "it stays" } else { "each stays" }
+            ),
+            "moi doctor",
+        );
     }
     if crate::monitors::who_is_told(config, db).nobody().is_some() {
         add(format!("{}: say who with", crate::monitors::NOBODY), "moi init monitors");

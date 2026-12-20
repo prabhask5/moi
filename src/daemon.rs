@@ -107,8 +107,6 @@ pub enum Work {
     Network,
     /// Keep what moi has for Beszel: the agent, the relay, the two systems, the devbox's paused while it sleeps.
     Metrics,
-    /// The weekly cleanup of what Docker leaves behind.
-    Tidy,
     /// Which stacks of the boot list run, kept for the next boot.
     Stacks,
 }
@@ -134,7 +132,6 @@ impl std::fmt::Debug for Work {
             Work::House(_) => f.write_str("House"),
             Work::Network => f.write_str("Network"),
             Work::Metrics => f.write_str("Metrics"),
-            Work::Tidy => f.write_str("Tidy"),
             Work::Stacks => f.write_str("Stacks"),
         }
     }
@@ -273,7 +270,6 @@ impl Work {
             Work::Network | Work::Stacks => minutes(5),
             // the hub is asked a handful of times, each with ten seconds to answer
             Work::Metrics => minutes(3),
-            Work::Tidy => minutes(30),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -471,10 +467,6 @@ impl Daemon {
                     calendar(&format!("storage:{kind}-test"), when, Work::SelfTest(kind))?;
                 }
             }
-        }
-        // what Docker leaves behind, cleared every week after the owner's yes
-        if core.config.clean.weekly {
-            calendar("clean", &core.config.clean.schedule, Work::Tidy)?;
         }
         // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
         if crate::devbox::enabled(core.host.as_ref(), &core.config)
