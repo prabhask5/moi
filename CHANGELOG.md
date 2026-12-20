@@ -15,6 +15,9 @@ Fixes from the sixth pass over a real server.
   502). 6 have a monitor of their own.`, where it was `…(HTTP 502) ; 6 with a monitor of their own`;
   the paused names of `public_urls = "traefik"` are in that sentence too. A down message without a
   note is as it was.
+- **The command `moi ssh connect` prints asks ssh whether it still reads `~/.ssh/config`** (6I): eight
+  lines more in it (a copy of the file, `ssh -G <alias>`, and the file put back with ssh's own words
+  when ssh refuses it). The `Host` block itself is as it was.
 
 ### Fixed
 
