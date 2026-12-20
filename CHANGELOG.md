@@ -25,6 +25,10 @@ Fixes from the sixth pass over a real server.
   takes a one-time link that is good for ten minutes. On a server that has the name already, the
   daemon's daily look at Cloudflare opens it once, as a change in `moi log`; `moi route list` shows
   the path, and `moi route edit <name> --public none` closes it for good.
+- **`moi restore --dry-run` ends every phase with what it would change** (6H): one line, before →
+  after, why and the undo, or "nothing to change". `data` names the backup's paths that are on this
+  machine and written over, and says that restic keeps no `.pre-moi` copy of them; `dirs`, `ssh`,
+  `moi`, `devbox`, `metrics` and `firewall` had no line either.
 - **A stack you stopped stays stopped when the server reboots minutes later** (6U). Which stacks of
   `boot.compose_up` run is recorded three seconds after Docker says a container of theirs started
   or stopped, as the service starts, and with every snapshot, a command's included. Before, only the

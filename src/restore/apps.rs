@@ -193,7 +193,23 @@ pub(super) fn data(run: &mut Run<'_>) {
         return;
     }
     if run.dry() {
-        run.say(&format!("    [dry-run] restic restore {snapshot} --target /"));
+        // what restic writes over, as this machine has it now
+        let here: Vec<&str> =
+            config.backup.paths.iter().filter(|p| run.host.exists(Path::new(p))).map(String::as_str).collect();
+        let before = if here.is_empty() {
+            format!("none of the {} paths the backup holds is on this machine", config.backup.paths.len())
+        } else {
+            format!(
+                "of the {} paths the backup holds, on this machine and written over: {}",
+                config.backup.paths.len(),
+                here.join(", ")
+            )
+        };
+        run.step(
+            before,
+            format!("restic restore {snapshot} --target /: every file the backup holds is written where it was, over the one that is here, and no .pre-moi copy of it is kept"),
+            Some("none: restic writes over the files that are here and keeps no copy of them; what this machine holds under those paths is copied away before the phase, and a no to its question leaves it"),
+        );
     } else {
         match restic.restore(&snapshot, "/", None) {
             Ok(out) if out.status == 0 => {
@@ -969,7 +985,15 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                 Some(other) => {
                     run.warn(&format!("devbox is back but reports its health as {other}: `moi devbox doctor`"))
                 }
-                None if run.dry() => {}
+                None if run.dry() => run.step(
+                    if exists {
+                        format!("the instance {instance} exists")
+                    } else {
+                        format!("no instance {instance} on this machine")
+                    },
+                    "moi devbox up, as devbox plans it above",
+                    Some("`moi devbox down` removes the VM and what devbox set up on this server"),
+                ),
                 None => run
                     .warn("devbox was set up but its health could not be asked: `moi devbox status` after the restore"),
             }
@@ -1022,10 +1046,19 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         // look would bring it, but now, so that the names lead here from the start
         let name = pieces::tunnel_name(&old.config.server.name);
         if run.dry() {
-            run.say(&format!(
-                "    [dry-run] the tunnel {name}'s connector here, with its secret and cloudflared {}",
-                crate::cloudflare::tunnel::PROGRAM.version
-            ));
+            let program = crate::cloudflare::tunnel::PROGRAM.path();
+            run.step(
+                if run.host.exists(&program) {
+                    format!("{} is on this machine", program.display())
+                } else {
+                    format!("no {} on this machine: it does not serve the tunnel", program.display())
+                },
+                format!(
+                    "the tunnel {name}'s connector here, with its secret and cloudflared {}",
+                    crate::cloudflare::tunnel::PROGRAM.version
+                ),
+                Some("none: nothing of this machine's is replaced; `moi uninstall` asks about the tunnel and its connector, and removes them"),
+            );
             return;
         }
         let report = crate::cloudflare::keep(run.host, &old, &db, true);
@@ -1077,7 +1110,11 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         return;
     }
     if run.dry() {
-        run.say("    [dry-run] moi ssh up --yes; then the look from outside through the public name");
+        run.step(
+            "this machine as the plan above found it",
+            "moi ssh up --yes; then the look from outside through the public name",
+            Some("`moi ssh down` removes what moi made for SSH from anywhere"),
+        );
         return;
     }
     let archive = crate::ssh::new_archive(run.host.as_ref(), &state);
@@ -1128,12 +1165,19 @@ pub(super) fn moi(run: &mut Run<'_>) {
         }
     }
     files.sort();
+    // a file of /etc/moi that differs is kept next to the old server's; the phase keeps no record
+    // for `moi restore --undo`
+    const UNDO: &str = "none: this phase keeps no record for `moi restore --undo moi`; a file of /etc/moi it replaces is kept next to it with .pre-moi at the end of its name, and `moi uninstall` removes the service";
     if run.dry() {
-        run.say(&format!(
-            "    [dry-run] restore /etc/moi ({} {})",
-            files.len(),
-            if files.len() == 1 { "file" } else { "files" }
-        ));
+        let here = files
+            .iter()
+            .filter(|from| from.strip_prefix(&etc).is_ok_and(|r| run.host.exists(&Path::new("/etc/moi").join(r))))
+            .count();
+        run.step(
+            format!("{here} of them in /etc/moi on this machine"),
+            format!("restore /etc/moi ({} {})", files.len(), if files.len() == 1 { "file" } else { "files" }),
+            Some(UNDO),
+        );
     }
     for from in &files {
         let Ok(relative) = from.strip_prefix(&etc) else { continue };
@@ -1163,7 +1207,11 @@ pub(super) fn moi(run: &mut Run<'_>) {
     if run.host.exists(&state.state().join(".git")) {
         run.info(&format!("{} already has a history: kept", state.state().display()));
     } else if run.dry() {
-        run.say(&format!("    [dry-run] copy the old server's state and history to {}", state.state().display()));
+        run.step(
+            format!("no history in {}", state.state().display()),
+            format!("copy the old server's state and history to {}", state.state().display()),
+            Some(UNDO),
+        );
     } else {
         let mut copied = 0;
         let mut stack = vec![bundle_state.clone()];
@@ -1189,7 +1237,15 @@ pub(super) fn moi(run: &mut Run<'_>) {
         run.ok(&format!("state and history copied to {} ({copied} files)", state.state().display()));
     }
     if run.dry() {
-        run.say("    [dry-run] install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service");
+        run.step(
+            if run.host.exists(Path::new(crate::init::UNIT_PATH)) {
+                format!("{} is there", crate::init::UNIT_PATH)
+            } else {
+                format!("no {}", crate::init::UNIT_PATH)
+            },
+            "install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service",
+            Some(UNDO),
+        );
     } else {
         match crate::init::install_service(run.host.as_ref()) {
             Ok(_) => {}
@@ -1207,7 +1263,11 @@ fn login(run: &mut Run<'_>) {
         return;
     }
     if run.dry() {
-        run.say("    [dry-run] show moi's screen at login, as the old server did, in place of this system's own text");
+        run.step(
+            "the system's own text at login",
+            "show moi's screen at login, as the old server did, in place of this system's own text",
+            None,
+        );
         return;
     }
     let done = crate::init::binary(run.host.as_ref())
@@ -1258,6 +1318,9 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
 /// The ports the old server's own rules let in, opened in the firewall in charge here once the owner
 /// says so (never by `--yes`: no port is opened that nobody asked for), as `moi firewall open` would;
 /// without an answer each one's command, written out.
+/// The undo of what the firewall phase opens in a firewall that is in charge.
+const FIREWALL_UNDO: &str = "none: nothing of this machine's is replaced; a port moi opens here is one `moi firewall status` lists, and `moi firewall close` with that port closes it";
+
 fn open_in_charge(
     run: &mut Run<'_>,
     loaded: &crate::config::Loaded,
@@ -1270,11 +1333,11 @@ fn open_in_charge(
     }
     let commands = || let_in.iter().map(|port| format!("moi firewall open {port}")).collect::<Vec<_>>().join("; ");
     if run.dry() {
-        run.say(&format!(
-            "    [dry-run] asks whether to open in {} the ports the old server let in: {}",
-            charge.name(),
-            let_in.join(", ")
-        ));
+        run.step(
+            format!("{} decides what this machine lets in", charge.name()),
+            format!("asks whether to open in {} the ports the old server let in: {}", charge.name(), let_in.join(", ")),
+            Some(FIREWALL_UNDO),
+        );
         return;
     }
     let question = Question::text(
@@ -1333,7 +1396,11 @@ fn reopen_own(run: &mut Run<'_>, loaded: &crate::config::Loaded, charge: crate::
     }
     if run.dry() {
         let what: Vec<String> = missing.iter().map(|o| format!("{} for {}", o.port.what(), o.owner)).collect();
-        run.say(&format!("    [dry-run] opens again in {} what moi had opened: {}", charge.name(), what.join(", ")));
+        run.step(
+            format!("not open in {}: {}", charge.name(), what.join(", ")),
+            format!("opens again in {} what moi had opened: {}", charge.name(), what.join(", ")),
+            Some(FIREWALL_UNDO),
+        );
         return;
     }
     for opened in &missing {
@@ -1355,7 +1422,11 @@ fn reopen_own(run: &mut Run<'_>, loaded: &crate::config::Loaded, charge: crate::
 fn manage_off(run: &mut Run<'_>) {
     let path = Path::new("/etc/moi/moi.toml");
     if run.dry() {
-        run.say("    [dry-run] sets firewall.manage = false in /etc/moi/moi.toml");
+        run.step(
+            "firewall.manage = true, as on the old server",
+            "sets firewall.manage = false in /etc/moi/moi.toml",
+            Some(FIREWALL_UNDO),
+        );
         return;
     }
     match crate::firewall::ports::manage_off(run.host.as_ref(), path) {
@@ -1387,7 +1458,12 @@ pub(super) fn metrics(run: &mut Run<'_>) {
         return;
     }
     if run.dry() {
-        run.say("    [dry-run] Beszel's agent as moi-metrics-agent.service with the hub's key, the relay to the devbox's agent, and a look whether the hub still has the key it had");
+        let unit = Path::new("/etc/systemd/system").join(crate::beszel::agent::SERVICE);
+        run.step(
+            if run.host.exists(&unit) { format!("{} is there", unit.display()) } else { format!("no {}", unit.display()) },
+            "Beszel's agent as moi-metrics-agent.service with the hub's key, the relay to the devbox's agent, and a look whether the hub still has the key it had",
+            Some("none: nothing of this machine's is replaced; `moi uninstall` asks about Beszel's agent and relay, and removes them"),
+        );
         return;
     }
     let state = StateDir::new(loaded.config.state.dir.clone());
@@ -1457,7 +1533,14 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     }
     run.info(&format!("managed chains: {}", loaded.config.firewall.chains.join(", ")));
     if run.dry() {
-        run.say("    [dry-run] moi firewall apply (previous rules saved; over SSH the rollback is scheduled first and the rules kept only when confirmed)");
+        run.step(
+            format!(
+                "the rules this machine runs with now in {}, which `moi firewall diff` compares with the old server's",
+                loaded.config.firewall.chains.join(", ")
+            ),
+            "moi firewall apply (previous rules saved; over SSH the rollback is scheduled first and the rules kept only when confirmed)",
+            Some("none in a rehearsal: the apply saves the rules in place, and its own change names the `moi firewall restore` with that saving, which puts them back"),
+        );
         return;
     }
     // never taken by --yes: a wrong rule on a machine reached over the network locks its owner out
