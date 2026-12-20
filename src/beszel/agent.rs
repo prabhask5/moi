@@ -50,9 +50,13 @@ const DISK_KINDS: [&str; 9] = ["ext4", "ext3", "ext2", "xfs", "btrfs", "f2fs", "
 
 /// The drives besides the root disk, by where they are mounted, for the agent's `EXTRA_FILESYSTEMS`:
 /// Beszel shows only the root disk by itself. One entry for each device, and nothing of Docker's, of
-/// the boot loader's or of a snap.
+/// the boot loader's or of a snap. The same after every boot of the same machine (6W of QA pass 6):
+/// named by where they are mounted, never by the kernel's name for the device, and a device mounted
+/// in two places is named by the first of them in the alphabet, not by the first the kernel lists,
+/// which is the order they came up in this time.
 pub fn drives(host: &dyn Host) -> Vec<String> {
-    let mounts = crate::snapshot::mounts(host);
+    let mut mounts = crate::snapshot::mounts(host);
+    mounts.sort_by(|a, b| a.target.cmp(&b.target));
     let root = mounts.iter().find(|m| m.target == "/").map(|m| m.source.clone());
     let mut seen: Vec<&str> = Vec::new();
     let mut out = Vec::new();
@@ -153,6 +157,92 @@ pub fn unit(
         program = program.display(),
         socket = socket.display(),
     )
+}
+
+/// What a unit's text sets, by setting: `HUB_URL`, `EXTRA_FILESYSTEMS` (an `Environment=` line by its
+/// variable), `SupplementaryGroups`, `ExecStart` (any other line by its key). Comments and section
+/// headers are not settings.
+fn settings(text: &str) -> std::collections::BTreeMap<String, String> {
+    text.lines()
+        .filter(|line| !line.starts_with('#') && !line.starts_with('['))
+        .filter_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            if key != "Environment" {
+                return Some((key.to_string(), value.to_string()));
+            }
+            let (name, value) = value.trim_matches('"').split_once('=')?;
+            Some((name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+/// The settings two units differ in: each with what it was and what it is (`None`: not set).
+fn differences(before: &str, wanted: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    let (had, wants) = (settings(before), settings(wanted));
+    let keys: std::collections::BTreeSet<&String> = had.keys().chain(wants.keys()).collect();
+    let mut out: Vec<(String, Option<String>, Option<String>)> = keys
+        .into_iter()
+        .filter(|key| had.get(*key) != wants.get(*key))
+        .map(|key| (key.clone(), had.get(key).cloned(), wants.get(key).cloned()))
+        .collect();
+    // a difference that is no setting's (a comment, the order of the lines) is said as one too
+    if out.is_empty() {
+        out.push((
+            "the unit's text".to_string(),
+            Some("as an earlier moi wrote it".to_string()),
+            Some("as this moi writes it".to_string()),
+        ));
+    }
+    out
+}
+
+/// `HUB_URL=http://172.20.0.5:8090, EXTRA_FILESYSTEMS=(not set)`: one side of what differs.
+fn side(differences: &[(String, Option<String>, Option<String>)], before: bool) -> String {
+    differences
+        .iter()
+        .map(|(key, was, is)| {
+            let value = if before { was } else { is };
+            match (key.as_str(), value) {
+                ("the unit's text", Some(value)) => format!("{key} {value}"),
+                (_, None) => format!("{key}=(not set)"),
+                // the hub's public key is long, and no secret: its end tells two apart
+                ("KEY", Some(value)) => {
+                    let end: String = value.chars().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+                    format!("KEY=ssh-ed25519 …{end}")
+                }
+                (_, Some(value)) => format!("{key}={value}"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Why the unit differs, by the settings that do.
+fn why_it_differs(differences: &[(String, Option<String>, Option<String>)]) -> String {
+    let mut why: Vec<&str> = Vec::new();
+    for (key, was, is) in differences {
+        let reason = match (key.as_str(), was, is) {
+            ("HUB_URL", Some(_), Some(_)) => "the hub is at another address than the one the service dialed",
+            ("HUB_URL" | "LoadCredential" | "TOKEN_FILE", None, _) => {
+                "the agent dials the hub now, with the token the hub gave it"
+            }
+            ("HUB_URL" | "LoadCredential" | "TOKEN_FILE", _, None) => {
+                "the hub gave no token for the agent to dial it with, so the agent only answers it"
+            }
+            ("KEY", ..) => "the hub has another key than the one the service let in",
+            ("EXTRA_FILESYSTEMS", ..) => {
+                "the drives mounted on this server besides its own disk are not the ones the service named"
+            }
+            ("SupplementaryGroups", ..) => "the groups for Docker's socket and the journal on this system are others",
+            ("LISTEN" | "ReadWritePaths", ..) => "the folder the hub shares with this server is another",
+            ("ExecStart", ..) => "this release of moi brings another release of Beszel's agent",
+            _ => "this release of moi writes the service otherwise",
+        };
+        if !why.contains(&reason) {
+            why.push(reason);
+        }
+    }
+    why.join("; ")
 }
 
 /// A unit's text without its `ExecStart` line: what is the same when only the release differs.
@@ -512,25 +602,29 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
             match &before {
                 // the release alone is said as such, not as settings that did not change
                 Some(before) if unit_without_program(before) == unit_without_program(&wanted) => {
-                    "this release of moi brings another release of Beszel's agent"
+                    "this release of moi brings another release of Beszel's agent".to_string()
                 }
-                Some(_) => "the hub's key, or the drives and groups the agent reads, are not what the service had",
-                None => "Beszel is on, and its hub asks this server's agent every minute",
+                Some(before) => why_it_differs(&differences(before, &wanted)),
+                None => "Beszel is on, and its hub asks this server's agent every minute".to_string(),
             },
         )
-        .after(match dial {
-            Some((hub, _)) => format!(
-                "enabled at boot and running: Beszel's agent, dialing the hub at {hub} and answering it at {}",
-                dir.join(SOCKET).display()
-            ),
-            None => format!(
-                "enabled at boot and running: Beszel's agent, answering the hub at {} and nowhere else",
-                dir.join(SOCKET).display()
-            ),
+        .after(match (&before, dial) {
+            // exactly what differs, setting by setting (6W of QA pass 6)
+            (Some(before), _) => format!("{}; restarted with it", side(&differences(before, &wanted), false)),
+            (None, dial) => match dial {
+                Some((hub, _)) => format!(
+                    "enabled at boot and running: Beszel's agent, dialing the hub at {hub} and answering it at {}",
+                    dir.join(SOCKET).display()
+                ),
+                None => format!(
+                    "enabled at boot and running: Beszel's agent, answering the hub at {} and nowhere else",
+                    dir.join(SOCKET).display()
+                ),
+            },
         })
         .undo(undo);
-        if before.is_some() {
-            change = change.before("running with other settings");
+        if let Some(before) = &before {
+            change = change.before(side(&differences(before, &wanted), true));
         }
         changed(h, change);
     } else if new_token && running(h) {

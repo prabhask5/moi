@@ -105,13 +105,24 @@ fn found(container: &Value, network: Option<&str>) -> Found {
     let address = networks.and_then(|networks| {
         network.and_then(|name| networks.get(name)).and_then(ip).or_else(|| networks.values().find_map(ip))
     });
+    // a port the hub publishes on this server is where it is after every boot; its address on a
+    // Docker network is whichever was free when it started this time (6W of QA pass 6)
+    let published = container["NetworkSettings"]["Ports"][format!("{PORT}/tcp")].as_array().and_then(|bound| {
+        bound.iter().find_map(|at| {
+            let port = at["HostPort"].as_str().filter(|port| !port.is_empty())?;
+            match at["HostIp"].as_str().unwrap_or_default() {
+                "" | "0.0.0.0" | "127.0.0.1" => Some(format!("http://127.0.0.1:{port}")),
+                _ => None,
+            }
+        })
+    });
     Found {
         container: container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string(),
         running: container["State"]["Running"] == true,
         ours: container["Config"]["Labels"][crate::network::MARK] == "beszel",
         sockets: bind(SOCKETS),
         data: bind(DATA),
-        url: address.map(|ip| format!("http://{ip}:{PORT}")),
+        url: published.or_else(|| address.map(|ip| format!("http://{ip}:{PORT}"))),
     }
 }
 

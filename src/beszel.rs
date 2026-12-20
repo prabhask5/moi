@@ -347,6 +347,12 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
             }
         }
     });
+    // a hub that gives no token this once (it answers, but not this) is no reason to stop dialing it:
+    // the token the agent has is kept, and the unit with it (6W of QA pass 6: a look right after a
+    // boot must not write the service one way and the next look the other)
+    let token = token.or_else(|| {
+        h.read_to_string(Path::new(agent::TOKEN)).ok().map(|kept| kept.trim().to_string()).filter(|t| !t.is_empty())
+    });
     let dial = token.as_deref().filter(|_| !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
     match agent::up(host, &shared, &key, dial) {
         Ok(done) => kept.done.extend(done),

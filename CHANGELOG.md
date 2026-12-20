@@ -21,6 +21,12 @@ Fixes from the sixth pass over a real server.
 
 ### Fixed
 
+- **A boot no longer rewrites the service of Beszel's agent, and a change of it says what changed**
+  (6W). Drives are named the same whatever order the kernel found the disks and mounts in; a hub that
+  publishes its port is dialed on the server, not at its container's address; a hub that gives no
+  token for a moment leaves the service as it is. A change names each setting, before and after
+  (`HUB_URL=http://172.20.0.5:8090 → HUB_URL=http://172.20.0.7:8090; restarted with it`), where it
+  said `running with other settings`.
 - **One broken app is one alert** (6D). A container whose public name has its own monitor is that
   monitor's: its name at home no longer fails "Server Internal Services" as well.
 - **A computer or phone can pair with devbox through Cloudflare Access** (6J). The editor's public
