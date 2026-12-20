@@ -130,6 +130,9 @@ pub fn capture(
     db: &Db,
     masker: &crate::redact::Masker,
 ) -> Result<(Report, Option<crate::state::history::Entry>), Error> {
+    // which stacks of the boot list run, for the next boot: first, so that a snapshot that fails still
+    // keeps it (6U of QA pass 6)
+    crate::boot::renew(host, config, db);
     let report = run(host, config, state, db)?;
     crate::state::notes::update(host.as_ref(), state)?;
     let commit = crate::state::history::record(host.as_ref(), state)?;

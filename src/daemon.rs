@@ -8,8 +8,8 @@
 
 pub mod calendar;
 mod jobs;
-pub(crate) use jobs::boot_id;
 pub use jobs::record_boot;
+pub(crate) use jobs::{boot_dealt_with, boot_id};
 pub mod watch;
 pub mod zone;
 
@@ -47,6 +47,10 @@ const NETWORK_SETTLE: i64 = 5;
 /// How soon after a container stops, starts or is removed its monitors are looked at: a stop of the owner's pauses
 /// them before Uptime Kuma's retries alert, and a start watches again (4AL of QA pass 4).
 const MONITORS_SOON: i64 = 15;
+/// How soon after a container of a Compose project starts, stops or is removed the record of which
+/// stacks of the boot list run is renewed: once for a whole `docker compose stop`, and well before a
+/// reboot that follows it (6U of QA pass 6).
+const STACKS_SOON: i64 = 3;
 /// Seconds before a look at Cloudflare that could not reach it is tried again.
 const CLOUDFLARE_AGAIN: i64 = 60;
 /// How long a network card that a heal rule watches may send nothing before the rule has a look.
@@ -105,6 +109,8 @@ pub enum Work {
     Metrics,
     /// The weekly cleanup of what Docker leaves behind.
     Tidy,
+    /// Which stacks of the boot list run, kept for the next boot.
+    Stacks,
 }
 
 impl std::fmt::Debug for Work {
@@ -129,6 +135,7 @@ impl std::fmt::Debug for Work {
             Work::Network => f.write_str("Network"),
             Work::Metrics => f.write_str("Metrics"),
             Work::Tidy => f.write_str("Tidy"),
+            Work::Stacks => f.write_str("Stacks"),
         }
     }
 }
@@ -263,7 +270,7 @@ impl Work {
             Work::Routes(_) => minutes(10),
             // a new certificate waits for its proof to reach Cloudflare's name servers
             Work::House(_) => minutes(15),
-            Work::Network => minutes(5),
+            Work::Network | Work::Stacks => minutes(5),
             // the hub is asked a handful of times, each with ten seconds to answer
             Work::Metrics => minutes(3),
             Work::Tidy => minutes(30),
@@ -573,6 +580,11 @@ impl Daemon {
             work,
         };
         self.jobs.push(on_demand("snapshot".to_string(), Work::Snapshot));
+        // which stacks of the boot list run: at every start and stop of a container of theirs, and as
+        // the service starts
+        if !core.config.boot.compose_up.is_empty() {
+            self.jobs.push(on_demand("stacks".to_string(), Work::Stacks));
+        }
         for rule in core.config.heal.iter().filter(|rule| !matches!(rule.when, When::Failing(_))) {
             self.jobs.push(on_demand(format!("heal:{}", rule.name), Work::Heal(Box::new(rule.clone()), String::new())));
         }
@@ -639,6 +651,13 @@ impl Daemon {
             && let Some(job) = self.jobs.iter_mut().find(|j| j.name == "monitors" && !j.running)
         {
             job.next = job.next.min(now + MONITORS_SOON);
+        }
+        if event.kind == "container"
+            && matches!(event.action.as_str(), "die" | "start" | "destroy")
+            && event.attributes.contains_key("com.docker.compose.project.working_dir")
+            && let Some(job) = self.jobs.iter_mut().find(|j| j.name == "stacks" && !j.running)
+        {
+            job.next = job.next.min(now + STACKS_SOON);
         }
         for job in &mut self.jobs {
             if let Work::Heal(rule, why) = &mut job.work
@@ -922,6 +941,8 @@ impl Daemon {
         {
             crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
         }
+        // which stacks of the boot list run may have changed while the service did not
+        self.trigger("stacks");
         let (events, inbox) = mpsc::channel::<Event>();
         let shared = Arc::new(Mutex::new(self.status()));
         // the CLI's side door

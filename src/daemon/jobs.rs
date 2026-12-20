@@ -282,6 +282,21 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             }
             Ok((if tidied.problems.is_empty() { "ok" } else { "failed" }.to_string(), message))
         }
+        Work::Stacks => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            Ok(match crate::boot::renew(&core.host, &core.config, &db) {
+                Some(why) => ("ok".to_string(), format!("not renewed: {why}")),
+                None => {
+                    let stopped = crate::boot::stopped_before(&db).map(|(stopped, _)| stopped).unwrap_or_default();
+                    let message = if stopped.is_empty() {
+                        "every stack of the boot list runs".to_string()
+                    } else {
+                        format!("stopped, and left stopped after a boot: {}", stopped.join(", "))
+                    };
+                    ("ok".to_string(), message)
+                }
+            })
+        }
         Work::Verify => verify(core),
         Work::Firewall => firewall(
             core,
@@ -414,9 +429,6 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
         if audit.gaps() > 0 {
             log.warn(&format!("audit: {} gaps (moi audit)", audit.gaps()), &[("job", "daily")]);
         }
-        // which stacks of the boot list run, for the next boot
-        crate::boot::started_outside(host, &core.config, &db);
-        crate::boot::record(host, &core.config, &db);
         Ok(message)
     })();
     // links that have expired are deleted even if their bucket rule did not
@@ -464,10 +476,6 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let (report, commit) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
-    // the snapshot follows a change once things are quiet: a stack the owner stopped is recorded here,
-    // so that the next boot leaves it stopped
-    crate::boot::started_outside(host, &core.config, &db);
-    crate::boot::record(host, &core.config, &db);
     let mut message = match &commit {
         Some(entry) => format!("{} files changed: {}", report.changed.len(), entry.subject),
         None => "nothing changed".to_string(),
@@ -500,6 +508,15 @@ pub fn record_boot(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> R
         .execute("INSERT INTO settings (key, value) VALUES ('daemon.boot_id', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [id])
         .map(|_| ())
         .map_err(|e| Error::Db(e.to_string()))
+}
+
+/// Whether the boot job has dealt with the boot the machine is in. A machine that names no boot has
+/// none to deal with.
+pub(crate) fn boot_dealt_with(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> bool {
+    let Some(id) = boot_id(host) else { return true };
+    let dealt: Option<String> =
+        db.conn().query_row("SELECT value FROM settings WHERE key = 'daemon.boot_id'", [], |r| r.get(0)).ok();
+    dealt.as_deref() == Some(id.as_str())
 }
 
 pub(crate) fn boot_id(host: &dyn crate::host::Host) -> Option<String> {

@@ -1575,3 +1575,9 @@ text it took the place of, or `new`; **Now** `removed` where the string is gone.
 | src/state/history.rs, src/context/docker.rs | `### 2026-11-26 17:00 — …` (UTC, not said) in CONTEXT.md's changelog; the VM's last sleep likewise | local with the zone's name, `### 2026-11-26 12:00 EST — …` (sweep 8) |
 | every `talk::Change` (src/cloudflare/pieces.rs, src/network.rs, src/house.rs, src/proxy.rs, src/init/*.rs, src/ssh.rs, src/beszel*.rs, src/cli.rs, …) | `none → …` where a change gave no before | the before as read: `none: the zone had none`, `none: the account had none`, `none: Docker had no network {name}`, `none: AdGuard Home had no rewrite for {name}`, `none: the proxy had no route for {host}`, `none: /etc/passwd had no user {user}`, `none: the hub had no system {name}`, `none: Uptime Kuma was new and had no user`, `none: no such file`, `none: no snapshot of this server yet` (sweep 1) |
 | every undo of docs/cli-text.md | a command typed by hand (`docker network rm …`, `sudo …`, "delete it", "Filters → DNS rewrites") | one moi command or none, in the same words as the code: undo: `moi undo <code>` … , `moi undo` lists it once it is done, with the code that undoes it (sweep 2) |
+
+## QA pass 6
+
+| Where | Before | Now |
+|---|---|---|
+| src/daemon/jobs.rs `Work::Stacks` (6U) | new | the job `stacks` in `moi status`: `every stack of the boot list runs`, `stopped, and left stopped after a boot: {dirs}`, `not renewed: this boot's stacks are not brought up yet`, `not renewed: the machine is going down` |

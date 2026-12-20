@@ -73,6 +73,39 @@ pub fn record(host: &Arc<dyn Host>, config: &Config, db: &Db) {
     db.set_setting(RECORD, &json!({"at": at, "running": running, "stopped": stopped}).to_string());
 }
 
+/// Whether the machine is on its way down (`systemctl is-system-running` says `stopping`): the
+/// containers that stop then are stopped by the shutdown, not by the owner.
+fn going_down(host: &dyn Host) -> bool {
+    host.run(&crate::host::Cmd::new("systemctl").args(["is-system-running"]))
+        .is_ok_and(|out| out.stdout_str().trim() == "stopping")
+}
+
+/// Renew the record from what Docker says now, and say as a change what was started outside moi since
+/// the last one. Called whenever something may have changed which stacks run: by the daemon as it
+/// starts and at every `start`, `die` and `destroy` of a Compose container (its job `stacks`), and by
+/// every snapshot, the daemon's and a command's (`snapshot::capture`). 6U of QA pass 6: the record was renewed
+/// only after the daemon's own snapshot, which waits until changes have been quiet for two minutes, and
+/// a reboot inside that wait brought up a stack the owner had just stopped.
+///
+/// Nothing is renewed, and why is returned, while the record cannot be trusted to say what the owner
+/// wants: until the boot job has dealt with this boot (it reads the record of before the boot, and
+/// what has not started yet is not stopped), and while the machine goes down.
+pub fn renew(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<&'static str> {
+    if stacks(host.as_ref(), config).is_empty() {
+        db.unset_setting(RECORD);
+        return None;
+    }
+    if !crate::daemon::boot_dealt_with(host.as_ref(), db) {
+        return Some("this boot's stacks are not brought up yet");
+    }
+    if going_down(host.as_ref()) {
+        return Some("the machine is going down");
+    }
+    started_outside(host, config, db);
+    record(host, config, db);
+    None
+}
+
 /// The stacks of the list that were stopped when the daemon last looked, and when it looked; `None`
 /// when it never did (a server from before this record: then every stack of the list is brought up).
 #[must_use]

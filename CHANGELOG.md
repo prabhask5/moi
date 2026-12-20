@@ -3,6 +3,19 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## Unreleased
+
+Fixes from the sixth pass over a real server.
+
+### Fixed
+
+- **A stack you stopped stays stopped when the server reboots minutes later** (6U). Which stacks of
+  `boot.compose_up` run is recorded three seconds after Docker says a container of theirs started
+  or stopped, as the service starts, and with every snapshot, a command's included. Before, only the
+  daemon's own snapshot recorded it, two quiet minutes after the last change. Nothing is recorded
+  while the machine goes down or before a boot's stacks are brought up. `moi status` has the job
+  `stacks`.
+
 ## 0.9.15
 
 Fixes from the fifth pass over a real server, on devbox-core 0.9.17: the last 0.9 before 1.0.0. It
