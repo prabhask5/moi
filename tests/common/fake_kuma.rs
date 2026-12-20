@@ -537,15 +537,18 @@ impl State {
     }
 }
 
-/// What Uptime Kuma 1.23 does with a push monitor, by its own rules (server/model/monitor.js and
-/// api-router.js), from the monitor's fields as moi left them: each beat, as `(second, status, told)`.
+/// What Uptime Kuma does with a push monitor, by its own rules (server/model/monitor.js and
+/// api-router.js, read in 1.23.17 and 2.0.2), from the monitor's fields as moi left them: each beat,
+/// as `(second, status, told)`. `two`: Kuma 2, whose handler for a pushed beat counts the downs in a
+/// row and tells again after `resendInterval` of them; 1.23's tells of a pushed beat only when the
+/// status changes ("DOWN -> DOWN = not important") and never reads `resendInterval` there.
 /// `pushes` are moi's reports, `(second, up)`, in order. A pushed status is the beat's, as sent; the
 /// monitor's own look, `interval` after an up and `retryInterval` after
 /// anything else, finds "no heartbeat in the time window" when the last beat was not up, and is then
 /// down or, with retries left, pending. Kuma tells of up → down, down → up and pending → down, never of
 /// pending → up, and again after `resendInterval` downs in a row.
 #[must_use]
-pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64) -> Vec<(u64, &'static str, bool)> {
+pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64, two: bool) -> Vec<(u64, &'static str, bool)> {
     let field = |key: &str| monitor[key].as_u64().unwrap_or(0);
     let (interval, retry, maxretries, resend) =
         (field("interval"), field("retryInterval"), field("maxretries"), field("resendInterval"));
@@ -569,7 +572,7 @@ pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64) -> Vec<(u
         if status == "down" {
             if told {
                 downs = 0;
-            } else {
+            } else if two || !pushed {
                 downs += 1;
                 if resend > 0 && downs >= resend {
                     told = true;

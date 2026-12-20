@@ -21,6 +21,12 @@ Fixes from the sixth pass over a real server.
 
 ### Fixed
 
+- **An Uptime Kuma 1.x is said to tell once, and is offered the move to Uptime Kuma 2** (6E). Kuma
+  1.23 never repeats the alert of a monitor moi reports to, whatever its resend is; Kuma 2 does.
+  `moi doctor` names the version and what its alerts can do; `moi doctor --fix` and `moi init
+  monitors` offer the move at a terminal: a full backup, Kuma's data and compose file copied into
+  moi's archive, the pinned 2.x image, the wait for Kuma's one-way migration, a check that every
+  monitor and notification is there, and one `moi undo <code>` that puts all of it back.
 - **A Kuma 2 that was just started or busy no longer leaves moi's first question unanswered** (6E):
   moi waits until Kuma has greeted it.
 - **A file an app rewrites by itself no longer fills the history** (6C). A captured file that changed

@@ -11,6 +11,7 @@ pub mod names;
 pub mod page;
 pub mod sender;
 pub mod socket;
+pub mod upgrade;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -999,6 +1000,14 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         },
         if want.resend == 0 {
             "Uptime Kuma tells you once when it goes down".to_string()
+        } else if want.kind == Kind::Push && upgrade::before_2(&inventory.version) {
+            // nothing promises a repeat the Kuma in front of moi cannot send (6E of QA pass 6)
+            format!(
+                "Uptime Kuma {} tells you once when it goes down and not again while it stays down, whatever this is set to: Uptime Kuma 2 tells again every {} minutes, with what fails then, and {}",
+                inventory.version,
+                want.resend * want.interval / 60,
+                upgrade::OFFERS
+            )
         } else {
             format!(
                 "Uptime Kuma tells you again every {} minutes while it stays down, with what fails then",

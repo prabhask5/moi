@@ -151,7 +151,7 @@ impl Kuma {
             .collect();
         monitors.sort_by_key(|m| m.id);
         let tags = self.tags()?;
-        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags })
+        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags, version: self.version.clone() })
     }
 
     /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).
