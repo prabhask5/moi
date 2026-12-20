@@ -329,6 +329,43 @@ fn data_stays_where_no_off_site_backup_can_hold_it() {
     assert!(!requests.iter().any(|r| r.starts_with("DELETE")), "{requests:?}");
 }
 
+/// What a stopped container holds is not a directory the backup could take: before it may go, moi
+/// exports it next to its description into the state directory, the next upload takes that along,
+/// and its way back imports it from there.
+#[test]
+fn a_stopped_container_is_exported_for_the_backup_that_must_hold_it() {
+    let server = server::named("stopped").free(20).open("clean-container-export");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let item = found.items.iter().find(|i| i.what == "old-blog").expect("the stopped container is left over");
+    assert_eq!(item.goes, Goes::AfterBackup);
+    let place = "/var/lib/moi/held/container-old-blog";
+    let host = server.host.clone();
+    server.fixture.on_command(
+        "docker export...",
+        Arc::new(move || {
+            host.write(Path::new(&format!("{place}/files.tar")), b"FAKE tar of its files", 0o600).unwrap()
+        }),
+    );
+    server.fixture.add_command("docker export...", 0, "");
+    clean::held::want(&server.host, &state, &db, item).unwrap();
+    let ran = server.fixture.commands_run();
+    assert!(
+        ran.iter().any(|c| c.starts_with(&format!("docker export -o {place}/files.tar "))),
+        "the container's files are exported: {ran:#?}"
+    );
+    let described = server.host.read_to_string(Path::new(&format!("{place}/container.json"))).unwrap();
+    assert!(described.contains("ghost:5"), "how it was made is kept with it: {described}");
+    assert_eq!(clean::held::extras(server.host.as_ref(), &config, &db), [place], "the next upload takes it along");
+    // asked again, nothing is exported twice
+    clean::held::want(&server.host, &state, &db, item).unwrap();
+    assert_eq!(server.fixture.commands_run().iter().filter(|c| c.starts_with("docker export")).count(), 1);
+    // its way back, worked out while it is still there
+    let back = clean::held::way_back(&state, item).map(cestmoi::undo::command).expect("a way back");
+    assert!(back.starts_with("`moi undo ") && back.contains("old-blog"), "{back}");
+}
+
 #[test]
 fn without_a_terminal_the_list_is_all_there_is() {
     let server = server::named("zero").open("clean-no-terminal");

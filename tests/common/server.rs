@@ -178,6 +178,8 @@ pub struct Build {
     /// What a command prints: the line (`prefix...` for every command that starts like it) and its output.
     commands: Vec<(String, String)>,
     docker: bool,
+    /// Gigabytes free on the one disk, where a test says so.
+    free: Option<u64>,
 }
 
 /// A fixture server and its host.
@@ -234,6 +236,12 @@ impl Build {
     /// A file of this many bytes.
     pub fn bytes(&mut self, path: &str, size: usize) -> &mut Self {
         self.files.push((path.to_string(), "x".repeat(size), 0o644));
+        self
+    }
+
+    /// The one disk has this many gigabytes free (without it, a fixture says nothing about its disk).
+    pub fn free(&mut self, gigabytes: u64) -> &mut Self {
+        self.free = Some(gigabytes);
         self
     }
 
@@ -333,6 +341,11 @@ impl Build {
             .unwrap();
         // moi was never set up here: a test writes the configuration it wants
         std::fs::write(case.join("absent"), "/etc/moi\n").unwrap();
+        if let Some(gigabytes) = self.free {
+            let blocks = gigabytes * 262_144;
+            std::fs::write(case.join("statvfs"), format!("/ {} {blocks} {blocks} 1000000 900000\n", blocks * 2))
+                .unwrap();
+        }
         std::fs::write(case.join("clock"), "2026-03-01T12:00:00Z\n").unwrap();
         if self.docker {
             std::fs::create_dir_all(case.join("docker")).unwrap();
