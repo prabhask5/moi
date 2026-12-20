@@ -359,8 +359,16 @@ pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
     if !config.monitors.kuma.enabled {
         return Vec::new();
     }
-    let mut hosts: Vec<String> =
-        crate::routes::Book::load(db).names.into_iter().filter(|e| e.public).map(|e| e.name.to_lowercase()).collect();
+    // a container whose public name has its monitor is that monitor's, by every name it has: its name
+    // at home fails with it, and one broken app is one alert (6D of QA pass 6)
+    let book = crate::routes::Book::load(db).names;
+    let watched: Vec<&str> =
+        book.iter().filter(|e| e.public && !e.container.is_empty()).map(|e| e.container.as_str()).collect();
+    let mut hosts: Vec<String> = book
+        .iter()
+        .filter(|e| e.public || watched.contains(&e.container.as_str()))
+        .map(|e| e.name.to_lowercase())
+        .collect();
     if crate::devbox::enabled(host, config)
         && let Some(url) = crate::devbox::health_url(host, config)
         && let Ok(url) = crate::net::Url::parse(&url)

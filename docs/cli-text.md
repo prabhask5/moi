@@ -1581,3 +1581,4 @@ text it took the place of, or `new`; **Now** `removed` where the string is gone.
 | Where | Before | Now |
 |---|---|---|
 | src/daemon/jobs.rs `Work::Stacks` (6U) | new | the job `stacks` in `moi status`: `every stack of the boot list runs`, `stopped, and left stopped after a boot: {dirs}`, `not renewed: this boot's stacks are not brought up yet`, `not renewed: the machine is going down` |
+| src/checks/services.rs `edge`, `run` (6D) | at the end of the message, `; {n} with a monitor of their own`; when down, after the last entry's space: `…(HTTP 502) ; 6 with a monitor of their own` | up: `; {n} have a monitor of their own` (one: `; 1 has a monitor of its own`); down: `Failing: {entries}. {note}.`, the note the paused names and `{n} have a monitor of their own`. Counted: moi's public names, devbox's health address, and the names at home of a container whose public name has its monitor |

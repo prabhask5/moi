@@ -7,8 +7,19 @@ whatever another tool or a script reads from moi, and settings that moi no longe
 
 Fixes from the sixth pass over a real server.
 
+### Breaking
+
+- **The services check's note on names with their own monitor is worded anew** (6D). Up: `…; 6 have
+  a monitor of their own` (it was `; 6 with a monitor of their own`); for one, `1 has a monitor of
+  its own`. Down, the note is a sentence after what fails, `Failing: traefik-lan:dokploy.home (HTTP
+  502). 6 have a monitor of their own.`, where it was `…(HTTP 502) ; 6 with a monitor of their own`;
+  the paused names of `public_urls = "traefik"` are in that sentence too. A down message without a
+  note is as it was.
+
 ### Fixed
 
+- **One broken app is one alert** (6D). A container whose public name has its own monitor is that
+  monitor's: its name at home no longer fails "Server Internal Services" as well.
 - **A stack you stopped stays stopped when the server reboots minutes later** (6U). Which stacks of
   `boot.compose_up` run is recorded three seconds after Docker says a container of theirs started
   or stopped, as the service starts, and with every snapshot, a command's included. Before, only the

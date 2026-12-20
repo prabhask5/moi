@@ -867,6 +867,72 @@ fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
     assert!(sick.message.contains("stencil-planner-x7k2 (unhealthy) "), "{}", sick.message);
 }
 
+/// 6D of QA pass 6: an app with a public name, which has its own monitor, and a name at home broke, and
+/// "Server Internal Services" went down with it through the name at home ("Failing: traefik-lan:… (HTTP
+/// 502) ; 6 with a monitor of their own"): two alerts for one app. A container whose public name has
+/// its monitor is that monitor's by every name, and the note is a sentence of its own.
+#[test]
+fn a_name_at_home_does_not_fail_the_services_check_when_its_containers_public_name_has_a_monitor() {
+    let open = |test: &str, net: &str| {
+        let case = common::scratch(&format!("{test}-case"));
+        std::fs::write(case.join("net"), net).unwrap();
+        let overlay = common::scratch(test);
+        let fixture = Arc::new(
+            FixtureHost::open(&common::fixture_dir("atlas"))
+                .unwrap()
+                .with_case(&case)
+                .unwrap()
+                .with_overlay(&overlay)
+                .unwrap(),
+        );
+        Server { host: fixture.clone(), fixture, overlay }
+    };
+    let entry = |name: &str, public: bool| cestmoi::routes::Entry {
+        name: name.into(),
+        public,
+        container: "jellyfin".into(),
+        to: cestmoi::proxy::To::Container { name: "jellyfin".into(), port: 8096 },
+        app: "Jellyfin".into(),
+        who: cestmoi::routes::Who::Anyone,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    };
+    let message = |s: &Server| checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
+    // only a name at home: the services check is what watches it, and it is down
+    let s = open("checks-services-own-monitor-home", "http jellyfin.home/ 502 Bad Gateway\n");
+    let mut book = cestmoi::routes::Book::load(&s.db());
+    book.names.push(entry("jellyfin.home", false));
+    book.save(&s.db());
+    let alone = message(&s);
+    assert_eq!(
+        (alone.status, alone.message.as_str()),
+        (Status::Down, "Failing: traefik-lan:jellyfin.home (HTTP 502) ")
+    );
+    // with a public name, which has its monitor: both names are that monitor's
+    book.names.push(entry("watch.example.com", true));
+    book.save(&s.db());
+    let watched = message(&s);
+    assert_eq!(watched.status, Status::Up, "{}", watched.message);
+    assert!(watched.message.ends_with("; 1 has a monitor of its own"), "{}", watched.message);
+    // something else fails: the note is a sentence after what fails, never "…) ; …"
+    let s = open(
+        "checks-services-own-monitor-other",
+        "http dokploy.home/ 502 Bad Gateway\nhttp jellyfin.home/ 502 Bad Gateway\n",
+    );
+    let mut book = cestmoi::routes::Book::load(&s.db());
+    book.names.extend([entry("jellyfin.home", false), entry("watch.example.com", true)]);
+    book.save(&s.db());
+    assert_eq!(message(&s).message, "Failing: traefik-lan:dokploy.home (HTTP 502). 1 has a monitor of its own.");
+}
+
 #[test]
 fn failed_public_probes_are_in_the_journal_even_when_the_retry_works() {
     let s = server("checks-services-probe-log");

@@ -3415,7 +3415,7 @@ fn route_removes_undo_run_as_printed_makes_the_same_name_again() {
 fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section() {
     let s = Server::open("routes-own-monitor-edge");
     let (_, before) = s.moi(&["check", "services"]);
-    assert!(!before.contains("with a monitor of their own"), "{before}");
+    assert!(!before.contains("a monitor of"), "{before}");
     let db = s.db();
     let mut book = Book::load(&db);
     book.names.push(routes::Entry {
@@ -3439,5 +3439,5 @@ fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section()
     book.save(&db);
     let (_, after) = s.moi(&["check", "services"]);
     assert!(!after.contains("public:notes.example.com"), "{after}");
-    assert!(after.contains("1 with a monitor of their own"), "{after}");
+    assert!(after.contains("1 has a monitor of its own"), "{after}");
 }

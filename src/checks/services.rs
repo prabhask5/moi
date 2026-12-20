@@ -454,7 +454,9 @@ impl Services {
             .into_iter()
             .filter(|url| Url::parse(url).map_or(true, |u| !own.contains(&u.host.to_lowercase())))
             .collect();
-        let owned = before - public_urls.len();
+        let at_home = lan.len();
+        lan.retain(|(site, _)| !own.contains(&site.to_lowercase()));
+        let owned = before - public_urls.len() + at_home - lan.len();
         // a name of moi's at home whose container is gone is not failing: it is gone, as its monitor is,
         // and the daemon takes it away after ten minutes (ARCHITECTURE.md § Routes)
         let gone = gone_names(cx);
@@ -567,7 +569,11 @@ impl Check for Services {
             counted.push(format!("{checked} edge"));
             paused = note;
             if owned > 0 {
-                let note = format!("{owned} with a monitor of their own");
+                let note = if owned == 1 {
+                    "1 has a monitor of its own".to_string()
+                } else {
+                    format!("{owned} have a monitor of their own")
+                };
                 paused = Some(paused.map_or(note.clone(), |p| format!("{p}; {note}")));
             }
         }
@@ -620,19 +626,22 @@ impl Check for Services {
                 }
             }
         }
-        // only with `public_urls = "traefik"`: with a list the message has no such part
-        let paused = paused.map(|note| format!("; {note}")).unwrap_or_default();
         if bad.0.is_empty() {
+            // only with `public_urls = "traefik"`: with a list the message has no such part
+            let paused = paused.map(|note| format!("; {note}")).unwrap_or_default();
             // the "up" that closes a "down" a repair went out with says what fixed it
             let again =
                 if cx.mode == Mode::Record && self.part != Part::Edge { healer.healthy_again() } else { Vec::new() };
             let again: String = again.iter().map(|said| format!("; {said}")).collect();
             Outcome::up(format!("All {} checks OK{paused}{again}", counted.join(", ")))
         } else {
-            Outcome::down(format!(
-                "Failing: {}{paused}",
-                bad.0.iter().map(|(_, text)| text.as_str()).collect::<String>()
-            ))
+            let failing: String = bad.0.iter().map(|(_, text)| text.as_str()).collect();
+            // every entry ends in a space, and the note is a sentence of its own after them: never a
+            // bare "; " (6D)
+            match paused {
+                Some(note) => Outcome::down(format!("Failing: {}. {note}.", failing.trim_end())),
+                None => Outcome::down(format!("Failing: {failing}")),
+            }
         }
     }
 }
