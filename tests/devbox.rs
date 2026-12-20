@@ -2207,7 +2207,8 @@ fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let text = cestmoi::init::config_text(&found, &cestmoi::init::observed::Observed::default(), None);
     assert!(text.contains("\n[devbox]\nenabled = \"auto\"\n") && !text.contains("monitor = \"Devbox\""), "{text}");
     assert!(
-        text.contains("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }"),
+        text.contains("\n\"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\"\n")
+            && text.contains("[data.fungible_reason]\n"),
         "{text}"
     );
     assert!(text.parse::<toml::Table>().is_ok());
@@ -2910,13 +2911,17 @@ fn the_audit_names_a_ddns_tool_that_fights_moi_over_the_record() {
     let (s, _api) = with_cloudflare("devbox-dns-audit");
     assert_eq!(s.up().0, 0);
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
-    let (_, audit) = s.moi(&["audit"]);
+    // (a note of the full report: no one command of moi's closes it, so the terminal does not print it)
+    let report = "/var/lib/moi/state/audit.md";
+    s.moi(&["audit"]);
+    let audit = s.read(report);
     assert!(!audit.contains("DDNS container"), "{audit}");
     // the DDNS stack is told to write the name too
     let containers = "/var/lib/moi/state/snapshot/docker/containers.json";
     let text = s.read(containers).replace("DOMAINS=home.example.com", "DOMAINS=home.example.com,devbox.example.com");
     s.write(containers, &text, 0o644);
-    let (_, audit) = s.moi(&["audit"]);
+    s.moi(&["audit"]);
+    let audit = s.read(report);
     assert!(
         audit.contains(
             "the DDNS container `ddns` also writes `devbox.example.com`, whose record moi keeps (`[devbox] dns`)"

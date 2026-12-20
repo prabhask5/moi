@@ -105,7 +105,7 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
         s.gap(format!("sshd accepts passwords, and it answers at the public name {hostname}: `moi ssh up` turns that off, or says why it cannot"));
     }
     if sshd["permitrootlogin"] == "yes" {
-        s.info(format!("sshd lets root log in with a password, and it answers at the public name {hostname}: set `PermitRootLogin prohibit-password` or `no`"));
+        s.gap(format!("sshd lets root log in with a password, and it answers at the public name {hostname}: set `PermitRootLogin prohibit-password` or `no`"));
     }
     let keys = access["authorized_keys"].as_array().map_or(0, Vec::len);
     if keys == 0 {

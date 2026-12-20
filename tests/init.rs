@@ -559,12 +559,12 @@ fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it
 
 #[test]
 fn a_cleanup_that_did_not_run_is_said_in_one_sentence_with_the_command_that_runs_it_later() {
-    // nobody at a terminal: nothing is offered for removal, and the run says so last
+    // nobody at a terminal: what still works is not asked about, and the run leaves it open with who asks
     let s = installed("init-cleanup-said");
     let (code, out) = s.moi(&["init", "cleanup"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        flat(&out).contains("The cleanup: nobody was at a terminal to ask, so nothing was offered for removal: `moi clean` at a terminal shows what is left over."),
+        flat(&out).contains("7 things are left over on this server, nobody's, and still work: `moi doctor` at a terminal asks whether each stays"),
         "{out}"
     );
     // without the binary where a service can start it, the cleanup does not run, and that is why

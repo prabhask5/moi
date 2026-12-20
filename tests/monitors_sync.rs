@@ -1430,7 +1430,7 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     s.fixture.answer("n");
     let (_, clean) = s.moi(&["clean", "--json"]);
     let clean: Value = serde_json::from_str(&clean).unwrap();
-    let leftovers = clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data").count();
+    let leftovers = clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["goes"] == "asked").count();
     for _ in 0..leftovers {
         s.fixture.answer("");
     }

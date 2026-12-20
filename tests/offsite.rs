@@ -445,7 +445,7 @@ fn the_daemon_pushes_after_a_change_at_most_once_an_hour() {
     // each change is of another file: one file changing alone, time after time, changes by itself and
     // leaves the history
     let mut change = |n: u32| {
-        let file = if n % 2 == 0 { "/etc/hosts" } else { "/etc/sysctl.d/99-homelab.conf" };
+        let file = if n.is_multiple_of(2) { "/etc/hosts" } else { "/etc/sysctl.d/99-homelab.conf" };
         s.host.write(Path::new(file), format!("# v{n}\n").as_bytes(), 0o644).unwrap();
         daemon.file_changed(Path::new(file));
         s.fixture.advance(Duration::from_secs(120));

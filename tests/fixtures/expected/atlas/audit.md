@@ -1,5 +1,5 @@
 # Coverage & reboot audit — atlas
-_Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._
+_Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; fungible = declared not worth backing up; a line without a mark is worth knowing and nothing to do. `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._
 
 ## Would it survive a reboot?
 - ✓ service **ssh.service** is disabled but started on demand by ssh.socket

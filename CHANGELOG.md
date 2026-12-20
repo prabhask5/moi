@@ -44,9 +44,9 @@ Fixes from the sixth pass over a real server.
   The section "What a cleanup would offer" is "What the cleanup removes". `audit.md`'s first lines
   say the new marks.
 - **Some audit lines that were gaps are no gaps any more**, so `moi audit` may exit 0 where it exited
-  1, and the screen's count is lower: a database or configuration directory on an HDD, a script that
-  pushes with a token no monitor has, and sshd letting root log in with a password are lines of the
-  full report without a mark, since no one command of moi's closes them. In the other direction, "no
+  1, and the screen's count is lower: a database or configuration directory on an HDD, and a script
+  that pushes with a token no monitor has are lines of the full report without a mark, since no one
+  command of moi's closes them. In the other direction, "no
   key may log in yet" (`moi ssh connect`), `/var/lib/incus` neither backed up nor declared, and a
   check whose monitor is not made yet (`moi monitors sync`) were `review` and are gaps.
 - **A word that must be typed is shown in quotes in its prompt**: `Type "delete" to remove them`,
