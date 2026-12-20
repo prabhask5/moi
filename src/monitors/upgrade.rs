@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn the_image_line_is_set_and_nothing_else() {
         let text = "services:\n  kuma:\n    image: \"louislam/uptime-kuma:1\" \n    restart: always\n";
-        let image = text.lines().find_map(image_of).unwrap();
+        let image = text.lines().find_map(image_of).unwrap_or_default();
         assert_eq!(image, "louislam/uptime-kuma:1");
         assert_eq!(
             with_image(text, image),
