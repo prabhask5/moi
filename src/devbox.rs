@@ -128,6 +128,54 @@ pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
     Some(format!("https://{code}/__devbox/health"))
 }
 
+/// The gateway's pairing page, as Cloudflare Access names every path below it: a phone or a computer
+/// opens `https://<code host>/__devbox/pair/<token>` to hand over its key (`moi devbox pair`,
+/// `moi devbox ssh keys pair`). It is open to everybody like the health address, because what pairs
+/// cannot sign in at Cloudflare first (6J of QA pass 6: the page's POST got a 302 to the sign-in).
+/// Safe to open: the page needs a one-time 192-bit token that is good for ten minutes, the gateway
+/// limits the tries, and a key it takes is let in only by the command that waits for it.
+pub const PAIR_PATHS: &str = "/__devbox/pair/*";
+
+/// Where it is kept that the pairing page was opened on the editor's name once: taken away again
+/// with `moi route edit`, it stays away.
+const PAIRING_OPENED: &str = "devbox.pairing_opened";
+
+/// The editor's public name, made by a moi from before the pairing page was open, lets it through
+/// from now on: once, by the daemon's daily look at Cloudflare, which then makes the application.
+pub fn open_pairing(host: &dyn Host, config: &Config, db: &Db) {
+    use crate::routes::{Book, Who};
+    if db.setting(PAIRING_OPENED).is_some() {
+        return;
+    }
+    let Some(code) =
+        host_config(host, config).and_then(|found| found.get("hosts")?.get("code")?.as_str().map(str::to_string))
+    else {
+        return;
+    };
+    let mut book = Book::load(db);
+    let Some(mut entry) = book.entry(&code).filter(|e| e.public && e.who == Who::Me).cloned() else { return };
+    db.set_setting(PAIRING_OPENED, "1");
+    if entry.open.iter().any(|path| path == PAIR_PATHS) {
+        return;
+    }
+    let before = entry.bypassed();
+    entry.open.push(PAIR_PATHS.to_string());
+    let after = entry.bypassed();
+    book.put(entry);
+    book.save(db);
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("the settings of the public name {code}"),
+            "a phone or a computer that pairs with devbox opens the gateway's pairing page, and cannot sign in at Cloudflare first; the page takes a one-time link that is good for ten minutes",
+        )
+        .before(format!("open to everybody: {}", before.join(", ")))
+        .after(format!("open to everybody: {}", after.join(", ")))
+        .undo(format!("`moi route edit {code} --public none` puts the sign-in back in front of the pairing page")),
+    );
+}
+
 /// How long the gateway has to say how it is: it listens on this host and answers from what it knows.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
 

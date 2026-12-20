@@ -5438,7 +5438,7 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
         on_host: Some((port, "devbox".to_string())),
         who: Some(routes::Who::Me),
         health: Some("/__devbox/health".to_string()),
-        open: Some("none".to_string()),
+        open: Some(crate::devbox::PAIR_PATHS.to_string()),
         domain: code.split_once('.').map(|(_, domain)| domain.to_string()),
         yes,
         ..public::Asked::default()

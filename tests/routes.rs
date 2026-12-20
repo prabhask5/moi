@@ -1333,7 +1333,7 @@ fn todays_public_names_are_made_again_by_route_add() {
         on_host: Some((8080, "devbox".to_string())),
         who: Some(routes::Who::Me),
         health: Some("/__devbox/health".to_string()),
-        open: Some("none".to_string()),
+        open: Some(cestmoi::devbox::PAIR_PATHS.to_string()),
         yes: true,
         ..routes::public::Asked::default()
     };
@@ -1365,6 +1365,72 @@ fn todays_public_names_are_made_again_by_route_add() {
         })
         .collect();
     common::assert_golden(&golden("monitors.txt"), &format!("{}\n", rows.join("\n")));
+}
+
+/// 6J of QA pass 6: a computer that pairs with devbox POSTs to `https://code.<domain>/__devbox/pair/<token>`
+/// and got a 302 to Cloudflare's sign-in, because only `/__devbox/health` was open on the editor's name.
+/// An editor's name made by a moi from before gets the pairing page opened by the daemon's daily look
+/// at Cloudflare, once: `moi route list` shows it, and taken away again it stays away.
+#[test]
+fn the_editors_name_lets_devboxs_pairing_page_through_on_a_server_that_has_it_already() {
+    let s = Server::open("routes-devbox-pairing");
+    s.public();
+    s.keep();
+    s.write("/etc/devbox/devbox.toml", "[hosts]\ncode = \"code.example.com\"\n", 0o644);
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let db = s.db();
+    let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+    let docker = Docker::new(s.host.clone());
+    // as a moi before this one made it: the health address alone is open
+    let code = routes::public::Asked {
+        name: Some("code.example.com".to_string()),
+        on_host: Some((8080, "devbox".to_string())),
+        who: Some(routes::Who::Me),
+        health: Some("/__devbox/health".to_string()),
+        open: Some("none".to_string()),
+        email: Some(EMAIL.to_string()),
+        yes: true,
+        ..routes::public::Asked::default()
+    };
+    let routes::public::Planned::Go(plan) = routes::public::plan(&cx, &docker, &code).unwrap() else {
+        panic!("the editor's name was not planned: {:?}", s.fixture.asked())
+    };
+    routes::public::apply(&cx, &routes::open(&cx, &docker, false).unwrap(), &plan).unwrap();
+    let open_at_cloudflare = |s: &Server| -> Vec<String> {
+        let mut uris: Vec<String> = s
+            .api
+            .state()
+            .apps
+            .iter()
+            .filter(|app| app["name"].as_str().is_some_and(|name| name.starts_with("devbox ")))
+            .flat_map(|app| app["destinations"].as_array().cloned().unwrap_or_default())
+            .filter_map(|d| d["uri"].as_str().map(str::to_string))
+            .collect();
+        uris.sort();
+        uris
+    };
+    assert_eq!(open_at_cloudflare(&s), ["code.example.com/__devbox/health"]);
+    s.host.changes().take();
+    // the daily look
+    let report = cestmoi::cloudflare::keep(&s.host, &loaded, &db, true);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(open_at_cloudflare(&s), ["code.example.com/__devbox/health", "code.example.com/__devbox/pair/*"]);
+    assert_eq!(Book::load(&db).entry("code.example.com").unwrap().open, ["/__devbox/pair/*"]);
+    let changes = s.host.changes().take();
+    let setting = changes.iter().find(|c| c.what == "the settings of the public name code.example.com").unwrap();
+    assert_eq!(setting.before.as_deref(), Some("open to everybody: /__devbox/health"));
+    assert_eq!(setting.after.as_deref(), Some("open to everybody: /__devbox/health, /__devbox/pair/*"));
+    let (_, list) = s.moi(&["route", "list"]);
+    assert!(list.contains("https://code.example.com/__devbox/pair/*"), "{list}");
+    // the next look changes nothing
+    cestmoi::cloudflare::keep(&s.host, &loaded, &db, true);
+    assert!(s.host.changes().take().is_empty());
+    // the owner puts the sign-in back in front of it: it stays so
+    let (code, out) = s.moi(&["route", "edit", "code.example.com", "--public", "none", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    cestmoi::cloudflare::keep(&s.host, &s.loaded(), &db, true);
+    assert_eq!(open_at_cloudflare(&s), ["code.example.com/__devbox/health"]);
 }
 
 /// Cloudflare's edge for a name: the sign-in in front of everything but the open paths, when there is

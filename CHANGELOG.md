@@ -20,6 +20,11 @@ Fixes from the sixth pass over a real server.
 
 - **One broken app is one alert** (6D). A container whose public name has its own monitor is that
   monitor's: its name at home no longer fails "Server Internal Services" as well.
+- **A computer or phone can pair with devbox through Cloudflare Access** (6J). The editor's public
+  name lets `/__devbox/pair/*` through without the sign-in, as it does `/__devbox/health`: the page
+  takes a one-time link that is good for ten minutes. On a server that has the name already, the
+  daemon's daily look at Cloudflare opens it once, as a change in `moi log`; `moi route list` shows
+  the path, and `moi route edit <name> --public none` closes it for good.
 - **A stack you stopped stays stopped when the server reboots minutes later** (6U). Which stacks of
   `boot.compose_up` run is recorded three seconds after Docker says a container of theirs started
   or stopped, as the service starts, and with every snapshot, a command's included. Before, only the

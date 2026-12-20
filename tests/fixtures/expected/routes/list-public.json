@@ -21,7 +21,8 @@
       "name": "code.example.com",
       "only": [],
       "open": [
-        "/__devbox/health"
+        "/__devbox/health",
+        "/__devbox/pair/*"
       ],
       "port": 8080,
       "state": "works",

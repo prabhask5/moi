@@ -1,6 +1,6 @@
 NAME                        STATE  CONTAINER                            PORT   WHO      HEALTH                           OPEN TO ALL                                                                                BLOCKED  ONLY
 books.example.com           works  bookorbit                            3000   anyone   /api/v1/health                   -                                                                                          -        -
-code.example.com            works  (this server)                        8080   only me  /__devbox/health                 /__devbox/health                                                                           -        -
+code.example.com            works  (this server)                        8080   only me  /__devbox/health                 /__devbox/health /__devbox/pair/*                                                          -        -
 database.example.com        works  supabase-envoy                       8000   only me  /storage/v1/status               /auth/v1/ /rest/v1/ /graphql/v1/ /realtime/v1/ /storage/v1/ /functions/v1/ /analytics/v1/  /pg/     -
 deploy.example.com          works  dokploy.1.95aca2b6ec54770bef3e7fc04  3000   only me  /api/trpc/settings.health        /api/trpc/settings.health                                                                  -        -
 logs.example.com            works  dozzle                               8080   only me  /healthcheck                     /healthcheck                                                                               -        -
@@ -27,6 +27,7 @@ STATE is what the daemon's look found, Nov 26 12:00 EST.
 
 open to everybody, with no sign-in in front (Cloudflare Access) and no line in its log:
   https://code.example.com/__devbox/health
+  https://code.example.com/__devbox/pair/*
   https://database.example.com/auth/v1/
   https://database.example.com/rest/v1/
   https://database.example.com/graphql/v1/
