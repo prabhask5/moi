@@ -492,13 +492,17 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let status = s.moi(&["cloudflare", "status"]).unwrap();
     assert!(status.contains("old-backups (the backups before, not moi's, "), "{status}");
     // at a terminal: its size, what goes with it, and only its name deletes it
-    s.answers(&["yes"]);
+    s.answers(&["yes", "old-backup"]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
-    let question = s.fixture.asked().pop().unwrap();
+    let mut asked = s.fixture.asked();
+    // a wrong answer is asked about once more, saying what was typed and what was asked for
+    let again = asked.pop().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(again.contains("you typed \"yes\", which is not what goes on: only \"old-backups\""), "{again}");
+    let question = asked.pop().unwrap();
     assert!(
         question.starts_with("\nThe old bucket old-backups\n  Now:      old-backups holds 3.0 GB")
             && question.contains("That\n            history of backups is gone.")
-            && question.ends_with("Type its name to delete it (Enter keeps it): "),
+            && question.ends_with("Type its name, \"old-backups\", to delete it (Enter keeps it): "),
         "{question}"
     );
     assert!(
@@ -509,9 +513,9 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     s.answers(&["old-backups"]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     assert!(flat(&out).contains("R2 bucket old-backups: 3.0 GB in 3 objects"), "{out}");
-    // its keys are left to the question about unused secrets, never a command to fill in (sweep 8)
+    // its keys are left to the daily cleanup of unused secrets, never a command to fill in (sweep 8)
     assert!(
-        flat(&out).contains("`moi secret list` shows them as unused, and `moi doctor` at a terminal asks about each."),
+        flat(&out).contains("`moi secret list` shows them as unused, and the daily cleanup removes them, their values kept in moi's archive."),
         "{out}"
     );
     assert_eq!(s.api.buckets(), ["moi-atlas-backup"]);

@@ -716,7 +716,7 @@ impl Setup<'_> {
             .map_or_else(|| "an unknown amount".to_string(), crate::audit::human);
         let question = Question::text(
             format!("The old bucket {}", old.bucket),
-            "Type its name to delete it (Enter keeps it):",
+            format!("Type its name, \"{}\", to delete it (Enter keeps it):", old.bucket),
             format!(
                 "{} is kept: `moi restore` can still read it, and what it holds counts against the account's free limits while it stays.",
                 old.bucket
@@ -731,7 +731,12 @@ impl Setup<'_> {
             old.bucket
         ))
         .undo("none: a deleted bucket cannot be brought back.");
-        match self.typed(&question) {
+        // another answer than its name is not a no: asked once more, saying what was asked for
+        let mut answer = self.typed(&question);
+        if let Some(wrong) = answer.clone().filter(|a| !a.is_empty() && a != &old.bucket) {
+            answer = self.typed(&crate::typed::again(&question, &wrong, &old.bucket));
+        }
+        match answer {
             None => {
                 self.say(&format!(
                     "{} was kept, and nothing was changed: `moi cloudflare r2` at a terminal asks about it again.",
@@ -773,7 +778,7 @@ impl Setup<'_> {
                     .undo(back),
                 );
                 self.say(&format!(
-                    "Its keys are still among the secrets in {}: `moi secret list` shows them as unused, and `moi doctor` at a terminal asks about each.",
+                    "Its keys are still among the secrets in {}: `moi secret list` shows them as unused, and the daily cleanup removes them, their values kept in moi's archive.",
                     self.paths.secrets.display()
                 ));
                 Ok(loaded)

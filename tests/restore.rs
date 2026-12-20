@@ -281,7 +281,7 @@ fn a_disk_is_formatted_only_for_someone_who_types_format_and_its_name() {
     let (_, out) = run(&host, &only(&["storage"]));
     assert!(
         host.asked().iter().any(|q| q.starts_with("\nFormat /dev/sdb1 for /mnt/storage\n")
-            && q.ends_with("Type FORMAT /dev/sdb1 to format it: ")),
+            && q.ends_with("Type \"FORMAT /dev/sdb1\" to format it: ")),
         "{:?}",
         host.asked()
     );
@@ -838,7 +838,7 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     assert_eq!(asked.len(), 1, "{asked:#?}");
     assert!(asked[0].starts_with("\nThe ports the old server let in: 22/tcp\n"), "{asked:#?}");
     assert!(asked[0].contains("firewalld is the firewall in charge on this machine"), "{asked:#?}");
-    assert!(asked[0].ends_with("Type yes to open them: "), "{asked:#?}");
+    assert!(asked[0].ends_with("Type \"yes\" to open them: "), "{asked:#?}");
     assert!(added(&host) == 2, "for good and at once: {:?}", host.commands_run());
     assert!(out.contains("✓ firewalld: "), "{out}");
     assert!(out.contains("firewall.manage = false in /etc/moi/moi.toml"), "{out}");

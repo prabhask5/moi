@@ -74,11 +74,13 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     let (done, out) = run(&host, &["archive", "clean", "--older-than", "14d"]);
     done.unwrap();
     assert!(out.contains("To remove from moi's archive kept more than 2 weeks ago, 3 KiB:\n"), "{out}");
-    assert!(out.contains("  you typed yes, not delete: nothing is removed yet\n"), "{out}");
     assert!(out.contains("✓ removed 1 of 1 from moi's archive, freeing 3 KiB\n"), "{out}");
     assert!(!host.exists(route) && host.exists(copy));
     let asked = fixture.asked();
-    assert!(asked.iter().any(|q| q.contains("Type delete to remove them")), "{asked:?}");
+    // the word to type is quoted, and a wrong one is asked about once more, saying what was asked for
+    assert!(asked.iter().all(|q| q.contains("Type \"delete\" to remove them")), "{asked:?}");
+    let again = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(again.contains("you typed \"yes\", which is not what goes on: only \"delete\", typed as it stands, does"), "{again}");
 
     // without delete typed, nothing goes
     let (_, out) = run(&host, &["archive", "clean"]);

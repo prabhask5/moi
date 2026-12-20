@@ -1342,7 +1342,7 @@ fn open_in_charge(
     }
     let question = Question::text(
         format!("The ports the old server let in: {}", let_in.join(", ")),
-        "Type yes to open them:",
+        "Type \"yes\" to open them:",
         format!(
             "they stay closed: what answered on them from outside does not answer here. `{}` opens them later.",
             commands()
@@ -1354,8 +1354,7 @@ fn open_in_charge(
         charge.name()
     ))
     .undo(let_in.iter().map(|port| format!("`moi firewall close {port}`")).collect::<Vec<_>>().join(", "));
-    let answer = run.prompt(&question);
-    if answer != "yes" {
+    if !crate::typed::asked(&question, "yes", |question| Some(run.prompt(question))) {
         run.warn(&format!("the ports stay closed. To open them later, on this server: {}", commands()));
         return;
     }
@@ -1546,13 +1545,13 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     // never taken by --yes: a wrong rule on a machine reached over the network locks its owner out
     let question = Question::text(
         format!("The old server's firewall rules ({})", loaded.config.firewall.chains.join(", ")),
-        "Type yes to apply them:",
+        "Type \"yes\" to apply them:",
         "the rules in place now stay; `moi firewall apply` applies the old server's when you are ready.",
     )
     .now("this machine runs with the firewall rules it has now; the old server's are in /etc/moi.")
     .yes("moi saves the rules in place, then applies the old server's. Over SSH it asks you to confirm afterwards, and puts the saved rules back by itself when you don't, so a wrong rule cannot lock you out.")
     .undo("none needed now: the apply's change says the whole command, with its saving, that puts back the rules in place now; over SSH they come back by themselves unless you confirm");
-    if run.prompt(&question) != "yes" {
+    if !crate::typed::asked(&question, "yes", |question| Some(run.prompt(question))) {
         run.info("the firewall was not changed: on this server, `moi firewall apply` when you are ready");
         return;
     }

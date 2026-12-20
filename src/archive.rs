@@ -309,15 +309,15 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
     }
     let n = chosen.len();
     let question =
-        Question::text("Remove from moi's archive for good", "Type delete to remove them", "nothing is removed.")
+        Question::text("Remove from moi's archive for good", "Type \"delete\" to remove them", "nothing is removed.")
             .now(if n == 1 {
                 format!("the archive holds this one, {}, listed above.", size_words(freed))
             } else {
                 format!("the archive holds these {n}, {}, listed above.", size_words(freed))
             })
-            .yes("delete typed: each is removed for good, and the undos above stop working.")
+            .yes("\"delete\" typed: each is removed for good, and the undos above stop working.")
             .undo("none: what is removed cannot come back.");
-    if !typed_delete(host, &question, out) {
+    if !crate::typed::word(host, &question, "delete") {
         let _ = writeln!(out, "Nothing removed.");
         return 0;
     }
@@ -400,21 +400,6 @@ pub fn prune(host: &dyn Host, db: &Db, state: &StateDir, config: &crate::config:
         }
     }
     pruned
-}
-
-/// Asks for `delete`, typed: a word that is not it is said and asked again, three times at most;
-/// Enter or no answer keeps everything.
-fn typed_delete(host: &dyn Host, question: &Question, out: &mut dyn Write) -> bool {
-    for _ in 0..3 {
-        match talk::ask_line(host, question) {
-            Some(word) if word.trim() == "delete" => return true,
-            Some(word) if !word.trim().is_empty() => {
-                let _ = writeln!(out, "  you typed {}, not delete: nothing is removed yet", word.trim());
-            }
-            _ => return false,
-        }
-    }
-    false
 }
 
 /// Why an undo cannot run: a path of moi's archive that it needs, which `moi archive clean` removed,

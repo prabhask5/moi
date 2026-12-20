@@ -54,6 +54,7 @@ pub mod ssh;
 pub mod state;
 pub mod system;
 pub mod talk;
+pub mod typed;
 pub mod traefik;
 pub mod undo;
 pub mod uninstall;

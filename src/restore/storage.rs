@@ -285,14 +285,13 @@ pub(super) fn storage(run: &mut Run<'_>) {
             let label = if old.label.is_empty() { String::new() } else { format!(" (label {})", old.label) };
             let question = Question::text(
                 format!("Format {device} for {target}"),
-                format!("Type FORMAT {device} to format it:"),
+                format!("Type \"FORMAT {device}\" to format it:"),
                 format!("{device} is left as it is and {target} is skipped."),
             )
             .now(format!("{device} has no filesystem."))
             .yes(format!("moi makes an empty {fstype} filesystem on it{label}: whatever is on {device} now is erased, then it is mounted at {target}."))
             .undo("none: what formatting erases cannot be brought back.");
-            let typed = run.prompt(&question);
-            if typed != format!("FORMAT {device}") {
+            if !crate::typed::asked(&question, &format!("FORMAT {device}"), |question| Some(run.prompt(question))) {
                 run.info(&format!("skipped {target}"));
                 continue;
             }

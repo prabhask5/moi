@@ -1586,7 +1586,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
     if through && !dry_run && pieces.route(&hostname).is_some() {
         let question = Question::text(
             format!("You are connected through {hostname}, the way in this removes"),
-            format!("Type {hostname} to remove it"),
+            format!("Type \"{hostname}\" to remove it"),
             "nothing is removed.",
         )
         .now(format!("this session came in through this server's tunnel, by {hostname}."))
@@ -1594,7 +1594,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
             "the tunnel, its sign-in and the DNS record of {hostname} go: this session ends with them, and `ssh` through {hostname} stops working. Reach the server another way (at home, or its console) afterwards."
         ))
         .undo("`moi ssh up`, from another way in, makes it all again.");
-        if crate::talk::ask_line(host, &question) != Some(hostname.clone()) {
+        if !crate::typed::word(host, &question, &hostname) {
             return Err(format!(
                 "nothing was removed: this session came in through {hostname}, and removing it ends the session. `moi ssh down` at a terminal removes it once {hostname} is typed"
             ));

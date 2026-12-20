@@ -5059,7 +5059,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         let root = state.root().display().to_string();
         let question = crate::talk::Question::text(
             format!("moi's history and archive in {root}"),
-            format!("Type the server's name ({name}) to delete them, or Enter to keep them:"),
+            format!("Type the server's name, \"{name}\", to delete them, or Enter to keep them:"),
             format!("{root} stays: if moi is installed again, it carries on from this history."),
         )
         .now(format!(
@@ -5067,8 +5067,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         ))
         .yes(format!("moi deletes {root}. The copies in the archive go with it, so nothing moi replaced can be put back from them."))
         .undo("none from this server; a backup moi made off this server holds a copy of the history (`moi pull` brings it back).");
-        let answer = crate::talk::ask_line(host.as_ref(), &question);
-        if answer.as_deref() == Some(name.as_str()) {
+        if crate::typed::word(host.as_ref(), &question, &name) {
             crate::init::remove_tree(host.as_ref(), state.root())
                 .map_err(|e| Error::host(format!("cannot delete {root}"), e))?;
             let line = format!("deleted {root} (moi's history and archive)");

@@ -148,7 +148,7 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
     }
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(s.fixture.asked()[1].contains("Type uptime-kuma to delete it"), "{:#?}", s.fixture.asked());
+    assert!(s.fixture.asked()[1].contains("Type \"uptime-kuma\" to delete it"), "{:#?}", s.fixture.asked());
     assert!(out.contains("    - Uptime Kuma's containers: running → removed; its data is still in"), "{out}");
     assert!(out.contains(&format!("kept: {dir} (the data of Uptime Kuma)\n")), "{out}");
     assert!(s.host.exists(Path::new(&format!("{dir}/data/kuma.db"))));
