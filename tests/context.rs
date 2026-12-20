@@ -162,12 +162,11 @@ fn the_attention_list_gathers_what_needs_a_look() {
         [
             "/opt/scripts/backup.sh.bak is a stale copy that still holds a push token (…pTok): delete it",
             "Kuma monitor \"Server Backup\" last received a malformed message ([object Object]): its feeder sends an object where text belongs",
-            "audit: 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:",
-            "audit: 2 large directories are outside the backup (see the table)",
-            "audit: container supabase-pooler has 350 MB written inside the container itself (not in a volume): lost when it is recreated",
-            "audit: not in the backup: `/var/lib/private-app`",
-            "audit: supabase-db `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD",
-            "audit: supabase-db `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD",
+            "audit: 1 custom file(s) in /etc that no package owns and no restore phase puts back: `moi audit` at a terminal asks, a group at a time, whether the backup keeps them",
+            "audit: 4 of moi's checks report to a monitor moi has not made in Uptime Kuma yet: resources (\"Server Resources\"), storage (\"Server Storage\"), services (\"Server Internal Services\"), backup (\"Server Backup\"). `moi monitors sync` makes them",
+            "audit: `/home/alex/projects` (1.2 GB) is not in the backup: `moi data keep /home/alex/projects` keeps it in the backup, `moi data fungible /home/alex/projects` says it is data that can be had again",
+            "audit: `/var/lib/private-app` (251 MB) is not in the backup: `moi data keep /var/lib/private-app` keeps it in the backup, `moi data fungible /var/lib/private-app` says it is data that can be had again",
+            "audit: container supabase-pooler has 350 MB written inside the container itself (not in a volume), mostly under `/app/tmp`, `/var/log`: lost when it is recreated. `moi keep supabase-pooler` says its image makes it again and nothing of it is to keep; if it is worth keeping, a volume mounted at `/app/tmp` would hold it",
         ]
     );
 

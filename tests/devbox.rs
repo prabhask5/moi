@@ -2143,7 +2143,7 @@ fn an_uncovered_devbox_is_a_gap_and_an_undeclared_disk_a_question() {
         "{section}"
     );
     assert!(
-        section.contains("review `/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable"),
+        section.contains("✗ `/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: `moi data fungible /var/lib/incus"),
         "{section}"
     );
 }

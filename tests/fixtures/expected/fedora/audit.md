@@ -1,5 +1,5 @@
 # Coverage & reboot audit — fedora
-_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._
+_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; fungible = declared not worth backing up; a line without a mark is worth knowing and nothing to do. `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._
 
 ## Would it survive a reboot?
 - ✓ nothing found that would be lost on a reboot
@@ -11,7 +11,7 @@ _Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide,
 - ✓ nothing found
 
 ## Configuration a restore would not put back
-- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:
+- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back: `moi audit` at a terminal asks, a group at a time, whether the backup keeps them
 ```
 /etc/myapp.conf
 ```
@@ -32,4 +32,4 @@ _Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide,
 - ✓ only the usual (sshd, docker-proxy, systemd)
 
 ## Monitoring integrity
-- review nobody is told when something breaks: `moi init` asks how this server should tell you
+- nobody is told when something breaks: `moi init monitors` asks how this server should tell you

@@ -143,7 +143,8 @@ fn the_archive_is_written_before_anything_is_removed() {
         server.fixture.answer("y");
     }
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
+    let (_, done) =
+        clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(done.failed.is_empty(), "{:?}", done.failed);
     // the job and the script only it starts are gone, and both are in the archive its change names
@@ -192,7 +193,10 @@ fn what_still_works_is_asked_about_once_and_both_answers_are_remembered() {
     let asked = server.fixture.asked();
     assert_eq!(asked.len(), 1, "what goes by itself is not asked about: {asked:#?}");
     let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(first.starts_with("cron job /etc/cron.d/sync-photos (93 B)") && first.ends_with("Remove it? [y/N]"), "{first}");
+    assert!(
+        first.starts_with("cron job /etc/cron.d/sync-photos (93 B)") && first.ends_with("Remove it? [y/N]"),
+        "{first}"
+    );
     assert!(first.contains("it still works") && first.contains("where it stays 2 weeks"), "{first}");
     assert_eq!(done.removed, ["cron job /etc/cron.d/sync-photos"], "{text}");
     assert!(done.failed.is_empty(), "{:?}", done.failed);
@@ -242,7 +246,10 @@ fn init_asks_only_about_what_still_works() {
         asked.iter().any(|a| a.starts_with("cron job /etc/cron.d/sync-photos") && a.ends_with("Remove it? [y/N]")),
         "{asked:#?}\n{text}"
     );
-    assert!(!asked.iter().any(|a| a.contains("/etc/cron.d/report")), "what goes by itself is not asked about: {asked:#?}");
+    assert!(
+        !asked.iter().any(|a| a.contains("/etc/cron.d/report")),
+        "what goes by itself is not asked about: {asked:#?}"
+    );
     let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(said.contains("you said yes to removing it in `moi init`"), "{text}");
 }
@@ -263,7 +270,8 @@ fn an_item_gone_before_the_yes_is_said_so_and_the_rest_is_removed() {
     let (state, db) = state(&server);
     server.fixture.answer("y");
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
+    let (_, done) =
+        clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(done.failed.is_empty(), "{:?}\n{text}", done.failed);
     assert!(text.contains("registry.example/old-tool:1 is gone already: nothing to do"), "{text}");
@@ -285,7 +293,8 @@ fn nothing_is_removed_when_the_archive_cannot_be_written() {
     let (state, db) = state(&server);
     server.fixture.answer("y");
     let mut out = Vec::new();
-    let (_, done) = clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
+    let (_, done) =
+        clean::run(&server.host, &config, &state, &db, &mut || panic!("no backup: nothing here is data"), &mut out);
     let text = String::from_utf8(out).unwrap();
     assert!(done.removed.is_empty(), "{text}");
     assert!(done.archive.is_none());
@@ -418,17 +427,16 @@ fn the_screen_says_what_the_daily_cleanup_removed_or_why_it_did_not_run() {
     let before = server.fixture.docker_requests().len();
     let facts = cestmoi::screen::gather(&server.host, &config, &state, &db, &masker);
     assert!(
-        facts.lately.iter().any(|e| e.what.starts_with("cleaned up: ") && e.what.ends_with("`moi log clean` lists them")),
+        facts
+            .lately
+            .iter()
+            .any(|e| e.what.starts_with("cleaned up: ") && e.what.ends_with("`moi log clean` lists them")),
         "{:?}",
         facts.lately
     );
     assert_eq!(server.fixture.docker_requests().len(), before, "the screen asked Docker");
     // a night whose backup failed: the cleanup skips, and the screen says why
-    common::write_config(
-        &server.fixture,
-        "[server]\nname = \"box\"\n\n[backup]\nlocal_dir = \"/srv/backups\"\n",
-        None,
-    );
+    common::write_config(&server.fixture, "[server]\nname = \"box\"\n\n[backup]\nlocal_dir = \"/srv/backups\"\n", None);
     let with_backup =
         Arc::new(config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config);
     db.conn()
@@ -578,9 +586,9 @@ fn the_screen_and_the_audit_count_the_same_cleanup() {
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     cestmoi::snapshot::capture(&server.host, &config, &state, &db, &loaded.masker).unwrap();
     let audit = cestmoi::audit::run(&server.host, &config, &state, &loaded.masker).unwrap();
-    // nothing of it is the owner's to do: the audit has no line to review for it
+    // nothing of it is the owner's to do: the audit has no gap for it
     let said = audit
-        .findings(cestmoi::audit::Level::Review)
+        .findings(cestmoi::audit::Level::Gap)
         .into_iter()
         .find(|(id, _)| *id == "leftovers")
         .map(|(_, t)| t.to_string());
@@ -903,6 +911,40 @@ fn kinds() -> Vec<Kind> {
             ),
         },
         Kind {
+            kind: "copy",
+            made: [
+                case(
+                    "moi's: what a restore phase replaced",
+                    |b| {
+                        b.file("/etc/sysctl.d/90-tuning.conf.pre-moi", "vm.swappiness = 10\n");
+                    },
+                    "/etc/sysctl.d/90-tuning.conf.pre-moi",
+                ),
+                case(
+                    "in use: a cron job reads it",
+                    |b| {
+                        b.file("/etc/tuning/limits.conf.bak", "nofile 65536\n")
+                            .file("/usr/local/bin/limits.sh", "#!/bin/sh\ncat /etc/tuning/limits.conf.bak\n")
+                            .file("/etc/cron.d/limits", "0 4 * * * root /usr/local/bin/limits.sh\n");
+                    },
+                    "/etc/tuning/limits.conf.bak",
+                ),
+                case(
+                    "the system's: a package's",
+                    |b| {
+                        b.owned("openssl", "/etc/ssl/openssl.cnf.bak", "# a package ships this\n");
+                    },
+                    "/etc/ssl/openssl.cnf.bak",
+                ),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    b.file("/etc/sysctl.d/90-tuning.conf.bak", "vm.swappiness = 10\n");
+                },
+                "/etc/sysctl.d/90-tuning.conf.bak",
+            ),
+        },
+        Kind {
             kind: "replaced",
             made: [
                 N("what moi replaces is the owner's, and is offered as that: moi does its job now"),
@@ -1022,7 +1064,8 @@ fn the_daily_cleanup_never_takes_a_used_thing_of_any_kind() {
             }
             let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
             let changes = server.host.changes().since(0);
-            let by_the_cleanup = |what: &str| changes.iter().any(|c| c.why.starts_with("the daily cleanup") && c.what == what);
+            let by_the_cleanup =
+                |what: &str| changes.iter().any(|c| c.why.starts_with("the daily cleanup") && c.what == what);
             let taken = match item {
                 Some(item) => by_the_cleanup(&item.what),
                 None => {
@@ -1072,7 +1115,10 @@ fn moi_keep_keeps_a_leftover_as_the_owners_and_its_undo_takes_that_back() {
     let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
     let changes = server.host.changes().since(0);
     assert!(changes.iter().any(|c| c.what.contains("/etc/cron.d/rotate-old")), "{daily:?} {changes:#?}");
-    assert!(server.host.exists(Path::new("/etc/cron.d/report-old")) && !server.host.exists(Path::new("/etc/cron.d/rotate-old")));
+    assert!(
+        server.host.exists(Path::new("/etc/cron.d/report-old"))
+            && !server.host.exists(Path::new("/etc/cron.d/rotate-old"))
+    );
     // its undo: a code of moi's, which makes it nobody's again
     let (_, undos) = moi(&["undo"]);
     let line = undos.lines().find(|l| l.contains("no longer keeps")).unwrap_or_else(|| panic!("{undos}"));

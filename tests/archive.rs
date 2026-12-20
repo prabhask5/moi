@@ -80,7 +80,10 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     // the word to type is quoted, and a wrong one is asked about once more, saying what was asked for
     assert!(asked.iter().all(|q| q.contains("Type \"delete\" to remove them")), "{asked:?}");
     let again = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(again.contains("you typed \"yes\", which is not what goes on: only \"delete\", typed as it stands, does"), "{again}");
+    assert!(
+        again.contains("you typed \"yes\", which is not what goes on: only \"delete\", typed as it stands, does"),
+        "{again}"
+    );
 
     // without delete typed, nothing goes
     let (_, out) = run(&host, &["archive", "clean"]);
@@ -175,7 +178,10 @@ fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
 fn the_archive_drops_what_is_older_than_it_keeps_and_stays_under_its_size() {
     use cestmoi::config::{Dur, Size};
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch("archive-prune")).unwrap(),
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("archive-prune"))
+            .unwrap(),
     );
     let host: Arc<dyn Host> = fixture.clone();
     // kept on Nov 1, Nov 20 and Nov 25; the clock says Nov 26

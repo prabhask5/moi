@@ -41,6 +41,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     // an answer of the owner's, remembered so that it is not asked again: without it, moi asks
     ("src/audit/etc.rs::declined", "a no of the owner's"),
     ("src/audit/large.rs::declined", "a no of the owner's"),
+    ("src/audit.rs::rebuilt", "the containers the owner said their image makes again: without it, none"),
     ("src/boot.rs::kept_on_list", "the owner's yes to a stack on the boot list"),
     ("src/boot.rs::keep_on_list", "the owner's yes to a stack on the boot list"),
     ("src/bundle.rs::kept_off", "the owner's no to the bundle"),

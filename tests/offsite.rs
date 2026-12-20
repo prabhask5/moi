@@ -751,7 +751,8 @@ fn data_goes_only_after_a_backup_that_holds_it_and_no_backup_is_taken_when_one_d
     let files = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), Some("/etc/moi/secrets.toml".into()));
     let config = Arc::new(cestmoi::config::load(s.host.as_ref(), &files).unwrap().config);
     let state = StateDir::new("/var/lib/moi");
-    let uploads = |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag nightly")).count();
+    let uploads =
+        |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag nightly")).count();
     let there = |s: &Server| s.host.exists(Path::new("/opt/old-notes/notes.txt"));
 
     // the night's backup, which knows nothing of the directory yet; then the daily cleanup
@@ -792,7 +793,10 @@ fn data_goes_only_after_a_backup_that_holds_it_and_no_backup_is_taken_when_one_d
         "{:?}",
         &s.fixture.commands_run()[runs..]
     );
-    assert!(out.contains("No backup was needed: the backup of ") && out.contains(" holds everything removed here."), "{out}");
+    assert!(
+        out.contains("No backup was needed: the backup of ") && out.contains(" holds everything removed here."),
+        "{out}"
+    );
     assert!(!there(&s), "{out}");
     let asked = s.fixture.asked().join("\n");
     assert!(!asked.contains("Type "), "{asked}");

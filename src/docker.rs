@@ -273,6 +273,12 @@ impl Docker {
         self.list("/containers/json?all=true&size=true")
     }
 
+    /// What a container changed in its own file system since it was made (`docker diff`): each with
+    /// its `Path` and `Kind` (0 changed, 1 added, 2 deleted).
+    pub fn changes(&self, id: &str) -> Result<Vec<Value>> {
+        self.list(&format!("/containers/{}/changes", http::encode(id)))
+    }
+
     /// Full description of one container, by id or name.
     pub fn container(&self, id: &str) -> Result<Value> {
         self.get(&format!("/containers/{}/json", http::encode(id)))

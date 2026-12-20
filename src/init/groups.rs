@@ -1457,7 +1457,9 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
 fn cleanup_look(s: &Session<'_>) -> Standing {
     let mut standing = Standing::default();
     if s.loaded().is_ok() {
-        standing.set.push("what is left over and nobody's is cleaned up every day, after the night's backup".to_string());
+        standing
+            .set
+            .push("what is left over and nobody's is cleaned up every day, after the night's backup".to_string());
     }
     standing
 }
@@ -1501,7 +1503,8 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         let asked = found.items.iter().filter(|i| i.goes == crate::clean::Goes::Asked).count();
         if asked == 0 {
             s.cleanup = Some(
-                "what is left over on this server and nobody's goes with the daily cleanup: `moi clean` shows it".to_string(),
+                "what is left over on this server and nobody's goes with the daily cleanup: `moi clean` shows it"
+                    .to_string(),
             );
         } else {
             s.leave_open(format!(

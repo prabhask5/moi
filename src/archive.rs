@@ -381,7 +381,10 @@ pub fn prune(host: &dyn Host, db: &Db, state: &StateDir, config: &crate::config:
     for entry in &entries {
         let old = entry.at.is_some_and(|at| at <= now - keep);
         let why = if old {
-            format!("it was kept more than {} ago (`archive.keep`), and the daily job clears the archive", age_words(config.keep.as_secs()))
+            format!(
+                "it was kept more than {} ago (`archive.keep`), and the daily job clears the archive",
+                age_words(config.keep.as_secs())
+            )
         } else if size > config.max_size.bytes() {
             format!(
                 "the archive held more than {} (`archive.max_size`), and the daily job removes the oldest first",

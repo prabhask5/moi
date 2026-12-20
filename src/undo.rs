@@ -564,7 +564,8 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
         Action::VolumeBack { name } => ran(host, Cmd::new("docker").args(["volume", "create", name.as_str()]))?,
         Action::ContainerBack { name, export } => {
             let read = |file: &str| {
-                host.read_to_string(&Path::new(export).join(file)).map_err(|e| format!("cannot read {export}/{file}: {e}"))
+                host.read_to_string(&Path::new(export).join(file))
+                    .map_err(|e| format!("cannot read {export}/{file}: {e}"))
             };
             let described: serde_json::Value =
                 serde_json::from_str(&read("container.json")?).map_err(|e| format!("{export}/container.json: {e}"))?;

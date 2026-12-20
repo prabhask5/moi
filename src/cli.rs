@@ -2177,10 +2177,6 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                         lines.push(format!("  ✗ {text}"));
                         shown = true;
                     }
-                    crate::audit::Block::Finding { level: crate::audit::Level::Review, text } if !cli.quiet => {
-                        lines.push(format!("  review {text}"));
-                        shown = true;
-                    }
                     crate::audit::Block::Code { text } if shown => {
                         let all: Vec<&str> = text.lines().collect();
                         lines.extend(all.iter().take(10).map(|l| format!("      {l}")));
@@ -2196,8 +2192,16 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                 let _ = writeln!(out, "{}\n{}", section.title, lines.join("\n"));
             }
         }
-        let reviews = audit.findings(crate::audit::Level::Review).len();
-        let _ = writeln!(out, "{gaps} gap(s), {reviews} to review — full report: {}", state.audit().display());
+        let _ = writeln!(
+            out,
+            "{} — everything looked at is in the full report: {}",
+            match gaps {
+                0 => "no gaps".to_string(),
+                1 => "1 gap, with the command that closes it".to_string(),
+                n => format!("{n} gaps, each with the command that closes it"),
+            },
+            state.audit().display()
+        );
         // the custom files in /etc: kept after a yes, a group at a time; nobody edits moi.toml for it
         if host.at_terminal() && !cli.quiet && !audit.etc.is_empty() {
             let db = state.open_db(host.as_ref())?;
@@ -2207,18 +2211,17 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                     out,
                     "{added} file(s) in /etc are kept in the backup from the next one on, and put back by a restore."
                 );
+                audit_again(cli, &host);
             }
         }
-        // the large directories outside the backup: kept, or declared replaceable, after a yes
+        // the directories outside the backup, whatever their size: kept, declared replaceable or removed
         let large = crate::audit::large::uncovered(&audit);
         if host.at_terminal() && !cli.quiet && !large.is_empty() {
             let db = state.open_db(host.as_ref())?;
-            let settled = crate::audit::large::offer(host.as_ref(), &loaded.paths, &db, &large)?;
+            let settled = crate::audit::large::offer(&host, &loaded.paths, &state, &db, &large, out)?;
             if settled > 0 {
-                let _ = writeln!(
-                    out,
-                    "{settled} large director(ies) settled: `moi audit` counts them from the next run on."
-                );
+                let _ = writeln!(out, "{settled} director(ies) settled: they are no gap any more.");
+                audit_again(cli, &host);
             }
         }
     }
@@ -2351,6 +2354,17 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
 
 /// `moi clean`: what is left over, and at a terminal the same step `moi init` ends with.
 /// `moi keep`: something left over is the owner's from now on; `--list` shows what is.
+/// The audit once more after an answer that closes one of its gaps, so that its report and the
+/// screen's count are right at once. Only where an audit was made before; one that fails says
+/// nothing here (`moi audit` does).
+fn audit_again(cli: &Cli, host: &Arc<dyn Host>) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), &cli.paths()) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if host.exists(&state.audit()) {
+        let _ = crate::audit::run(host, &Arc::new(loaded.config), &state, &loaded.masker);
+    }
+}
+
 fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -2375,6 +2389,7 @@ fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mu
         return Ok(());
     };
     let what = crate::clean::keep_named(&host, &loaded.config, &state, &db, name)?;
+    audit_again(cli, &host);
     if cli.json {
         print_json(out, &json!({ "ok": true, "kept": what }));
     } else {
@@ -2416,15 +2431,18 @@ fn data(cli: &Cli, action: Option<&DataCommand>, host: Arc<dyn Host>, out: &mut 
         }
         Some(DataCommand::Fungible { path, why }) => {
             large::fungible(host.as_ref(), &loaded.paths, config, path, why.as_deref())?;
+            audit_again(cli, &host);
             if cli.json {
                 print_json(out, &json!({ "ok": true, "fungible": path }));
             } else {
-                let _ = writeln!(out, "{path} is data that can be had again: not backed up, not a gap, never cleaned up.");
+                let _ =
+                    writeln!(out, "{path} is data that can be had again: not backed up, not a gap, never cleaned up.");
             }
             Ok(())
         }
         Some(DataCommand::Keep { path }) => {
             let added = large::keep(host.as_ref(), &loaded.paths, config, path)?;
+            audit_again(cli, &host);
             if cli.json {
                 print_json(out, &json!({ "ok": true, "kept": path, "changed": added }));
             } else if added {
@@ -2438,6 +2456,7 @@ fn data(cli: &Cli, action: Option<&DataCommand>, host: Arc<dyn Host>, out: &mut 
             let state = StateDir::new(PathBuf::from(&config.state.dir));
             let db = state.open_db(host.as_ref()).ok();
             let gone = large::forget(host.as_ref(), &loaded.paths, config, db.as_ref(), path)?;
+            audit_again(cli, &host);
             if cli.json {
                 print_json(out, &json!({ "ok": true, "forgotten": gone }));
             } else if gone.is_empty() {
@@ -2467,10 +2486,9 @@ fn clean(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
     // a backup only when something that would go holds data the last one does not hold as it is now
     let mut backup = || {
         let mut phases = BackupPhases::default();
-        let report =
-            crate::backup::run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
-                phases.see(line)
-            });
+        let report = crate::backup::run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
+            phases.see(line)
+        });
         let ok = report.as_ref().is_ok_and(|report| report.ok);
         phases.end(ok);
         ok

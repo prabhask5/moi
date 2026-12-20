@@ -117,8 +117,13 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
                 "container **{name}** has no restart policy, but its stack `{workdir}` is started at boot by {unit}"
             ));
         } else {
+            let closes = if workdir.is_empty() {
+                format!("`docker update --restart unless-stopped {name}` has Docker start it")
+            } else {
+                format!("`moi boot add {workdir}` has moi bring its stack up")
+            };
             s.gap(format!(
-                "container **{name}** is running with restart policy \"no\": it will not come back after a reboot"
+                "container **{name}** is running with restart policy \"no\": it will not come back after a reboot — {closes}"
             ));
         }
     }
@@ -151,7 +156,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         } else if let Some((by, _)) = pulled_in {
             s.ok(format!("service **{unit}** is disabled but pulled in by {by}"));
         } else {
-            s.gap(format!("service **{unit}** is running but disabled (started by hand?): it will not start on boot"));
+            s.gap(format!("service **{unit}** is running but disabled (started by hand?): it will not start on boot — `systemctl enable {unit}` has it start"));
         }
     }
 
@@ -184,7 +189,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
             };
             match owner.filter(|o| enabled.contains(*o)) {
                 Some(owner) => s.ok(format!("`{target}` (a loop image) is mounted at boot by {owner}")),
-                None => s.review(format!(
+                None => s.info(format!(
                     "**{target}** is a loop-device mount ({fstype}): make sure the service that mounts it is enabled"
                 )),
             }
@@ -264,7 +269,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         if enabled.contains("docker.service") || enabled.contains("docker.socket") {
             s.ok("docker.service is enabled");
         } else {
-            s.gap("docker.service is not enabled: no container starts after a reboot");
+            s.gap("docker.service is not enabled: no container starts after a reboot — `systemctl enable docker` has it start");
         }
         for unit in custom_units.iter().filter(|u| u.contains("/docker.service.d/")) {
             let purpose: Vec<String> = view
@@ -283,7 +288,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         if nodes.len() == 1 {
             s.ok("single-node swarm: the manager comes back by itself and restarts its services");
         } else {
-            s.review(format!("swarm with {} nodes: services return only when a manager quorum is back", nodes.len()));
+            s.info(format!("swarm with {} nodes: services return only when a manager quorum is back", nodes.len()));
         }
     }
     s.or_nothing("nothing found that would be lost on a reboot")

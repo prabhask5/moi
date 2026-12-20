@@ -5,7 +5,7 @@
 //! ownership). Findings are data ([`Audit`]); `audit.md`, the context file's attention list and
 //! `--json` are renderings of it.
 
-mod config;
+pub(crate) mod config;
 mod coverage;
 pub mod etc;
 pub mod large;
@@ -35,10 +35,10 @@ use crate::system::packages::{Aliases, Owned, Read};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
-    /// Something would be lost or not come back.
+    /// Something would be lost or not come back, and one command, named on its line, closes it. The
+    /// only level `moi audit` prints and the screen counts: whatever nobody can act on is `Ok` or
+    /// `Info`, in the report file alone.
     Gap,
-    /// Probably fine; the owner should decide.
-    Review,
     /// Checked and fine — shown so the owner sees why.
     Ok,
     /// Declared fungible: never backed up, never a gap.
@@ -51,7 +51,6 @@ impl Level {
     fn mark(self) -> &'static str {
         match self {
             Level::Gap => "✗ ",
-            Level::Review => "review ",
             Level::Ok => "✓ ",
             Level::Fungible => "fungible ",
             Level::Info => "",
@@ -88,10 +87,6 @@ impl Section {
 
     fn gap(&mut self, text: impl Into<String>) {
         self.finding(Level::Gap, text);
-    }
-
-    fn review(&mut self, text: impl Into<String>) {
-        self.finding(Level::Review, text);
     }
 
     fn ok(&mut self, text: impl Into<String>) {
@@ -170,6 +165,27 @@ impl Audit {
         self.findings(Level::Gap).len()
     }
 
+    /// With each directory outside the backup named once: where two sections name one, the first
+    /// stays, and where one is named with a directory inside it, the one answer about the outer closes
+    /// both, so only that line stays.
+    fn once(mut self) -> Self {
+        let dirs: Vec<String> = self
+            .findings(Level::Gap)
+            .into_iter()
+            .filter_map(|(_, text)| coverage::outside_of(text).map(|(dir, _)| dir))
+            .collect();
+        let mut seen = BTreeSet::new();
+        for section in &mut self.sections {
+            section.blocks.retain(|block| match block {
+                Block::Finding { level: Level::Gap, text } => coverage::outside_of(text).is_none_or(|(dir, _)| {
+                    !dirs.iter().any(|outer| *outer != dir && crate::backup::under(&dir, outer)) && seen.insert(dir)
+                }),
+                _ => true,
+            });
+        }
+        self
+    }
+
     /// With every known secret replaced, whatever the sections put in.
     fn masked(mut self, masker: &Masker) -> Self {
         for block in self.sections.iter_mut().flat_map(|section| &mut section.blocks) {
@@ -189,8 +205,8 @@ impl Audit {
     pub fn markdown(&self, heading: usize) -> String {
         let h = "#".repeat(heading);
         let mut out = format!(
-            "{h} Coverage & reboot audit — {}\n_Generated {}. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. \
-             At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._\n",
+            "{h} Coverage & reboot audit — {}\n_Generated {}. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; fungible = declared not worth backing up; a line without a mark is worth knowing and nothing to do. \
+             `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._\n",
             self.hostname, self.generated_local
         );
         for section in &self.sections {
@@ -234,6 +250,66 @@ pub(crate) struct Live {
     pub remade: BTreeMap<String, String>,
     /// Captured files that change by themselves, as the snapshots saw (`snapshot::by_itself`).
     pub by_itself: Vec<String>,
+    /// Container → where most of what it wrote inside itself is (`docker diff`), for those that wrote
+    /// much.
+    pub written: BTreeMap<String, Vec<String>>,
+    /// The containers whose own writes the owner said their image makes again (`moi keep <container>`).
+    pub rebuilt: BTreeSet<String>,
+}
+
+/// The containers whose writes inside themselves the owner said are made again by their image.
+const REBUILT: &str = "audit.rebuilt";
+
+/// Those containers, as `moi keep <container>` recorded them.
+pub fn rebuilt(db: &crate::state::db::Db) -> BTreeSet<String> {
+    db.setting(REBUILT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// `moi keep <container>` for a container that is not left over: what it wrote inside itself is
+/// made again by its image, and nothing of it is to keep. A change with its undo; the audit says ✓
+/// from then on. False when it was said before.
+pub fn keep_rebuilt(host: &dyn Host, db: &crate::state::db::Db, name: &str) -> bool {
+    let before = db.setting(REBUILT);
+    let mut all = rebuilt(db);
+    if !all.insert(name.to_string()) {
+        return false;
+    }
+    db.set_setting(REBUILT, &serde_json::to_string(&all).unwrap_or_default());
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("what the container {name} wrote inside itself"),
+            format!("you ran `moi keep {name}`"),
+        )
+        .before("a gap in `moi audit`: lost when the container is recreated")
+        .after("made again by its image, nothing of it to keep: no gap")
+        .undo(crate::undo::command(crate::undo::Action::Setting {
+            key: REBUILT.to_string(),
+            value: before,
+            means: format!("counts what the container {name} wrote inside itself as a gap again"),
+        })),
+    );
+    true
+}
+
+/// Where most of what a container wrote is: the two leading parts of the paths `docker diff` names,
+/// the three with the most entries first.
+fn mostly_under(changes: &[serde_json::Value]) -> Vec<String> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for change in changes.iter().filter(|c| c["Kind"] != 2) {
+        let path = change["Path"].as_str().unwrap_or_default();
+        let top: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).take(2).collect();
+        if !top.is_empty() {
+            *counts.entry(format!("/{}", top.join("/"))).or_default() += 1;
+        }
+    }
+    // a directory and what is in it are both listed: the deeper one says more
+    let all: Vec<String> = counts.keys().cloned().collect();
+    counts.retain(|path, _| !all.iter().any(|other| other != path && other.starts_with(&format!("{path}/"))));
+    let mut by_count: Vec<(String, usize)> = counts.into_iter().collect();
+    by_count.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    by_count.into_iter().take(3).map(|(path, _)| path).collect()
 }
 
 /// Human-readable size: `1.5 GB`.
@@ -297,7 +373,15 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
                 Some(service) => service.to_string(),
                 None => name,
             };
-            live.size_rw.insert(name, c["SizeRw"].as_u64().unwrap_or(0));
+            let bytes = c["SizeRw"].as_u64().unwrap_or(0);
+            // what it wrote, named: only for those that wrote much (one more request each)
+            if bytes > 100 * 1024 * 1024
+                && let Some(id) = c["Id"].as_str()
+                && let Ok(changes) = docker.changes(id)
+            {
+                live.written.insert(name.clone(), mostly_under(&changes));
+            }
+            live.size_rw.insert(name, bytes);
         }
     }
     if let Ok(images) = docker.images() {
@@ -317,13 +401,10 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
         .manager()
         .and_then(|manager| manager.owned(&read, Aliases::read(host.as_ref()), &audited))
         .filter(|owned| !owned.is_empty());
-    live.installed = ["/var/log/installer", "/etc/machine-id"]
-        .iter()
-        .filter_map(|p| host.metadata(Path::new(p)).ok())
-        .map(|m| m.mtime)
-        .min();
+    live.installed = config::installed_at(host.as_ref());
     live.remade = state.open_db(host.as_ref()).map(|db| crate::remade::known(&db)).unwrap_or_default();
     live.by_itself = state.open_db(host.as_ref()).map(|db| crate::snapshot::by_itself(&db)).unwrap_or_default();
+    live.rebuilt = state.open_db(host.as_ref()).map(|db| rebuilt(&db)).unwrap_or_default();
     live
 }
 
@@ -348,7 +429,8 @@ fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<
         ));
     }
     if asked > 0 {
-        section.review(format!(
+        // the screen has this as a line of its own, with the same command: no gap here, or it counts twice
+        section.info(format!(
             "{asked} left over that {} nobody's and still {}: `moi doctor` at a terminal asks once whether each stays",
             if asked == 1 { "is" } else { "are" },
             if asked == 1 { "works" } else { "work" },
@@ -408,6 +490,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
         .chain(leftovers(host, config, state))
         .collect(),
     }
+    .once()
     .masked(masker);
     let path = state.audit();
     host.write(&path, audit.markdown(1).as_bytes(), 0o600)

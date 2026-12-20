@@ -135,8 +135,57 @@ fn generated_by_packages(path: &str) -> bool {
         .any(|s| path.ends_with(s))
 }
 
-fn stale_copy(path: &str) -> bool {
-    [".old", ".bak", ".orig", "~", ".pre-moi"].iter().any(|s| path.ends_with(s))
+/// A copy somebody left next to a file when changing it.
+pub(crate) fn stale_copy(path: &str) -> bool {
+    [".old", ".bak", ".orig", "~"].iter().any(|s| path.ends_with(s))
+}
+
+/// When the system was installed, as far as files can tell: what was not touched since is the system's.
+pub(crate) fn installed_at(host: &dyn crate::host::Host) -> Option<std::time::SystemTime> {
+    ["/var/log/installer", "/etc/machine-id"]
+        .iter()
+        .filter_map(|p| host.metadata(Path::new(p)).ok())
+        .map(|m| m.mtime)
+        .min()
+}
+
+/// The copies in `/etc` that no package owns, that were made after the system was installed and that
+/// no restore phase, backup path or container has a use for: what the daily cleanup takes, into moi's
+/// archive first, unless something that starts programs names one (`read` says so). The one list the
+/// audit and the cleanup both go by.
+pub(crate) fn stale_copies(
+    host: &dyn crate::host::Host,
+    config: &Config,
+    owned: &crate::system::packages::Owned,
+    items: &[serde_json::Value],
+    read: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let skip_paths = GENERATED
+        .iter()
+        .map(ToString::to_string)
+        .chain(crate::deployers::left_out(host, items).into_iter().map(|(path, _)| path))
+        .collect();
+    let walk = Walk { skip_paths, ..Walk::default() };
+    let untouched_until = installed_at(host).map(|t| t + Duration::from_secs(86_400));
+    let mut out = Vec::new();
+    for file in walk_files(host, Path::new("/etc"), &walk) {
+        let path = file.display().to_string();
+        let Ok(md) = host.symlink_metadata(&file) else { continue };
+        if md.kind == FileKind::File
+            && stale_copy(&path)
+            && nobodys(Some(owned), host, &path)
+            && !generated_by_packages(&path)
+            && !moi_s_own(&path)
+            && !HANDLED.iter().any(|h| under(&path, h))
+            && !config.restore.etc_paths.iter().any(|p| under(&path, p))
+            && !crate::backup::in_paths(&config.backup, &path)
+            && !untouched_until.is_some_and(|limit| md.mtime <= limit)
+            && !read(&path)
+        {
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// `/etc` files and directories that the owner's units, cron jobs and scripts read: restore puts these
@@ -243,6 +292,8 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
             }
             if stale_copy(&path) {
                 stale.push(path);
+            } else if path.ends_with(".pre-moi") {
+                mine.push(path);
             } else {
                 custom.push(path);
             }
@@ -266,14 +317,14 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         }
         if !custom.is_empty() {
             s.gap(format!(
-                "{} custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:",
+                "{} custom file(s) in /etc that no package owns and no restore phase puts back: `moi audit` at a terminal asks, a group at a time, whether the backup keeps them",
                 custom.len()
             ));
             s.code(custom, 120);
         }
         if !stale.is_empty() {
-            s.review(format!(
-                "stale copies in /etc (probably safe to delete): {}",
+            s.ok(format!(
+                "copies left in /etc that nothing reads: the daily cleanup removes them, into moi's archive first: {}",
                 stale.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")
             ));
         }
@@ -299,7 +350,8 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         } else if config.restore.restore_modified_conffiles {
             s.ok(format!("`{path}` differs from the version its package ships; the restore puts it back (`restore_modified_conffiles`, showing the diff)"));
         } else {
-            s.gap(format!("`{path}` differs from the version its package ships and nothing restores it (`restore_modified_conffiles = false`)"));
+            s.gap(format!("`{path}` differs from the version its package ships and nothing restores it (`restore_modified_conffiles = false`): `moi audit` at a terminal asks whether the backup keeps it"));
+            custom.push(path.clone());
         }
     }
     s.or_nothing("nothing")

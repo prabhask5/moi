@@ -1,6 +1,10 @@
-//! The large directories outside the backup: asked about at a terminal, one at a time, to be kept in
-//! `backup.paths` or declared replaceable in `data.fungible`; `moi audit --forget` takes either out
-//! again (ARCHITECTURE.md § Audit; QA pass 4, sweep 2: the audit told the owner to edit moi.toml).
+//! The directories outside the backup, whatever their size: asked about at a terminal with one
+//! question each, to be kept in `backup.paths`, declared replaceable in `data.fungible` or removed
+//! with a copy in moi's archive; `moi data` does the same by command, and `moi data forget` takes
+//! either out again (ARCHITECTURE.md § Audit).
+
+use std::path::Path;
+use std::sync::Arc;
 
 use crate::config::Paths;
 use crate::error::Error;
@@ -11,81 +15,77 @@ use crate::talk::{self, Change, Place, Question};
 /// The directories the owner said no to both questions for, one path a line.
 const DECLINED: &str = "audit.large.declined";
 
-/// What the large-data section of an audit found not backed up: each path with its size in words.
+/// The directories outside the backup the audit named, each with its size where that was measured:
+/// what its lines say, so that the question asks about exactly what was listed.
 pub fn uncovered(audit: &super::Audit) -> Vec<(String, String)> {
-    let Some(section) = audit.sections.iter().find(|s| s.id == "large") else { return Vec::new() };
-    section
-        .blocks
-        .iter()
-        .filter_map(|block| match block {
-            super::Block::Table { rows, .. } => Some(rows),
-            _ => None,
-        })
-        .flatten()
-        .filter(|row| row.get(2).is_some_and(|note| note == "✗ not backed up"))
-        .map(|row| (row[1].clone(), row[0].clone()))
-        .collect()
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (_, text) in audit.findings(super::Level::Gap) {
+        if let Some((dir, size)) = super::coverage::outside_of(text)
+            && !out.iter().any(|(seen, _)| *seen == dir)
+        {
+            out.push((dir, size));
+        }
+    }
+    out
 }
 
 fn declined(db: &Db) -> Vec<String> {
     db.setting(DECLINED).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
-/// Ask about each directory the owner has not said no to: kept in the backup, or replaceable. Returns
-/// how many were settled.
-pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, dirs: &[(String, String)]) -> Result<usize, Error> {
-    let mut no = declined(db);
+/// From this size on a directory does not go into moi's archive: it would fill the disk it frees.
+const ARCHIVED_UP_TO: u64 = 200 * 1024 * 1024;
+
+/// Ask about each directory outside the backup, whatever its size, with one question: kept in the
+/// backup, data that can be had again, or removed now with a copy in moi's archive. Enter leaves it,
+/// and it is asked about again. Returns how many were settled.
+pub fn offer(
+    host: &Arc<dyn Host>,
+    paths: &Paths,
+    state: &crate::state::StateDir,
+    db: &Db,
+    dirs: &[(String, String)],
+    out: &mut dyn std::io::Write,
+) -> Result<usize, Error> {
+    let no = declined(db);
     let mut settled = 0;
-    let asked: Vec<&(String, String)> = dirs.iter().filter(|(dir, _)| !no.contains(dir)).collect();
-    for (dir, size) in asked {
-        let keep = Question::yes_no(
-            format!("{dir} ({size})"),
-            "Keep it in the backup?",
-            "moi asks next whether it is data you could get again.",
-        )
-        .now(format!("{dir} holds {size} and is not in the backup: a broken disk or a lost server loses it."))
-        .yes(format!("it is added to `backup.paths` in {}: the next backup keeps it.", paths.config.display()))
-        .undo(format!("`moi data forget {dir}`"));
-        match talk::ask_yes_no(host, &keep, false) {
-            Some(true) => {
-                add(host, paths, "backup", "paths", dir, "kept by the backup from the next one on")?;
-                settled += 1;
-                continue;
-            }
-            Some(false) => {}
-            None => break,
+    for (dir, size) in dirs.iter().filter(|(dir, _)| !no.contains(dir)) {
+        let bytes = crate::backup::run::tree_size(host.as_ref(), Path::new(dir));
+        let size = if size.is_empty() { super::human(bytes) } else { size.clone() };
+        // what is too large for the archive is not removed here: the daily cleanup takes what is
+        // nobody's once an off-site backup holds it
+        let small = bytes < ARCHIVED_UP_TO;
+        let mut options = vec!["leave it for now", "keep it in the backup", "it is data that can be had again"];
+        if small {
+            options.push("remove it now, a copy into moi's archive first");
         }
-        let fungible = Question::yes_no(
+        let question = Question::text(
             format!("{dir} ({size})"),
-            "Is it data you could get again (media, downloads, a cache)?",
-            "it stays out of the backup, the audit keeps listing it as a gap, and moi does not ask about it again.",
+            "What is it?",
+            "it stays as it is, a gap, and `moi audit` asks again.",
         )
-        .now(format!("{dir} stays out of the backup."))
-        .yes(format!(
-            "it is added to `data.fungible` in {}: the audit no longer counts it as a gap, and the backup leaves it out.",
-            paths.config.display()
-        ))
-        .undo(format!("`moi data forget {dir}`"));
-        match talk::ask_yes_no(host, &fungible, false) {
-            Some(true) => {
-                add(host, paths, "data", "fungible", dir, "declared replaceable: not a gap, not backed up")?;
+            .now(format!("{dir} holds {size} and is not in the backup: a broken disk or a lost server loses it."))
+            .yes(format!(
+                "kept in the backup: added to `backup.paths` in {config}, and the next backup keeps it. Data that can be had again (media, downloads, a cache): added to `data.fungible`, out of the backup and no gap.{removed}",
+                config = paths.config.display(),
+                removed = if small { " Removed: everything in it goes into moi's archive, then it is deleted." } else { "" },
+            ))
+            .undo(format!("`moi data forget {dir}`; of a removal, the `moi undo` its change names"));
+        match talk::ask_choice(host.as_ref(), &question, &options, 0) {
+            Some(1) => {
+                add(host.as_ref(), paths, "backup", "paths", dir, "kept by the backup from the next one on")?;
                 settled += 1;
             }
-            Some(false) => {
-                no.push(dir.clone());
-                db.set_setting(DECLINED, &no.join("\n"));
-                talk::changed(
-                    host,
-                    Change::new(
-                        Place::Server,
-                        format!("what `moi audit` asks about {dir}"),
-                        "your two noes in `moi audit`",
-                    )
-                    .before("asked")
-                    .after("not asked again; the audit still lists it")
-                    .undo(format!("`moi audit --forget {dir}` and `moi audit` at a terminal asks again")),
-                );
+            Some(2) => {
+                add(host.as_ref(), paths, "data", "fungible", dir, "declared replaceable: not a gap, not backed up")?;
+                settled += 1;
             }
+            Some(3) => {
+                if crate::clean::remove_directory(host, state, db, dir, "your answer in `moi audit`", out) {
+                    settled += 1;
+                }
+            }
+            Some(_) => {}
             None => break,
         }
     }
@@ -229,14 +229,18 @@ pub fn fungible(
         crate::init::edit::apply(host, paths, |text| with_reason(text, path, why))?;
         talk::changed(
             host,
-            Change::new(Place::Server, format!("why {path} is data that can be had again"), "`moi data fungible --why`")
-                .before(if before.is_empty() { "no reason".to_string() } else { before.clone() })
-                .after(why.to_string())
-                .undo(if before.is_empty() {
-                    format!("`moi data forget {path}` takes the path out, with its reason")
-                } else {
-                    format!("`moi data fungible {path} --why {}`", crate::secret::quote(&before))
-                }),
+            Change::new(
+                Place::Server,
+                format!("why {path} is data that can be had again"),
+                "`moi data fungible --why`",
+            )
+            .before(if before.is_empty() { "no reason".to_string() } else { before.clone() })
+            .after(why.to_string())
+            .undo(if before.is_empty() {
+                format!("`moi data forget {path}` takes the path out, with its reason")
+            } else {
+                format!("`moi data fungible {path} --why {}`", crate::secret::quote(&before))
+            }),
         );
         return Ok(());
     }

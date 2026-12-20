@@ -133,9 +133,10 @@ pub fn holds(host: &dyn Host, config: &Config, state: &StateDir, db: &Db, item: 
     };
     let Some(held) = last(db) else { return Err(not_yet()) };
     let sent = held.paths.iter().any(|p| under(&path, p))
-        && !held.excludes.iter().any(|x| {
-            if x.contains('*') { crate::snapshot::wildcard(x, &path) } else { under(&path, x) }
-        });
+        && !held
+            .excludes
+            .iter()
+            .any(|x| if x.contains('*') { crate::snapshot::wildcard(x, &path) } else { under(&path, x) });
     if !sent {
         return Err(not_yet());
     }
@@ -165,7 +166,8 @@ pub fn want(host: &Arc<dyn Host>, state: &StateDir, db: &Db, item: &Item) -> Res
     let mut all = wanted(db);
     let export = |cmd: Cmd, file: &Path| -> Result<(), String> {
         let h = host.as_ref();
-        let stale = h.symlink_metadata(file).is_ok_and(|m| item.last_ran.is_some_and(|ran| ran > host::unix_seconds(m.mtime)));
+        let stale =
+            h.symlink_metadata(file).is_ok_and(|m| item.last_ran.is_some_and(|ran| ran > host::unix_seconds(m.mtime)));
         if h.exists(file) && !stale {
             return Ok(());
         }

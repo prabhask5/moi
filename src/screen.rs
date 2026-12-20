@@ -591,7 +591,10 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
         if !daily.skipped.is_empty() {
             events.push(Event {
                 at: daily.at,
-                what: format!("the cleanup did not run: {}; it runs after the next backup that succeeds", daily.skipped),
+                what: format!(
+                    "the cleanup did not run: {}; it runs after the next backup that succeeds",
+                    daily.skipped
+                ),
             });
         } else if daily.removed > 0 {
             events.push(Event {

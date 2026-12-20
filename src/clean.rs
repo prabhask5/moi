@@ -28,7 +28,6 @@ use crate::state::StateDir;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place, Question};
 
-
 /// From how much on the screen says that a cleanup would free space. *Why 1 GB:* the line stands on a
 /// screen that is read at every login, and below that a cleanup changes no decision about a disk.
 pub const WORTH_SAYING: u64 = 1 << 30;
@@ -188,6 +187,7 @@ const GROUPS: &[(&str, Class)] = &[
     ("cron jobs", Class::Marked),
     ("timers and units", Class::Marked),
     ("firewall tools moi replaces", Class::Marked),
+    ("copies left in /etc", Class::Marked),
     ("containers moi replaces", Class::Marked),
     ("images nothing uses", Class::Marked),
     ("networks nothing uses", Class::Marked),
@@ -233,11 +233,8 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     }
     // what the owner kept before is theirs
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
-    survey.kept_gone = kept
-        .iter()
-        .filter(|id| !survey.items.iter().any(|i| &i.id == *id))
-        .map(|id| named(id).to_string())
-        .collect();
+    survey.kept_gone =
+        kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).map(|id| named(id).to_string()).collect();
     survey.items.retain(|i| !kept.contains(&i.id));
     let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
     survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
@@ -321,10 +318,8 @@ impl Survey {
             }
         }
         if !self.items.is_empty() {
-            let _ = writeln!(
-                out,
-                "\n`moi keep <name>` keeps one of these as yours: the cleanup leaves it from then on."
-            );
+            let _ =
+                writeln!(out, "\n`moi keep <name>` keeps one of these as yours: the cleanup leaves it from then on.");
         }
         if !self.kept.is_empty() {
             let _ = writeln!(out, "\nKept by you, and left alone (`moi keep --list`): {}.", self.kept.join(", "));
@@ -356,6 +351,41 @@ pub struct Done {
     pub undo: Option<String>,
     /// When the backup started that holds the data removed.
     pub held_at: Option<i64>,
+}
+
+/// Remove a directory the owner said goes (`moi audit`'s question): every file in it into moi's
+/// archive first, a change with the undo that unpacks it. False when nothing was removed.
+pub fn remove_directory(
+    host: &Arc<dyn Host>,
+    state: &StateDir,
+    db: &Db,
+    dir: &str,
+    said: &str,
+    out: &mut dyn std::io::Write,
+) -> bool {
+    let files: Vec<String> =
+        crate::snapshot::walk_files(host.as_ref(), Path::new(dir), &crate::snapshot::Walk::default())
+            .into_iter()
+            .map(|file| file.display().to_string())
+            .collect();
+    let id = format!("directory:{dir}");
+    let mut item = Item::new(
+        id,
+        Class::Marked,
+        "directories you removed",
+        format!("directory {dir}"),
+        Action::Files { files, units: Vec::new() },
+    );
+    item.size = Some(crate::backup::run::tree_size(host.as_ref(), Path::new(dir)));
+    let engine = Docker::new(Arc::clone(host));
+    let removal = Removal { host, engine: &engine, state, db, said };
+    let mut done = Done::default();
+    if !removal.archive_and_take(&[&item], &mut done, out) || !done.failed.is_empty() {
+        return false;
+    }
+    // the directories themselves, empty now
+    let _ = crate::init::remove_tree(host.as_ref(), Path::new(dir));
+    true
 }
 
 /// The archive while it is written.
@@ -771,6 +801,15 @@ pub fn keep_named(
             || i.what.rsplit(' ').next() == Some(name)
             || i.with.iter().any(|(path, _)| path == name)
     }) else {
+        // a container that runs is not left over: what it wrote inside itself is what is kept as it
+        // is, made again by its image (`moi audit` names this command for it)
+        if !name.starts_with('/') && Docker::new(Arc::clone(host)).container(name).is_ok() {
+            return Ok(if crate::audit::keep_rebuilt(host.as_ref(), db, name) {
+                format!("what the container {name} wrote inside itself, which its image makes again")
+            } else {
+                format!("what the container {name} wrote inside itself (said before)")
+            });
+        }
         return Err(crate::error::Error::Usage(format!(
             "{name} is not among what is left over on this server, so there is nothing to keep: `moi clean` lists what is, and what is in use or the system's is never removed"
         )));

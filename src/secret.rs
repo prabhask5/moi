@@ -346,7 +346,12 @@ const UNUSED_REMOVED: &str = "secrets.unused.removed";
 /// archive, in a file only root reads, and is removed from `secrets.toml`, a change whose undo puts
 /// it back. One the owner said no about before (`secrets.unused.kept`), or set again after moi
 /// removed it, stays. Returns how many went, and what could not be removed.
-pub fn remove_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::state::db::Db) -> (usize, Vec<String>) {
+pub fn remove_unused(
+    host: &dyn Host,
+    paths: &Paths,
+    archive: &Path,
+    db: &crate::state::db::Db,
+) -> (usize, Vec<String>) {
     let Ok(entries) = list(host, paths) else { return (0, Vec::new()) };
     let lines = |key: &str| -> Vec<String> {
         db.setting(key).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()

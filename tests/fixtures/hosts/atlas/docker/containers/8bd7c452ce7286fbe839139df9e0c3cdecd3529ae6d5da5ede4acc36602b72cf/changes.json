@@ -1,0 +1,11 @@
+[
+  { "Path": "/app", "Kind": 0 },
+  { "Path": "/app/tmp", "Kind": 1 },
+  { "Path": "/app/tmp/prepared-statements.1", "Kind": 1 },
+  { "Path": "/app/tmp/prepared-statements.2", "Kind": 1 },
+  { "Path": "/app/tmp/prepared-statements.3", "Kind": 1 },
+  { "Path": "/var", "Kind": 0 },
+  { "Path": "/var/log", "Kind": 0 },
+  { "Path": "/var/log/pooler.log", "Kind": 1 },
+  { "Path": "/etc/hostname.old", "Kind": 2 }
+]
