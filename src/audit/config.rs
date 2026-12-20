@@ -177,6 +177,8 @@ pub(crate) fn stale_copies(
             && !generated_by_packages(&path)
             && !moi_s_own(&path)
             && !HANDLED.iter().any(|h| under(&path, h))
+            // devbox's own, whatever its name ends in
+            && !crate::devbox::records::IDENTITY.iter().any(|d| under(&path, d))
             && !config.restore.etc_paths.iter().any(|p| under(&path, p))
             && !crate::backup::in_paths(&config.backup, &path)
             && !untouched_until.is_some_and(|limit| md.mtime <= limit)
