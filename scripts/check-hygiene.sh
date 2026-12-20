@@ -50,5 +50,25 @@ list=$(cargo package --list --allow-dirty --quiet 2>/dev/null) || problem "cargo
 hits=$(echo "$list" | grep -E '[:*?"<>|\\]' || true)
 [[ -n $hits ]] && problem "the crate holds paths crates.io refuses (leave them out with \`exclude\` in Cargo.toml):"$'\n'"$hits"
 
+# 9. no working notes: the code, the docs and the tests describe moi as it is, for any reader. What
+# found something (a test round, a finding's code, a pull request), who decided it and what an
+# earlier version did are not said. A line that needs one of these words for what it is about
+# carries `words-ok: <reason>` and is let through. (A fixture host's root/ imitates a server's
+# filesystem and is not read.)
+words() { # words <what is wrong> <pattern> [<pattern of what is fine>]
+  local hits
+  hits=$(git grep -nIE -e "$2" -- . ':!scripts/check-hygiene.sh' ':!tests/fixtures/hosts/*/root/*' ':!tests/fixtures/cases/*/root/*' ':!Cargo.lock' | grep -v 'words-ok: ' || true)
+  [[ -n ${3:-} && -n $hits ]] && hits=$(echo "$hits" | grep -vE -e "$3" || true)
+  [[ -n $hits ]] && problem "$1:"$'\n'"$hits"
+  return 0
+}
+code='([0-9][A-Z]{1,2}|[A-Z]{1,2})'
+words "a test round is named (say what the code does and why)" '\bQA\b|\b[Pp]ass [0-9]|\b[Ss]weep [0-9]|\b(first|second|third|fourth|fifth|sixth) pass\b'
+words "a finding's code (say the reason itself)" "^[^:]+\.(rs|sh|py|toml):[0-9]+:.*(//|#).*[(\[]$code(, ?$code)*[])]|\b[3-9][A-Z]{2}\b"
+words "a pull request's or an issue's number" '(^|[^&[:alnum:]/"'"'"'])#[0-9]{2,4}\b|\b(PR|pull request) #?[0-9]+'
+words "where or when something was learnt (say what is true)" "[Ss]een on a real (server|machine)|owner's decision|\b[Oo]wner,? (said|decided|asked for)|\b20[0-9]{2}-[0-9]{2}-[0-9]{2}: "
+words "\"the owner\" (\"you\" in README.md and docs/, \"the user\" elsewhere; an owner key or a file's owner is fine)" '\b[Tt]he owner\b|\b[Oo]wner'"'"'s\b' '\b[Tt]he owner(s|'"'"'s)? (key|keys|of)\b'
+words "a version before 1.0.0, or what an older version did" '\b0\.9\.[0-9]+\b|\b(an|the|by an|of an) (older|earlier) (moi|version|release)\b|\bCHANGELOG\b' '^Cargo\.toml:'
+
 ((fail)) && exit 1
 echo "ok"
