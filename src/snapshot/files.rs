@@ -23,6 +23,43 @@ const GENERATED: &str = "gen";
 const COPIED: &str = "file";
 const LINK: &str = "link";
 const SKIPPED: &str = "skipped";
+const MANIFEST: &str = "snapshot/files.manifest.tsv";
+
+/// A file that changed in this many snapshots in a row, with nothing else and no command in between,
+/// changes by itself (ARCHITECTURE.md § Snapshot, A file that changes by itself).
+pub const IN_A_ROW: i64 = 3;
+
+/// Two changes further apart than this are not "in a row": a file somebody edits now and then.
+const ROW_WINDOW: i64 = 86_400;
+
+/// What moi knows of a file that may change by itself (`self_changing` in `moi.db`).
+#[derive(Debug, Clone, Copy, Default)]
+struct Itself {
+    streak: i64,
+    last: i64,
+    since: Option<i64>,
+}
+
+/// The files that change by themselves, as recorded: their copies are in the volatile tree.
+pub fn by_itself(db: &Db) -> Vec<String> {
+    let Ok(mut statement) = db.conn().prepare("SELECT path FROM self_changing WHERE since IS NOT NULL ORDER BY path")
+    else {
+        return Vec::new();
+    };
+    statement.query_map([], |row| row.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+}
+
+/// Take `path`, or what is below it, off the files that change by themselves: the next snapshot
+/// records them again. Returns the files taken off.
+pub fn forget_by_itself(db: &Db, path: &str) -> Vec<String> {
+    let path = path.trim_end_matches('/');
+    let gone: Vec<String> =
+        by_itself(db).into_iter().filter(|file| file == path || file.starts_with(&format!("{path}/"))).collect();
+    for file in &gone {
+        let _ = db.conn().execute("DELETE FROM self_changing WHERE path = ?1", [file]);
+    }
+    gone
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
@@ -55,6 +92,10 @@ pub(crate) struct Store<'a> {
     next: BTreeMap<String, Row>,
     changed: BTreeSet<String>,
     files_read: usize,
+    /// No command of the owner's or of moi's made a change since the snapshot before this one.
+    quiet: bool,
+    now: i64,
+    itself: BTreeMap<String, Itself>,
 }
 
 fn io(what: &str, path: &Path, e: std::io::Error) -> Error {
@@ -108,6 +149,28 @@ impl<'a> Store<'a> {
             let (path, row) = row.map_err(db_err)?;
             previous.insert(path, row);
         }
+        let mut itself = BTreeMap::new();
+        if let Ok(mut statement) = db.conn().prepare("SELECT path, streak, last, since FROM self_changing") {
+            let rows = statement.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, Itself { streak: r.get(1)?, last: r.get(2)?, since: r.get(3)? }))
+            });
+            itself.extend(rows.map_err(db_err)?.flatten());
+        }
+        // what the daemon's jobs change by themselves is no command; what somebody typed is
+        let before = host
+            .read_to_string(&state.volatile().join("captured-at"))
+            .ok()
+            .and_then(|text| crate::host::parse_rfc3339(text.trim()))
+            .map(crate::host::unix_seconds);
+        let quiet = before.is_some_and(|before| {
+            db.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND by NOT LIKE 'the daemon%'",
+                    [before],
+                    |r| r.get::<_, i64>(0),
+                )
+                .is_ok_and(|commands| commands == 0)
+        });
         Ok(Self {
             host,
             root: state.state(),
@@ -117,6 +180,9 @@ impl<'a> Store<'a> {
             next: BTreeMap::new(),
             changed: BTreeSet::new(),
             files_read: 0,
+            quiet,
+            now: crate::host::unix_seconds(host.now()),
+            itself,
         })
     }
 
@@ -152,6 +218,21 @@ impl<'a> Store<'a> {
             if self.next.contains_key(&dest) {
                 continue;
             }
+            // a file that changes by itself: its copy is kept, outside what the history holds, and what
+            // the history holds of it stays as it was. After a command it is recorded as any other
+            let aside = self.quiet
+                && self.previous.contains_key(&dest)
+                && self.itself.get(source.to_string_lossy().as_ref()).is_some_and(|known| known.since.is_some());
+            if aside {
+                let beside = format!("volatile/files{}", source.display());
+                if let Some(row) = self.copy(collector, &source, &beside)? {
+                    self.next.insert(beside, row);
+                    if let Some(held) = self.previous.get(&dest) {
+                        self.next.insert(dest, held.clone());
+                    }
+                }
+                continue;
+            }
             if let Some(row) = self.copy(collector, &source, &dest)? {
                 self.next.insert(dest, row);
             }
@@ -173,7 +254,12 @@ impl<'a> Store<'a> {
     pub fn manifest(&self) -> String {
         let users = super::id_names(self.host, "/etc/passwd");
         let groups = super::id_names(self.host, "/etc/group");
-        let mut rows: Vec<&Row> = self.next.values().filter(|r| r.kind != GENERATED).collect();
+        let mut rows: Vec<&Row> = self
+            .next
+            .iter()
+            .filter(|(path, row)| path.starts_with("snapshot/") && row.kind != GENERATED)
+            .map(|(_, row)| row)
+            .collect();
         rows.sort_by(|a, b| a.source.cmp(&b.source));
         let mut out = String::new();
         for r in rows {
@@ -189,6 +275,51 @@ impl<'a> Store<'a> {
             ));
         }
         out
+    }
+
+    /// After every collector's output: which captured files changed alone, and which of them did so
+    /// often enough in a row to count as changing by themselves from the next snapshot on.
+    ///
+    /// "Alone" is: nothing but captured files changed their content (no section moi writes, no file
+    /// that came or went, no owner or mode), and no command made a change since the snapshot before.
+    pub fn settle(&mut self) {
+        let file = |path: &str| path.starts_with("snapshot/files/");
+        let mut modified: Vec<String> = Vec::new();
+        let mut other = self.changed.iter().any(|path| !file(path) && path != MANIFEST)
+            || self
+                .previous
+                .keys()
+                .any(|path| path.starts_with("snapshot/") && path != MANIFEST && !self.next.contains_key(path));
+        for (path, row) in self.next.iter().filter(|(path, _)| file(path)) {
+            match self.previous.get(path) {
+                Some(old)
+                    if (old.kind.as_str(), old.mode, old.uid, old.gid)
+                        != (row.kind.as_str(), row.mode, row.uid, row.gid) =>
+                {
+                    other = true;
+                }
+                Some(old) if old.sha256 != row.sha256 => modified.push(row.source.clone()),
+                Some(_) => {}
+                None => other = true,
+            }
+        }
+        let alone = self.quiet && !other;
+        for source in modified {
+            let known = self.itself.entry(source).or_default();
+            if known.since.is_none() {
+                let in_a_row = alone && known.streak > 0 && self.now - known.last <= ROW_WINDOW;
+                known.streak = if in_a_row { known.streak + 1 } else { i64::from(alone) };
+                if known.streak >= IN_A_ROW {
+                    known.since = Some(self.now);
+                }
+            }
+            known.last = self.now;
+        }
+        // a file that is gone changes no more
+        let next = &self.next;
+        self.itself.retain(|source, known| {
+            (known.streak > 0 || known.since.is_some()) && next.contains_key(&format!("snapshot/files{source}"))
+        });
     }
 
     /// Remove what nothing produced this time, drop empty directories, and record the new file table.
@@ -241,6 +372,14 @@ impl<'a> Store<'a> {
                     ))
                     .map_err(db_err)?;
             }
+        }
+        tx.execute("DELETE FROM self_changing", []).map_err(db_err)?;
+        for (path, known) in &self.itself {
+            tx.execute(
+                "INSERT INTO self_changing (path, streak, last, since) VALUES (?1, ?2, ?3, ?4)",
+                (path, known.streak, known.last, known.since),
+            )
+            .map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
         let stable_files = self.next.iter().filter(|(p, r)| p.starts_with("snapshot/") && r.kind != SKIPPED).count();

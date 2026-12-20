@@ -2275,8 +2275,29 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
             gone.push(format!("{path} ({what})"));
         }
     }
+    // a file that changes by itself: its changes are entries of the history again
+    let recorded = db.as_ref().map(|db| crate::snapshot::forget_by_itself(db, path)).unwrap_or_default();
+    if !recorded.is_empty() {
+        crate::talk::changed(
+            host.as_ref(),
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("the history of {}", recorded.join(", ")),
+                "you ran `moi audit --forget` for it",
+            )
+            .before("out of the history: it changed by itself, in several snapshots in a row")
+            .after("every change of it is an entry again, from the next snapshot on")
+            .undo("none needed: a file that changes by itself again is taken out again after as many snapshots"),
+        );
+    }
     if cli.json {
-        print_json(out, &json!({ "ok": true, "forgotten": gone, "asked_again": unasked }));
+        let mut answer = json!({ "ok": true, "forgotten": gone, "asked_again": unasked });
+        if !recorded.is_empty() {
+            answer["in_history_again"] = json!(recorded);
+        }
+        print_json(out, &answer);
+    } else if !recorded.is_empty() {
+        let _ = writeln!(out, "in the history again from the next snapshot on: {}", recorded.join(", "));
     } else if gone.is_empty() && !unasked.is_empty() {
         let _ = writeln!(out, "`moi audit` at a terminal asks about these again: {}", unasked.join(", "));
     } else if gone.is_empty() {

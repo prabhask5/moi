@@ -31,8 +31,11 @@ impl Collector for Incus {
         );
         for name in names.lines().map(str::trim).filter(|n| !n.is_empty()) {
             if let Some(config) = run_tool(host, "incus", &["config", "show", name]) {
-                // volatile.* keys are runtime state (MAC addresses, last power state, …)
-                let stable = config.lines().filter(|l| !l.trim_start().starts_with("volatile."));
+                // volatile.* keys are runtime state (MAC addresses, last power state, …), and so is
+                // `stateful`: whether Incus holds the instance's memory on disk at the moment, which is
+                // yes after every stop that saved it and no after every start
+                let stable =
+                    config.lines().filter(|l| !l.trim_start().starts_with("volatile.") && !l.starts_with("stateful:"));
                 out.stable(&format!("incus/instances/{name}.yaml"), lines(stable));
             }
             let snapshots = run_tool(host, "incus", &["snapshot", "list", name, "-f", "csv", "-c", "n"]);

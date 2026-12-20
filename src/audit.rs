@@ -232,6 +232,8 @@ pub(crate) struct Live {
     /// Files a container writes again when it starts, seen after two boots or more, with that
     /// container (`crate::remade`).
     pub remade: BTreeMap<String, String>,
+    /// Captured files that change by themselves, as the snapshots saw (`snapshot::by_itself`).
+    pub by_itself: Vec<String>,
 }
 
 /// Human-readable size: `1.5 GB`.
@@ -321,6 +323,7 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
         .map(|m| m.mtime)
         .min();
     live.remade = state.open_db(host.as_ref()).map(|db| crate::remade::known(&db)).unwrap_or_default();
+    live.by_itself = state.open_db(host.as_ref()).map(|db| crate::snapshot::by_itself(&db)).unwrap_or_default();
     live
 }
 

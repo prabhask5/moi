@@ -238,7 +238,9 @@ impl Collector for Storage {
             out.volatile("zpool-status.txt", run_tool(host, "zpool", &["status"]).unwrap_or_default());
         }
         let mut subvolumes = String::new();
-        for m in mounts(host).iter().filter(|m| m.fstype == "btrfs") {
+        // not through the mount of an instance that runs: the same file system as its pool's, there
+        // only while it runs
+        for m in mounts(host).iter().filter(|m| m.fstype == "btrfs" && !of_a_running_instance(&m.target)) {
             if let Some(list) = run_tool(host, "btrfs", &["subvolume", "list", &m.target]) {
                 subvolumes.push_str(&format!("== {}\n{}", m.target, without_generations(&list)));
             }

@@ -17,6 +17,7 @@ mod devbox;
 mod docker;
 mod etc;
 mod files;
+pub use files::{IN_A_ROW, by_itself, forget_by_itself};
 pub(crate) mod firewall;
 mod incus;
 mod meta;
@@ -260,6 +261,7 @@ pub fn run_with(
             format!("{}\n", serde_json::to_string_pretty(&stale).unwrap_or_default()),
         );
     }
+    store.settle();
     own.stable("files.manifest.tsv", store.manifest());
     store.apply("snapshot", own)?;
 

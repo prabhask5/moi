@@ -21,6 +21,14 @@ Fixes from the sixth pass over a real server.
 
 ### Fixed
 
+- **A file an app rewrites by itself no longer fills the history** (6C). A captured file that changed
+  in 3 snapshots in a row, alone and with no command in between, is kept outside the history from the
+  fourth on: no entry, no "lately" line, no state bundle uploaded for it. The backup holds it as
+  before, a command's change of it is still recorded, the audit names it, and `moi audit --forget
+  <path>` takes it back.
+- **A devbox that sleeps and wakes is no change of the server** (6C). The snapshot leaves out whether
+  Incus holds a machine's memory (`stateful:`), its card on the host (`tap…`), whether a bridge has
+  anything plugged in, and the btrfs subvolumes seen through a running machine's own mount.
 - **A boot no longer rewrites the service of Beszel's agent, and a change of it says what changed**
   (6W). Drives are named the same whatever order the kernel found the disks and mounts in; a hub that
   publishes its port is dialed on the server, not at its container's address; a hub that gives no
