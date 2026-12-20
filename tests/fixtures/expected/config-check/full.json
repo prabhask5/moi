@@ -1,6 +1,10 @@
 {
   "config": {
     "adguard": {},
+    "archive": {
+      "keep": "14d",
+      "max_size": "5GB"
+    },
     "audit": {
       "placement": {
         "bulk": [
@@ -201,10 +205,6 @@
         "timeout": "150s",
         "writable": []
       }
-    },
-    "clean": {
-      "schedule": "Sun 04:30",
-      "weekly": false
     },
     "cloudflare": {},
     "context": {

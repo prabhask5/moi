@@ -11,6 +11,15 @@ use crate::config::Config;
 use crate::host::FileKind;
 use crate::snapshot::View;
 
+/// From this size on, a mount whose path has a bulk word is bulk data.
+const BULK: u64 = 1 << 30;
+
+/// The size of a directory nobody measured yet, where it can be read.
+fn measured(host: &dyn crate::host::Host, source: &str) -> Option<u64> {
+    let path = Path::new(source);
+    host.symlink_metadata(path).ok().map(|_| crate::backup::run::tree_size(host, path))
+}
+
 /// (type, source, destination)
 type Mount = (String, String, String);
 
@@ -138,13 +147,18 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             if hot {
                 if class == "HDD" {
                     flag = "database/config on HDD";
-                    s.gap(format!("**{name}** `{destination}` ← `{source}`: database/config on HDD"));
+                    s.info(format!("**{name}** `{destination}` ← `{source}`: database/config on HDD"));
                 }
             } else if matches(&placement.bulk, &lower) {
                 bulk_mounts += 1;
-                if class == "SSD" {
+                // the word alone says nothing: `/data` of a few kilobytes is no bulk (a real size, 1 GiB)
+                let size = live.sizes.get(&source).copied().or_else(|| measured(view.host(), &source));
+                if class == "SSD" && size.is_some_and(|bytes| bytes >= BULK) {
                     flag = "bulk data on SSD";
-                    s.review(format!("**{name}** `{destination}` ← `{source}`: bulk data on SSD"));
+                    s.info(format!(
+                        "**{name}** `{destination}` ← `{source}`: {} of bulk data on SSD",
+                        human(size.unwrap_or(0))
+                    ));
                 }
             }
             rows.push(vec![
@@ -157,16 +171,11 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             ]);
         }
         if bulk_mounts > 1 {
-            s.review(format!("**{name}** has {bulk_mounts} separate bulk mounts: hardlinks between them cannot work — use one `/data` mount"));
-        }
-        if let Some(bytes) = live.size_rw.get(name).filter(|b| **b > 1 << 30) {
-            s.gap(format!("**{name}** has {} written inside the container itself (not in a volume)", human(*bytes)));
+            s.info(format!("**{name}** has {bulk_mounts} separate bulk mounts: hardlinks between them cannot work — use one `/data` mount"));
         }
     }
     s.table(&["Container", "Disk", "Type", "Mounted at", "Source", "Flag"], rows);
-    if s.blocks
-        .iter()
-        .any(|b| matches!(b, super::Block::Finding { level: super::Level::Gap | super::Level::Review, .. }))
+    if s.blocks.iter().any(|b| matches!(b, super::Block::Finding { level: super::Level::Gap | super::Level::Info, .. }))
     {
         s.text("_Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._");
     }

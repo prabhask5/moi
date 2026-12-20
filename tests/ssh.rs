@@ -1200,6 +1200,14 @@ fn connect_prints_the_one_command_for_a_computer() {
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("cloudflared"), "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::set_permissions(bin.join("cloudflared"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    // a stand-in for ssh too (the real one reads the home of the account, not $HOME): like an ssh
+    // that is not Apple's, it refuses a file that holds `UseKeychain`, for every host
+    std::fs::write(
+        bin.join("ssh"),
+        "#!/bin/sh\nn=$(grep -n UseKeychain \"$HOME/.ssh/config\" | head -1 | cut -d: -f1)\n[ -z \"$n\" ] && exit 0\necho \"$HOME/.ssh/config: line $n: Bad configuration option: usekeychain\" >&2\nexit 255\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("ssh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     std::fs::write(home.join("dotfiles-ssh-config"), "Compression yes\nHost *\n  ServerAliveInterval 30\n").unwrap();
     std::os::unix::fs::symlink(home.join("dotfiles-ssh-config"), home.join(".ssh/config")).unwrap();
     let run = || {
@@ -1239,7 +1247,31 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert!(pinned.starts_with("ssh.example.com ssh-ed25519 AAAAC3") && pinned.lines().count() == 1, "{pinned}");
     assert_eq!(run(), said, "the key it made is used again");
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
-    assert!(!home.join(".ssh/config.moi-new").exists());
+    assert!(!home.join(".ssh/config.moi-new").exists() && !home.join(".ssh/config.moi-was").exists());
+    // 6I of QA pass 6: the command asks ssh whether it still reads the file. With a line in it that
+    // this ssh refuses (another entry's, of Apple's ssh alone), the file is put back as it was and
+    // ssh's own words are shown
+    let refused = format!("Host other\n  UseKeychain yes\n{first}");
+    std::fs::write(home.join("dotfiles-ssh-config"), &refused).unwrap();
+    let done = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&command)
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .output()
+        .unwrap();
+    let said_why = String::from_utf8_lossy(&done.stderr).to_string();
+    assert!(!done.status.success() && done.stdout.is_empty(), "{said_why}");
+    assert!(
+        said_why.starts_with(
+            "ssh does not read ~/.ssh/config with moi's entry in it, so the file was put back as it was. It said:\n"
+        ) && said_why.contains("Bad configuration option: usekeychain\n")
+            && said_why.ends_with("then paste this command again.\n"),
+        "{said_why}"
+    );
+    assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), refused);
+    assert!(!home.join(".ssh/config.moi-new").exists() && !home.join(".ssh/config.moi-was").exists());
+    std::fs::write(home.join("dotfiles-ssh-config"), &first).unwrap();
     // 4U of QA pass 4: the undo is a command to paste too, which takes out exactly what this wrote
     let undo =
         out.split("(the key, if it made one, stays).\n").nth(1).expect("the undo command").trim_end().to_string();

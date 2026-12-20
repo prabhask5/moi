@@ -1051,7 +1051,7 @@ fn without_a_terminal_a_port_without_input_names_doctor_and_changes_nothing() {
     s.fixture.answer("n");
     let (_, clean) = s.moi(&["clean", "--json"]);
     let clean: serde_json::Value = serde_json::from_str(&clean).unwrap();
-    for _ in clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data") {
+    for _ in clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["goes"] == "asked") {
         s.fixture.answer("");
     }
     s.fixture.answer("n");

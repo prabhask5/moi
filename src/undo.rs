@@ -92,6 +92,17 @@ pub enum Action {
     /// A setting moi keeps in `moi.db` (what it asks again, what it remembers of the owner's answers)
     /// set back to how it was (`None`: it was not there).
     Setting { key: String, value: Option<String>, means: String },
+    /// What the cleanup removed after a backup held it, restored from that backup to where it was.
+    Restored { path: String },
+    /// A Docker volume the cleanup removed, made again (empty: its files come from the backup).
+    VolumeBack { name: String },
+    /// A stopped container the cleanup removed, made again from the export the backup held: its
+    /// files as an image of their own, its settings as Docker described them.
+    ContainerBack { name: String, export: String },
+    /// A virtual machine the cleanup removed, imported again from the export the backup held.
+    VmBack { name: String, export: String },
+    /// What is left over and the owner's from now on (`moi keep`), or no longer.
+    Kept { ids: Vec<String>, kept: bool },
     /// Each of these, in order. (A struct variant: with the tag `do`, serde cannot write a bare list,
     /// and a list's undo had no code of its own.)
     All { all: Vec<Action> },
@@ -388,6 +399,16 @@ impl Action {
             }
             Action::ConfigSet { section, key, value: None } => format!("takes {section}.{key} out of moi.toml again"),
             Action::Setting { means, .. } => means.clone(),
+            Action::Restored { path } => format!("restores {path} from the backup that holds it"),
+            Action::VolumeBack { name } => format!("makes the volume {name} again"),
+            Action::ContainerBack { name, .. } => {
+                format!("makes the container {name} again from it, stopped as it was")
+            }
+            Action::VmBack { name, .. } => format!("imports the virtual machine {name} again from it"),
+            Action::Kept { ids, kept: true } => format!("keeps {} as yours, so the cleanup leaves it", ids.join(", ")),
+            Action::Kept { ids, kept: false } => {
+                format!("no longer keeps {} as yours: the cleanup looks at it again", ids.join(", "))
+            }
             Action::All { all } => all.iter().map(Action::describe).collect::<Vec<_>>().join("; "),
         }
     }
@@ -410,6 +431,7 @@ impl Action {
             Action::KumaDefault { notification, on } => {
                 Action::KumaDefault { notification: notification.clone(), on: !on }
             }
+            Action::Kept { ids, kept } => Action::Kept { ids: ids.clone(), kept: !kept },
             Action::All { all } => Action::all(all.iter().rev().map(Action::inverse).collect::<Option<Vec<_>>>()?),
             _ => return None,
         })
@@ -525,6 +547,40 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
             Some(value) => cx.db.set_setting(key, value),
             None => cx.db.unset_setting(key),
         },
+        Action::Kept { ids, kept } => crate::clean::keep(cx.db, ids, *kept),
+        Action::Restored { path } => {
+            let restic = crate::backup::offsite::Restic::new(cx.host, &cx.loaded.config.backup.offsite)
+                .map_err(|e| e.to_string())?;
+            let out = restic
+                .run(&["restore", "latest", "--path", path.as_str(), "--include", path.as_str(), "--target", "/"], None)
+                .map_err(|e| format!("restic could not run: {e}"))?;
+            if out.status != 0 || !host.exists(Path::new(path)) {
+                return Err(format!(
+                    "the backup no longer holds {path} (it keeps a snapshot only as long as `backup.offsite.keep` says): {}",
+                    out.stderr_str().trim()
+                ));
+            }
+        }
+        Action::VolumeBack { name } => ran(host, Cmd::new("docker").args(["volume", "create", name.as_str()]))?,
+        Action::ContainerBack { name, export } => {
+            let read = |file: &str| {
+                host.read_to_string(&Path::new(export).join(file))
+                    .map_err(|e| format!("cannot read {export}/{file}: {e}"))
+            };
+            let described: serde_json::Value =
+                serde_json::from_str(&read("container.json")?).map_err(|e| format!("{export}/container.json: {e}"))?;
+            let image = format!("moi-restored/{}", name.to_lowercase());
+            ran(host, Cmd::new("docker").args(["import", &format!("{export}/files.tar"), image.as_str()]))?;
+            let mut spec = described["Config"].clone();
+            spec["Image"] = serde_json::Value::String(image);
+            spec["HostConfig"] = described["HostConfig"].clone();
+            crate::docker::Docker::new(cx.host.clone()).create_container(name, &spec).map_err(|e| e.to_string())?;
+            let _ = crate::init::remove_tree(host, Path::new(export));
+        }
+        Action::VmBack { export, .. } => {
+            ran(host, Cmd::new("incus").args(["import", &format!("{export}/instance.tar.gz")]))?;
+            let _ = crate::init::remove_tree(host, Path::new(export));
+        }
         Action::All { all } => {
             for one in all {
                 run(cx, one)?;

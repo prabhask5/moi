@@ -74,11 +74,16 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     let (done, out) = run(&host, &["archive", "clean", "--older-than", "14d"]);
     done.unwrap();
     assert!(out.contains("To remove from moi's archive kept more than 2 weeks ago, 3 KiB:\n"), "{out}");
-    assert!(out.contains("  you typed yes, not delete: nothing is removed yet\n"), "{out}");
     assert!(out.contains("✓ removed 1 of 1 from moi's archive, freeing 3 KiB\n"), "{out}");
     assert!(!host.exists(route) && host.exists(copy));
     let asked = fixture.asked();
-    assert!(asked.iter().any(|q| q.contains("Type delete to remove them")), "{asked:?}");
+    // the word to type is quoted, and a wrong one is asked about once more, saying what was asked for
+    assert!(asked.iter().all(|q| q.contains("Type \"delete\" to remove them")), "{asked:?}");
+    let again = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        again.contains("you typed \"yes\", which is not what goes on: only \"delete\", typed as it stands, does"),
+        "{again}"
+    );
 
     // without delete typed, nothing goes
     let (_, out) = run(&host, &["archive", "clean"]);
@@ -163,4 +168,52 @@ fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
     assert!(!list.contains("sudo") && !list.contains("iptables-restore"), "{list}");
     let at = list.find("1793528100-notes").unwrap();
     assert_eq!(list[at..].lines().nth(1).map(str::trim), Some("needed by no undo of moi's"), "{list}");
+}
+
+/// The archive cleans itself at the daily job (ARCHITECTURE.md § The archive): what was kept longer
+/// ago than `archive.keep` goes, then the oldest first while it holds more than `archive.max_size`;
+/// nothing is typed, each removal is a change that says which undo stops working, and `moi undo`
+/// says why its copy is gone.
+#[test]
+fn the_archive_drops_what_is_older_than_it_keeps_and_stays_under_its_size() {
+    use cestmoi::config::{Dur, Size};
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("archive-prune"))
+            .unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    // kept on Nov 1, Nov 20 and Nov 25; the clock says Nov 26
+    let old = Path::new("/var/lib/moi/archive/routes/1793528100-dokploy");
+    host.create_dir_all(old, 0o700).unwrap();
+    host.write(&old.join("homelab.yml"), &[b'x'; 3000], 0o600).unwrap();
+    let copy = Path::new("/var/lib/moi/archive/undo/2026-11-20T101500Z/etc/example.conf");
+    host.create_dir_all(copy.parent().unwrap(), 0o700).unwrap();
+    host.write(copy, &[b'y'; 5000], 0o644).unwrap();
+    let new = Path::new("/var/lib/moi/archive/undo/2026-11-25T101500Z/etc/other.conf");
+    host.create_dir_all(new.parent().unwrap(), 0o700).unwrap();
+    host.write(new, &[b'z'; 2000], 0o644).unwrap();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    state.ensure(host.as_ref()).unwrap();
+    let db = state.open_db(host.as_ref()).unwrap();
+
+    // 14 days: the one of Nov 1 goes, the others stay
+    let keep = cestmoi::config::Archive { keep: Dur::from_secs(14 * 86_400), max_size: Size::from_bytes(1 << 30) };
+    let pruned = cestmoi::archive::prune(host.as_ref(), &db, &state, &keep);
+    assert_eq!((pruned.removed, pruned.failed.len()), (1, 0), "{pruned:?}");
+    assert!(!host.exists(old) && host.exists(copy) && host.exists(new));
+    assert!(fixture.asked().is_empty(), "nothing is asked, nothing is typed: {:?}", fixture.asked());
+    let changes = host.changes().since(0);
+    let change = changes.iter().find(|c| c.what.ends_with("routes/1793528100-dokploy")).expect("a change");
+    assert!(change.why.contains("more than 2 weeks ago (`archive.keep`)"), "{change:#?}");
+    assert!(change.undo.as_deref().is_some_and(|u| u.starts_with("none: removed for good")), "{change:#?}");
+
+    // a size limit the two that are left are over: the oldest goes first, and only as many as needed
+    let small = cestmoi::config::Archive { keep: Dur::from_secs(14 * 86_400), max_size: Size::from_bytes(4096) };
+    let pruned = cestmoi::archive::prune(host.as_ref(), &db, &state, &small);
+    assert_eq!(pruned.removed, 1, "{pruned:?}");
+    assert!(!host.exists(copy) && host.exists(new));
+    // under both limits: nothing more goes
+    assert_eq!(cestmoi::archive::prune(host.as_ref(), &db, &state, &small).removed, 0);
 }

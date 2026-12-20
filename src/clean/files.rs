@@ -841,6 +841,23 @@ pub(super) fn survey(
         survey.items.push(item);
     }
 
+    // ---- copies somebody left in /etc that nothing reads: one a starter or its script names stays
+    let read: BTreeSet<String> = look.starters.iter().flat_map(|starter| paths_in(&look.does(&starter.text))).collect();
+    for path in crate::audit::config::stale_copies(h, config, &owned, containers, &|path| read.contains(path)) {
+        let own = vec![path.clone()];
+        let mut item = Item::new(
+            format!("copy:{path}"),
+            Class::Marked,
+            "copies left in /etc",
+            format!("copy {path}"),
+            Action::Files { files: own.clone(), units: Vec::new() },
+        );
+        item.size = Some(look.size(&own));
+        item.starts = "nothing reads it".to_string();
+        item.note = "a copy left next to a file that was changed; no package owns it".to_string();
+        survey.items.push(item);
+    }
+
     // ---- directories nothing owns
     let claims = claimed(h, config, state, containers, &look);
     let mut names = accounts(h);
@@ -922,6 +939,11 @@ pub(super) fn survey(
                 let mut item =
                     Item::new(format!("vm:{name}"), Class::Data, "other VMs", name.clone(), Action::Vm(name));
                 item.note = "stopped".to_string();
+                item.last_ran = instance["last_used_at"]
+                    .as_str()
+                    .and_then(host::parse_rfc3339)
+                    .map(host::unix_seconds)
+                    .filter(|at| *at > 0);
                 survey.items.push(item);
             }
         }

@@ -1127,3 +1127,83 @@ fn what_the_installer_put_there_is_not_the_owners_choice() {
         ["docker-compose-v2", "docker.io", "incus", "linux-image-generic", "restic"]
     );
 }
+
+/// 6C of QA pass 6, elsewhere: "changed: incus, network, storage" at every sleep and wake of the
+/// devbox, all day. A virtual machine of Incus that stops and starts is the same server: its
+/// network card on the host (`tap` and eight hex digits, another at every start), whether its
+/// bridge has anything plugged in, the mount of its configuration (and the btrfs subvolumes listed
+/// through it), and whether Incus holds its memory on disk are how it runs, not what the server is.
+#[test]
+fn a_virtual_machine_that_sleeps_and_wakes_changes_nothing_of_the_server() {
+    let s = server("snap-vm-sleeps");
+    s.host.create_dir_all(Path::new("/sys/class/net/incusbr0/bridge"), 0o755).unwrap();
+    let mountinfo = s.host.read_to_string(Path::new("/proc/self/mountinfo")).unwrap();
+    let show = cestmoi::host::Cmd::new("incus").args(["config", "show", "devbox"]);
+    let config = s.host.run(&show).unwrap().stdout_str().into_owned();
+    let pool = "ID 256 top level 5 path virtual-machines/devbox\n";
+    s.fixture.add_command("btrfs subvolume list /var/lib/incus/storage-pools/default", 0, pool);
+    let awake = |tap: &str| {
+        s.write("/proc/self/mountinfo", &mountinfo);
+        s.fixture.add_command("btrfs subvolume list /var/lib/incus/devices/devbox/config.mount", 0, pool);
+        s.fixture.add_command("incus config show devbox", 0, &config);
+        s.fixture.add_command(
+            "ip -br addr",
+            0,
+            &format!("lo               UNKNOWN        127.0.0.1/8 ::1/128\nenp1s0           UP             192.168.7.10/24 fe80::1/64\nincusbr0         UP             10.210.5.1/24\n{tap}      UNKNOWN        fe80::fc16:3eff:fe00:2/64\n"),
+        );
+        s.fixture.add_command(
+            "ip -br link",
+            0,
+            &format!("lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>\nenp1s0           UP             aa:bb:cc:dd:ee:01 <BROADCAST,MULTICAST,UP,LOWER_UP>\nincusbr0         UP             00:16:3e:00:00:01 <BROADCAST,MULTICAST,UP,LOWER_UP>\n{tap}      UNKNOWN        fe:16:3e:00:00:02 <BROADCAST,MULTICAST,UP,LOWER_UP>\n"),
+        );
+        s.fixture.add_command(
+            "ip route",
+            0,
+            "default via 192.168.7.1 dev enp1s0 proto static\n10.210.5.0/24 dev incusbr0 proto kernel scope link src 10.210.5.1\n192.168.7.0/24 dev enp1s0 proto kernel scope link src 192.168.7.10\n",
+        );
+    };
+    let asleep = || {
+        let without: String =
+            mountinfo.lines().filter(|l| !l.contains("config.mount")).map(|l| format!("{l}\n")).collect();
+        s.write("/proc/self/mountinfo", &without);
+        s.fixture.add_command_failing(
+            "btrfs subvolume list /var/lib/incus/devices/devbox/config.mount",
+            1,
+            "ERROR: cannot access",
+        );
+        s.fixture.add_command("incus config show devbox", 0, &config.replace("stateful: false", "stateful: true"));
+        s.fixture.add_command(
+            "ip -br addr",
+            0,
+            "lo               UNKNOWN        127.0.0.1/8 ::1/128\nenp1s0           UP             192.168.7.10/24 fe80::1/64\nincusbr0         DOWN           10.210.5.1/24\n",
+        );
+        s.fixture.add_command(
+            "ip -br link",
+            0,
+            "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>\nenp1s0           UP             aa:bb:cc:dd:ee:01 <BROADCAST,MULTICAST,UP,LOWER_UP>\nincusbr0         DOWN           00:16:3e:00:00:01 <NO-CARRIER,BROADCAST,MULTICAST,UP>\n",
+        );
+        s.fixture.add_command(
+            "ip route",
+            0,
+            "default via 192.168.7.1 dev enp1s0 proto static\n10.210.5.0/24 dev incusbr0 proto kernel scope link src 10.210.5.1 linkdown\n192.168.7.0/24 dev enp1s0 proto kernel scope link src 192.168.7.10\n",
+        );
+    };
+    awake("tap1a2b3c4d");
+    s.snapshot();
+    assert_eq!(config.matches("stateful: false").count(), 1, "the fixture's instance says whether its memory is saved");
+    assert!(!s.read("snapshot/incus/instances/devbox.yaml").contains("stateful"));
+    assert!(!s.read("snapshot/storage/btrfs-subvolumes.txt").contains("config.mount"));
+    assert!(s.read("snapshot/network/addresses.txt").contains("incusbr0"));
+    assert!(!s.read("snapshot/network/addresses.txt").contains("tap1a2b3c4d"));
+    asleep();
+    assert_eq!(s.snapshot().changed, Vec::<String>::new(), "asleep");
+    awake("tap9f8e7d6c");
+    assert_eq!(s.snapshot().changed, Vec::<String>::new(), "awake again");
+    // a bridge that is taken down is a change of the server
+    s.fixture.add_command(
+        "ip -br link",
+        0,
+        "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>\nenp1s0           UP             aa:bb:cc:dd:ee:01 <BROADCAST,MULTICAST,UP,LOWER_UP>\nincusbr0         DOWN           00:16:3e:00:00:01 <BROADCAST,MULTICAST>\n",
+    );
+    assert_eq!(s.snapshot().changed, ["snapshot/network/addresses.txt", "snapshot/network/links.txt"]);
+}

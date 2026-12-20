@@ -217,6 +217,29 @@ pub const MIGRATIONS: &[Migration] = &[
         ) WITHOUT ROWID;
     ",
     },
+    Migration {
+        version: 11,
+        name: "files that change by themselves",
+        sql: "
+        -- a captured file that changed in several snapshots in a row, with nothing else and no command
+        -- in between: from `since` on its copy is in the volatile tree (src/snapshot/files.rs)
+        CREATE TABLE self_changing (
+            path   TEXT    PRIMARY KEY,           -- the file on the server
+            streak INTEGER NOT NULL,              -- snapshots in a row it changed in
+            last   INTEGER NOT NULL,              -- unix seconds: the last of them
+            since  INTEGER                        -- unix seconds: from when it counts as changing by itself
+        ) WITHOUT ROWID;
+    ",
+    },
+    Migration {
+        version: 12,
+        name: "files that change by themselves now and then",
+        sql: "
+        -- unix seconds, comma separated: when the file changed alone with no command in the hour
+        -- before, within the days the rule counts (src/snapshot/files.rs)
+        ALTER TABLE self_changing ADD COLUMN times TEXT NOT NULL DEFAULT '';
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

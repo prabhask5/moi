@@ -1586,7 +1586,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
     if through && !dry_run && pieces.route(&hostname).is_some() {
         let question = Question::text(
             format!("You are connected through {hostname}, the way in this removes"),
-            format!("Type {hostname} to remove it"),
+            format!("Type \"{hostname}\" to remove it"),
             "nothing is removed.",
         )
         .now(format!("this session came in through this server's tunnel, by {hostname}."))
@@ -1594,7 +1594,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
             "the tunnel, its sign-in and the DNS record of {hostname} go: this session ends with them, and `ssh` through {hostname} stops working. Reach the server another way (at home, or its console) afterwards."
         ))
         .undo("`moi ssh up`, from another way in, makes it all again.");
-        if crate::talk::ask_line(host, &question) != Some(hostname.clone()) {
+        if !crate::typed::word(host, &question, &hostname) {
             return Err(format!(
                 "nothing was removed: this session came in through {hostname}, and removing it ends the session. `moi ssh down` at a terminal removes it once {hostname} is typed"
             ));
@@ -1857,6 +1857,10 @@ fn quoted(value: &str) -> String {
 /// own client, `cloudflared access ssh`, as a `ProxyCommand` (ARCHITECTURE.md § SSH (The client)): the command
 /// checks it is there, pins the server's host key in a file of its own, and puts one marked `Host`
 /// block in front of `~/.ssh/config`, replacing an earlier one. Running it again changes nothing.
+/// Every option of the block is one portable OpenSSH has (nothing of Apple's ssh alone, like
+/// `UseKeychain`, so no `IgnoreUnknown` is needed for it), and the command asks ssh itself whether it
+/// still reads the file (`ssh -G`): when it does not, the file is put back as it was and ssh's own
+/// words are shown (6I of QA pass 6).
 /// The block names cloudflared by its full path, for programs that start `ssh` without the shell's `PATH`.
 pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     let key_file = "/etc/ssh/ssh_host_ed25519_key.pub";
@@ -1901,7 +1905,15 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
          {end}\n\
          EOF\n\
          sed '/^{begin}$/,/^{end}$/d' ~/.ssh/config; }} > ~/.ssh/config.moi-new\n\
+         cp -p ~/.ssh/config ~/.ssh/config.moi-was\n\
          cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new\n\
+         if ! why=$(ssh -G {alias} 2>&1 >/dev/null </dev/null); then\n\
+         \x20 cat ~/.ssh/config.moi-was > ~/.ssh/config && rm ~/.ssh/config.moi-was\n\
+         \x20 printf '%s\\n' \"ssh does not read ~/.ssh/config with moi's entry in it, so the file was put back as it was. It said:\" \"$why\" >&2\n\
+         \x20 echo 'Take the line ssh names out of ~/.ssh/config, or put it under the Host it is for, then paste this command again.' >&2\n\
+         \x20 exit 1\n\
+         fi\n\
+         rm -f ~/.ssh/config.moi-was\n\
          pub=; for k in id_ed25519 id_ecdsa id_rsa; do [ -f ~/.ssh/$k.pub ] && {{ pub=~/.ssh/$k.pub; break; }}; done\n\
          [ -n \"$pub\" ] || {{ ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519 && pub=~/.ssh/id_ed25519.pub; }} || pub=\n\
          echo 'Done. Connect with: ssh {alias}'\n\

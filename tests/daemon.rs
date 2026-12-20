@@ -440,7 +440,7 @@ fn status_says_what_ran_and_what_comes_next() {
     let status = daemon.status();
     assert_eq!(
         (status["running"].as_bool(), status["started"].as_str(), status["jobs"].as_array().unwrap().len()),
-        (Some(true), Some(START), 15)
+        (Some(true), Some(START), 16)
     );
     assert_eq!(
         status["jobs"][0],
@@ -494,7 +494,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
     let told = s.fixture.notifications();
     assert_eq!(told[0], "READY=1");
-    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=15 jobs, "), "{told:?}");
+    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=16 jobs, "), "{told:?}");
     assert!(
         !told.iter().any(|t| t.contains("heal:")),
         "jobs that wait to be asked for are not announced as next: {told:?}"
@@ -504,11 +504,13 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], format!("daemon: running since 12:00 EST (moi {})", env!("CARGO_PKG_VERSION")));
-    assert!(lines[1].starts_with("  check:resources    up at 12:00 EST"), "{out}");
-    assert!(lines[1].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
-    assert_eq!(lines[2], "                     next 12:05 EST");
-    assert_eq!(lines[7], "  daily              not run yet");
-    assert_eq!(lines[8], "                     next tomorrow 05:00 EST");
+    // the daemon's first start since the boot: until its limit, what is not back is starting (6V)
+    assert_eq!(lines[1], "starting after a reboot (0s)");
+    assert!(lines[2].starts_with("  check:resources    up at 12:00 EST"), "{out}");
+    assert!(lines[2].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
+    assert_eq!(lines[3], "                     next 12:05 EST");
+    assert_eq!(lines[8], "  daily              not run yet");
+    assert_eq!(lines[9], "                     next tomorrow 05:00 EST");
     // every job says when it runs: a job with no time of its own, what starts it
     assert!(
         out.contains(
@@ -993,6 +995,7 @@ fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
             "drill",
             "monitors",
             "snapshot",
+            "stacks",
             "heal:traefik-homelab",
             "heal:traefik-config-guard",
             "firewall",
@@ -1007,7 +1010,7 @@ fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
     // a configuration that does not load is refused, loudly, and the daemon goes on as it was
     s.host.write(Path::new("/etc/moi/moi.toml"), b"[checks.resources\ninterval = 5", 0o644).unwrap();
     daemon.file_changed(Path::new("/etc/moi/moi.toml"));
-    assert_eq!(daemon.jobs().len(), 13);
+    assert_eq!(daemon.jobs().len(), 14);
     let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
     assert!(logged.iter().any(|m| m == "configuration reloaded"), "{logged:?}");
     assert!(logged.iter().any(|m| m.starts_with("configuration not reloaded, keeping the one in use: ")), "{logged:?}");
@@ -1470,6 +1473,76 @@ fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
     let mut removed = s.daemon();
     removed.docker_event(&docker_event("container", "destroy", "dozzle"));
     assert_eq!(next(&removed, "monitors"), now + 15);
+}
+
+/// 6U of QA pass 6: the owner stopped a stack of the boot list (`docker compose stop`) and rebooted four
+/// minutes later, and the boot brought it up. The record of which stacks run was renewed only by the
+/// daemon's snapshot, which waits until changes have been quiet for two minutes (and every change in
+/// between, such as devbox going to sleep, starts that wait again): the reboot came first. The record
+/// follows Docker's events now, within seconds, and the boot leaves the stack stopped.
+#[test]
+fn a_stack_stopped_minutes_before_a_reboot_is_not_brought_up_by_it() {
+    let s = server("daemon-stack-stopped-then-boot");
+    let mut daemon = s.daemon();
+    // the machine is up and its boot dealt with; Dozzle, a stack of the list, runs
+    daemon.tick().unwrap();
+    let db = s.db();
+    let config = Arc::new(config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config);
+    cestmoi::boot::renew(&s.host, &config, &db);
+    let stopped = |db: &Db| cestmoi::boot::stopped_before(db).unwrap().0;
+    assert!(!stopped(&db).contains(&"/opt/services/dozzle".to_string()), "{:?}", stopped(&db));
+    // the owner stops it: Docker says so, and the record is renewed three seconds later, long before
+    // the snapshot that follows the change
+    s.fixture.set_docker("/containers/json", &containers_without(&["dozzle"]));
+    let mut died = docker_event("container", "die", "dozzle");
+    died.attributes.insert("com.docker.compose.project.working_dir".into(), "/opt/services/dozzle".into());
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    daemon.docker_event(&died);
+    assert_eq!(next(&daemon, "stacks"), now + 3);
+    assert_eq!(next(&daemon, "snapshot"), now + 120);
+    s.fixture.advance(Duration::from_secs(3));
+    let ran = daemon.tick().unwrap();
+    let said = &ran.iter().find(|(name, _)| name == "stacks").expect("the record is renewed").1.message;
+    assert!(said.starts_with("stopped, and left stopped after a boot: "), "{said}");
+    assert!(said.contains("/opt/services/dozzle"), "{said}");
+    assert!(!names(&ran).contains(&"snapshot"), "the snapshot still waits for quiet");
+    assert!(stopped(&db).contains(&"/opt/services/dozzle".to_string()));
+    // a container that is not of a Compose project moves nothing
+    daemon.docker_event(&docker_event("container", "die", "some-task"));
+    assert_eq!(next(&daemon, "stacks"), i64::MAX);
+    // the reboot, before any snapshot: Dozzle is left stopped
+    s.host
+        .write(Path::new("/proc/sys/kernel/random/boot_id"), b"11111111-2222-3333-4444-555555555555\n", 0o644)
+        .unwrap();
+    let before = s.fixture.commands_run().len();
+    let mut rebooted = s.daemon();
+    // while this boot is not dealt with, nothing renews the record: what has not started yet is not stopped
+    assert_eq!(cestmoi::boot::renew(&s.host, &config, &db), Some("this boot's stacks are not brought up yet"));
+    let ran = rebooted.tick().unwrap();
+    let boot = &ran.iter().find(|(name, _)| name == "boot").expect("the boot job").1;
+    assert!(boot.message.contains("left stopped, as they were before the boot: "), "{}", boot.message);
+    assert!(boot.message.contains("/opt/services/dozzle"), "{}", boot.message);
+    let brought_up: Vec<String> = s.fixture.commands_run()[before..]
+        .iter()
+        .filter(|c| c.starts_with("docker compose") && c.contains("/opt/services/dozzle"))
+        .cloned()
+        .collect();
+    assert!(brought_up.is_empty(), "{brought_up:?}");
+}
+
+/// 6U: while the machine goes down, the containers that stop are the shutdown's, and the record stays.
+#[test]
+fn the_record_of_the_stacks_is_not_renewed_while_the_machine_goes_down() {
+    let s = server("daemon-stacks-going-down");
+    s.daemon().tick().unwrap();
+    let db = s.db();
+    let config = Arc::new(config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config);
+    cestmoi::boot::renew(&s.host, &config, &db);
+    let before = db.setting("boot.stacks");
+    s.fixture.set_docker("/containers/json", "[]");
+    s.fixture.add_command("systemctl is-system-running", 1, "stopping\n");
+    assert_eq!(cestmoi::boot::renew(&s.host, &config, &db), Some("the machine is going down"));
+    assert_eq!(db.setting("boot.stacks"), before);
 }
 
 /// moi 0.9.14: every push monitor of moi's waits longer than whatever sends to it takes between two

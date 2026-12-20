@@ -35,7 +35,7 @@ pub(super) fn secrets(view: &View<'_>) -> Section {
         }
     }
     for item in found {
-        s.review(format!("{item} — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)"));
+        s.info(format!("{item} — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)"));
     }
     s.or_nothing("none found")
 }
@@ -66,13 +66,13 @@ pub(super) fn devbox(
     for path in crate::devbox::records::IDENTITY {
         match identity.coverage(path) {
             Coverage::Covered(why) => s.ok(format!("`{path}` is in the backup ({why})")),
-            _ => s.gap(format!("`{path}` is not in the backup: it is what a rebuilt devbox is made from — add it to `backup.paths` (`moi devbox up` does)")),
+            _ => s.gap(format!("`{path}` is not in the backup: it is what a rebuilt devbox is made from — `moi data keep {path}` keeps it in the backup")),
         }
     }
     match identity.coverage("/var/lib/incus") {
         Coverage::Fungible(reason) => s.finding(Level::Fungible, format!("`/var/lib/incus` (the VM's disk and saved memory){}", if reason.is_empty() { String::new() } else { format!(" — {reason}") })),
-        Coverage::Covered(_) => s.review("`/var/lib/incus` is in the backup: the VM's disk is large and `moi devbox up` rebuilds it — declare it under `[data] fungible`".to_string()),
-        _ => s.review("`/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: add it to `[data] fungible` with the reason \"devbox VM, rebuilt by `moi devbox up`\"".to_string()),
+        Coverage::Covered(_) => s.gap("`/var/lib/incus` is in the backup: the VM's disk is large and `moi devbox up` rebuilds it — `moi data fungible /var/lib/incus` takes it out".to_string()),
+        _ => s.gap("`/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: `moi data fungible /var/lib/incus --why \"devbox VM, rebuilt by moi devbox up\"` says that it is rebuilt".to_string()),
     }
     // moi keeps the SSH host's record (ARCHITECTURE.md § devbox (DNS)): a DDNS tool writing it too fights moi
     if let Some(kept) = kept_dns {
@@ -85,7 +85,7 @@ pub(super) fn devbox(
             &kept.host,
         );
         for container in writers {
-            s.review(format!("the DDNS container `{container}` also writes `{}`, whose record moi keeps (`[devbox] dns`): two writers fight over it — take the name out of the container's settings, or set `[devbox] dns = \"off\"`", kept.host));
+            s.info(format!("the DDNS container `{container}` also writes `{}`, whose record moi keeps (`[devbox] dns`): two writers fight over it — take the name out of the container's settings, or set `[devbox] dns = \"off\"`", kept.host));
         }
     }
     Some(s)
@@ -98,7 +98,7 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     let mut s = Section::new("ssh", "SSH from outside");
     let sshd = &access["sshd"];
     if !sshd.is_object() {
-        s.review(format!("`sshd -T` could not be asked: check by hand that passwords and root logins are off — sshd answers at the public name {hostname}"));
+        s.info(format!("`sshd -T` could not be asked: check by hand that passwords and root logins are off — sshd answers at the public name {hostname}"));
         return Some(s);
     }
     if sshd["passwordauthentication"] != "no" || sshd["kbdinteractiveauthentication"] == "yes" {
@@ -109,8 +109,8 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     }
     let keys = access["authorized_keys"].as_array().map_or(0, Vec::len);
     if keys == 0 {
-        s.review(format!(
-            "no key may log in as {} yet: on this server, moi ssh connect prints the lines for your computer; run them there, and the line they end with here",
+        s.gap(format!(
+            "no key may log in as {} yet: `moi ssh connect` prints the lines for your computer; run them there, and the line they end with here",
             access["user"].as_str().unwrap_or("the ssh user")
         ));
     }
@@ -169,7 +169,7 @@ pub(super) fn listeners(view: &View<'_>) -> Section {
                 continue;
             }
             if provider.is_empty() {
-                s.review(format!("{proto} {address} — {program}: make sure a package, unit or script the rebuild recreates provides it"));
+                s.info(format!("{proto} {address} — {program}: make sure a package, unit or script the rebuild recreates provides it"));
             } else {
                 s.ok(format!("{proto} {address} — {program}: provided by {provider}"));
             }
@@ -182,7 +182,8 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
     let mut s = Section::new("monitoring", "Monitoring integrity");
     // not a gap in what is kept, and still the first thing to know: a check that fails in silence
     if let Some(nobody) = told.and_then(crate::monitors::Told::nobody) {
-        s.review(format!("{nobody}: `moi init` asks how this server should tell you"));
+        // the screen has this as a line of its own, with the same command: no gap here, or it counts twice
+        s.info(format!("{nobody}: `moi init monitors` asks how this server should tell you"));
     }
     let kuma = view.json("monitoring/kuma-monitors.json");
     let monitors: Vec<&Value> = kuma["monitors"].as_array().into_iter().flatten().collect();
@@ -203,7 +204,7 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
         for m in monitors.iter().filter(|m| m["type"] == "push" && !own(m)) {
             let token = text(&m["push_token"]);
             if !pushes.iter().any(|i| i["stale_copy"] != true && text(&i["token"]) == token) {
-                s.review(format!(
+                s.info(format!(
                     "push monitor **{}** ({}): nothing captured on this server pushes to it",
                     text(&m["name"]),
                     mask_token(&token)
@@ -214,13 +215,13 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
             let token = text(&i["token"]);
             if i["stale_copy"] == true {
                 let known = if tokens.contains(&token) { "a live monitor's token" } else { "a token no monitor has" };
-                s.review(format!(
+                s.info(format!(
                     "`{}` is a stale copy holding {known} ({}): delete it",
                     text(&i["file"]),
                     mask_token(&token)
                 ));
             } else if !tokens.contains(&token) {
-                s.gap(format!(
+                s.info(format!(
                     "{} pushes to {} with a token no monitor has ({}): its reports go nowhere",
                     feeder_name(i),
                     text(&i["base"]),
@@ -232,7 +233,7 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
             let name = text(&m["name"]);
             let message = last[&name]["msg"].as_str().unwrap_or_default();
             if message.contains("[object Object]") || message.contains("undefined") {
-                s.review(format!("monitor **{name}** last received a malformed message (`{message}`): whatever feeds it sends an object, not text"));
+                s.info(format!("monitor **{name}** last received a malformed message (`{message}`): whatever feeds it sends an object, not text"));
             }
         }
     } else if !pushes.is_empty() {
@@ -244,21 +245,32 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
 
     // moi's own checks and where their results go
     let custom = |check: &str| config.checks.custom.iter().any(|c| c.name == check);
+    let mut unmade = Vec::new();
     for (check, monitor) in crate::monitors::check_monitors(config) {
         match monitor {
             // a built-in check has its monitor whenever Uptime Kuma is configured
             None if !custom(&check) => {}
-            None => s.review(format!("check **{check}** has no `monitor`: its result is only visible in `moi check`")),
+            None => s.info(format!("check **{check}** has no `monitor`: its result is only visible in `moi check`")),
             Some(name)
                 if !monitors.is_empty()
                     && !monitors
                         .iter()
                         .any(|m| crate::monitors::owner_in_snapshot(m) == Some(&format!("check:{check}"))) =>
             {
-                s.review(format!("check **{check}** reports to monitor \"{name}\", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)"));
+                unmade.push(format!("**{check}** (\"{name}\")"));
             }
             Some(_) => {}
         }
+    }
+    // one line, for one command makes them all
+    if !unmade.is_empty() {
+        s.gap(format!(
+            "{} of moi's checks {} to a monitor moi has not made in Uptime Kuma yet: {}. `moi monitors sync` makes {}",
+            unmade.len(),
+            if unmade.len() == 1 { "reports" } else { "report" },
+            unmade.join(", "),
+            if unmade.len() == 1 { "it" } else { "them" },
+        ));
     }
     s.or_nothing("nothing found")
 }
@@ -286,10 +298,10 @@ pub(super) fn pieces(
                 s.ok(format!("{name}: `{dir}` is in the backup ({why}); a rebuild starts it again"))
             }
             Coverage::Fungible(why) => {
-                s.review(format!("{name}: `{dir}` is declared fungible ({why}): a rebuild starts it empty"))
+                s.info(format!("{name}: `{dir}` is declared fungible ({why}): a rebuild starts it empty"))
             }
             _ => s.gap(format!(
-                "{name}: `{dir}` is not in the backup, and a rebuild starts it empty — add it to `backup.paths`"
+                "{name}: `{dir}` is not in the backup, and a rebuild starts it empty — `moi data keep {dir}` keeps it in the backup"
             )),
         }
     }

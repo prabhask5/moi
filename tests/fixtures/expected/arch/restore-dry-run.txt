@@ -16,8 +16,10 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   would change restore phase packages: this machine's own file (/etc/pacman.conf), which the old server's replaces; before `pacman -S --noconfirm --needed base` → 1 file of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
+  restore phase users: nothing to change
 
 ==> phase: home — home directories as captured: dotfiles, ~/.ssh, tool configuration
+  restore phase home: nothing to change
 
 ==> phase: storage — map the old mounts to this machine's disks; fstab
   OLD machine disks:
@@ -27,6 +29,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   would change restore phase storage: before `systemctl daemon-reload` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (map the old mounts to this machine's disks; fstab); undo: `moi restore --undo storage` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: dirs — recreate the directory trees of the data roots with owners and modes
+  restore phase dirs: nothing to change
 
 ==> phase: docker-engine — install Docker and the compose plugin; /etc/docker and its drop-ins
     the old server had no Docker
@@ -37,6 +40,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
 
 ==> phase: data — restore the backed-up data from the off-site repository
 WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
+  restore phase data: nothing to change
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
     [dry-run] restore /etc/makepkg.conf (1 file)
@@ -51,39 +55,50 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
+  restore phase ssh: nothing to change
 
 ==> phase: scripts — script directories and every script a unit or cron job refers to
+  restore phase scripts: nothing to change
 
 ==> phase: incus — Incus with its storage pools, networks and profiles; instances as declared
     the old server had no Incus
+  restore phase incus: nothing to change
 
 ==> phase: docker — networks, databases first with their dumps, then every stack; swarm services
+  restore phase docker: nothing to change
 
 ==> phase: moi — moi's own configuration and history; the service
     [dry-run] restore /etc/moi (1 file)
     /var/lib/moi/state already has a history: kept
     [dry-run] install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service
+  would change restore phase moi: 1 of them in /etc/moi on this machine; no /etc/systemd/system/moi.service → restore /etc/moi (1 file), install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service; because this server would be rebuilt as the old one was, and this phase does its part (moi's own configuration and history; the service); undo: none: this phase keeps no record for `moi restore --undo moi`; a file of /etc/moi it replaces is kept next to it with .pre-moi at the end of its name, and `moi uninstall` removes the service
 
 ==> phase: systemd — remaining custom units; units that were enabled
     [dry-run] systemctl daemon-reload
   would change restore phase systemd: before `systemctl daemon-reload` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (remaining custom units; units that were enabled); undo: `moi restore --undo systemd` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: cron — crontabs and /etc/cron.*
+  restore phase cron: nothing to change
 
 ==> phase: devbox — the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along
     no /etc/devbox on this machine: the old server had no devbox, or its configuration was not in the backup
+  restore phase devbox: nothing to change
 
 ==> phase: metrics — Beszel: the agent on this server, the relay to the devbox, and whether the hub's key came back
     Beszel is not in use
+  restore phase metrics: nothing to change
 
 ==> phase: firewall — the managed firewall chains, with the way back arranged first
     rules may name the old machine's interfaces: 
     the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (firewalld, ufw, nftables, iptables-persistent) by hand after checking the interface names
+  restore phase firewall: nothing to change
 
 ==> phase: monitors — Uptime Kuma: every monitor must be found again, none created
     no Uptime Kuma is configured
+  restore phase monitors: nothing to change
 
 ==> phase: verify — check everything against the old server; the reboot that proves it
     [dry-run] moi verify against what ran on the old server; then the reboot that proves it survives one
+  restore phase verify: nothing to change
 
 dry run finished: nothing was changed. `moi restore` does it, asking before each phase

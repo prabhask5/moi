@@ -1068,6 +1068,82 @@ fn the_other_drives_are_named_to_the_agent_and_nothing_of_dockers_is() {
     assert!(read(&server, agent::UNIT).contains("Environment=EXTRA_FILESYSTEMS=/mnt/backup,/mnt/media\n"));
 }
 
+/// 6W of QA pass 6: at every boot "the daemon's job metrics changed the service
+/// moi-metrics-agent.service: running with other settings → enabled at boot and running … because the
+/// hub's key, or the drives and groups the agent reads, are not what the service had". The same
+/// machine after a reboot, its disks under other kernel names and its mounts listed in another order,
+/// is the same machine: nothing is written, nothing restarted, nothing said. What does differ is said
+/// key by key.
+#[test]
+fn a_reboot_that_changed_nothing_changes_nothing_of_the_agents_service() {
+    let (server, _) = set_up("beszel-boot-same", &|_| {});
+    let mounts = |text: &str| {
+        server.host.create_dir_all(Path::new("/proc/self"), 0o755).unwrap();
+        server.host.write(Path::new("/proc/self/mountinfo"), text.as_bytes(), 0o444).unwrap();
+    };
+    mounts(
+        "\
+22 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw
+40 22 8:17 / /mnt/media rw - ext4 /dev/sdb1 rw
+41 22 8:17 / /srv/also-media rw - ext4 /dev/sdb1 rw
+42 22 259:1 / /mnt/backup rw - btrfs /dev/nvme0n1p1 rw
+",
+    );
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    let unit = read(&server, agent::UNIT);
+    assert!(unit.contains("Environment=EXTRA_FILESYSTEMS=/mnt/backup,/mnt/media\n"), "{unit}");
+    let restarts = ran(&server, "systemctl restart moi-metrics-agent.service");
+    server.host.changes().take();
+    // the next boot: sda and sdb changed places, the NVMe disk has another number, and the kernel
+    // lists the mounts in the order they came up this time
+    mounts(
+        "\
+22 1 8:18 / / rw,relatime - ext4 /dev/sdb2 rw
+42 22 259:3 / /mnt/backup rw - btrfs /dev/nvme1n1p1 rw
+41 22 8:1 / /srv/also-media rw - ext4 /dev/sda1 rw
+40 22 8:1 / /mnt/media rw - ext4 /dev/sda1 rw
+",
+    );
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(read(&server, agent::UNIT), unit);
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts);
+    let said: Vec<String> = server.host.changes().take().iter().map(|c| c.what.clone()).collect();
+    assert_eq!(said, Vec::<String>::new());
+
+    // a drive more is a change, and it says which setting differs, before and after
+    mounts(
+        "\
+22 1 8:18 / / rw,relatime - ext4 /dev/sdb2 rw
+42 22 259:3 / /mnt/backup rw - btrfs /dev/nvme1n1p1 rw
+40 22 8:1 / /mnt/media rw - ext4 /dev/sda1 rw
+43 22 8:33 / /mnt/photos rw - ext4 /dev/sdc1 rw
+",
+    );
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    let changes = server.host.changes().take();
+    let change = changes.iter().find(|c| c.what.starts_with("the service moi-metrics-agent.service")).expect("said");
+    assert_eq!(change.before.as_deref(), Some("EXTRA_FILESYSTEMS=/mnt/backup,/mnt/media"));
+    assert_eq!(
+        change.after.as_deref(),
+        Some("EXTRA_FILESYSTEMS=/mnt/backup,/mnt/media,/mnt/photos; restarted with it")
+    );
+    assert_eq!(change.why, "the drives mounted on this server besides its own disk are not the ones the service named");
+}
+
+/// 6W: a hub that publishes its port on the server is dialed there, where it is after every boot;
+/// its address on the Docker network is whichever was free when it started. One that publishes
+/// none is dialed at that address.
+#[test]
+fn the_hub_is_dialed_where_it_is_after_every_boot() {
+    let (server, _) = set_up("beszel-hub-published", &|build| {
+        build.container(server::container("hub-of-mine", "henrygd/beszel:0.21.2").publishes(8090).on("web"));
+    });
+    let docker = cestmoi::docker::Docker::new(server.host.clone());
+    let url = |container: &str| install::named(&docker, container, Some("web")).unwrap().url;
+    assert_eq!(url("hub-of-mine").as_deref(), Some("http://127.0.0.1:8090"));
+    assert_eq!(url("beszel"), Some(format!("http://{HUB}")));
+}
+
 // ---------------------------------------------------------------------------------- outside, and off
 
 #[test]

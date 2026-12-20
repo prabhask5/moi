@@ -395,6 +395,8 @@ pub fn run(
                 format!("{database}-journal"),
             ]);
         }
+        // what the cleanup removes once a backup holds it comes along (§ Cleanup, Data)
+        paths.extend(crate::clean::held::extras(host.as_ref(), config, db));
         let upload = super::offsite::Upload { paths: super::offsite::existing(host.as_ref(), paths), excludes };
         if super::offsite::run(host, config, files, state, db, &upload, &mut |line| {
             log.line(&format!("offsite: {line}"))

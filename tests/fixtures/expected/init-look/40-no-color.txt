@@ -183,8 +183,9 @@ away once they answer):
 · The screen at login: nothing changed
 
 ── 12 of 12 · The cleanup ──────────────
-  to do: whether moi may clear
-    Docker's leftovers every week
+  what is left over and nobody's is
+    cleaned up every day, after the
+    night's backup
 · The cleanup: nothing changed
 
 left open:
@@ -212,14 +213,10 @@ left open:
   whether moi's screen greets you at
     login: `moi init --login-screen`, or
     `moi init login` at a terminal
-  3 things are left over on this
-    server, nobody's (11.1 KB); nothing
-    was removed: `moi clean` at a
-    terminal shows them and asks
-  whether moi may clear Docker's
-    leftovers every week: `moi init
-    --weekly-clean`, or `moi init
-    cleanup` at a terminal
+  8 things are left over on this
+    server, nobody's, and still work:
+    `moi doctor` at a terminal asks
+    whether each stays
 
 next:
   moi
@@ -333,9 +330,9 @@ of it (the word in brackets is its name;
   • Homepage [homepage]: whether you wa…
   ✓ Beszel [beszel]: no Beszel, as you …
   • The screen at login [login]: whethe…
-  • The cleanup [cleanup]: whether moi …
+  ✓ The cleanup [cleanup]: what is left…
 
-── 1 of 8 ──────────────────────────────
+── 1 of 7 ──────────────────────────────
 Passwords and keys moi keeps
 The Cloudflare API token
   · not stored: asked for when you say
@@ -411,7 +408,7 @@ The mail service's key
 · Passwords and keys moi keeps: nothing
   changed
 
-── 2 of 8 · The names of your apps ─────
+── 2 of 7 · The names of your apps ─────
   names at home end in .home
   to do: whether you have a domain for
     names reached from outside your home
@@ -419,12 +416,12 @@ The mail service's key
 · The names of your apps: nothing
   changed
 
-── 3 of 8 · Backups ────────────────────
+── 3 of 7 · Backups ────────────────────
   to do: nothing on this server is
     backed up
 · Backups: nothing changed
 
-── 4 of 8 ──────────────────────────────
+── 4 of 7 ──────────────────────────────
 Notifications and Uptime Kuma
   Uptime Kuma at
     http://172.19.0.33:3001
@@ -433,7 +430,7 @@ Notifications and Uptime Kuma
 · Notifications and Uptime Kuma: nothing
   changed
 
-── 5 of 8 · AdGuard Home ───────────────
+── 5 of 7 · AdGuard Home ───────────────
   AdGuard Home in the container
     adguard
   to do: AdGuard Home does not send
@@ -443,20 +440,15 @@ Notifications and Uptime Kuma
     to use AdGuard Home
 · AdGuard Home: nothing changed
 
-── 6 of 8 · Homepage ───────────────────
+── 6 of 7 · Homepage ───────────────────
   to do: whether you want Homepage, a
     page that shows your apps
 · Homepage: nothing changed
 
-── 7 of 8 · The screen at login ────────
+── 7 of 7 · The screen at login ────────
   to do: whether moi's screen greets
     you when you log in
 · The screen at login: nothing changed
-
-── 8 of 8 · The cleanup ────────────────
-  to do: whether moi may clear
-    Docker's leftovers every week
-· The cleanup: nothing changed
 
 left open:
   whether you have a domain for names
@@ -483,11 +475,3 @@ left open:
   whether moi's screen greets you at
     login: `moi init --login-screen`, or
     `moi init login` at a terminal
-  3 things are left over on this
-    server, nobody's (11.1 KB); nothing
-    was removed: `moi clean` at a
-    terminal shows them and asks
-  whether moi may clear Docker's
-    leftovers every week: `moi init
-    --weekly-clean`, or `moi init
-    cleanup` at a terminal

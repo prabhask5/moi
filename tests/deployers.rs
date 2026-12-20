@@ -382,18 +382,15 @@ fn an_image_built_here_names_the_deployer_found_or_says_it_cannot_be_pulled_agai
             "image **blog-x1:latest** has no registry digest: built on this server for its swarm service, so it cannot be pulled again — keep its build context captured or push it to a registry".to_string()
         };
         assert!(report.contains(&image), "{report}");
-        let swarm = "3 swarm services: a rebuild needs their definitions back before they can be redeployed";
-        let line = report.lines().find(|l| l.contains(swarm)).unwrap_or_else(|| panic!("{report}"));
-        if socket {
-            assert!(
-                line.ends_with(&format!(
-                    "{swarm} (for those {tool} deploys: {tool} itself and its data, its databases dumped)"
-                )),
-                "{line}"
-            );
+        // what a deployer found deploys again is fine; without one the rebuild needs their definitions
+        let swarm = if socket {
+            format!(
+                "- ✓ 3 swarm services: {tool} deploys them again on a rebuild, from its own data and its databases' dumps"
+            )
         } else {
-            assert!(line.ends_with(swarm), "{line}");
-        }
+            "- 3 swarm services: a rebuild needs their definitions back before they can be redeployed".to_string()
+        };
+        assert!(report.lines().any(|l| l == swarm), "{report}");
         // the audit says nothing of a tool by its name but what it found
         assert!(!report.to_lowercase().contains("dokploy") || tool == "dokploy", "{report}");
     }

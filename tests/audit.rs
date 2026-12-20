@@ -92,7 +92,6 @@ fn nothing_that_is_fine_is_reported_as_a_gap() {
     let audit = s.audit();
     // reboot: socket-activated ssh, the Incus loop mount, the firewall, docker
     assert_eq!(texts(&audit, "reboot", Level::Gap), Vec::<String>::new());
-    assert_eq!(texts(&audit, "reboot", Level::Review), Vec::<String>::new());
     assert!(has(
         &audit,
         "reboot",
@@ -133,7 +132,7 @@ fn nothing_that_is_fine_is_reported_as_a_gap() {
             "udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)",
         ]
     );
-    assert_eq!(texts(&audit, "listeners", Level::Review), Vec::<String>::new());
+    assert_eq!(texts(&audit, "listeners", Level::Info), Vec::<String>::new());
 }
 
 #[test]
@@ -157,30 +156,30 @@ fn real_problems_are_found() {
     assert!(has(
         &audit,
         "monitoring",
-        Level::Review,
+        Level::Info,
         "`/opt/scripts/backup.sh.bak` is a stale copy holding a token no monitor has (…pTok)"
     ));
     assert!(has(
         &audit,
         "monitoring",
-        Level::Review,
+        Level::Info,
         "monitor **Server Backup** last received a malformed message (`[object Object]`)"
     ));
-    assert!(has(&audit, "secrets", Level::Review, "`/opt/scripts/service-check.sh`: SONARR_KEY"));
+    assert!(has(&audit, "secrets", Level::Info, "`/opt/scripts/service-check.sh`: SONARR_KEY"));
     assert!(has(&audit, "state", Level::Gap, "`/var/lib/private-app`"));
     assert!(has(
         &audit,
         "docker",
-        Level::Review,
+        Level::Ok,
         "image **stencil-planner-x7k2:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy"
     ));
     assert!(
-        has(&audit, "docker", Level::Review, "`/opt/services/outline/pgdata`")
-            && has(&audit, "docker", Level::Review, "covered by the dump of outline-postgres")
+        has(&audit, "docker", Level::Ok, "`/opt/services/outline/pgdata`")
+            && has(&audit, "docker", Level::Ok, "covered by the dump of outline-postgres")
     );
     // tokens are never printed in full
     assert!(!audit.markdown(1).contains("FAKEoldBackupTok") && !audit.markdown(1).contains("FAKEsonarr"));
-    assert_eq!(audit.gaps(), 6);
+    assert_eq!(audit.gaps(), 5);
 }
 
 #[test]
@@ -188,20 +187,30 @@ fn storage_placement_follows_the_disk_audit_script() {
     let s = server("audit-placement");
     let audit = s.audit();
     assert!(has(&audit, "placement", Level::Info, "Docker data root `/var/lib/docker` is on SSD"));
+    // no command moves data to another disk, so nothing of this section is a gap: it is in the report
+    assert_eq!(texts(&audit, "placement", Level::Gap), Vec::<String>::new());
+    let reviews = texts(&audit, "placement", Level::Info);
     // HOT keyword (database) on the USB hard disk
     // … its data directory too: `/var/lib/postgresql/data` is a database before it is a `/data`
-    assert_eq!(
-        texts(&audit, "placement", Level::Gap),
-        [
-            "**supabase-db** `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD",
-            "**supabase-db** `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD"
-        ]
+    for hot in [
+        "**supabase-db** `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD",
+        "**supabase-db** `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD",
+    ] {
+        assert!(reviews.contains(&hot.to_string()), "{hot}: {reviews:#?}");
+    }
+    // BULK keywords on the NVMe: `/data$` matches a mount point named /data or ending in /data, and
+    // the word alone is not enough: portainer's few kilobytes are no bulk data
+    assert!(!reviews.iter().any(|r| r.contains("portainer")), "{reviews:#?}");
+    // … and with 2 GB in it, it is
+    s.fixture.add_command(
+        "nice -n 19 ionice -c3 du -x -B1 -d 2 /opt",
+        0,
+        "2147483648\t/opt/yams/config/portainer\n2147483648\t/opt/yams/config\n2147483648\t/opt/yams\n",
     );
-    let reviews = texts(&audit, "placement", Level::Review);
-    // BULK keywords on the NVMe: `/data$` matches a mount point named /data or ending in /data
+    let big = texts(&s.audit(), "placement", Level::Info);
     assert!(
-        reviews.contains(&"**portainer** `/data` ← `/opt/yams/config/portainer`: bulk data on SSD".to_string()),
-        "{reviews:#?}"
+        big.contains(&"**portainer** `/data` ← `/opt/yams/config/portainer`: 2.0 GB of bulk data on SSD".to_string()),
+        "{big:#?}"
     );
     // where the container mounts it decides first, and a hot word before a bulk one: `/app/data` is
     // hot (it is in the hot list), `/config` too, and `/var/lib/postgresql/data` a database
@@ -229,10 +238,8 @@ fn storage_placement_follows_the_disk_audit_script() {
 fn the_reboot_section_names_no_tool() {
     let s = server("audit-reboot-no-tool");
     let audit = s.audit();
-    let all: Vec<String> = [Level::Gap, Level::Review, Level::Ok, Level::Info]
-        .into_iter()
-        .flat_map(|level| texts(&audit, "reboot", level))
-        .collect();
+    let all: Vec<String> =
+        [Level::Gap, Level::Ok, Level::Info].into_iter().flat_map(|level| texts(&audit, "reboot", level)).collect();
     assert!(all.iter().any(|t| t.contains("single-node swarm")), "{all:#?}");
     assert!(!all.iter().any(|t| t.to_lowercase().contains("dokploy")), "{all:#?}");
 }
@@ -243,7 +250,7 @@ fn custom_placement_keywords_replace_the_defaults() {
     s.config(|t| format!("{t}\n[audit.placement]\nhot = [\"/gluetun$\"]\nbulk = [\"media\"]\n"));
     let audit = s.audit();
     assert_eq!(texts(&audit, "placement", Level::Gap), Vec::<String>::new());
-    let reviews = texts(&audit, "placement", Level::Review);
+    let reviews = texts(&audit, "placement", Level::Info);
     assert!(reviews.iter().all(|r| !r.contains("portainer") && !r.contains("uptime-kuma")), "{reviews:#?}");
 }
 
@@ -328,7 +335,9 @@ fn a_container_without_restart_policy_is_a_gap_unless_something_starts_its_stack
     let audit = s.audit();
     assert_eq!(
         texts(&audit, "reboot", Level::Gap),
-        ["container **radarr** is running with restart policy \"no\": it will not come back after a reboot"]
+        [
+            "container **radarr** is running with restart policy \"no\": it will not come back after a reboot — `moi boot add /opt/yams` has moi bring its stack up"
+        ]
     );
 }
 
@@ -357,17 +366,20 @@ fn services_mounts_and_docker_that_would_not_come_back() {
     let gaps = texts(&audit, "reboot", Level::Gap);
     assert!(
         gaps.contains(
-            &"service **chrony.service** is running but disabled (started by hand?): it will not start on boot"
+            &"service **chrony.service** is running but disabled (started by hand?): it will not start on boot — `systemctl enable chrony.service` has it start"
                 .to_string()
         ),
         "{gaps:#?}"
     );
     assert!(gaps.contains(&"**/mnt/storage** (/dev/sda1, ext4) is mounted but not in /etc/fstab: it will not be mounted after a reboot".to_string()));
-    assert!(gaps.contains(&"docker.service is not enabled: no container starts after a reboot".to_string()));
+    assert!(gaps.contains(
+        &"docker.service is not enabled: no container starts after a reboot — `systemctl enable docker` has it start"
+            .to_string()
+    ));
     assert!(has(
         &audit,
         "reboot",
-        Level::Review,
+        Level::Info,
         "**/var/lib/incus/storage-pools/default** is a loop-device mount (btrfs)"
     ));
     // ssh is still fine
@@ -387,11 +399,11 @@ fn without_a_backup_everything_that_holds_data_is_a_gap_except_what_is_fungible(
     let audit = s.audit();
     let gaps = texts(&audit, "docker", Level::Gap);
     for expected in [
-        "`/var/lib/docker/volumes/stencil-data/_data` — volume stencil-data → swarm service stencil-planner-x7k2: not in the backup",
-        "`/var/lib/docker/volumes/dokploy-docker-config/_data` — volume dokploy-docker-config → swarm service dokploy: not in the backup",
-        "`/opt/yams` — compose stack dir (yams): not in the backup",
-        "`/mnt/storage/outline/data` — bind mount → outline:/var/lib/outline/data: not in the backup",
-        "`/opt/services/outline/pgdata` — bind mount → outline-postgres:/var/lib/postgresql: database files of outline-postgres, and `backup.databases` does not dump it",
+        "volume stencil-data → swarm service stencil-planner-x7k2: `/var/lib/docker/volumes/stencil-data/_data` is not in a backup, for none is set up: `moi init backup` sets one up",
+        "volume dokploy-docker-config → swarm service dokploy: `/var/lib/docker/volumes/dokploy-docker-config/_data` is not in a backup, for none is set up: `moi init backup` sets one up",
+        "compose stack dir (yams): `/opt/yams` is not in a backup, for none is set up: `moi init backup` sets one up",
+        "bind mount → outline:/var/lib/outline/data: `/mnt/storage/outline/data` is not in a backup, for none is set up: `moi init backup` sets one up",
+        "bind mount → outline-postgres:/var/lib/postgresql: database files of outline-postgres, which `backup.databases` does not dump: `/opt/services/outline/pgdata` is not in a backup, for none is set up: `moi init backup` sets one up",
     ] {
         assert!(gaps.contains(&expected.to_string()), "{expected}\nnot in {gaps:#?}");
     }
@@ -410,11 +422,16 @@ fn explicit_volume_and_database_lists_leave_the_rest_uncovered() {
             .replace("volumes = \"auto\"", "volumes = [\"stencil-data\"]")
     });
     let audit = s.audit();
-    let gaps = texts(&audit, "docker", Level::Gap);
-    assert!(gaps.iter().any(|g| g.contains("dokploy-docker-config") && g.ends_with("not in the backup")), "{gaps:#?}");
+    // each directory is named once, by the first section that finds it
+    let gaps: Vec<String> = audit.findings(Level::Gap).into_iter().map(|(_, text)| text.to_string()).collect();
+    assert!(
+        gaps.iter().any(|g| g.contains("dokploy-docker-config")
+            && g.contains("is not in the backup: `moi data keep /var/lib/docker/volumes/dokploy-docker-config/_data`")),
+        "{gaps:#?}"
+    );
     assert!(!gaps.iter().any(|g| g.contains("stencil-data")));
-    assert!(gaps.iter().any(|g| g.contains("database files of bookorbit-db, and `backup.databases` does not dump it")));
-    assert!(has(&audit, "docker", Level::Review, "covered by the dump of outline-postgres"));
+    assert!(gaps.iter().any(|g| g.contains("database files of bookorbit-db, which `backup.databases` does not dump: `/opt/yams/config/bookorbit-db` is not in the backup: `moi data keep")));
+    assert!(has(&audit, "docker", Level::Ok, "covered by the dump of outline-postgres"));
 }
 
 #[test]
@@ -525,24 +542,29 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
             && text.contains("\n  ✗ container **supabase-pooler** has 350 MB written"),
         "{text}"
     );
-    assert!(text.contains("\n  review "), "{text}");
+    assert!(!text.contains("\n  review "), "{text}");
     // a finding's list is shown under it, not only in the report
-    assert!(text.contains("offers to keep them, by group:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
-    assert!(text.ends_with("6 gap(s), 19 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
+    assert!(text.contains("whether the backup keeps them\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
+    assert!(
+        text.ends_with(
+            "5 gaps, each with the command that closes it — everything looked at is in the full report: /var/lib/moi/state/audit.md\n"
+        ),
+        "{text}"
+    );
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")), "the audit took the missing snapshot itself");
 
     // --quiet keeps the gaps only
     let mut out = Vec::new();
     cli::execute(&cli::parse(&["audit", "--quiet"]).unwrap(), s.host.clone(), &mut out).unwrap_err();
     let quiet = String::from_utf8(out).unwrap();
-    assert!(quiet.contains("  ✗ ") && !quiet.contains("  review "), "{quiet}");
+    assert!(quiet.contains("  ✗ "), "{quiet}");
 
     let mut out = Vec::new();
     cli::execute(&cli::parse(&["audit", "--json"]).unwrap(), s.host.clone(), &mut out).unwrap_err();
     let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(
         (v["ok"].as_bool(), v["gaps"].as_u64(), v["file"].as_str()),
-        (Some(true), Some(6), Some("/var/lib/moi/state/audit.md"))
+        (Some(true), Some(5), Some("/var/lib/moi/state/audit.md"))
     );
     let ids: Vec<&str> = v["audit"]["sections"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
     assert_eq!(
@@ -587,7 +609,7 @@ fn moi_s_own_monitors_are_not_said_to_have_no_pusher() {
     drop(conn);
     // the script that pushed to somebody's "Server Resources" is gone as well
     s.host.write(Path::new("/opt/scripts/resource-check.sh"), b"#!/bin/sh\n", 0o755).unwrap();
-    let reviews = texts(&s.audit(), "monitoring", Level::Review);
+    let reviews = texts(&s.audit(), "monitoring", Level::Info);
     assert!(!reviews.iter().any(|r| r.contains("**Server Snapshot**")), "{reviews:#?}");
     // fed by nothing at all, it is said: of a monitor somebody made, and of one that only carries the description
     for name in ["Server Resources", "Looks like moi's"] {
@@ -688,43 +710,145 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     );
 }
 
-/// Sweep 2 of QA pass 4: the audit said "close gaps in /etc/moi/moi.toml". A large directory outside
-/// the backup is asked about at a terminal: kept in the backup, or declared replaceable; either is a
-/// change, and `moi audit --forget` takes it back.
+/// A directory outside the backup is asked about with one question, whatever its size: kept in the
+/// backup, data that can be had again, or removed now with a copy in moi's archive. Enter leaves it,
+/// and each answer has its way back.
 #[test]
-fn a_large_directory_outside_the_backup_is_asked_about_and_forget_takes_it_back() {
+fn a_directory_outside_the_backup_is_asked_about_once_and_each_answer_has_its_way_back() {
     let s = server("audit-large-offer");
-    // no to the custom file in /etc; then the two directories atlas has outside the backup: keep the
-    // first, the second is replaceable
-    let out = audit_at_terminal(&s, &["n", "y", "n", "y"], &["audit"]);
+    // a few kilobytes of somebody's, far under what the audit used to ask about
+    s.host.create_dir_all(Path::new("/opt/serverstate"), 0o755).unwrap();
+    s.host.write(Path::new("/opt/serverstate/state.json"), b"{\"runs\": 12}\n", 0o644).unwrap();
+    // no to the custom file in /etc; then the three directories outside the backup: the first is
+    // kept, the second is data that can be had again, the third goes
+    let out = audit_at_terminal(&s, &["n", "2", "3", "4"], &["audit"]);
     let asked: Vec<String> =
         s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    let large: Vec<&String> =
-        asked.iter().filter(|q| q.contains("/home/alex/projects") || q.contains("/var/lib/private-app/data")).collect();
-    assert_eq!(large.len(), 3, "{asked:#?}");
+    let about: Vec<&String> = asked.iter().filter(|q| q.contains("is not in the backup")).collect();
+    assert_eq!(about.len(), 3, "one question each: {asked:#?}");
     assert!(
-        large[0].contains("Now: /home/alex/projects holds 1.2 GB and is not in the backup")
-            && large[0].ends_with("Keep it in the backup? [y/N]"),
+        about[0].contains("Now: /home/alex/projects holds 1.2 GB and is not in the backup")
+            && about[0].contains("1. leave it for now (Enter) 2. keep it in the backup 3. it is data that can be had again 4. remove it now, a copy into moi's archive first")
+            && about[0].ends_with("What is it? [1]"),
         "{}",
-        large[0]
+        about[0]
     );
-    assert!(large[2].ends_with("Is it data you could get again (media, downloads, a cache)? [y/N]"), "{}", large[2]);
-    assert!(out.contains("2 large director(ies) settled"), "{out}");
-    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    let loaded = cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
-        .unwrap()
-        .config;
-    assert!(loaded.backup.paths.iter().any(|p| p == "/home/alex/projects"), "{config}");
-    assert!(loaded.data.fungible.iter().any(|p| p == "/var/lib/private-app/data"), "{config}");
+    assert!(about[1].contains("/var/lib/private-app ") && about[2].contains("/opt/serverstate "), "{about:#?}");
+    assert!(out.contains("3 director(ies) settled: they are no gap any more."), "{out}");
+    let load = || {
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+            .unwrap()
+            .config
+    };
+    assert!(load().backup.paths.iter().any(|p| p == "/home/alex/projects"));
+    assert!(load().data.fungible.iter().any(|p| p == "/var/lib/private-app"));
+    assert!(!s.host.exists(Path::new("/opt/serverstate")), "the third is gone");
+    // the report is right at once, with none of the three
     let file = s.host.read_to_string(&s.state.audit()).unwrap();
-    assert!(!file.contains("Close gaps in `/etc/moi/moi.toml`"), "{file}");
-    // the undo
-    let out = audit_at_terminal(&s, &[], &["audit", "--forget", "/var/lib/private-app/data"]);
-    assert!(out.contains("/var/lib/private-app/data (data.fungible)"), "{out}");
-    let loaded = cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
-        .unwrap()
-        .config;
-    assert!(!loaded.data.fungible.iter().any(|p| p == "/var/lib/private-app/data"));
+    assert!(!file.contains("is not in the backup: `moi data keep"), "{file}");
+    // the ways back: the removal's undo unpacks the archive, and `moi data forget` takes a path out
+    let undo = audit_at_terminal(&s, &[], &["undo"]);
+    let code = undo
+        .lines()
+        .find(|l| l.contains("/opt/serverstate"))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap_or_else(|| panic!("the removal has an undo: {undo}"))
+        .to_string();
+    let archive = "/var/lib/moi/archive/clean/2026-11-26T170000Z.tar.gz";
+    assert!(undo.contains(archive) && s.host.metadata(Path::new(archive)).unwrap().size > 0, "{undo}");
+    s.fixture.add_command("tar -xzf...", 0, "");
+    let mut said = Vec::new();
+    cli::execute(&cli::parse(&["undo", &code, "--yes"]).unwrap(), s.host.clone(), &mut said)
+        .unwrap_or_else(|e| panic!("{undo}\n{e}"));
+    assert!(
+        s.fixture.commands_run().contains(&format!("tar -xzf {archive} -C /")),
+        "the undo unpacks the archive where it was: {:#?}",
+        s.fixture.commands_run()
+    );
+    let out = audit_at_terminal(&s, &[], &["data", "forget", "/var/lib/private-app"]);
+    assert!(out.contains("/var/lib/private-app is out of"), "{out}");
+    assert!(!load().data.fungible.iter().any(|p| p == "/var/lib/private-app"));
+    // Enter leaves a directory as it is: nothing is written, and it is asked about again
+    let before = s.fixture.asked().len();
+    let _ = audit_at_terminal(&s, &["n", "", ""], &["audit"]);
+    assert!(s.fixture.asked().len() > before + 1);
+    assert!(!load().backup.paths.iter().any(|p| p == "/var/lib/private-app"));
+}
+
+/// The audit of a server like the one this was seen on: it prints only what one command closes, with
+/// that command on the line; what nobody can act on (databases a dump covers, services a deployer
+/// deploys again, a `/data` of a few kilobytes on the SSD) is ✓ in the report alone; the screen
+/// counts exactly the printed lines, and a gap that was answered does not come back.
+#[test]
+fn every_line_the_audit_prints_names_the_command_that_closes_it_and_the_screen_counts_only_those() {
+    let s = server("audit-only-what-can-be-closed");
+    s.host.create_dir_all(Path::new("/opt/serverstate"), 0o755).unwrap();
+    s.host.write(Path::new("/opt/serverstate/state.json"), b"{\"runs\": 12}\n", 0o644).unwrap();
+    let mut out = Vec::new();
+    let _ = cli::execute(&cli::parse(&["audit"]).unwrap(), s.host.clone(), &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let printed: Vec<&str> = text.lines().filter(|l| l.starts_with("  ") && !l.starts_with("      ")).collect();
+    assert_eq!(printed.len(), 6, "{text}");
+    for line in &printed {
+        assert!(line.starts_with("  ✗ ") && line.contains("`moi "), "a line without its command: {line}");
+    }
+    for nothing_to_do in ["covered by the dump", "swarm services", "bulk data", "no registry digest", "review"] {
+        assert!(!text.contains(nothing_to_do), "{nothing_to_do}: {text}");
+    }
+    // what was written inside a container is named, with the command that says its image makes it again
+    assert!(
+        text.contains("container **supabase-pooler** has 350 MB written inside the container itself (not in a volume), mostly under `/app/tmp`, `/var/log`")
+            && text.contains("`moi keep supabase-pooler`")
+            && text.contains("a volume mounted at `/app/tmp` would hold it"),
+        "{text}"
+    );
+    // a directory of a few kilobytes outside the backup, with both commands
+    assert!(
+        text.contains("`/opt/serverstate` is not in the backup: `moi data keep /opt/serverstate` keeps it in the backup, `moi data fungible /opt/serverstate` says it is data that can be had again"),
+        "{text}"
+    );
+    // what is fine is in the report, as fine
+    let report = s.host.read_to_string(&s.state.audit()).unwrap();
+    for fine in [
+        "- ✓ `/opt/services/outline/pgdata` — bind mount → outline-postgres:/var/lib/postgresql: raw database files, covered by the dump of outline-postgres",
+        "- ✓ 7 swarm services: dokploy deploys them again on a rebuild, from its own data and its databases' dumps",
+    ] {
+        assert!(report.contains(fine), "{fine}\n{report}");
+    }
+    assert!(!report.contains("portainer** `/data`"), "a few kilobytes are no bulk data: {report}");
+    // the screen counts what was printed, no more
+    let waits = |s: &Server| {
+        let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+        cestmoi::daemon::Daemon::new(s.host.clone(), loaded).unwrap().tick().unwrap();
+        let facts = cestmoi::screen::read(s.host.as_ref()).unwrap();
+        facts.waiting.iter().find(|w| w.command == "moi audit").map(|w| w.what.clone())
+    };
+    assert_eq!(waits(&s).as_deref(), Some("6 gaps in"));
+    // each closed by the command its line names
+    for command in [
+        &["keep", "supabase-pooler"][..],
+        &["data", "keep", "/home/alex/projects"],
+        &["data", "fungible", "/var/lib/private-app", "--why", "a cache"],
+        &["data", "keep", "/opt/serverstate"],
+    ] {
+        let mut out = Vec::new();
+        cli::execute(&cli::parse(command).unwrap(), s.host.clone(), &mut out)
+            .unwrap_or_else(|e| panic!("{command:?}: {e}"));
+    }
+    assert_eq!(waits(&s).as_deref(), Some("2 gaps in"), "the count follows at once");
+    // and none of them comes back with the next audit
+    let mut out = Vec::new();
+    let _ = cli::execute(&cli::parse(&["audit"]).unwrap(), s.host.clone(), &mut out);
+    let text = String::from_utf8(out).unwrap();
+    for closed in ["supabase-pooler", "/home/alex/projects", "/var/lib/private-app", "/opt/serverstate"] {
+        assert!(!text.contains(closed), "{closed} is back: {text}");
+    }
+    assert!(text.contains("2 gaps, each with the command that closes it"), "{text}");
+    let report = s.host.read_to_string(&s.state.audit()).unwrap();
+    assert!(
+        report.contains("- ✓ container **supabase-pooler** has 350 MB written inside the container itself: its image makes it again, as you said (`moi keep supabase-pooler`)"),
+        "{report}"
+    );
 }
 
 /// 5H of QA pass 5: the dnsmasq incus starts for one of its bridges is incus's, made again with the
@@ -745,7 +869,7 @@ fn incus_s_own_dnsmasq_is_known_and_another_is_reviewed() {
             "{address}: {ok:#?}"
         );
     }
-    let review = texts(&audit, "listeners", Level::Review);
+    let review = texts(&audit, "listeners", Level::Info);
     assert_eq!(review.len(), 1, "{review:#?}");
     assert!(review[0].contains("192.168.1.20%eth0:5353 — dnsmasq"), "{review:#?}");
 }

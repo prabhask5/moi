@@ -219,6 +219,54 @@ pub const SETTLE: i64 = 600;
 /// The daemon's first start after a boot: settling begins.
 pub fn start_settling(db: &Db, now: i64) {
     db.set_setting(SETTLING, &now.to_string());
+    db.unset_setting(LOOK);
+}
+
+/// What the last look at a boot that still settles found: how much is back, and what is not yet.
+const LOOK: &str = "verify.starting";
+
+/// A look while the boot settles (6V of QA pass 6): what moi's screen and `moi status` say with
+/// "starting after a reboot".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    pub back: usize,
+    pub total: usize,
+    pub still: Vec<String>,
+}
+
+impl Look {
+    /// `25 of 26 back; still starting: sites: 3 not answering`.
+    pub fn sentence(&self) -> String {
+        if self.still.is_empty() {
+            format!("{} of {} back", self.back, self.total)
+        } else {
+            format!("{} of {} back; still starting: {}", self.back, self.total, self.still.join("; "))
+        }
+    }
+}
+
+/// Keep what a verification found while the boot settles, for [`starting_look`].
+pub fn looked(db: &Db, items: &[Item]) {
+    let still: Vec<String> = items.iter().filter(|i| !i.ok).map(|i| i.what.clone()).collect();
+    let look = Look { back: items.len() - still.len(), total: items.len(), still };
+    db.set_setting(LOOK, &serde_json::to_string(&look).unwrap_or_default());
+}
+
+/// While the boot settles: since when, and the last look at it, where there was one.
+pub fn starting_look(host: &dyn Host, db: &Db) -> Option<(i64, Option<Look>)> {
+    let elapsed = settling(host, db)?;
+    let look = db.setting(LOOK).and_then(|text| serde_json::from_str(&text).ok());
+    Some((crate::host::unix_seconds(host.now()) - elapsed, look))
+}
+
+/// `starting after a reboot (2m 5s): 25 of 26 back; still starting: …`, while the boot settles.
+pub fn starting_line(host: &dyn Host, db: &Db) -> Option<String> {
+    let (since, look) = starting_look(host, db)?;
+    let said = starting(crate::host::unix_seconds(host.now()) - since);
+    Some(match look {
+        Some(look) => format!("{said}: {}", look.sentence()),
+        None => said,
+    })
 }
 
 /// Seconds since the boot began settling, while it still does: a boot not yet verified, within
@@ -238,6 +286,7 @@ pub fn starting(elapsed: i64) -> String {
 /// The boot is verified: settling is over.
 fn settled(db: &Db) {
     db.unset_setting(SETTLING);
+    db.unset_setting(LOOK);
 }
 
 const RESULT: &str = "verify.result";
@@ -251,11 +300,18 @@ pub struct Verified {
     pub failed: Vec<String>,
 }
 
-/// A verification the owner ran: the boot's record is not replaced (4B of QA pass 4: `moi verify`
-/// a minute after a boot made "not back since the last boot" with what was still starting), only
-/// what it lists and holds no longer is taken off it. Nothing recorded, nothing is made.
+/// A verification with no boot to judge (the owner's `moi verify`, the daemon's look again). One
+/// that fails does not replace the boot's record (4B of QA pass 4: `moi verify` a minute after a
+/// boot made "not back since the last boot" with what was still starting): only what the record
+/// lists and holds no longer is taken off it. One that passes is the verdict, and replaces the
+/// record whole, with its time and its count (6B of QA pass 6: "25 of 26 checks" of a boot days ago
+/// stood beside a `moi verify` that passed 26 of 26). Nothing recorded, nothing is made.
 pub fn clear_what_holds_no_longer(host: &dyn Host, db: &Db, items: &[Item]) {
     let Some(mut boot) = last(db) else { return };
+    if items.iter().all(|i| i.ok) {
+        record(host, db, items);
+        return;
+    }
     let failing: Vec<&str> = items.iter().filter(|i| !i.ok).map(|i| i.what.as_str()).collect();
     let before = boot.failed.len();
     boot.failed.retain(|what| failing.contains(&what.as_str()));
@@ -309,14 +365,26 @@ pub struct Item {
     pub what: String,
     /// What to do about it, when it is not ok.
     pub hint: String,
+    /// Not there, while the boot still settles: it may be starting, and is no failure yet (6V of QA
+    /// pass 6). Said only then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub starting: bool,
+}
+
+impl Item {
+    /// Not there, and no longer something a boot may still be bringing back.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        !self.ok && !self.starting
+    }
 }
 
 fn good(what: impl Into<String>) -> Item {
-    Item { ok: true, what: what.into(), hint: String::new() }
+    Item { ok: true, what: what.into(), hint: String::new(), starting: false }
 }
 
 fn bad(what: impl Into<String>, hint: impl Into<String>) -> Item {
-    Item { ok: false, what: what.into(), hint: hint.into() }
+    Item { ok: false, what: what.into(), hint: hint.into(), starting: false }
 }
 
 /// Group a list of missing things into one item, or say that none is missing. `<name>` in the hint
@@ -738,6 +806,19 @@ pub fn verify(
         }
     }
     items.extend(pieces(h));
+    // until the start's limit, what is not there may still be starting: the screen, the checks and
+    // this list say the same (6V of QA pass 6: `check services` said "starting after a reboot (47s)"
+    // and this list, in the same run, "2 of 26 checks FAILED")
+    if let Some(elapsed) = settling(h, db) {
+        for item in items.iter_mut().filter(|item| !item.ok) {
+            item.starting = true;
+            item.hint = format!(
+                "{}: it fails when it is not back {} after the start",
+                starting(elapsed),
+                crate::screen::draw::took(u64::try_from(SETTLE).unwrap_or(0) * 1000)
+            );
+        }
+    }
     Ok(items)
 }
 
@@ -806,12 +887,21 @@ pub fn render(items: &[Item]) -> String {
     for item in items {
         if item.ok {
             out.push_str(&format!("✓ {}\n", item.what));
+        } else if item.starting {
+            out.push_str(&format!("? {}\n    → {}\n", item.what, item.hint));
         } else {
             out.push_str(&format!("✗ {}\n    → {}\n", item.what, item.hint));
         }
     }
-    let failed = items.iter().filter(|i| !i.ok).count();
-    out.push_str(&if failed == 0 {
+    let failed = items.iter().filter(|i| i.failed()).count();
+    let starting = items.iter().filter(|i| i.starting).count();
+    out.push_str(&if failed == 0 && starting > 0 {
+        format!(
+            "{} of {} checks passed, {starting} still starting after a reboot\n",
+            items.len() - starting,
+            items.len()
+        )
+    } else if failed == 0 {
         format!("all {} checks passed\n", items.len())
     } else {
         format!("{failed} of {} checks FAILED\n", items.len())

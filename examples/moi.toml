@@ -13,6 +13,10 @@ heal = []
 
 [adguard]
 
+[archive]
+keep = "14d"
+max_size = "5GB"
+
 [audit.placement]
 bulk = [
     "/data$",
@@ -196,10 +200,6 @@ writable = []
 [checks.storage.self_test]
 long = "Sun *-*-* 01:00"
 short = "*-*-* 02:00"
-
-[clean]
-schedule = "Sun 04:30"
-weekly = false
 
 [cloudflare]
 

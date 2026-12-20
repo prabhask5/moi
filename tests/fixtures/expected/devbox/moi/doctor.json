@@ -169,6 +169,12 @@
       "title": "The VM's SSH host key is the one the gateway connects to"
     },
     {
+      "detail": "devbox 2.0.0",
+      "id": "vm-devbox",
+      "result": "ok",
+      "title": "The VM runs the devbox this host runs"
+    },
+    {
       "detail": "10:00 EDT",
       "id": "sync",
       "result": "ok",

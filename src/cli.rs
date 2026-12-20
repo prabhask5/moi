@@ -94,8 +94,22 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         forget: Option<String>,
     },
-    /// Show what is left over that is nobody's, and remove what you say
+    /// Show what is left over that is nobody's and how it goes, and remove it now after a yes
     Clean,
+    /// Keep something that is left over as yours: the cleanup leaves it from then on
+    Keep {
+        /// Its path, its unit or its container, as `moi clean` lists it
+        #[arg(required_unless_present = "list", conflicts_with = "list")]
+        name: Option<String>,
+        /// What you kept
+        #[arg(long)]
+        list: bool,
+    },
+    /// The data that can be had again: list it, declare a path, keep one in the backup, take either back
+    Data {
+        #[command(subcommand)]
+        action: Option<DataCommand>,
+    },
     /// Run health checks
     Check(CheckArgs),
     /// Uptime Kuma monitors
@@ -788,9 +802,6 @@ pub struct InitArgs {
     /// Switch backups on, with the nightly archive in this directory
     #[arg(long, value_name = "DIR")]
     pub backup_dir: Option<String>,
-    /// Let the daemon clear Docker's build cache, untagged images and finished task containers every week
-    #[arg(long)]
-    pub weekly_clean: bool,
     /// Show moi's screen at login, in place of the system's text
     #[arg(long)]
     pub login_screen: bool,
@@ -974,6 +985,28 @@ pub enum BootCommand {
     Add {
         /// The directory of the stack's compose file
         dir: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DataCommand {
+    /// Declare a path data that can be had again: never backed up, never a gap, never cleaned up
+    Fungible {
+        /// The directory
+        path: String,
+        /// Why it can be had again, shown wherever the path is
+        #[arg(long, value_name = "REASON")]
+        why: Option<String>,
+    },
+    /// Keep a path in the backup, from the next one on
+    Keep {
+        /// The directory
+        path: String,
+    },
+    /// Take a path out of the backup, or out of the data that can be had again
+    Forget {
+        /// The directory
+        path: String,
     },
 }
 
@@ -1197,6 +1230,8 @@ impl Command {
             | Command::Status
             | Command::Doctor { .. }
             | Command::Clean
+            | Command::Keep { .. }
+            | Command::Data { .. }
             | Command::Daemon
             | Command::Completions { .. }
             | Command::Screen
@@ -1503,6 +1538,8 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
         Command::Audit { forget: None } => audit(cli, host, out),
         Command::Clean => clean(cli, host, out),
+        Command::Keep { name, list } => keep(cli, name.as_deref(), *list, host, out),
+        Command::Data { action } => data(cli, action.as_ref(), host, out),
         Command::Context { action: None } => context(cli, host, out),
         Command::Context { action: Some(ContextCommand::Share { ttl, revoke, list }) } => {
             context_share(cli, *ttl, *revoke, *list, host, out)
@@ -2140,10 +2177,6 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                         lines.push(format!("  ✗ {text}"));
                         shown = true;
                     }
-                    crate::audit::Block::Finding { level: crate::audit::Level::Review, text } if !cli.quiet => {
-                        lines.push(format!("  review {text}"));
-                        shown = true;
-                    }
                     crate::audit::Block::Code { text } if shown => {
                         let all: Vec<&str> = text.lines().collect();
                         lines.extend(all.iter().take(10).map(|l| format!("      {l}")));
@@ -2159,8 +2192,16 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                 let _ = writeln!(out, "{}\n{}", section.title, lines.join("\n"));
             }
         }
-        let reviews = audit.findings(crate::audit::Level::Review).len();
-        let _ = writeln!(out, "{gaps} gap(s), {reviews} to review — full report: {}", state.audit().display());
+        let _ = writeln!(
+            out,
+            "{} — everything looked at is in the full report: {}",
+            match gaps {
+                0 => "no gaps".to_string(),
+                1 => "1 gap, with the command that closes it".to_string(),
+                n => format!("{n} gaps, each with the command that closes it"),
+            },
+            state.audit().display()
+        );
         // the custom files in /etc: kept after a yes, a group at a time; nobody edits moi.toml for it
         if host.at_terminal() && !cli.quiet && !audit.etc.is_empty() {
             let db = state.open_db(host.as_ref())?;
@@ -2170,18 +2211,17 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                     out,
                     "{added} file(s) in /etc are kept in the backup from the next one on, and put back by a restore."
                 );
+                audit_again(cli, &host);
             }
         }
-        // the large directories outside the backup: kept, or declared replaceable, after a yes
+        // the directories outside the backup, whatever their size: kept, declared replaceable or removed
         let large = crate::audit::large::uncovered(&audit);
         if host.at_terminal() && !cli.quiet && !large.is_empty() {
             let db = state.open_db(host.as_ref())?;
-            let settled = crate::audit::large::offer(host.as_ref(), &loaded.paths, &db, &large)?;
+            let settled = crate::audit::large::offer(&host, &loaded.paths, &state, &db, &large, out)?;
             if settled > 0 {
-                let _ = writeln!(
-                    out,
-                    "{settled} large director(ies) settled: `moi audit` counts them from the next run on."
-                );
+                let _ = writeln!(out, "{settled} director(ies) settled: they are no gap any more.");
+                audit_again(cli, &host);
             }
         }
     }
@@ -2275,8 +2315,29 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
             gone.push(format!("{path} ({what})"));
         }
     }
+    // a file that changes by itself: its changes are entries of the history again
+    let recorded = db.as_ref().map(|db| crate::snapshot::forget_by_itself(db, path)).unwrap_or_default();
+    if !recorded.is_empty() {
+        crate::talk::changed(
+            host.as_ref(),
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("the history of {}", recorded.join(", ")),
+                "you ran `moi audit --forget` for it",
+            )
+            .before("out of the history: it changed by itself, several times with no command before it")
+            .after("every change of it is an entry again, from the next snapshot on")
+            .undo("none needed: a file that changes by itself again is taken out again after as many snapshots"),
+        );
+    }
     if cli.json {
-        print_json(out, &json!({ "ok": true, "forgotten": gone, "asked_again": unasked }));
+        let mut answer = json!({ "ok": true, "forgotten": gone, "asked_again": unasked });
+        if !recorded.is_empty() {
+            answer["in_history_again"] = json!(recorded);
+        }
+        print_json(out, &answer);
+    } else if !recorded.is_empty() {
+        let _ = writeln!(out, "in the history again from the next snapshot on: {}", recorded.join(", "));
     } else if gone.is_empty() && !unasked.is_empty() {
         let _ = writeln!(out, "`moi audit` at a terminal asks about these again: {}", unasked.join(", "));
     } else if gone.is_empty() {
@@ -2292,6 +2353,125 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
 }
 
 /// `moi clean`: what is left over, and at a terminal the same step `moi init` ends with.
+/// `moi keep`: something left over is the owner's from now on; `--list` shows what is.
+/// The audit once more after an answer that closes one of its gaps, so that its report and the
+/// screen's count are right at once. Only where an audit was made before; one that fails says
+/// nothing here (`moi audit` does).
+fn audit_again(cli: &Cli, host: &Arc<dyn Host>) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), &cli.paths()) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if host.exists(&state.audit()) {
+        let _ = crate::audit::run(host, &Arc::new(loaded.config), &state, &loaded.masker);
+    }
+}
+
+fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let Some(name) = name.filter(|_| !list) else {
+        let (kept, gone) = crate::clean::kept_list(&host, &loaded.config, &state, &db);
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "kept": kept, "no_longer_here": gone }));
+        } else if kept.is_empty() && gone.is_empty() {
+            let _ = writeln!(out, "Nothing is kept: `moi keep <name>` keeps something `moi clean` lists.");
+        } else {
+            let _ = writeln!(out, "Kept by you, and left alone by the cleanup:");
+            for what in &kept {
+                let _ = writeln!(out, "  {what}");
+            }
+            for what in &gone {
+                let _ = writeln!(out, "  {what}  (no longer on this server)");
+            }
+            let _ = writeln!(out, "`moi undo` lists the code that takes each back.");
+        }
+        return Ok(());
+    };
+    let what = crate::clean::keep_named(&host, &loaded.config, &state, &db, name)?;
+    audit_again(cli, &host);
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "kept": what }));
+    } else {
+        let _ = writeln!(out, "kept as yours: {what}. The cleanup leaves it, and `moi keep --list` shows it.");
+    }
+    Ok(())
+}
+
+/// `moi data`: the paths that can be had again, and the three decisions about a directory.
+fn data(cli: &Cli, action: Option<&DataCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::audit::large;
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let config = &loaded.config;
+    match action {
+        None => {
+            let declared = large::declared(host.as_ref(), config);
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "fungible": declared }));
+                return Ok(());
+            }
+            if declared.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "No path is declared data that can be had again: `moi data fungible <path> --why <reason>` declares one."
+                );
+                return Ok(());
+            }
+            let _ = writeln!(out, "Data that can be had again: never backed up, never a gap, never cleaned up.");
+            for d in &declared {
+                let size = d.bytes.map_or_else(|| "not there".to_string(), crate::audit::human);
+                let why = if d.why.is_empty() { "no reason given (`moi data fungible --why`)" } else { d.why.as_str() };
+                let _ = writeln!(out, "  {}  {size}\n      {why}", d.path);
+            }
+            let _ = writeln!(
+                out,
+                "`moi data forget <path>` takes one back, `moi data keep <path>` puts a directory into the backup."
+            );
+            Ok(())
+        }
+        Some(DataCommand::Fungible { path, why }) => {
+            large::fungible(host.as_ref(), &loaded.paths, config, path, why.as_deref())?;
+            audit_again(cli, &host);
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "fungible": path }));
+            } else {
+                let _ =
+                    writeln!(out, "{path} is data that can be had again: not backed up, not a gap, never cleaned up.");
+            }
+            Ok(())
+        }
+        Some(DataCommand::Keep { path }) => {
+            let added = large::keep(host.as_ref(), &loaded.paths, config, path)?;
+            audit_again(cli, &host);
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "kept": path, "changed": added }));
+            } else if added {
+                let _ = writeln!(out, "{path} is in the backup from the next one on.");
+            } else {
+                let _ = writeln!(out, "{path} is in the backup already: nothing to change, and nothing was changed.");
+            }
+            Ok(())
+        }
+        Some(DataCommand::Forget { path }) => {
+            let state = StateDir::new(PathBuf::from(&config.state.dir));
+            let db = state.open_db(host.as_ref()).ok();
+            let gone = large::forget(host.as_ref(), &loaded.paths, config, db.as_ref(), path)?;
+            audit_again(cli, &host);
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "forgotten": gone }));
+            } else if gone.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "{path} is neither in `backup.paths` nor in `data.fungible`: nothing to change (`moi data` lists what is declared)."
+                );
+            } else {
+                let _ = writeln!(out, "{path} is out of {}: `moi audit` looks at it again.", gone.join(" and "));
+            }
+            Ok(())
+        }
+    }
+}
+
 fn clean(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -2303,35 +2483,23 @@ fn clean(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         print_json(out, &json!({ "ok": true, "would_free": found.marked_bytes(), "leftovers": found }));
         return Ok(());
     }
-    // a full backup in this run comes first: without one nothing that holds data is offered
-    let mut backed_up = false;
-    if host.at_terminal() {
-        if config.backup.enabled {
-            let _ = writeln!(out, "A full backup first: only what is backed up is offered for removal.");
-            let mut phases = BackupPhases::default();
-            let report =
-                crate::backup::run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
-                    phases.see(line)
-                });
-            backed_up = report.as_ref().is_ok_and(|report| report.ok);
-            phases.end(backed_up);
-            if !backed_up {
-                let why = match report {
-                    Ok(report) => report.error.unwrap_or_default(),
-                    Err(e) => e.to_string(),
-                };
-                let _ = writeln!(out, "The backup did not succeed ({why}), so nothing that holds data is offered.");
-            }
-        } else {
-            let _ = writeln!(out, "Backups are not switched on, so nothing that holds data is offered (`moi init`).");
-        }
-    }
-    let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, out);
+    // a backup only when something that would go holds data the last one does not hold as it is now
+    let mut backup = || {
+        let mut phases = BackupPhases::default();
+        let report = crate::backup::run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
+            phases.see(line)
+        });
+        let ok = report.as_ref().is_ok_and(|report| report.ok);
+        phases.end(ok);
+        ok
+    };
+    let (_, done) = crate::clean::run(&host, &config, &state, &db, &mut backup, out);
     if !host.at_terminal() {
-        let _ = writeln!(out, "\nNothing is removed without a terminal: `moi clean` at one asks.");
+        let _ = writeln!(
+            out,
+            "\nNothing is removed here without a terminal: the daily cleanup removes what goes by itself, and `moi clean` at a terminal does it now."
+        );
     }
-    // the screen's line follows what is left now
-    crate::clean::look(&host, &config, &state, &db);
     if done.failed.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
 }
 
@@ -3209,8 +3377,16 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     let devbox = config.as_ref().and_then(|config| crate::devbox::problems(&host, config));
     let devbox_now = devbox_now(&host, config.as_ref());
     let told = told(&host, config.as_ref());
+    // a boot that still settles: what is not back yet is starting, here as on the screen (6V)
+    let starting: Option<String> = with_db(&host, config.as_ref(), |db| {
+        crate::restore::verify::starting_line(host.as_ref(), db).into_iter().collect()
+    })
+    .pop();
     if cli.json {
         let mut status = status;
+        if let Some(line) = &starting {
+            status["starting"] = json!(line);
+        }
         if let Some(now) = &devbox_now {
             status["devbox_now"] = json!(now);
         }
@@ -3237,6 +3413,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         when(&status["started"]),
         status["version"].as_str().unwrap_or_default()
     );
+    if let Some(line) = &starting {
+        let _ = writeln!(out, "{line}");
+    }
     if let Some(line) = daemon_outdated(&status) {
         let _ = writeln!(out, "{line}");
     }
@@ -3406,6 +3585,15 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         doc["ok"] = json!(true);
         doc["selinux"] =
             json!({ "mode": crate::selinux::mode(host.as_ref()), "denials": crate::selinux::denials(host.as_ref()) });
+        if let Some(config) = config.as_ref().filter(|config| config.monitors.kuma.enabled)
+            && let Ok(kuma) = crate::monitors::connect(&host, config)
+            && !kuma.version.is_empty()
+        {
+            doc["kuma"] = json!({
+                "version": kuma.version,
+                "tells_again": !crate::monitors::upgrade::before_2(&kuma.version),
+            });
+        }
         doc["firewall"] = match &config {
             Some(config) => {
                 json!(crate::firewall::ports::look(&host, config, &StateDir::new(PathBuf::from(&config.state.dir))))
@@ -3455,6 +3643,47 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
+        // which Uptime Kuma is in front of moi, and what its alerts can do (6E of QA pass 6); one
+        // of before 2.0 is offered the move, with `--fix` at a terminal
+        if let Some(config) = config.as_ref().filter(|config| config.monitors.kuma.enabled)
+            && let Ok(kuma) = crate::monitors::connect(&host, config)
+            && !kuma.version.is_empty()
+        {
+            let version = kuma.version.clone();
+            drop(kuma);
+            let _ = writeln!(out);
+            if !crate::monitors::upgrade::before_2(&version) {
+                let _ = writeln!(out, "{}.", crate::monitors::upgrade::alerts(&version));
+            } else if let Ok(loaded) = crate::config::load(host.as_ref(), &paths) {
+                let state = StateDir::new(PathBuf::from(&config.state.dir));
+                if fix {
+                    let _ = state.ensure(host.as_ref());
+                }
+                match state.open_db(host.as_ref()) {
+                    Ok(db) => {
+                        let shared = Arc::new(loaded.config.clone());
+                        let cx = crate::monitors::upgrade::Cx {
+                            host: &host,
+                            config: &shared,
+                            paths: &loaded.paths,
+                            state: &state,
+                            db: &db,
+                            masker: &loaded.masker,
+                        };
+                        crate::monitors::upgrade::offer(&cx, &version, fix, false, false, out);
+                    }
+                    // no record of moi's yet, so nothing to remember an answer in: named only
+                    Err(_) => {
+                        let _ = writeln!(
+                            out,
+                            "{}. {}.",
+                            crate::monitors::upgrade::alerts(&version),
+                            crate::monitors::upgrade::OFFERS
+                        );
+                    }
+                }
+            }
+        }
         // the router's port for devbox, tried from outside the home once a day
         if let Some(config) = &config {
             let state = StateDir::new(PathBuf::from(&config.state.dir));
@@ -3525,14 +3754,13 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
             }
         }
-        // what nobody uses: each leftover and each unused secret asked about once, at a terminal (4M, 4H)
+        // what is nobody's and still works: asked about once, at a terminal; the rest goes by itself
         if let Some(config) = &config
             && host.at_terminal()
             && !cli.json
         {
             let state = StateDir::new(PathBuf::from(&config.state.dir));
             if let Ok(db) = state.open_db(host.as_ref()) {
-                crate::secret::offer_unused(host.as_ref(), &paths, &state.archive(), &db);
                 crate::clean::offer_each(&host, config, &state, &db, "moi doctor", out);
             }
         }
@@ -3673,6 +3901,21 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 && !crate::monitors::paused(host.as_ref(), &db).is_empty()
             {
                 ask_about_paused_monitors(&host, config, &paths, &db, out);
+            }
+            // a card of the owner's in Homepage that opens one of moi's names and shows another
+            // container: asked once, here too (6F of QA pass 6: doctor never looked at the cards)
+            if fix
+                && host.at_terminal()
+                && !cli.json
+                && config.homepage.on()
+                && let Ok(loaded) = crate::config::load(host.as_ref(), &paths)
+            {
+                let state = StateDir::new(PathBuf::from(&config.state.dir));
+                let cx = crate::routes::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+                let docker = crate::docker::Docker::new(Arc::clone(&host));
+                if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
+                    let _ = writeln!(out, "moi: {}", loaded.masker.mask(&summary));
+                }
             }
         }
     }
@@ -4382,6 +4625,28 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             let asks = groups::still_missing_text(&would_ask).replacen("still missing", "a run would ask about", 1);
             let _ = writeln!(out, "\n{asks}\nNothing changes without your answers to those questions.");
         }
+        // an Uptime Kuma of before 2.0: what `moi init monitors` would ask about it (6E of QA pass 6)
+        if (args.groups.is_empty() || args.groups.iter().any(|g| g == "monitors"))
+            && let Ok(loaded) = crate::config::load(host.as_ref(), &paths)
+            && loaded.config.monitors.kuma.enabled
+            && let Ok(kuma) = crate::monitors::connect(&host, &loaded.config)
+        {
+            let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+            if let Ok(db) = state.open_db(host.as_ref()) {
+                let shared = Arc::new(loaded.config.clone());
+                let cx = crate::monitors::upgrade::Cx {
+                    host: &host,
+                    config: &shared,
+                    paths: &loaded.paths,
+                    state: &state,
+                    db: &db,
+                    masker: &loaded.masker,
+                };
+                let version = kuma.version.clone();
+                drop(kuma);
+                crate::monitors::upgrade::offer(&cx, &version, false, true, true, out);
+            }
+        }
         return Ok(());
     }
     if args.dry_run {
@@ -4452,7 +4717,6 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         json: cli.json,
         network: args.network.clone(),
         backup_dir: args.backup_dir.clone(),
-        weekly_clean: args.weekly_clean,
         login_screen: args.login_screen,
         ending: args.ending.clone(),
         domain: args.domain.clone(),
@@ -4813,7 +5077,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         let root = state.root().display().to_string();
         let question = crate::talk::Question::text(
             format!("moi's history and archive in {root}"),
-            format!("Type the server's name ({name}) to delete them, or Enter to keep them:"),
+            format!("Type the server's name, \"{name}\", to delete them, or Enter to keep them:"),
             format!("{root} stays: if moi is installed again, it carries on from this history."),
         )
         .now(format!(
@@ -4821,8 +5085,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         ))
         .yes(format!("moi deletes {root}. The copies in the archive go with it, so nothing moi replaced can be put back from them."))
         .undo("none from this server; a backup moi made off this server holds a copy of the history (`moi pull` brings it back).");
-        let answer = crate::talk::ask_line(host.as_ref(), &question);
-        if answer.as_deref() == Some(name.as_str()) {
+        if crate::typed::word(host.as_ref(), &question, &name) {
             crate::init::remove_tree(host.as_ref(), state.root())
                 .map_err(|e| Error::host(format!("cannot delete {root}"), e))?;
             let line = format!("deleted {root} (moi's history and archive)");
@@ -5438,7 +5701,7 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
         on_host: Some((port, "devbox".to_string())),
         who: Some(routes::Who::Me),
         health: Some("/__devbox/health".to_string()),
-        open: Some("none".to_string()),
+        open: Some(crate::devbox::PAIR_PATHS.to_string()),
         domain: code.split_once('.').map(|(_, domain)| domain.to_string()),
         yes,
         ..public::Asked::default()
@@ -6082,15 +6345,26 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
     let items = verify::verify(&host, &config, &loaded.paths, &state, &db)?;
-    // the boot's record is the daemon's: this run only takes off it what holds no longer
-    verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
+    if verify::settling(host.as_ref(), &db).is_some() {
+        // the boot still settles: its verdict is the daemon's, at the start's limit; the screen says
+        // what this look found
+        verify::looked(&db, &items);
+    } else {
+        // one that passes is the verdict; one that fails takes off the boot's record what holds no longer
+        verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
+    }
     // the screen says so at once, where a daemon keeps one
     if host.exists(Path::new(crate::screen::FACTS)) {
         let _ = crate::screen::write(&host, &config, &loaded.paths.config, &state, &loaded.masker, false);
     }
-    let failed = items.iter().filter(|i| !i.ok).count();
+    let failed = items.iter().filter(|i| i.failed()).count();
+    let starting = items.iter().filter(|i| i.starting).count();
     if cli.json {
-        print_json(out, &json!({ "ok": true, "failed": failed, "checks": items }));
+        let mut answer = json!({ "ok": true, "failed": failed, "checks": items });
+        if starting > 0 {
+            answer["starting"] = json!(starting);
+        }
+        print_json(out, &answer);
     } else {
         let _ = write!(out, "{}", loaded.masker.mask(&verify::render(&items)));
     }

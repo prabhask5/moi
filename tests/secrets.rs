@@ -397,11 +397,11 @@ password = \"secret:b5\"
     );
 }
 
-/// 4H of QA pass 4: a secret nothing uses is asked about once at a terminal (in `moi doctor`); a yes
-/// keeps its value in the archive and removes it, and its undo is one `moi secret set` command that
-/// puts it back; a no is not asked again.
+/// A secret nothing uses goes with the daily cleanup, nothing asked: its value is kept in the
+/// archive, in a file only root reads, and its undo is one `moi secret set` command that puts it
+/// back. One the owner put back is theirs: the next cleanup leaves it.
 #[test]
-fn an_unused_secret_is_asked_about_once_and_its_undo_puts_it_back() {
+fn an_unused_secret_goes_with_the_daily_cleanup_and_its_undo_puts_it_back_for_good() {
     let host = common::minimal_rw("secrets-unused-offer");
     common::write_config(
         &host,
@@ -414,23 +414,19 @@ fn an_unused_secret_is_asked_about_once_and_its_undo_puts_it_back() {
     let state = cestmoi::state::StateDir::new("/var/lib/moi");
     state.ensure(host.as_ref()).unwrap();
     let db = state.open_db(host.as_ref()).unwrap();
-    // the two unused ones, in order of name: no to the key, yes to the DDNS token
-    host.answer("n");
-    host.answer("y");
-    let removed = cestmoi::secret::offer_unused(host.as_ref(), &paths, &state.archive(), &db);
-    assert_eq!(removed, 1);
-    let asked = host.asked();
-    assert_eq!(asked.len(), 2, "only the unused ones are asked about: {asked:#?}");
-    assert!(asked[0].contains("The secret old_api_key") && asked[0].ends_with("Remove it? [y/N] "), "{}", asked[0]);
+    let (removed, failed) = cestmoi::secret::remove_unused(host.as_ref(), &paths, &state.archive(), &db);
+    assert_eq!((removed, failed.len()), (2, 0), "{failed:?}");
+    assert!(host.asked().is_empty(), "nothing is asked: {:#?}", host.asked());
     let text = secrets(&host);
     assert!(
-        !text.contains("old_ddns_token") && text.contains("old_api_key") && text.contains("kuma_password"),
-        "{text}"
+        !text.contains("old_ddns_token") && !text.contains("old_api_key") && text.contains("kuma_password"),
+        "what is used stays: {text}"
     );
     // the change: its value kept, root only, and the undo a whole command
     let dyn_host: Arc<dyn Host> = host.clone();
     let changes = dyn_host.changes().since(0);
     let change = changes.iter().find(|c| c.what.contains("old_ddns_token")).expect("the removal is a change");
+    assert!(change.why.starts_with("the daily cleanup"), "{change:#?}");
     let undo = change.undo.clone().unwrap();
     assert!(
         undo.starts_with("`moi secret set old_ddns_token --from-file /var/lib/moi/archive/secrets/old_ddns_token-"),
@@ -438,14 +434,12 @@ fn an_unused_secret_is_asked_about_once_and_its_undo_puts_it_back() {
     );
     let file = undo.trim_matches('`').rsplit(' ').next().unwrap().to_string();
     assert_eq!(host.metadata(Path::new(&file)).unwrap().mode & 0o777, 0o600);
-    // asked again: nothing, the no is remembered and the yes is done
-    let before = host.asked().len();
-    assert_eq!(cestmoi::secret::offer_unused(host.as_ref(), &paths, &state.archive(), &db), 0);
-    assert_eq!(host.asked().len(), before);
-    // the undo puts it back as it was
+    // the undo puts it back as it was, and the next cleanup leaves what the owner put back
     let args: Vec<&str> = undo.trim_matches('`').split(' ').skip(1).collect();
     let (code, out) = moi(&host, &args);
     assert_eq!(code, 0, "{out}");
+    assert!(secrets(&host).contains("old_ddns_token = \"FAKE-ddns\""), "{}", secrets(&host));
+    assert_eq!(cestmoi::secret::remove_unused(host.as_ref(), &paths, &state.archive(), &db).0, 0);
     assert!(secrets(&host).contains("old_ddns_token = \"FAKE-ddns\""), "{}", secrets(&host));
 }
 

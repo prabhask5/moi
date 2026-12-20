@@ -28,8 +28,6 @@ pub struct Flags {
     pub network: Option<String>,
     /// Switch backups on, with the archive in this directory.
     pub backup_dir: Option<String>,
-    /// Let the daemon clear Docker's leftovers every week.
-    pub weekly_clean: bool,
     /// Show moi's screen at login.
     pub login_screen: bool,
     /// What names on the home network end in.
@@ -226,8 +224,8 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "cleanup",
         title: "the cleanup",
-        what: "what is left over on this server, and whether Docker's leftovers are cleared every week",
-        needs: "everything before it: moi's own tools proven, and a full backup in this run",
+        what: "what is left over on this server, and whether what still works stays",
+        needs: "everything before it: moi's own tools proven",
         stage: Stage::Running,
         first: None,
         look: Some(cleanup_look),
@@ -340,10 +338,6 @@ impl Session<'_> {
     /// Put `key = value` into `[section]` of `moi.toml` (`value` is TOML).
     pub fn set(&mut self, section: &str, key: &str, value: &str) -> Result<(), Error> {
         edit::apply(self.host.as_ref(), self.paths, |text| edit::set(text, section, key, value))
-    }
-
-    fn text(&self) -> String {
-        self.host.read_to_string(&self.paths.config).unwrap_or_default()
     }
 
     pub(super) fn state(&self) -> Result<(Loaded, StateDir, crate::state::db::Db), Error> {
@@ -1461,27 +1455,23 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
 
 fn cleanup_look(s: &Session<'_>) -> Standing {
     let mut standing = Standing::default();
-    let Ok(loaded) = s.loaded() else { return standing };
-    let docker = Docker::new(Arc::clone(s.host)).ping();
-    if loaded.config.clean.weekly {
-        standing.set.push(format!("Docker's leftovers are cleared every week ({})", loaded.config.clean.schedule));
-    } else if edit::has(&s.text(), "clean", "weekly").is_some() {
-        standing.set.push("nothing is cleared without you, as you chose".to_string());
-    } else if docker {
-        standing.missing.push("whether moi may clear Docker's leftovers every week".to_string());
+    if s.loaded().is_ok() {
+        standing
+            .set
+            .push("what is left over and nobody's is cleaned up every day, after the night's backup".to_string());
     }
     standing
 }
 
-/// The end of `moi init`: moi's own tools are proven, a full backup is taken, and only then is what
-/// is left over shown and offered. Afterwards the one question about the weekly cleanup.
+/// The end of `moi init`: moi's own tools are proven, and only then is what is nobody's and still
+/// works asked about, once each. Everything else that is left over goes with the daily cleanup.
 fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let (loaded, state, db) = s.state()?;
     let host = Arc::clone(s.host);
     let config = Arc::new(loaded.config.clone());
     let asking = !s.flags.yes && !s.flags.json && host.at_terminal();
     if asking {
-        // proven: every check that is on ran to its end, and the backup succeeded just now
+        // proven: every check that is on ran to its end
         let mut proven = true;
         for check in crate::checks::enabled(&config) {
             if let Err(e) = crate::checks::run(&host, &config, &db, &check, crate::checks::Mode::Dry) {
@@ -1497,33 +1487,8 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 "a check of moi's does not run yet, so nothing left over on this server was offered for removal: `moi clean` once `moi check` runs".to_string(),
             );
         } else {
-            let backed_up = backup_now(s, &loaded, &state, &db);
-            if !backed_up {
-                s.cleanup = Some(if loaded.config.backup.enabled {
-                    "the full backup in this run failed, so nothing left over that holds data was offered for removal: `moi clean` once `moi backup` works".to_string()
-                } else {
-                    "backups are off, so nothing left over that holds data was offered for removal: `moi clean` shows it all".to_string()
-                });
-            }
-            // one question for each thing nobody uses, as `moi doctor` asks (4M, 4H of QA pass 4): each
-            // unused secret, then each leftover that is not data
-            crate::secret::offer_unused(host.as_ref(), &loaded.paths, &state.archive(), &db);
+            // one question for each thing that is nobody's and still works, as `moi doctor` asks
             let done = crate::clean::offer_each(&host, &config, &state, &db, "moi init", s.out);
-            // data goes only after a whole backup and its group's name typed, which is `moi clean`'s
-            let data: Vec<u64> = crate::clean::survey(&host, &config, &state, Some(&db))
-                .items
-                .iter()
-                .filter(|i| i.class == crate::clean::Class::Data)
-                .map(crate::clean::Item::bytes)
-                .collect();
-            if !data.is_empty() {
-                s.leave_open(format!(
-                    "{} of data left over ({}): `moi clean` at a terminal asks, {}with the name of its group typed",
-                    super::count(data.len(), "directory", "directories"),
-                    crate::audit::human(data.iter().sum()),
-                    if backed_up { "" } else { "after a whole backup, " }
-                ));
-            }
             if !done.failed.is_empty() {
                 s.leave_open(format!(
                     "{} could not be removed: `moi clean` says why and asks again",
@@ -1532,98 +1497,24 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
             }
         }
     } else {
-        // nobody to ask: nothing that moi did not make is removed
+        // nobody to ask: what still works stays until somebody answers
         let found = crate::clean::survey(&host, &config, &state, Some(&db));
-        let marked = found.items.iter().filter(|i| i.class == crate::clean::Class::Marked).count();
-        if marked == 0 {
+        let asked = found.items.iter().filter(|i| i.goes == crate::clean::Goes::Asked).count();
+        if asked == 0 {
             s.cleanup = Some(
-                "nobody was at a terminal to ask, so nothing was offered for removal: `moi clean` at a terminal shows what is left over"
+                "what is left over on this server and nobody's goes with the daily cleanup: `moi clean` shows it"
                     .to_string(),
             );
         } else {
             s.leave_open(format!(
-                "{} left over on this server, nobody's ({}); nothing was removed: `moi clean` at a terminal shows them and asks",
-                super::count(marked, "thing is", "things are"),
-                crate::audit::human(found.marked_bytes())
+                "{} left over on this server, nobody's, and still {}: `moi doctor` at a terminal asks whether {} stays",
+                super::count(asked, "thing is", "things are"),
+                if asked == 1 { "works" } else { "work" },
+                if asked == 1 { "it" } else { "each" },
             ));
         }
     }
-    // once: may the daemon clear what Docker leaves behind
-    let decided = edit::has(&s.text(), "clean", "weekly").is_some();
-    if (decided && !s.change) || !Docker::new(Arc::clone(s.host)).ping() {
-        return Ok(());
-    }
-    let was = loaded.config.clean.weekly;
-    let schedule = loaded.config.clean.schedule.clone();
-    let question = Question::yes_no(
-        "Docker's leftovers, every week",
-        "Clear them every week?",
-        "nothing is cleared without you; `moi clean` shows what is left over, with its size, and asks.",
-    )
-    .now(match (decided, was) {
-        (true, true) => format!("moi clears Docker's leftovers every week ({schedule}): its build cache, images no tag names any more, and the stopped containers of finished one-off tasks."),
-        (true, false) => "Docker's leftovers are cleared only when you say so: its build cache, images no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.".to_string(),
-        _ => "Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.".to_string(),
-    })
-    .yes(format!(
-        "moi removes them every week ({schedule}). Never an image a container could go back to (one with a tag, or one a container uses), never a volume, never a running container."
-    ))
-    .undo("`moi init cleanup` and answer no. What was removed is not kept: an image is pulled again when it is needed.");
-    // Enter keeps what was decided
-    let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, !decided || was) };
-    match answer {
-        Some(weekly) => {
-            s.set("clean", "weekly", if weekly { "true" } else { "false" })?;
-            if weekly != was || !decided {
-                let why = because(s, s.flags.weekly_clean.then_some("--weekly-clean"));
-                let state = |on: bool| if on { format!("cleared every week ({schedule})") } else { "cleared only when you say so".to_string() };
-                let mut change = crate::talk::Change::new(
-                    crate::talk::Place::Server,
-                    format!("Docker's leftovers ({})", in_config(s, "clean.weekly")),
-                    why,
-                )
-                .after(state(weekly))
-                .undo(format!("`moi init cleanup` and answer {}", if weekly { "no" } else { "yes" }));
-                if decided {
-                    change = change.before(state(was));
-                }
-                s.changed(change);
-            }
-        }
-        None => s.leave_open(
-            "whether moi may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init cleanup` at a terminal",
-        ),
-    }
     Ok(())
-}
-
-/// A full backup, now. Whether it succeeded.
-fn backup_now(s: &mut Session<'_>, loaded: &Loaded, state: &StateDir, db: &crate::state::db::Db) -> bool {
-    if !loaded.config.backup.enabled {
-        s.tell("Backups are off, so nothing left over that holds data is offered for removal: only what a backup has a copy of is.");
-        return false;
-    }
-    s.tell("A full backup first: only what a backup has a copy of is offered for removal.");
-    let config = Arc::new(loaded.config.clone());
-    let task = crate::ui::current()
-        .task("backup")
-        .explain("everything that makes this server this server is copied before anything is offered for removal");
-    let report = crate::backup::run::run(s.host, &config, &loaded.paths, state, db, &loaded.masker, &mut |_| {});
-    let ok = report.as_ref().is_ok_and(|r| r.ok);
-    let why = match &report {
-        Ok(r) => r.error.clone(),
-        Err(e) => Some(e.to_string()),
-    };
-    task.end(ok, why.as_deref().unwrap_or_default());
-    if ok {
-        s.tell("The backup finished.");
-    } else {
-        s.tell(&format!(
-            "The backup did not succeed ({}), so nothing left over that holds data is offered for removal. `moi backup` tries again and says more.",
-            why.unwrap_or_default()
-        ));
-    }
-    ok
 }
 
 /// What every group that is written has and lacks.

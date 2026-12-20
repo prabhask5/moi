@@ -92,6 +92,11 @@ pub struct Run<'a> {
     written: usize,
     /// The command lines the running phase ran (or would run), for its change's before.
     commands: Vec<String>,
+    /// What the running phase would do, in a rehearsal, that is neither a command nor a file put back
+    /// (`step`): how this machine is before it, what it does, and its undo where that is not the
+    /// phase's own (6H of QA pass 6).
+    steps: Vec<(String, String)>,
+    step_undo: Option<String>,
     /// The running phase: its way back is written as it goes, so a restore killed halfway can still
     /// be undone up to where it stopped (sweep 5 of QA pass 4).
     phase: String,
@@ -295,6 +300,8 @@ impl<'a> Run<'a> {
             acted: 0,
             written: 0,
             commands: Vec::new(),
+            steps: Vec::new(),
+            step_undo: None,
             phase: String::new(),
             way_back: WayBack::default(),
         })
@@ -547,13 +554,35 @@ impl<'a> Run<'a> {
         written
     }
 
+    /// In a rehearsal: something the phase would do that is neither a command (`act`) nor a file put
+    /// back (`restore_path`), said as its `[dry-run]` line and kept for the phase's change line. `before`
+    /// is how this machine is, as read; `undo` where it is not the phase's own `moi restore --undo`. 6H
+    /// of QA pass 6: the phases that did their work this way (data's restic, dirs, metrics, firewall,
+    /// moi, ssh, devbox) showed no change line in the rehearsal.
+    pub(crate) fn step(&mut self, before: impl Into<String>, what: impl Into<String>, undo: Option<&str>) {
+        if !self.dry() {
+            return;
+        }
+        let what = what.into();
+        self.say(&format!("    [dry-run] {what}"));
+        self.steps.push((before.into(), what));
+        if let Some(undo) = undo {
+            self.step_undo = Some(undo.to_string());
+        }
+    }
+
     /// What the phase that just ran changed, as one change for the summary and `moi log` (or, in a dry
-    /// run, the line of what it would change).
+    /// run, the line of what it would change, or that it would change nothing).
     fn phase_done(&mut self, phase: &str) {
         let (acted, written) = (std::mem::take(&mut self.acted), std::mem::take(&mut self.written));
         let way_back = std::mem::take(&mut self.way_back);
         let commands = std::mem::take(&mut self.commands);
-        if acted == 0 && written == 0 {
+        let steps = std::mem::take(&mut self.steps);
+        let step_undo = self.step_undo.take();
+        if acted == 0 && written == 0 && steps.is_empty() {
+            if self.dry() {
+                self.say(&format!("  restore phase {phase}: nothing to change"));
+            }
             return;
         }
         if !self.dry() {
@@ -563,7 +592,7 @@ impl<'a> Run<'a> {
                 self.host.write(&file, serde_json::to_string_pretty(&way_back).unwrap_or_default().as_bytes(), 0o600);
         }
         let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        let mut after = Vec::new();
+        let mut after: Vec<String> = steps.iter().map(|(_, what)| what.clone()).collect();
         if written > 0 {
             after.push(format!("{} of the old server's put back", count(written, "file", "files")));
         }
@@ -581,9 +610,16 @@ impl<'a> Run<'a> {
                 if self.options.yes { "`moi restore --yes`" } else { "you said yes to the phase" }
             ),
         )
-        .before(phase_before(&way_back, written, &commands))
+        .before({
+            let mut before: Vec<String> = steps.iter().map(|(before, _)| before.clone()).collect();
+            before.dedup();
+            if acted > 0 || written > 0 || before.is_empty() {
+                before.push(phase_before(&way_back, written, &commands));
+            }
+            before.join("; ")
+        })
         .after(after.join(", "))
-        .undo(undo_text(phase));
+        .undo(step_undo.unwrap_or_else(|| undo_text(phase)));
         if written > 0 {
             change = change.copy("a copy of each file it replaced, next to it, with .pre-moi at the end of its name");
         }

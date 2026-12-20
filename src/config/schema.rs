@@ -34,7 +34,7 @@ pub struct Config {
     pub boot: Boot,
     pub firewall: Firewall,
     pub network: Network,
-    pub clean: Clean,
+    pub archive: Archive,
     pub backup: Backup,
     pub restore: Restore,
     pub cloudflare: Cloudflare,
@@ -63,7 +63,10 @@ impl Config {
             boot: Boot::read(root.table(cx, "boot"), cx, &mut used),
             firewall: Firewall::read(root.table(cx, "firewall"), cx),
             network: Network::read(root.table(cx, "network"), cx),
-            clean: Clean::read(root.table(cx, "clean"), cx),
+            archive: {
+                read_clean(root.table(cx, "clean"), cx);
+                Archive::read(root.table(cx, "archive"), cx)
+            },
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
@@ -1085,27 +1088,32 @@ impl Network {
     }
 }
 
-// -------------------------------------------------------------------------------------------- clean
+// -------------------------------------------------------------------------------------------- archive
 
-/// What the daemon clears by itself (ARCHITECTURE.md § Cleanup (Every week)).
+/// How long moi's archive keeps what it holds (ARCHITECTURE.md § The archive, It cleans itself).
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Clean {
-    /// Clear Docker's build cache, untagged images and finished task containers every week. `moi init`
-    /// asks once.
-    pub weekly: bool,
-    /// When.
-    pub schedule: String,
+pub struct Archive {
+    /// What was kept longer ago than this goes at the daily job.
+    pub keep: Dur,
+    /// Past this, the oldest goes first until the archive is under it.
+    pub max_size: Size,
 }
 
-impl Clean {
+impl Archive {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let this = Self {
-            weekly: t.bool_or(cx, "weekly", false),
-            schedule: t.checked(cx, "schedule", schedule).unwrap_or_else(|| "Sun 04:30".to_string()),
+            keep: t.dur_or(cx, "keep", Dur::from_secs(14 * 86_400)),
+            max_size: t.size_or(cx, "max_size", Size::from_bytes(5 * GB)),
         };
         t.finish(cx);
         this
     }
+}
+
+/// `[clean]`, whose settings moi no longer reads: the cleanup runs with the daily job.
+fn read_clean(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) {
+    warn_retired(&mut t, cx, "clean");
+    t.finish(cx);
 }
 
 // -------------------------------------------------------------------------------------------- backup

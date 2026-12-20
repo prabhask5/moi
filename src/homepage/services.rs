@@ -847,6 +847,28 @@ impl Services {
         self.apply(vec![edit])
     }
 
+    /// The card at `line` asks `url` instead of showing a container: its `container:` line becomes
+    /// `siteMonitor: <url>`, or goes where the card has a `siteMonitor` already.
+    pub fn monitor_instead(&self, line: usize, url: &str) -> Result<String, Refused> {
+        let place = line.checked_sub(1).and_then(|head| find(&self.top, None, 0, head)).ok_or(Refused::NoCard(line))?;
+        let node = &place.siblings[place.index];
+        let What::Card { container: Some(field), card, .. } = &node.what else {
+            return Err(Refused::NoCard(line));
+        };
+        let at = self
+            .lines
+            .iter()
+            .position(|l| (l.start..=l.end).contains(&field.span.start))
+            .ok_or(Refused::NoCard(line))?;
+        let edit = if card.site_monitor.is_some() {
+            self.cut(at, at, false)
+        } else {
+            let from = self.lines[at].start + self.lines[at].indent;
+            (from..self.lines[at].end, format!("siteMonitor: {}", scalar(url, None)))
+        };
+        self.apply(vec![edit])
+    }
+
     pub fn set_address(&self, line: usize, address: &str) -> Result<String, Refused> {
         let place = line.checked_sub(1).and_then(|head| find(&self.top, None, 0, head)).ok_or(Refused::NoCard(line))?;
         let node = &place.siblings[place.index];

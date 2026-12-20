@@ -442,9 +442,12 @@ fn the_daemon_pushes_after_a_change_at_most_once_an_hour() {
     daemon.tick().unwrap();
     let pushes =
         |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag moi-bundle")).count();
+    // each change is of another file: one file changing alone, time after time, changes by itself and
+    // leaves the history
     let mut change = |n: u32| {
-        s.host.write(Path::new("/etc/hosts"), format!("127.0.0.1 localhost v{n}\n").as_bytes(), 0o644).unwrap();
-        daemon.file_changed(Path::new("/etc/hosts"));
+        let file = if n.is_multiple_of(2) { "/etc/hosts" } else { "/etc/sysctl.d/99-homelab.conf" };
+        s.host.write(Path::new(file), format!("# v{n}\n").as_bytes(), 0o644).unwrap();
+        daemon.file_changed(Path::new(file));
         s.fixture.advance(Duration::from_secs(120));
         daemon
             .tick()
@@ -462,7 +465,8 @@ fn the_daemon_pushes_after_a_change_at_most_once_an_hour() {
     }
     assert_eq!(pushes(&s), 1);
     s.fixture.advance(Duration::from_secs(3600));
-    assert!(change(5).ends_with("; state bundle pushed"));
+    let fifth = change(5);
+    assert!(fifth.ends_with("; state bundle pushed"), "{fifth}");
     assert_eq!(pushes(&s), 2);
 }
 
@@ -734,4 +738,93 @@ fn where_selinux_is_on_a_restore_that_stops_over_labels_is_run_again_without_the
         out,
         "the copy of moi's state could not be downloaded completely (Fatal: There were 2 errors)\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied\n`moi pull` tries again"
     );
+}
+
+/// Data nobody uses goes only once an off-site backup holds it as it is: the daily cleanup hands it
+/// to the next upload and leaves it, `moi clean` takes a backup only when the last one does not
+/// hold it, and right after a backup that does it takes none and says which backup holds what it
+/// removes. The removal's undo restores it from that backup, and it is the owner's from then on.
+#[test]
+fn data_goes_only_after_a_backup_that_holds_it_and_no_backup_is_taken_when_one_does() {
+    use cestmoi::clean;
+    let s = server("offsite-clean-data");
+    // what a test writes is dated by the real clock: the server's clock is put past it
+    s.fixture.advance(Duration::from_secs(90 * 86_400));
+    s.host.create_dir_all(Path::new("/opt/old-notes"), 0o755).unwrap();
+    s.host.write(Path::new("/opt/old-notes/notes.txt"), b"what nobody reads any more\n", 0o644).unwrap();
+    let files = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), Some("/etc/moi/secrets.toml".into()));
+    let config = Arc::new(cestmoi::config::load(s.host.as_ref(), &files).unwrap().config);
+    let state = StateDir::new("/var/lib/moi");
+    let uploads =
+        |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag nightly")).count();
+    let there = |s: &Server| s.host.exists(Path::new("/opt/old-notes/notes.txt"));
+
+    // the night's backup, which knows nothing of the directory yet; then the daily cleanup
+    assert_eq!(s.moi(&["backup"]).0, 0);
+    assert_eq!(uploads(&s), 1);
+    {
+        let db = state.open_db(s.host.as_ref()).unwrap();
+        let found = clean::survey(&s.host, &config, &state, Some(&db));
+        let item = found.items.iter().find(|i| i.what == "/opt/old-notes").expect("the directory is left over");
+        assert_eq!(item.goes, clean::Goes::AfterBackup);
+        let daily = clean::daily(&s.host, &config, &files, &state, &db);
+        assert!(daily.waiting >= 1, "{daily:?}");
+    }
+    assert!(there(&s), "no backup holds it: it stays");
+
+    // `moi clean` now: the last backup does not hold it, so one is taken; the upload waits for its
+    // interval, so the directory stays, and the answer says so
+    s.fixture.answer("y");
+    let (_, out) = s.moi(&["clean"]);
+    assert!(out.contains("A backup first: the last one does not hold "), "{out}");
+    assert!(out.contains("stays: /opt/old-notes (no backup holds it yet"), "{out}");
+    assert!(there(&s));
+
+    // the next night's backup takes it along
+    s.fixture.advance(Duration::from_secs(86_400));
+    assert_eq!(s.moi(&["backup"]).0, 0);
+    assert_eq!(uploads(&s), 2);
+    let upload = s.restic().into_iter().rfind(|c| c.starts_with("restic backup --quiet --tag nightly")).unwrap();
+    assert!(upload.split(' ').any(|path| path == "/opt/old-notes"), "{upload}");
+
+    // `moi clean` right after it: no backup, one yes, nothing typed
+    let runs = s.fixture.commands_run().len();
+    s.fixture.answer("y");
+    let (_, out) = s.moi(&["clean"]);
+    assert_eq!(uploads(&s), 2, "a backup was taken though the last one holds everything:\n{out}");
+    assert!(
+        !s.fixture.commands_run()[runs..].iter().any(|c| c.starts_with("restic ")),
+        "{:?}",
+        &s.fixture.commands_run()[runs..]
+    );
+    assert!(
+        out.contains("No backup was needed: the backup of ") && out.contains(" holds everything removed here."),
+        "{out}"
+    );
+    assert!(!there(&s), "{out}");
+    let asked = s.fixture.asked().join("\n");
+    assert!(!asked.contains("Type "), "{asked}");
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(said.contains("restores /opt/old-notes from the backup that holds it"), "{out}");
+
+    // its undo: restored from the backup, and the owner's from then on
+    let (_, undos) = s.moi(&["undo"]);
+    let line = undos.lines().find(|l| l.contains("restores /opt/old-notes")).unwrap_or_else(|| panic!("{undos}"));
+    let code = line.split("moi undo ").nth(1).unwrap().split(['`', ' ']).next().unwrap().to_string();
+    let host = s.host.clone();
+    s.fixture.on_command(
+        "restic restore latest --path /opt/old-notes --include /opt/old-notes --target /",
+        Arc::new(move || {
+            host.create_dir_all(Path::new("/opt/old-notes"), 0o755).unwrap();
+            host.write(Path::new("/opt/old-notes/notes.txt"), b"what nobody reads any more\n", 0o644).unwrap();
+        }),
+    );
+    s.fixture.add_command("restic restore latest --path /opt/old-notes --include /opt/old-notes --target /", 0, "");
+    let (code, out) = s.moi(&["undo", &code, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(there(&s), "{out}");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let found = clean::survey(&s.host, &config, &state, Some(&db));
+    assert!(!found.items.iter().any(|i| i.what == "/opt/old-notes"), "{:#?}", found.items);
+    assert!(found.kept.iter().any(|k| k == "/opt/old-notes"), "{:?}", found.kept);
 }

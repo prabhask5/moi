@@ -12,4 +12,3 @@ devices:
 ephemeral: false
 profiles:
 - default
-stateful: false

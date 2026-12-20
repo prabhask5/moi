@@ -35,6 +35,13 @@ pub struct State {
     pub lose_answer: Option<String>,
     /// Kuma is restarting: every request gets a 503.
     pub down: bool,
+    /// As Kuma 2 (`await sendInfo(socket)` in its `connection` handler, 2.5.13): `info` comes in a
+    /// later poll than the join, and an event that arrives before it is dropped, never answered.
+    pub handlers_after_info: bool,
+    /// Sessions whose `info` has been polled (with `handlers_after_info`, those that are answered).
+    ready: std::collections::BTreeSet<String>,
+    /// Sessions owed an `info` at their next poll.
+    info_owed: std::collections::BTreeSet<String>,
     pub pings_sent: usize,
     pub pongs: usize,
     /// The settings of every test notification sent.
@@ -43,6 +50,13 @@ pub struct State {
     pub refuse_test: Option<String>,
     /// The status pages by slug: `{config, groups}` as they were saved.
     pub pages: BTreeMap<String, Value>,
+    /// The time, where a test gives one: with it a 1.x keeps a copy of a push monitor that is stopped
+    /// within its interval of its start, as Kuma 1.23.17 was seen to (6G of QA pass 6; not 2.5.13).
+    pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
+    /// monitor id → when it last started, and the name it had then.
+    started: BTreeMap<i64, (i64, String)>,
+    /// The names of the copies left inside: each alerts once more, under that name.
+    pub copies: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -72,6 +86,29 @@ fn decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+impl State {
+    /// A push monitor is stopped (an edit, a pause, a resume all do it first): within its interval of
+    /// its start, a 1.x cannot take back the timer of its first look.
+    fn stopped(&mut self, id: i64) {
+        let Some(now) = self.clock.as_ref().map(|clock| clock()) else { return };
+        let interval = self.monitors.get(&id).and_then(|m| m["interval"].as_i64()).unwrap_or(60);
+        if let Some((at, name)) = self.started.remove(&id)
+            && self.version.starts_with('1')
+            && now - at < interval
+        {
+            self.copies.push(name);
+        }
+    }
+
+    fn start(&mut self, id: i64) {
+        let Some(now) = self.clock.as_ref().map(|clock| clock()) else { return };
+        if let Some(monitor) = self.monitors.get(&id).filter(|m| m["type"] == "push") {
+            let name = monitor["name"].as_str().unwrap_or_default().to_string();
+            self.started.insert(id, (now, name));
+        }
+    }
 }
 
 impl FakeKuma {
@@ -197,7 +234,16 @@ impl FakeKuma {
             return http("400 Bad Request", r#"{"code":1,"message":"Session ID unknown"}"#);
         }
         if method == "GET" {
+            // the join is polled first and `info` in the poll after it, as Kuma 2 sends them
+            let joining = state.sessions[&sid].1.iter().any(|p| p.starts_with("40"));
+            if !joining && state.info_owed.remove(&sid) {
+                let info = json!(["info", { "primaryBaseURL": null, "serverTimezone": "UTC" }]);
+                state.sessions.get_mut(&sid).unwrap().1.push(format!("42{info}"));
+            }
             let waiting = std::mem::take(&mut state.sessions.get_mut(&sid).unwrap().1);
+            if waiting.iter().any(|p| p.starts_with(r#"42["info""#)) {
+                state.ready.insert(sid.clone());
+            }
             if waiting.is_empty() {
                 // nothing to say: the real server would hold the poll until its ping is due
                 state.pings_sent += 1;
@@ -206,7 +252,10 @@ impl FakeKuma {
             return http("200 OK", &waiting.join("\u{1e}"));
         }
         for packet in body.split('\u{1e}') {
-            if packet == "40" {
+            if packet == "40" && state.handlers_after_info {
+                state.sessions.get_mut(&sid).unwrap().1.push(format!(r#"40{{"sid":"{sid}-io"}}"#));
+                state.info_owed.insert(sid.clone());
+            } else if packet == "40" {
                 let info = json!(["info", { "primaryBaseURL": null, "serverTimezone": "UTC" }]);
                 state
                     .sessions
@@ -219,6 +268,10 @@ impl FakeKuma {
             } else if packet == "1" {
                 state.sessions.remove(&sid);
             } else if let Some(rest) = packet.strip_prefix("42") {
+                if state.handlers_after_info && !state.ready.contains(&sid) {
+                    // no handler yet: socket.io drops the event
+                    continue;
+                }
                 let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
                 let (id, json_text) = rest.split_at(digits);
                 let mut items: Vec<Value> = serde_json::from_str(json_text).unwrap();
@@ -436,6 +489,7 @@ impl State {
                     monitor["id"] = json!(id);
                     monitor["active"] = json!(true);
                     self.monitors.insert(id, monitor);
+                    self.start(id);
                     json!({ "ok": true, "msg": "Added Successfully.", "monitorID": id })
                 }
             }
@@ -447,7 +501,12 @@ impl State {
                 let id = args[0]["id"].as_i64().unwrap_or_default();
                 match self.monitors.get_mut(&id) {
                     Some(monitor) => {
+                        let runs = monitor["active"] != json!(false);
                         *monitor = args[0].clone();
+                        if runs {
+                            self.stopped(id);
+                            self.start(id);
+                        }
                         json!({ "ok": true, "msg": "Saved.", "monitorID": id })
                     }
                     None => json!({ "ok": false, "msg": "Monitor not found" }),
@@ -456,6 +515,10 @@ impl State {
             "pauseMonitor" | "resumeMonitor" => match self.monitors.get_mut(&id_arg) {
                 Some(m) => {
                     m["active"] = json!(event == "resumeMonitor");
+                    self.stopped(id_arg);
+                    if event == "resumeMonitor" {
+                        self.start(id_arg);
+                    }
                     json!({ "ok": true, "msg": "Done" })
                 }
                 None => json!({ "ok": false, "msg": "Monitor not found" }),
@@ -474,15 +537,18 @@ impl State {
     }
 }
 
-/// What Uptime Kuma 1.23 does with a push monitor, by its own rules (server/model/monitor.js and
-/// api-router.js), from the monitor's fields as moi left them: each beat, as `(second, status, told)`.
+/// What Uptime Kuma does with a push monitor, by its own rules (server/model/monitor.js and
+/// api-router.js, read in 1.23.17 and 2.0.2), from the monitor's fields as moi left them: each beat,
+/// as `(second, status, told)`. `two`: Kuma 2, whose handler for a pushed beat counts the downs in a
+/// row and tells again after `resendInterval` of them; 1.23's tells of a pushed beat only when the
+/// status changes ("DOWN -> DOWN = not important") and never reads `resendInterval` there.
 /// `pushes` are moi's reports, `(second, up)`, in order. A pushed status is the beat's, as sent; the
 /// monitor's own look, `interval` after an up and `retryInterval` after
 /// anything else, finds "no heartbeat in the time window" when the last beat was not up, and is then
 /// down or, with retries left, pending. Kuma tells of up → down, down → up and pending → down, never of
 /// pending → up, and again after `resendInterval` downs in a row.
 #[must_use]
-pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64) -> Vec<(u64, &'static str, bool)> {
+pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64, two: bool) -> Vec<(u64, &'static str, bool)> {
     let field = |key: &str| monitor[key].as_u64().unwrap_or(0);
     let (interval, retry, maxretries, resend) =
         (field("interval"), field("retryInterval"), field("maxretries"), field("resendInterval"));
@@ -506,7 +572,7 @@ pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64) -> Vec<(u
         if status == "down" {
             if told {
                 downs = 0;
-            } else {
+            } else if two || !pushed {
                 downs += 1;
                 if resend > 0 && downs >= resend {
                     told = true;

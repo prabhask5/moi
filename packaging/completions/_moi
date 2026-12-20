@@ -71,7 +71,6 @@ _arguments "${_arguments_options[@]}" : \
 '--dry-run[Print what was found and the configuration; write nothing]' \
 '--yes[Ask nothing\: every question takes its default, and what has none is left open]' \
 '--verbose[At the start, every line of what each group holds, not one line for each]' \
-'--weekly-clean[Let the daemon clear Docker'\''s build cache, untagged images and finished task containers every week]' \
 '--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
 '--no-start[Leave moi'\''s daemon stopped where it is stopped (init says what stays undone)]' \
 '--ask-catch-all[Ask again whether moi'\''s catch-all record at Cloudflare takes the place of the one you said stays yours]' \
@@ -325,6 +324,121 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
+;;
+(keep)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--list[What you kept]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::name -- Its path, its unit or its container, as `moi clean` lists it:_default' \
+&& ret=0
+;;
+(data)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__data_commands" \
+"*::: :->data" \
+&& ret=0
+
+    case $state in
+    (data)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-data-command-$line[1]:"
+        case $line[1] in
+            (fungible)
+_arguments "${_arguments_options[@]}" : \
+'--why=[Why it can be had again, shown wherever the path is]:REASON:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':path -- The directory:_default' \
+&& ret=0
+;;
+(keep)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':path -- The directory:_default' \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':path -- The directory:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__data__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-data-help-command-$line[1]:"
+        case $line[1] in
+            (fungible)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(keep)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (check)
 _arguments "${_arguments_options[@]}" : \
@@ -2415,6 +2529,38 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(keep)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(data)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__data_commands" \
+"*::: :->data" \
+&& ret=0
+
+    case $state in
+    (data)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-data-command-$line[1]:"
+        case $line[1] in
+            (fungible)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(keep)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (check)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2932,7 +3078,9 @@ _moi_commands() {
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
 'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
-'clean:Show what is left over that is nobody'\''s, and remove what you say' \
+'clean:Show what is left over that is nobody'\''s and how it goes, and remove it now after a yes' \
+'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
+'data:The data that can be had again\: list it, declare a path, keep one in the backup, take either back' \
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
@@ -3236,6 +3384,61 @@ _moi__subcmd__context__subcmd__share_commands() {
 _moi__subcmd__daemon_commands() {
     local commands; commands=()
     _describe -t commands 'moi daemon commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data_commands] )) ||
+_moi__subcmd__data_commands() {
+    local commands; commands=(
+'fungible:Declare a path data that can be had again\: never backed up, never a gap, never cleaned up' \
+'keep:Keep a path in the backup, from the next one on' \
+'forget:Take a path out of the backup, or out of the data that can be had again' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi data commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__forget_commands] )) ||
+_moi__subcmd__data__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data forget commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__fungible_commands] )) ||
+_moi__subcmd__data__subcmd__fungible_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data fungible commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__help_commands] )) ||
+_moi__subcmd__data__subcmd__help_commands() {
+    local commands; commands=(
+'fungible:Declare a path data that can be had again\: never backed up, never a gap, never cleaned up' \
+'keep:Keep a path in the backup, from the next one on' \
+'forget:Take a path out of the backup, or out of the data that can be had again' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi data help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__forget_commands] )) ||
+_moi__subcmd__data__subcmd__help__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data help forget commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__fungible_commands] )) ||
+_moi__subcmd__data__subcmd__help__subcmd__fungible_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data help fungible commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__data__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__keep_commands] )) ||
+_moi__subcmd__data__subcmd__help__subcmd__keep_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data help keep commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__data__subcmd__keep_commands] )) ||
+_moi__subcmd__data__subcmd__keep_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi data keep commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox_commands] )) ||
 _moi__subcmd__devbox_commands() {
@@ -3778,7 +3981,9 @@ _moi__subcmd__help_commands() {
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
 'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
-'clean:Show what is left over that is nobody'\''s, and remove what you say' \
+'clean:Show what is left over that is nobody'\''s and how it goes, and remove it now after a yes' \
+'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
+'data:The data that can be had again\: list it, declare a path, keep one in the backup, take either back' \
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
@@ -3938,6 +4143,30 @@ _moi__subcmd__help__subcmd__context__subcmd__share_commands() {
 _moi__subcmd__help__subcmd__daemon_commands() {
     local commands; commands=()
     _describe -t commands 'moi help daemon commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__data_commands] )) ||
+_moi__subcmd__help__subcmd__data_commands() {
+    local commands; commands=(
+'fungible:Declare a path data that can be had again\: never backed up, never a gap, never cleaned up' \
+'keep:Keep a path in the backup, from the next one on' \
+'forget:Take a path out of the backup, or out of the data that can be had again' \
+    )
+    _describe -t commands 'moi help data commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__data__subcmd__forget_commands] )) ||
+_moi__subcmd__help__subcmd__data__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help data forget commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__data__subcmd__fungible_commands] )) ||
+_moi__subcmd__help__subcmd__data__subcmd__fungible_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help data fungible commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__data__subcmd__keep_commands] )) ||
+_moi__subcmd__help__subcmd__data__subcmd__keep_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help data keep commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
 _moi__subcmd__help__subcmd__devbox_commands() {
@@ -4142,6 +4371,11 @@ _moi__subcmd__help__subcmd__help_commands() {
 _moi__subcmd__help__subcmd__init_commands() {
     local commands; commands=()
     _describe -t commands 'moi help init commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__keep_commands] )) ||
+_moi__subcmd__help__subcmd__keep_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help keep commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__log_commands] )) ||
 _moi__subcmd__help__subcmd__log_commands() {
@@ -4356,6 +4590,11 @@ _moi__subcmd__help__subcmd__verify_commands() {
 _moi__subcmd__init_commands() {
     local commands; commands=()
     _describe -t commands 'moi init commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__keep_commands] )) ||
+_moi__subcmd__keep_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi keep commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__log_commands] )) ||
 _moi__subcmd__log_commands() {

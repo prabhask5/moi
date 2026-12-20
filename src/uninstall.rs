@@ -53,14 +53,14 @@ fn ask(host: &dyn Host, question: &Question, typed: Option<&str>) -> bool {
         return false;
     }
     match typed {
-        Some(word) => talk::ask_line(host, question).is_some_and(|answer| answer == word),
+        Some(word) => crate::typed::word(host, question, word),
         None => talk::ask_yes_no(host, question, false).unwrap_or(false),
     }
 }
 
 /// A question answered by typing `word` to delete.
 fn typed(subject: String, word: &str, keep: String) -> Question {
-    Question::text(subject, format!("Type {word} to delete it, or Enter to keep it:"), keep)
+    Question::text(subject, format!("Type \"{word}\" to delete it, or Enter to keep it:"), keep)
 }
 
 /// Up to four of `names`, and how many more.

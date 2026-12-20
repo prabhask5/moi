@@ -63,6 +63,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] would create 8 directories under /home (it does not exist here yet)
     [dry-run] would create 11 directories under /mnt/storage (it does not exist here yet)
     [dry-run] would create 30 directories under /opt (it does not exist here yet)
+  would change restore phase dirs: /home is not on this machine; /mnt/storage is not on this machine; /opt is not on this machine → would create 8 directories under /home (it does not exist here yet), would create 11 directories under /mnt/storage (it does not exist here yet), would create 30 directories under /opt (it does not exist here yet); because this server would be rebuilt as the old one was, and this phase does its part (recreate the directory trees of the data roots with owners and modes); undo: `moi restore --undo dirs` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: docker-engine — install Docker and the compose plugin; /etc/docker and its drop-ins
     [dry-run] apt-get install -y -q docker.io docker-compose-v2
@@ -90,10 +91,10 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     not in the backup: /mnt/storage/media — media library — temporary, re-downloadable
     not in the backup: /var/lib/incus — devbox VM — rebuilt from github.com/example/dotfiles
     the repository does not answer from here yet (restic comes with the preflight phase): the latest `nightly` snapshot would be used
-    [dry-run] restic restore latest --target /
+    [dry-run] restic restore latest --target /: every file the backup holds is written where it was, over the one that is here, and no .pre-moi copy of it is kept
     [dry-run] mkdir -p /mnt/storage/media
     [dry-run] mkdir -p /var/lib/incus
-  would change restore phase data: before `mkdir -p /mnt/storage/media` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (restore the backed-up data from the off-site repository); undo: `moi restore --undo data` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase data: of the 12 paths the backup holds, on this machine and written over: /etc/moi; before `mkdir -p /mnt/storage/media` and 1 more command → restic restore latest --target /: every file the backup holds is written where it was, over the one that is here, and no .pre-moi copy of it is kept, 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (restore the backed-up data from the off-site repository); undo: none: restic writes over the files that are here and keeps no copy of them; what this machine holds under those paths is copied away before the phase, and a no to its question leaves it
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
     the packages of this system cannot be read: every file of /etc the snapshot kept is put back, the packages' own among them
@@ -114,6 +115,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
+  restore phase ssh: nothing to change
 
 ==> phase: scripts — script directories and every script a unit or cron job refers to
     [dry-run] restore /usr/local/bin (3 files)
@@ -226,6 +228,7 @@ WARN: these services ran images that were built on the old server and exist nowh
     [dry-run] restore /etc/moi (4 files)
     [dry-run] copy the old server's state and history to /var/lib/moi/state
     [dry-run] install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service
+  would change restore phase moi: 1 of them in /etc/moi on this machine; no history in /var/lib/moi/state; no /etc/systemd/system/moi.service → restore /etc/moi (4 files), copy the old server's state and history to /var/lib/moi/state, install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service; because this server would be rebuilt as the old one was, and this phase does its part (moi's own configuration and history; the service); undo: none: this phase keeps no record for `moi restore --undo moi`; a file of /etc/moi it replaces is kept next to it with .pre-moi at the end of its name, and `moi uninstall` removes the service
 
 ==> phase: systemd — remaining custom units; units that were enabled
     [dry-run] restore /etc/systemd/system/docker.service.d/10-boot-order.conf (1 file)
@@ -282,19 +285,24 @@ WARN: these services ran images that were built on the old server and exist nowh
 
 ==> phase: devbox — the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along
     no /etc/devbox on this machine: the old server had no devbox, or its configuration was not in the backup
+  restore phase devbox: nothing to change
 
 ==> phase: metrics — Beszel: the agent on this server, the relay to the devbox, and whether the hub's key came back
     Beszel is not in use
+  restore phase metrics: nothing to change
 
 ==> phase: firewall — the managed firewall chains, with the way back arranged first
     rules may name the old machine's interfaces: enp1s0 incusbr0
     managed chains: INPUT, DOCKER-USER
     [dry-run] moi firewall apply (previous rules saved; over SSH the rollback is scheduled first and the rules kept only when confirmed)
+  would change restore phase firewall: the rules this machine runs with now in INPUT, DOCKER-USER, which `moi firewall diff` compares with the old server's → moi firewall apply (previous rules saved; over SSH the rollback is scheduled first and the rules kept only when confirmed); because this server would be rebuilt as the old one was, and this phase does its part (the managed firewall chains, with the way back arranged first); undo: none in a rehearsal: the apply saves the rules in place, and its own change names the `moi firewall restore` with that saving, which puts them back
 
 ==> phase: monitors — Uptime Kuma: every monitor must be found again, none created
     [dry-run] moi monitors sync --dry-run: every monitor of moi's must be found again and none created (Kuma's data came back with the backup; push tokens are unchanged)
+  restore phase monitors: nothing to change
 
 ==> phase: verify — check everything against the old server; the reboot that proves it
     [dry-run] moi verify against what ran on the old server; then the reboot that proves it survives one
+  restore phase verify: nothing to change
 
 dry run finished: nothing was changed. `moi restore` does it, asking before each phase

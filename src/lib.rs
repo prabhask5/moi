@@ -55,6 +55,7 @@ pub mod state;
 pub mod system;
 pub mod talk;
 pub mod traefik;
+pub mod typed;
 pub mod undo;
 pub mod uninstall;
 pub mod upnp;

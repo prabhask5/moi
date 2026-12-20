@@ -189,6 +189,41 @@ fn full_dry_run_on_a_new_machine_changes_nothing() {
     let announced: Vec<&str> =
         out.lines().filter_map(|l| l.strip_prefix("==> phase: ")).map(|l| l.split(' ').next().unwrap()).collect();
     assert_eq!(announced.len(), 21);
+    // 6H of QA pass 6: every phase ends with one line of what it would change (before → after, why and
+    // its undo), or says that it would change nothing. data, dirs, metrics, firewall and monitors had none
+    let mut phases: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in out.lines() {
+        if let Some(phase) = line.strip_prefix("==> phase: ") {
+            phases.push((phase.split(' ').next().unwrap(), Vec::new()));
+        } else if let Some((_, lines)) = phases.last_mut()
+            && (line.starts_with("  would change restore phase ") || line.starts_with("  restore phase "))
+        {
+            lines.push(line);
+        }
+    }
+    for (phase, lines) in &phases {
+        assert_eq!(lines.len(), 1, "{phase}: {lines:?}");
+        let line = lines[0];
+        if line == format!("  restore phase {phase}: nothing to change") {
+            continue;
+        }
+        assert!(line.starts_with(&format!("  would change restore phase {phase}: ")), "{line}");
+        assert!(line.contains(" → ") && line.contains("; because ") && line.contains("; undo: "), "{line}");
+        let undo = line.split("; undo: ").last().unwrap();
+        assert!(undo.starts_with("`moi ") || undo.starts_with("none"), "{phase}: {undo}");
+    }
+    let line_of = |phase: &str| phases.iter().find(|(name, _)| *name == phase).unwrap().1[0];
+    for phase in ["dirs", "firewall", "moi"] {
+        assert!(line_of(phase).starts_with("  would change"), "{}", line_of(phase));
+    }
+    let data = line_of("data");
+    assert!(data.contains("restic restore") && data.contains("no .pre-moi copy of it is kept"), "{data}");
+    assert!(data.contains("; undo: none: restic writes over the files that are here"), "{data}");
+    assert!(data.contains("on this machine and written over: /etc/moi; "), "{data}");
+    // Beszel is not in use on atlas, and the monitors phase only looks
+    for phase in ["metrics", "monitors"] {
+        assert_eq!(line_of(phase), format!("  restore phase {phase}: nothing to change"));
+    }
     // only questions were asked of the machine
     let ran = host.commands_run()[before..].to_vec();
     for line in &ran {
@@ -246,7 +281,7 @@ fn a_disk_is_formatted_only_for_someone_who_types_format_and_its_name() {
     let (_, out) = run(&host, &only(&["storage"]));
     assert!(
         host.asked().iter().any(|q| q.starts_with("\nFormat /dev/sdb1 for /mnt/storage\n")
-            && q.ends_with("Type FORMAT /dev/sdb1 to format it: ")),
+            && q.ends_with("Type \"FORMAT /dev/sdb1\" to format it: ")),
         "{:?}",
         host.asked()
     );
@@ -803,7 +838,7 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     assert_eq!(asked.len(), 1, "{asked:#?}");
     assert!(asked[0].starts_with("\nThe ports the old server let in: 22/tcp\n"), "{asked:#?}");
     assert!(asked[0].contains("firewalld is the firewall in charge on this machine"), "{asked:#?}");
-    assert!(asked[0].ends_with("Type yes to open them: "), "{asked:#?}");
+    assert!(asked[0].ends_with("Type \"yes\" to open them: "), "{asked:#?}");
     assert!(added(&host) == 2, "for good and at once: {:?}", host.commands_run());
     assert!(out.contains("✓ firewalld: "), "{out}");
     assert!(out.contains("firewall.manage = false in /etc/moi/moi.toml"), "{out}");

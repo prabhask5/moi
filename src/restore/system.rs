@@ -444,10 +444,11 @@ pub(super) fn dirs(run: &mut Run<'_>) {
             .filter(|r| !databases.iter().any(|d| r[3] != *d && crate::backup::under(&r[3], d)))
             .collect();
         if !run.host.exists(Path::new(&root)) && run.dry() {
-            run.info(&format!(
-                "[dry-run] would create {} directories under {root} (it does not exist here yet)",
-                rows.len()
-            ));
+            run.step(
+                format!("{root} is not on this machine"),
+                format!("would create {} directories under {root} (it does not exist here yet)", rows.len()),
+                None,
+            );
             continue;
         }
         if !run.host.exists(Path::new(&root)) {
@@ -471,7 +472,11 @@ pub(super) fn dirs(run: &mut Run<'_>) {
             continue;
         }
         if run.dry() {
-            run.info(&format!("[dry-run] would create {} directories under {root}", missing.len()));
+            run.step(
+                format!("{} directories of the old server's are not under {root}", missing.len()),
+                format!("would create {} directories under {root}", missing.len()),
+                None,
+            );
             continue;
         }
         let mut created = 0;

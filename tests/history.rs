@@ -328,3 +328,186 @@ fn unified_diff_applies_cleanly() {
     result.extend(old[cursor..].iter().cloned());
     assert_eq!(result, new);
 }
+
+// ---------------------------------------------------------------- a file that changes by itself
+
+/// 6C of QA pass 6. Seen on a real server: a snapshot about every 15 minutes, all day, that said
+/// only "changed: <an app's file it writes while it runs>", each one a line in "lately" and now and
+/// then a new state bundle off-site. A file that changed in three snapshots in a row, with nothing
+/// else and no command in between, changes by itself: from the fourth on its copy is in the volatile
+/// tree, and no entry is made (the daemon uploads the bundle only after an entry:
+/// `daemon::jobs::snapshot`). A command in between records it again, once; the audit names it; and
+/// `moi audit --forget` takes it back.
+#[test]
+fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() {
+    const FILE: &str = "/opt/services/cloudflared/config.yml";
+    let s = server("hist-by-itself");
+    let state = s.state.state();
+    let kept = |tree: &str| s.host.read_to_string(&state.join(format!("{tree}/files{FILE}"))).ok();
+    let capture = || {
+        s.state.ensure(s.host.as_ref()).unwrap();
+        let db = s.state.open_db(s.host.as_ref()).unwrap();
+        let masker = cestmoi::redact::Masker::default();
+        let (_, commit) = snapshot::capture(&s.host, &s.config, &s.state, &db, &masker).unwrap();
+        s.fixture.advance(Duration::from_secs(900));
+        commit
+    };
+    capture().expect("the first snapshot");
+    for round in 1..=3 {
+        s.write(FILE, &format!("# written by the app, round {round}\n"));
+        let commit = capture().expect("recorded, as any change is");
+        assert_eq!(commit.subject, format!("changed: {FILE}"));
+    }
+    // the fourth change in a row: out of the history, and still kept
+    s.write(FILE, "# written by the app, round 4\n");
+    assert_eq!(capture(), None);
+    assert_eq!(kept("volatile").as_deref(), Some("# written by the app, round 4\n"));
+    assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, round 3\n"), "what the history holds stays");
+    let manifest = s.host.read_to_string(&state.join("snapshot/files.manifest.tsv")).unwrap();
+    assert_eq!(manifest.lines().filter(|l| l.split('\t').nth(3) == Some(FILE)).count(), 1);
+    s.write(FILE, "# written by the app, round 5\n");
+    assert_eq!(capture(), None);
+    // taken out is a change, with why and the way back
+    let moved: Vec<(String, String, String)> = s
+        .host
+        .changes()
+        .since(0)
+        .into_iter()
+        .filter(|c| c.what.starts_with("the history of "))
+        .map(|c| (c.what, c.why, c.undo.unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        moved,
+        [(
+            format!("the history of {FILE}"),
+            "it changed by itself in 3 snapshots in a row with nothing else".to_string(),
+            format!("`moi audit --forget {FILE}`")
+        )]
+    );
+    // anything else that changes is recorded as before, without it: it is in no entry, alone or not
+    s.write(FILE, "# written by the app, round 6\n");
+    s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.7.10 atlas\n");
+    let other = capture().expect("the other file");
+    assert_eq!(other.subject, "changed: /etc/hosts");
+    assert!(!other.body.contains(FILE), "{other:?}");
+    // … and neither after a command that has nothing to do with it
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "a card in Homepage", "asked for");
+    change.by = "moi route edit".to_string();
+    cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
+    drop(db);
+    s.fixture.advance(Duration::from_secs(60));
+    s.write(FILE, "# written by the app, round 6 and a half\n");
+    assert_eq!(capture(), None);
+
+    // the audit names it, with the command that takes it back
+    let audit = |args: &[&str]| {
+        let mut out = Vec::new();
+        let _ = cestmoi::cli::execute(&cestmoi::cli::parse(args).unwrap(), s.host.clone(), &mut out);
+        String::from_utf8(out).unwrap().split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    audit(&["audit"]);
+    // what is as it should be is in the full report
+    let said = s.host.read_to_string(&state.join("audit.md")).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains(&format!(
+            "changes by itself (in 3 snapshots in a row, or 3 times in 7 days, each time with nothing else and no command before it), so its changes are out of the history and the backup holds it as before: `{FILE}`"
+        )),
+        "{said}"
+    );
+    assert!(said.contains(&format!("`moi audit --forget {FILE}`")), "{said}");
+
+    // a command of the owner's that names the file: what it holds then is recorded
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    let mut change =
+        cestmoi::talk::Change::new(cestmoi::talk::Place::Server, format!("the tunnel's rules in {FILE}"), "asked for");
+    change.by = "moi route add".to_string();
+    cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
+    drop(db);
+    s.fixture.advance(Duration::from_secs(60));
+    s.write(FILE, "# written by a command\n");
+    assert_eq!(capture().expect("recorded").subject, format!("changed: {FILE}"));
+    assert_eq!(kept("snapshot").as_deref(), Some("# written by a command\n"));
+    assert_eq!(kept("volatile"), None);
+    // … and by itself again afterwards
+    s.write(FILE, "# written by the app, round 7\n");
+    assert_eq!(capture(), None);
+
+    // taken back: its changes are entries again
+    let said = audit(&["audit", "--forget", FILE]);
+    assert!(
+        said.starts_with(&format!("in the history again from the next snapshot on: {FILE} What changed")),
+        "{said}"
+    );
+    assert_eq!(capture().expect("what it holds now").subject, format!("changed: {FILE}"));
+    s.write(FILE, "# written by the app, round 8\n");
+    assert_eq!(capture().expect("recorded again").subject, format!("changed: {FILE}"));
+}
+
+/// A file somebody edits now and then is not one that changes by itself: two changes in a week are
+/// neither "in a row" nor three in seven days, and neither are changes that come with something else.
+#[test]
+fn a_file_edited_now_and_then_or_together_with_something_else_stays_in_the_history() {
+    const FILE: &str = "/opt/services/cloudflared/config.yml";
+    let s = server("hist-not-by-itself");
+    s.snapshot();
+    for round in 1..=5 {
+        s.write(FILE, &format!("# edited by hand, day {round}\n"));
+        assert!(s.snapshot().is_some(), "round {round}");
+        s.fixture.advance(Duration::from_secs(4 * 86_400));
+    }
+    for round in 1..=5 {
+        s.write(FILE, &format!("# edited with its container, {round}\n"));
+        s.change_container("cloudflared", |c| c["Config"]["Env"] = serde_json::json!([format!("ROUND={round}")]));
+        assert!(s.snapshot().is_some(), "round {round}");
+    }
+}
+
+/// Seen on a real server: files an app rewrites once a day (an indexer's definitions, a list of
+/// releases) were an entry every day, and never "in a row". A file that changed alone three times in
+/// seven days, each time with no command in the hour before, changes by itself too; a change within
+/// the hour after a command does not count, and neither does a file in moi's own directory.
+#[test]
+fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
+    const FILE: &str = "/opt/services/cloudflared/config.yml";
+    let s = server("hist-once-a-day");
+    let state = s.state.state();
+    let day = Duration::from_secs(86_400);
+    s.snapshot();
+    // a command of the owner's, then the file within the hour: that change is the command's
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "the tunnel's rules", "asked for");
+    change.by = "moi route add".to_string();
+    cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
+    drop(db);
+    s.fixture.advance(Duration::from_secs(600));
+    s.snapshot();
+    s.fixture.advance(Duration::from_secs(1800));
+    s.write(FILE, "# written after the command\n");
+    assert!(s.snapshot().is_some());
+    // three days, once a day: each an entry, as any change is
+    for round in 1..=3 {
+        s.fixture.advance(day);
+        s.write(FILE, &format!("# written by the app, day {round}\n"));
+        assert_eq!(s.snapshot().expect("recorded").subject, format!("changed: {FILE}"), "day {round}");
+    }
+    let moved = s.host.changes().since(0).into_iter().find(|c| c.what == format!("the history of {FILE}")).unwrap();
+    let (why, undo) = (moved.why, moved.undo.unwrap_or_default());
+    assert_eq!(why, "it changed by itself 3 times in 7 days with nothing else");
+    assert_eq!(undo, format!("`moi audit --forget {FILE}`"));
+    // the fourth day: out of the history, and still kept
+    s.fixture.advance(day);
+    s.write(FILE, "# written by the app, day 4\n");
+    assert_eq!(s.snapshot(), None);
+    let kept = |tree: &str| s.host.read_to_string(&state.join(format!("{tree}/files{FILE}"))).ok();
+    assert_eq!(kept("volatile").as_deref(), Some("# written by the app, day 4\n"));
+    assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, day 3\n"));
+    // moi's own configuration, changed as often: every change of it stays an entry
+    const OWN: &str = "/etc/moi/rules.v4";
+    for round in 1..=5 {
+        s.fixture.advance(day);
+        s.write(OWN, &format!("# rules, day {round}\n"));
+        let entry = s.snapshot().unwrap_or_else(|| panic!("day {round}"));
+        assert!(entry.body.contains(OWN), "{entry:?}");
+    }
+}

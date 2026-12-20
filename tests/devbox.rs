@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.13` (`ssh-connect.*` at `crates-v0.9.17`) into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.13` (`ssh-connect.*` at `crates-v0.9.17`, `doctor-healthy.*` at `crates-v0.9.18`) into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]
@@ -25,7 +25,7 @@ use devbox_core::system::{self as dsys, System};
 const HEALTH_OK: &str =
     r#"{"v":1,"status":"ok","problems":[],"vm":"running","phase":"idle","checkedAt":1790000000000}"#;
 const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","idle":{"gatewayIdleMs":240000,"idleMs":0,"limitMs":300000,"vmBusy":["claude on pts/3","node vite"],"vmIdleMs":0},"lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14,"yoursBans":0}}"#;
-const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nversion_claude=2.1.332 (Claude Code)\nagent_codex=yes\nversion_codex=codex-cli 0.174.0\nagent_opencode=yes\nversion_opencode=1.4.2\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\n";
+const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nversion_claude=2.1.332 (Claude Code)\nagent_codex=yes\nversion_codex=codex-cli 0.174.0\nagent_opencode=yes\nversion_opencode=1.4.2\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\ndevbox=devbox 2.0.0\n";
 const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const KEYS: &str = "/etc/devbox/authorized_keys";
@@ -2143,7 +2143,7 @@ fn an_uncovered_devbox_is_a_gap_and_an_undeclared_disk_a_question() {
         "{section}"
     );
     assert!(
-        section.contains("review `/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable"),
+        section.contains("✗ `/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: `moi data fungible /var/lib/incus"),
         "{section}"
     );
 }
@@ -2207,7 +2207,8 @@ fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let text = cestmoi::init::config_text(&found, &cestmoi::init::observed::Observed::default(), None);
     assert!(text.contains("\n[devbox]\nenabled = \"auto\"\n") && !text.contains("monitor = \"Devbox\""), "{text}");
     assert!(
-        text.contains("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }"),
+        text.contains("\n\"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\"\n")
+            && text.contains("[data.fungible_reason]\n"),
         "{text}"
     );
     assert!(text.parse::<toml::Table>().is_ok());
@@ -2910,13 +2911,17 @@ fn the_audit_names_a_ddns_tool_that_fights_moi_over_the_record() {
     let (s, _api) = with_cloudflare("devbox-dns-audit");
     assert_eq!(s.up().0, 0);
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
-    let (_, audit) = s.moi(&["audit"]);
+    // (a note of the full report: no one command of moi's closes it, so the terminal does not print it)
+    let report = "/var/lib/moi/state/audit.md";
+    s.moi(&["audit"]);
+    let audit = s.read(report);
     assert!(!audit.contains("DDNS container"), "{audit}");
     // the DDNS stack is told to write the name too
     let containers = "/var/lib/moi/state/snapshot/docker/containers.json";
     let text = s.read(containers).replace("DOMAINS=home.example.com", "DOMAINS=home.example.com,devbox.example.com");
     s.write(containers, &text, 0o644);
-    let (_, audit) = s.moi(&["audit"]);
+    s.moi(&["audit"]);
+    let audit = s.read(report);
     assert!(
         audit.contains(
             "the DDNS container `ddns` also writes `devbox.example.com`, whose record moi keeps (`[devbox] dns`)"

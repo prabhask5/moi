@@ -1,17 +1,19 @@
 Left over on box: what is not moi's, not the system's and not a running app's.
 
-Marked for removal (94 B)
+Goes with the daily cleanup, into moi's archive first (94 B)
   cron jobs
-    1 [x] cron job /etc/cron.d/report  47 B
+    cron job /etc/cron.d/report  47 B
           cron runs it: 0 6 * * 1; it is due every 7 days and has not run in the 25 days the journal goes back
-    2 [x] cron job /etc/cron.d/rotate  47 B
+    cron job /etc/cron.d/rotate  47 B
           cron runs it: 0 7 * * 1; it is due every 7 days and has not run in the 25 days the journal goes back
 
-Shown, not marked (142 B)
+Still works: moi asks once whether it goes, at a terminal (142 B)
   cron jobs
-    3 [ ] cron job /etc/cron.d/sync-photos  93 B
+    cron job /etc/cron.d/sync-photos  93 B
           cron runs it: 15 3 * * *; last ran 2026-03-01 03:15 UTC
           with /usr/local/bin/sync-photos.sh  49 B
+
+`moi keep <name>` keeps one of these as yours: the cleanup leaves it from then on.
 
 never offered:
   /etc/cron.d/sysstat: the system's: a package owns it

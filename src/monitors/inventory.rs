@@ -104,6 +104,9 @@ pub struct Inventory {
     #[serde(skip)]
     pub kinds: std::collections::BTreeMap<String, String>,
     pub tags: Vec<(i64, String)>,
+    /// Kuma's version, where Kuma itself was asked; empty when read from its database.
+    #[serde(skip)]
+    pub version: String,
 }
 
 impl Inventory {
@@ -297,6 +300,7 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         kinds,
         notifications: pairs("SELECT id, name FROM notification ORDER BY id"),
         tags: pairs("SELECT id, name FROM tag ORDER BY id"),
+        version: String::new(),
     })
 }
 

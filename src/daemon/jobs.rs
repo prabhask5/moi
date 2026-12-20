@@ -269,18 +269,20 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
                 }
             })
         }
-        Work::Tidy => {
+        Work::Stacks => {
             let db = core.state.open_db(core.host.as_ref())?;
-            let docker =
-                crate::docker::Docker::new(Arc::clone(&core.host)).with_timeout(std::time::Duration::from_secs(600));
-            let tidied = crate::clean::tidy(&core.host, &docker, &core.config, &db);
-            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-            let message = format!("freed {} ({} removed)", crate::audit::human(tidied.freed), tidied.removed);
-            log.info(&format!("clean: {message}"), &[("job", "clean")]);
-            for problem in &tidied.problems {
-                log.warn(&format!("clean: {problem}"), &[("job", "clean")]);
-            }
-            Ok((if tidied.problems.is_empty() { "ok" } else { "failed" }.to_string(), message))
+            Ok(match crate::boot::renew(&core.host, &core.config, &db) {
+                Some(why) => ("ok".to_string(), format!("not renewed: {why}")),
+                None => {
+                    let stopped = crate::boot::stopped_before(&db).map(|(stopped, _)| stopped).unwrap_or_default();
+                    let message = if stopped.is_empty() {
+                        "every stack of the boot list runs".to_string()
+                    } else {
+                        format!("stopped, and left stopped after a boot: {}", stopped.join(", "))
+                    };
+                    ("ok".to_string(), message)
+                }
+            })
         }
         Work::Verify => verify(core),
         Work::Firewall => firewall(
@@ -401,7 +403,17 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
                 None => db.unset_setting(crate::system::packages::UPDATES),
             }
         }
-        // what a cleanup would free, for the screen
+        // the cleanup: what is left over goes, after the night's backup succeeded (§ Cleanup, Every day)
+        let cleaned = crate::clean::daily(host, &core.config, &core.paths, &core.state, &db);
+        if !cleaned.skipped.is_empty() {
+            log.info(&format!("clean: skipped, {}", cleaned.skipped), &[("job", "daily")]);
+        } else if cleaned.removed > 0 {
+            log.info(
+                &format!("clean: {} removed, {} freed", cleaned.removed, crate::audit::human(cleaned.freed)),
+                &[("job", "daily")],
+            );
+        }
+        // what waits for an answer, for the screen
         crate::clean::look(host, &core.config, &core.state, &db);
         let stale: Vec<&str> = report.failed().map(|c| c.name.as_str()).collect();
         let mut message = format!("snapshot OK, {changes} changes today");
@@ -411,12 +423,13 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
         if !stale.is_empty() {
             message.push_str(&format!(" (stale: {})", stale.join(", ")));
         }
+        // the cleanup itself failing is the one thing of it that alerts: the job fails with what it said
+        if !cleaned.problems.is_empty() {
+            return Err(Error::Usage(format!("the cleanup could not remove: {}", cleaned.problems.join("; "))));
+        }
         if audit.gaps() > 0 {
             log.warn(&format!("audit: {} gaps (moi audit)", audit.gaps()), &[("job", "daily")]);
         }
-        // which stacks of the boot list run, for the next boot
-        crate::boot::started_outside(host, &core.config, &db);
-        crate::boot::record(host, &core.config, &db);
         Ok(message)
     })();
     // links that have expired are deleted even if their bucket rule did not
@@ -464,10 +477,6 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let (report, commit) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
-    // the snapshot follows a change once things are quiet: a stack the owner stopped is recorded here,
-    // so that the next boot leaves it stopped
-    crate::boot::started_outside(host, &core.config, &db);
-    crate::boot::record(host, &core.config, &db);
     let mut message = match &commit {
         Some(entry) => format!("{} files changed: {}", report.changed.len(), entry.subject),
         None => "nothing changed".to_string(),
@@ -500,6 +509,15 @@ pub fn record_boot(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> R
         .execute("INSERT INTO settings (key, value) VALUES ('daemon.boot_id', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [id])
         .map(|_| ())
         .map_err(|e| Error::Db(e.to_string()))
+}
+
+/// Whether the boot job has dealt with the boot the machine is in. A machine that names no boot has
+/// none to deal with.
+pub(crate) fn boot_dealt_with(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> bool {
+    let Some(id) = boot_id(host) else { return true };
+    let dealt: Option<String> =
+        db.conn().query_row("SELECT value FROM settings WHERE key = 'daemon.boot_id'", [], |r| r.get(0)).ok();
+    dealt.as_deref() == Some(id.as_str())
 }
 
 pub(crate) fn boot_id(host: &dyn crate::host::Host) -> Option<String> {
@@ -788,6 +806,7 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     // still starting: nothing is recorded, nobody is alerted, and it is looked at again (4AH)
     let settling = verify::settling(host.as_ref(), &db);
     if let Some(elapsed) = settling.filter(|_| !failed.is_empty()) {
+        verify::looked(&db, &items);
         let back = items.len() - failed.len();
         let still: Vec<&str> = failed.iter().map(|i| i.what.as_str()).collect();
         return Ok((

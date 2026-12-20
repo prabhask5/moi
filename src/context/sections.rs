@@ -1053,7 +1053,7 @@ pub(super) fn audit(doc: &mut Doc<'_>) {
             doc.line(line);
         }
         if let Some(gap) = line.strip_prefix("- ✗ ") {
-            doc.warn(format!("audit: {}", clip(&gap.replace("**", ""), 180)));
+            doc.warn(format!("audit: {}", clip(&gap.replace("**", ""), 340)));
         }
     }
 }

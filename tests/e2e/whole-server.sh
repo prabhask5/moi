@@ -3,7 +3,7 @@
 # network, backups, Uptime Kuma (moi's own), alerts by email and phone with the status page, Homepage
 # (moi's own) with its cards, AdGuard Home (moi's own, port 53 made free) with the names at home in
 # the owner's Traefik, a public domain at Cloudflare, Beszel (moi's own hub, the agent), the screen at
-# login and the weekly cleanup. Then every piece is looked at, and the server is backed up.
+# login. Then every piece is looked at, and the server is backed up.
 # Runs as root inside a throwaway VM; never on a machine anyone cares about.
 set -euxo pipefail
 . /root/lib.sh
@@ -61,7 +61,7 @@ printf 'FAKE-e2e-beszel-password\n' > /root/beszel-password
 printf 'FAKE-e2e-smtp-key\n' > /root/smtp-key
 fakes_for_the_daemon
 init_everything() {
-  moi init --yes --network web --backup-dir /srv/backups --weekly-clean --login-screen --ending home \
+  moi init --yes --network web --backup-dir /srv/backups --login-screen --ending home \
     --kuma-user admin --alerts both --email-provider other --smtp-host mailpit --smtp-port 1025 \
     --email-user moi --email-key-file /root/smtp-key --email-from alerts@moi-e2e.test --email-to "$owner_email" \
     --ntfy-server http://ntfy --no-watchdog --status-page --status-title "e2e" \
@@ -118,8 +118,8 @@ for container in uptime-kuma moi-adguard homepage beszel; do
 done
 systemctl is-active moi-metrics-agent.service
 test -e /etc/profile.d/moi.sh
-moi config check | grep -A3 '^\[clean\]' | tee /root/clean.txt
-grep -q 'weekly = true' /root/clean.txt
+moi config check | grep -A3 '^\[archive\]' | tee /root/archive.txt
+grep -q 'keep = "14d"' /root/archive.txt
 # the daemon's first round: names, rewrites, cards, monitors (each job runs once at the start)
 for _ in $(seq 60); do
   moi route list > /root/routes.txt 2>&1 || true

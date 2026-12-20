@@ -405,6 +405,9 @@ pub struct Report {
 /// job): the tunnel, its connector here, and for every name its sign-in, rule and record. A piece
 /// that cannot be put right is a problem, said and never worked around.
 pub fn keep(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db, act: bool) -> Report {
+    if act {
+        crate::devbox::open_pairing(host.as_ref(), &loaded.config, db);
+    }
     let report = look(host, loaded, db, act);
     // for the screen, which never asks Cloudflare: what this look found, and since when
     if report.account.is_empty() && report.problems.is_empty() {
@@ -589,8 +592,17 @@ fn tunnel_pieces(
         }
     }
     let only_me = pieces.only_me.clone().unwrap_or_default();
+    let book = crate::routes::Book::load(db);
     for mut route in pieces.routes.clone() {
         let name = route.hostname.clone();
+        // the paths the name's settings open to everybody: one that has no application yet (a path
+        // added to the settings since they were made, 6J of QA pass 6) gets it here
+        for want in book.entry(&name).map(crate::routes::public::open_apps).unwrap_or_default() {
+            match route.open.iter_mut().find(|open| open.name == want.name) {
+                Some(open) => open.addresses = want.addresses,
+                None => route.open.push(want),
+            }
+        }
         if !route.app_kind.is_empty() {
             let kind = route.app_kind.clone();
             let app = account.ensure_app(&name, &kind, &mut route.app, &only_me, &pin, act);

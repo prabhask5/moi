@@ -47,7 +47,11 @@ fn ok(what: &str, answer: Value) -> Result<Value, String> {
 impl Kuma {
     /// Connect without logging in.
     pub fn connect(host: &Arc<dyn Host>, url: &str) -> Result<Self, String> {
-        let session = Session::connect(host, url).map_err(|e| format!("cannot reach Uptime Kuma at {url}: {e}"))?;
+        let mut session = Session::connect(host, url).map_err(|e| format!("cannot reach Uptime Kuma at {url}: {e}"))?;
+        // Kuma 2 listens for nothing until it has sent `info` (`await sendInfo(socket)` comes first
+        // in its `connection` handler), and socket.io drops an event nobody listens for: one asked
+        // earlier is never answered. Kuma 1.23 sends it too.
+        session.event("info").map_err(|e| format!("Uptime Kuma at {url} did not greet moi: {e}"))?;
         Ok(Self { session, version: String::new() })
     }
 
@@ -74,6 +78,12 @@ impl Kuma {
         self.session.event("monitorList")?;
         self.version = self.session.event("info")?["version"].as_str().unwrap_or_default().to_string();
         Ok(())
+    }
+
+    /// A Kuma of before 2.0: what it does not do, and does wrong, moi works around (6E, 6G of QA pass 6).
+    #[must_use]
+    pub fn before_2(&self) -> bool {
+        self.major() < 2
     }
 
     fn major(&self) -> u32 {
@@ -141,7 +151,7 @@ impl Kuma {
             .collect();
         monitors.sort_by_key(|m| m.id);
         let tags = self.tags()?;
-        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags })
+        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags, version: self.version.clone() })
     }
 
     /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).

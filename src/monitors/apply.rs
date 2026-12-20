@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -10,6 +11,7 @@ use serde_json::{Value, json};
 use super::kuma::Kuma;
 use super::{Action, Desired, Inventory, Kind, MANUAL_TAG, Plan, Step, TAG};
 use crate::config::Config;
+use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::{self, Host};
 use crate::state::StateDir;
@@ -98,6 +100,68 @@ struct Context<'a> {
     /// Tags moi made in this run, by name.
     tags: Vec<(i64, String)>,
     group: Option<i64>,
+}
+
+/// When moi last made Kuma start each push monitor again (an edit, a pause, a resume), by monitor id.
+const RESTARTED: &str = "kuma.restarted";
+
+/// How long after a monitor's interval moi still waits, for Kuma's timer to have run.
+const AFTER_INTERVAL: i64 = 2;
+
+/// The starts of push monitors moi caused within the last day, by monitor id.
+fn restarts(db: &Db, now: i64) -> std::collections::BTreeMap<String, i64> {
+    let kept: std::collections::BTreeMap<String, i64> =
+        db.setting(RESTARTED).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    kept.into_iter().filter(|(_, at)| now - at < 86_400).collect()
+}
+
+/// Before anything that makes a Kuma 1.x start a push monitor again (an edit, a pause, a resume): wait
+/// until the monitor's interval has passed since its last start. 6G of QA pass 6: "Server Storage" was
+/// renamed and given its name back within minutes; Kuma's database had one monitor, but at the next
+/// missed report two "No heartbeat" beats came 1 ms apart and an email "QA6 Storage is Down". Kuma
+/// 1.23's `Monitor.start` arms a push monitor's first look with a timer its `stop()` does not clear
+/// (it is never kept in `heartbeatInterval`), so a monitor stopped within its interval of its start
+/// lives on inside Kuma with the name it had, and alerts once when a report is late. Tried on Kuma
+/// 1.23.17: two edits 3 s apart leave the copy; a pause and a resume after each edit leave three; two
+/// edits an interval apart leave none. Kuma 2.5.13 leaves none either way, so nothing waits there. The
+/// last start is moi's own last change of the monitor, or the start of Kuma's container on this
+/// server, whichever is later.
+fn wait_for_its_start(host: &Arc<dyn Host>, db: &Db, kuma: &Kuma, id: i64, name: &str, kind: &str, interval: i64) {
+    if !kuma.before_2() || kind != "push" || interval <= 0 {
+        return;
+    }
+    let now = host::unix_seconds(host.now());
+    let own = restarts(db, now).get(&id.to_string()).copied();
+    let kumas = Docker::new(Arc::clone(host))
+        .containers_inspect()
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| c["Config"]["Image"].as_str().is_some_and(|image| image.contains("uptime-kuma")))
+        .filter_map(|c| c["State"]["StartedAt"].as_str().and_then(host::parse_rfc3339).map(host::unix_seconds))
+        .max();
+    let Some(started) = own.max(kumas) else { return };
+    let wait = started + interval + AFTER_INTERVAL - now;
+    if wait <= 0 || wait > interval + AFTER_INTERVAL {
+        return;
+    }
+    let wait = Duration::from_secs(u64::try_from(wait).unwrap_or(0));
+    let task = crate::ui::current()
+        .task(&format!("waiting before changing the monitor \"{name}\""))
+        .explain("this Uptime Kuma (before 2.0) started the monitor less than its interval ago: changed before the interval has passed, it keeps a second copy inside that alerts under the old name")
+        .expect(wait);
+    host.sleep(wait);
+    task.end(true, "");
+}
+
+/// moi made Kuma start this push monitor again just now.
+fn note_restart(host: &Arc<dyn Host>, db: &Db, kuma: &Kuma, id: i64, kind: &str) {
+    if !kuma.before_2() || kind != "push" {
+        return;
+    }
+    let now = host::unix_seconds(host.now());
+    let mut kept = restarts(db, now);
+    kept.insert(id.to_string(), now);
+    db.set_setting(RESTARTED, &serde_json::to_string(&kept).unwrap_or_default());
 }
 
 /// The fields of Kuma's that say how a public name is asked (ARCHITECTURE.md § Routes, The monitor).
@@ -235,6 +299,7 @@ impl Context<'_> {
         let mark = format!("{}{}", super::CREATING, want.owner);
         self.db.set_setting(&mark, &now.to_string());
         let id = kuma.add_monitor(fields)?;
+        note_restart(self.host, self.db, kuma, id, want.kind.as_str());
         self.finish(kuma, &want.owner, id, token.as_deref(), tag, now)
     }
 
@@ -300,7 +365,18 @@ impl Context<'_> {
         if let Some(notifications) = self.notifications() {
             set("notificationIDList", notifications);
         }
+        // an edit makes Kuma start the monitor again (one that is paused stays stopped)
+        let (kind, interval) = (want.kind.as_str(), i64::try_from(want.interval).unwrap_or(0));
+        let was = self.inventory.by_id(id);
+        let runs = monitor["active"].as_bool().or_else(|| monitor["active"].as_i64().map(|a| a != 0)).unwrap_or(true);
+        if runs {
+            let before = was.and_then(|m| m.interval).unwrap_or(interval).max(interval);
+            wait_for_its_start(self.host, self.db, kuma, id, &want.name, kind, before);
+        }
         kuma.edit_monitor(&monitor)?;
+        if runs {
+            note_restart(self.host, self.db, kuma, id, kind);
+        }
         if let Some(token) = token {
             let now = host::unix_seconds(self.host.now());
             bind(self.db, &want.owner, id, Some(&token), now).map_err(|e| e.to_string())?;
@@ -315,7 +391,11 @@ impl Context<'_> {
         let copy = json!({
             "monitor": kuma.monitor(id)?,
             "heartbeats": if self.inventory.db.is_empty() { Value::Null } else { heartbeats(host, &self.inventory.db, id) },
-            "why": format!("replaced by moi's monitor for {}", step.owner),
+            "why": if step.action == Action::Delete {
+                format!("deleted by moi: {}", step.why)
+            } else {
+                format!("replaced by moi's monitor for {}", step.owner)
+            },
             "archived_at": host::format_rfc3339(host.now()),
         });
         let path = archive_path(self.state, now, id, &step.monitor);
@@ -466,21 +546,27 @@ pub fn apply(
                     report.updated += 1;
                 }
                 (Action::Pause, Some(id), _) => {
+                    if let Some(m) = inventory.by_id(id) {
+                        wait_for_its_start(host, db, kuma, id, &m.name, &m.kind, m.interval.unwrap_or(0));
+                    }
                     kuma.pause(id)?;
                     paused_by_moi(db, owner, true).map_err(|e| e.to_string())?;
                     report.paused += 1;
                 }
                 (Action::Resume, Some(id), _) => {
+                    // (a paused monitor has no timer: nothing to wait for, but its start is noted)
                     kuma.resume(id)?;
+                    if let Some(m) = inventory.by_id(id) {
+                        note_restart(host, db, kuma, id, &m.kind);
+                    }
                     // whatever Kuma shows afterwards (a paused group keeps it inactive), moi's pause is over
                     paused_by_moi(db, owner, false).map_err(|e| e.to_string())?;
                     report.resumed += 1;
                 }
                 (Action::Delete, Some(id), _) => {
-                    // a kind moi no longer makes: its settings are kept in the archive first
-                    if super::retired(owner) {
-                        copy = Some(cx.archive(kuma, step, id, now)?.display().to_string());
-                    }
+                    // its settings are kept in the archive first, whatever it watched: a kind moi no
+                    // longer makes, or what has been gone for seven days (§ Cleanup, Every day)
+                    copy = Some(cx.archive(kuma, step, id, now)?.display().to_string());
                     kuma.delete(id)?;
                     unbind(db, owner).map_err(|e| e.to_string())?;
                     super::absent::forget(db, owner);

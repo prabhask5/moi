@@ -61,6 +61,30 @@ fn backup_run_dir(path: &str) -> bool {
     })
 }
 
+/// The line of a directory outside the backup: what it is, and the two commands that close it. Where
+/// no backup is set up, the one command that sets one up.
+pub(super) fn outside(path: &str, size: Option<&str>, backups: bool) -> String {
+    let size = size.map(|size| format!(" ({size})")).unwrap_or_default();
+    if !backups {
+        return format!("`{path}`{size} is not in a backup, for none is set up: `moi init backup` sets one up");
+    }
+    format!(
+        "`{path}`{size} is not in the backup: `moi data keep {path}` keeps it in the backup, `moi data fungible {path}` says it is data that can be had again"
+    )
+}
+
+/// The directory and the size of a line [`outside`] made.
+pub(super) fn outside_of(text: &str) -> Option<(String, String)> {
+    let at = text.find(" is not in the backup: `moi data keep ")?;
+    let head = &text[..at];
+    let (head, size) = match head.strip_suffix(')').and_then(|h| h.rsplit_once(" (")) {
+        Some((head, size)) => (head, size.to_string()),
+        None => (head, String::new()),
+    };
+    let dir = head.strip_suffix('`')?.rsplit('`').next()?;
+    Some((dir.to_string(), size))
+}
+
 pub(super) fn large(view: &View<'_>, identity: &Identity, live: &Live) -> Section {
     let mut s = Section::new("large", "Large data not covered by the backup");
     if let Some(note) = &live.sizing_note {
@@ -126,12 +150,25 @@ pub(super) fn large(view: &View<'_>, identity: &Identity, live: &Live) -> Sectio
         rows.push((shown_size, vec![human(shown_size), shown_path, note]));
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1[1].cmp(&b.1[1])));
-    let gaps = rows.iter().filter(|(_, r)| r[2].starts_with('✗')).count();
-    if gaps > 0 {
-        s.gap(format!(
-            "{gaps} large director{} outside the backup (see the table)",
-            if gaps == 1 { "y is" } else { "ies are" }
-        ));
+    // each with the two commands that close it; at a terminal `moi audit` asks instead
+    for (_, row) in rows.iter().filter(|(_, r)| r[2] == "✗ not backed up") {
+        s.gap(outside(&row[1], Some(&row[0]), identity.enabled));
+    }
+    for (_, row) in rows.iter().filter(|(_, r)| r[2] != "✗ not backed up") {
+        if let Some(volumes) = row[2].strip_prefix("✗ docker volumes not in the backup: ") {
+            for volume in volumes.split(", ") {
+                s.gap(format!(
+                    "the volume {volume}: {}",
+                    outside(&format!("{}/{volume}/_data", row[1]), None, identity.enabled)
+                ));
+            }
+        } else if row[2].starts_with('✗') {
+            s.gap(format!(
+                "{}: {}",
+                row[2].trim_start_matches("✗ "),
+                outside(&row[1], Some(&row[0]), identity.enabled)
+            ));
+        }
     }
     s.table(&["Size", "Path", "Note"], rows.into_iter().take(60).map(|(_, r)| r).collect());
     s.or_nothing("nothing over 200 MB outside the backup")
@@ -215,21 +252,39 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
                     s.finding(super::Level::Fungible, format!("`{root}`{why}"));
                 }
             }
-            Coverage::Dumped(db) => {
-                s.review(format!("`{path}` — {what}: raw database files, covered by the dump of {db}"))
-            }
-            Coverage::UndumpedDatabase(db) => {
-                s.gap(format!("`{path}` — {what}: database files of {db}, and `backup.databases` does not dump it"))
-            }
+            Coverage::Dumped(db) => s.ok(format!("`{path}` — {what}: raw database files, covered by the dump of {db}")),
+            Coverage::UndumpedDatabase(db) => s.gap(format!(
+                "{what}: database files of {db}, which `backup.databases` does not dump: {}",
+                outside(&path, None, identity.enabled)
+            )),
             // a read-only mount of something owned elsewhere is a view, not this container's data
             Coverage::NotCovered if read_only => {}
-            Coverage::NotCovered => s.gap(format!("`{path}` — {what}: not in the backup")),
+            Coverage::NotCovered => s.gap(format!("{what}: {}", outside(&path, None, identity.enabled))),
         }
     }
     for (name, bytes) in &live.size_rw {
-        if *bytes > 100 * 1024 * 1024 {
-            s.gap(format!("container **{name}** has {} written inside the container itself (not in a volume): lost when it is recreated", human(*bytes)));
+        if *bytes <= 100 * 1024 * 1024 {
+            continue;
         }
+        if live.rebuilt.contains(name) {
+            s.ok(format!(
+                "container **{name}** has {} written inside the container itself: its image makes it again, as you said (`moi keep {name}`)",
+                human(*bytes)
+            ));
+            continue;
+        }
+        let top = live.written.get(name).cloned().unwrap_or_default();
+        let (under, volume) = match top.first() {
+            Some(first) => (
+                format!(", mostly under {}", top.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")),
+                format!("; if it is worth keeping, a volume mounted at `{first}` would hold it"),
+            ),
+            None => (String::new(), String::new()),
+        };
+        s.gap(format!(
+            "container **{name}** has {} written inside the container itself (not in a volume){under}: lost when it is recreated. `moi keep {name}` says its image makes it again and nothing of it is to keep{volume}",
+            human(*bytes)
+        ));
     }
     let services: Vec<String> = view.services().iter().map(|x| text(&x["name"]).to_string()).collect();
     let items: Vec<serde_json::Value> = view.containers().into_iter().chain(view.services()).collect();
@@ -238,27 +293,30 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
         let repo = image.split(':').next().unwrap_or(image);
         if services.iter().any(|name| name == repo) {
             match deployers.by_service(repo) {
-                Some(by) => s.review(format!(
+                Some(by) => s.ok(format!(
                     "image **{image}** has no registry digest: built on this server for its swarm service; deploy it again from the container {}, which deployed it and builds it again on a redeploy",
                     by.name()
                 )),
-                None => s.review(format!(
+                None => s.info(format!(
                     "image **{image}** has no registry digest: built on this server for its swarm service, so it cannot be pulled again — keep its build context captured or push it to a registry"
                 )),
             }
         } else if !image.starts_with("<none>") {
-            s.review(format!("image **{image}** has no registry digest (built locally?): it cannot be pulled again — keep its build context captured or push it to a registry"));
+            s.info(format!("image **{image}** has no registry digest (built locally?): it cannot be pulled again — keep its build context captured or push it to a registry"));
         }
     }
     if !services.is_empty() {
-        let swarm = deployers.tools.iter().find(|t| t.swarm).map(|t| t.name.clone());
-        let and = swarm.map_or(String::new(), |name| {
-            format!(" (for those {name} deploys: {name} itself and its data, its databases dumped)")
-        });
-        s.review(format!(
-            "{} swarm services: a rebuild needs their definitions back before they can be redeployed{and}",
-            services.len()
-        ));
+        // what a deployer deploys, it deploys again: nothing here is the owner's to do
+        match deployers.tools.iter().find(|t| t.swarm).map(|t| t.name.clone()) {
+            Some(name) => s.ok(format!(
+                "{} swarm services: {name} deploys them again on a rebuild, from its own data and its databases' dumps",
+                services.len()
+            )),
+            None => s.info(format!(
+                "{} swarm services: a rebuild needs their definitions back before they can be redeployed",
+                services.len()
+            )),
+        }
     }
     s.or_nothing("nothing found")
 }
@@ -298,9 +356,8 @@ pub(super) fn app_state(view: &View<'_>, identity: &Identity, live: &Live) -> Se
             ]);
         }
     }
-    let gaps: Vec<&str> = rows.iter().filter(|r| r[3] == "✗").map(|r| r[0].as_str()).collect();
-    if !gaps.is_empty() {
-        s.gap(format!("not in the backup: {}", gaps.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")));
+    for row in rows.iter().filter(|r| r[3] == "✗") {
+        s.gap(outside(&row[0], Some(&row[1]).filter(|size| !size.is_empty()).map(String::as_str), identity.enabled));
     }
     s.table(&["Path", "Size", "Config captured", "In backup"], rows);
     s.or_nothing("nothing")

@@ -70,6 +70,7 @@ fn a_new_database_gets_the_current_schema() {
             "remade_files",
             "schedule_runs",
             "schema_history",
+            "self_changing",
             "settings",
             "snapshot_files",
             "sustained",

@@ -1,5 +1,5 @@
 //! Whether a job that is nobody's can still do its work: what it names that is gone, and how often
-//! it is due (ARCHITECTURE.md § Cleanup (What is marked)). Where this cannot tell, the job works.
+//! it is due (ARCHITECTURE.md § Cleanup (What can no longer work)). Where this cannot tell, the job works.
 
 use std::collections::BTreeSet;
 use std::path::Path;

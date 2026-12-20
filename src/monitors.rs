@@ -11,6 +11,7 @@ pub mod names;
 pub mod page;
 pub mod sender;
 pub mod socket;
+pub mod upgrade;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -359,8 +360,16 @@ pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
     if !config.monitors.kuma.enabled {
         return Vec::new();
     }
-    let mut hosts: Vec<String> =
-        crate::routes::Book::load(db).names.into_iter().filter(|e| e.public).map(|e| e.name.to_lowercase()).collect();
+    // a container whose public name has its monitor is that monitor's, by every name it has: its name
+    // at home fails with it, and one broken app is one alert (6D of QA pass 6)
+    let book = crate::routes::Book::load(db).names;
+    let watched: Vec<&str> =
+        book.iter().filter(|e| e.public && !e.container.is_empty()).map(|e| e.container.as_str()).collect();
+    let mut hosts: Vec<String> = book
+        .iter()
+        .filter(|e| e.public || watched.contains(&e.container.as_str()))
+        .map(|e| e.name.to_lowercase())
+        .collect();
     if crate::devbox::enabled(host, config)
         && let Some(url) = crate::devbox::health_url(host, config)
         && let Ok(url) = crate::net::Url::parse(&url)
@@ -991,6 +1000,14 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         },
         if want.resend == 0 {
             "Uptime Kuma tells you once when it goes down".to_string()
+        } else if want.kind == Kind::Push && upgrade::before_2(&inventory.version) {
+            // nothing promises a repeat the Kuma in front of moi cannot send (6E of QA pass 6)
+            format!(
+                "Uptime Kuma {} tells you once when it goes down and not again while it stays down, whatever this is set to: Uptime Kuma 2 tells again every {} minutes, with what fails then, and {}",
+                inventory.version,
+                want.resend * want.interval / 60,
+                upgrade::OFFERS
+            )
         } else {
             format!(
                 "Uptime Kuma tells you again every {} minutes while it stays down, with what fails then",
