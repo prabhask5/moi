@@ -9,6 +9,8 @@ Fixes from the sixth pass over a real server.
 
 ### Breaking
 
+- **`moi config check --json` has `archive` (`keep`, `max_size`) where it had `clean`** (`schedule`,
+  `weekly`), and the printed configuration has `[archive]` in place of `[clean]`.
 - **The services check's note on names with their own monitor is worded anew** (6D). Up: `…; 6 have
   a monitor of their own` (it was `; 6 with a monitor of their own`); for one, `1 has a monitor of
   its own`. Down, the note is a sentence after what fails, `Failing: traefik-lan:dokploy.home (HTTP
@@ -18,6 +20,92 @@ Fixes from the sixth pass over a real server.
 - **The command `moi ssh connect` prints asks ssh whether it still reads `~/.ssh/config`** (6I): eight
   lines more in it (a copy of the file, `ssh -G <alias>`, and the file put back with ssh's own words
   when ssh refuses it). The `Host` block itself is as it was.
+- **The weekly cleanup is gone: `moi init --weekly-clean`, `[clean] weekly` and `[clean] schedule`.**
+  The flag is no longer taken. The two settings are retired: a file that has them still loads and is
+  told that the cleanup runs every day, and `moi doctor --fix` or the daemon takes them out. The job
+  `clean` is no longer in `moi status`.
+- **`moi clean` lists and asks differently.** The list has three headings, by how a thing goes
+  (`Goes with the daily cleanup, into moi's archive first`, `Holds data: goes with the daily cleanup
+  once an off-site backup holds it`, `Still works: moi asks once whether it goes, at a terminal`),
+  no numbers and no `[x]` marks. At a terminal it asks one yes or no, `Remove them now?`, where it
+  took `y` or numbers to mark, and no name of a group is typed for data. In `--json` each item of
+  `leftovers.items` has `goes` (`daily`, `after-backup`, `asked`), and `leftovers` has `kept_gone`.
+  Without a terminal the last line is another.
+- **`moi audit` prints gaps only, and its last line changed.** There are no `review` lines. The last
+  line is `N gaps, each with the command that closes it — everything looked at is in the full report:
+  <path>` (`1 gap, with the command that closes it`, `no gaps`), where it was `N gap(s), M to review —
+  full report: <path>`. In `--json` no finding has the level `review`: each is now `gap`, `ok` or
+  `info`. The text of many lines changed, because a gap now ends with its command: a directory
+  outside the backup reads `` `<path>` (<size>) is not in the backup: `moi data keep <path>` keeps it
+  in the backup, `moi data fungible <path>` says it is data that can be had again ``, one line for
+  each where there was one count for the section; a container without a restart policy, a disabled
+  service, Docker not enabled, what a container wrote inside itself, the custom files in `/etc`, a
+  check whose monitor is not made yet (one line for all of them) and devbox's paths each name theirs.
+  The section "What a cleanup would offer" is "What the cleanup removes". `audit.md`'s first lines
+  say the new marks.
+- **Some audit lines that were gaps are no gaps any more**, so `moi audit` may exit 0 where it exited
+  1, and the screen's count is lower: a database or configuration directory on an HDD, a script that
+  pushes with a token no monitor has, and sshd letting root log in with a password are lines of the
+  full report without a mark, since no one command of moi's closes them. In the other direction, "no
+  key may log in yet" (`moi ssh connect`), `/var/lib/incus` neither backed up nor declared, and a
+  check whose monitor is not made yet (`moi monitors sync`) were `review` and are gaps.
+- **A word that must be typed is shown in quotes in its prompt**: `Type "delete" to remove them`,
+  `Type "yes" to apply them:`, `Type "FORMAT /dev/sdb" to format it:`, `Type the server's name,
+  "atlas", to delete them, or Enter to keep them:`, and the same for an app's or a bucket's name in
+  `moi uninstall`, the old bucket in `moi cloudflare r2` and the hostname in `moi ssh down`. Whatever
+  answers these prompts for you still types the word without the quotes.
+- **The attention list of `CONTEXT.md` keeps up to 340 characters of an audit gap**, where it cut at
+  180, so that the command at the end of the line is there.
+
+### New
+
+- **The cleanup runs by itself, every day.** After the night's backup succeeded, the daemon's daily
+  job removes what is left over and nobody's. What cannot work any more or is only cache (cron jobs,
+  timers and units whose script, path, container, unit or user is gone, with the scripts only they
+  start; firewall tools where moi runs the firewall; unused images and networks, the build cache,
+  finished task containers; packages nothing needs; big logs and a journal without a limit; copies
+  left in `/etc` that nothing reads) goes at once, into moi's archive first where there is something
+  to keep. Nothing is asked. Where the last backup failed or is older than a day, the cleanup does
+  not run, and the screen says "the cleanup did not run: …; it runs after the next backup that
+  succeeds".
+- **What holds data goes once an off-site backup holds it.** A stopped container, a volume nothing
+  mounts, a VM that is not devbox's, a directory nothing owns: the cleanup hands it to the next
+  off-site upload (a container and a VM as an export beside moi's state), as long as it fits under
+  nine tenths of `backup.offsite.max_repo`, and the first cleanup after an upload that held it
+  removes it. Its undo is one `moi undo <code>`, which restores it from that backup and makes the
+  volume, the container or the VM again. Without an off-site backup it stays, and `moi clean` says
+  why.
+- **What still works is asked about once.** A cron job, a timer or a service that somebody wrote and
+  that still runs, a unit that starts containers, an image only built here: `moi doctor`, `moi init`
+  and `moi clean` at a terminal ask "Remove it?" the first time it is found. A yes removes it, into
+  the archive first; a no keeps it as yours for good. Without a terminal it stays, and the screen
+  says "N left over, nobody's, that still work: say whether each stays with `moi doctor`".
+- **`moi keep <path|unit|container>`** keeps something left over as yours, so the cleanup leaves it;
+  `moi keep --list` shows what you kept. What you put back with the undo of a removal is kept the
+  same way, so the next cleanup does not take it again. For a container that runs, `moi keep <name>`
+  says that what it wrote inside itself is made again by its image, which closes that gap of the
+  audit.
+- **`moi data`** lists the paths declared data that can be had again, each with its reason and its
+  size. `moi data fungible <path> [--why REASON]` declares one, `moi data keep <path>` puts a
+  directory into the backup, `moi data forget <path>` takes either back: each a change with its undo,
+  and none an edit of `moi.toml`. `moi init` writes a reason for every path it declares
+  (`[data.fungible_reason]`).
+- **The archive clears itself.** At the daily job, what was kept more than `archive.keep` ago (14
+  days) goes, then the oldest first while the archive holds more than `archive.max_size` (5 GiB).
+  Each is a change in `moi log` that names the undo that stops working. `moi archive clean` is as it
+  was.
+- **The secrets nothing uses go with the daily cleanup**, their values kept in the archive in a file
+  only root reads, each undone by `moi secret set NAME --from-file FILE`. One you set again stays.
+  `moi doctor` no longer asks about each.
+- **How the cleanup tells.** One line under "lately" on the screen, "cleaned up: 4 things, 1.2 GB;
+  `moi log clean` lists them"; each removal a change in `moi log` with its undo. The daily job fails,
+  and so alerts, only when the cleanup itself could not remove something.
+- **`moi clean` does now what the daily cleanup would do**, after one yes. It takes a backup only
+  where something that would go is data the last off-site backup does not hold, and else says "No
+  backup was needed: the backup of 03:10 holds everything removed here."
+- **`moi audit` asks one question about each directory outside the backup, whatever its size**:
+  leave it, keep it in the backup, data that can be had again, or, under 200 MB, remove it now with
+  a copy in moi's archive. It asked two yes-or-no questions, and only from 200 MB.
 
 ### Fixed
 
@@ -78,6 +166,19 @@ Fixes from the sixth pass over a real server.
   daemon's own snapshot recorded it, two quiet minutes after the last change. Nothing is recorded
   while the machine goes down or before a boot's stacks are brought up. `moi status` has the job
   `stacks`.
+- **An audit gap that was answered is gone at once.** After an answer in `moi audit`, `moi keep` or a
+  `moi data` command the audit runs again, so its report and the screen's "N gaps in `moi audit`" are
+  right without waiting for the daily job, and a directory is named once where two sections named it.
+- **The audit says what a container wrote inside itself**: "mostly under `/var/cache`", from what
+  Docker says the container changed, with the mount point a volume would hold it at.
+- **Fine things are no longer listed as something to decide.** Raw database files that a dump covers,
+  swarm services and images that a deployer deploys and builds again are ✓. Bulk data on an SSD is
+  said only from 1 GiB of real size, where the word in the path alone was enough.
+- **Another answer than the word asked for is not a no.** Where a word must be typed, an answer that
+  is not it is asked about once more, saying what was typed and what was asked for; Enter still
+  keeps everything.
+- **Every monitor moi deletes is copied into the archive first**, where only a kind moi no longer
+  makes was.
 
 ## 0.9.15
 

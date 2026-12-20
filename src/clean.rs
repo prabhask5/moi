@@ -28,9 +28,6 @@ use crate::state::StateDir;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place, Question};
 
-/// From how much on the screen says that a cleanup would free space. *Why 1 GB:* the line stands on a
-/// screen that is read at every login, and below that a cleanup changes no decision about a disk.
-pub const WORTH_SAYING: u64 = 1 << 30;
 /// What the owner chose to keep when asked (the `settings` table).
 const KEPT: &str = "clean.kept";
 /// What the daily look found, for the screen.
