@@ -1521,3 +1521,35 @@ fn every_monitor_moi_makes_sends_each_field_it_relies_on_for_its_kind() {
     }
     assert!(kinds.contains("push") && kinds.contains("dns"), "{kinds:?}");
 }
+
+/// 6G of QA pass 6: "Server Storage" was renamed with `moi monitors rename` and given its name back
+/// minutes later. Kuma 1.23's database had one monitor, but at the next late report two "No heartbeat"
+/// beats came 1 ms apart, and an email "QA6 Storage is Down". A Kuma 1.x that stops a push monitor
+/// within its interval of its start keeps a copy of it, under the name it had (tried on 1.23.17; the
+/// fake does the same). moi waits the interval out before it makes such a Kuma start the monitor again;
+/// a 2.x keeps no copy, and nothing waits.
+#[test]
+fn a_push_monitor_renamed_twice_in_a_row_leaves_no_copy_inside_a_kuma_1() {
+    for (version, waits) in [("1.23.17", true), ("2.5.13", false)] {
+        let s = Server::synced(&format!("sync-rename-twice-{version}"), version);
+        let host = s.host.clone();
+        s.kuma.state().clock = Some(Arc::new(move || cestmoi::host::unix_seconds(host.now())));
+        let interval = s.mine("freshness:snapshot")["interval"].as_i64().unwrap();
+        let start = cestmoi::host::unix_seconds(s.host.now());
+        assert_eq!(s.moi(&["monitors", "rename", "snapshot", "QA6 Snapshot"]).0, 0);
+        let first = cestmoi::host::unix_seconds(s.host.now());
+        assert_eq!(s.moi(&["monitors", "rename", "QA6 Snapshot", "--default"]).0, 0);
+        let second = cestmoi::host::unix_seconds(s.host.now());
+        assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+        assert_eq!(s.kuma.state().copies, Vec::<String>::new(), "Kuma {version}");
+        // the first rename follows the sync that made the monitor, the second the first
+        if waits {
+            assert!(first - start > interval && second - first > interval, "{start} {first} {second}");
+        } else {
+            assert_eq!((first, second), (start, start), "a Kuma 2 is not waited for");
+        }
+        // one edit each, and never a pause and a resume, which leave more copies
+        let events = s.kuma.state().events.clone();
+        assert!(!events.iter().any(|e| e.starts_with("pauseMonitor") || e.starts_with("resumeMonitor")), "{events:?}");
+    }
+}

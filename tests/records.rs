@@ -87,6 +87,10 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/monitors.rs::keep_in_sync", "when the sync last ran: without it, it runs"),
     ("src/daemon.rs::note_update", "the last release noted"),
     ("src/restore/verify.rs::settling", "when the boot began settling: without it, it is not"),
+    (
+        "src/monitors/apply.rs::restarts",
+        "when moi last made a Kuma 1.x start a push monitor: without it, nothing is waited for",
+    ),
     ("src/restore/verify.rs::starting_look", "the last look at a boot that settles: without it, only since when"),
     ("src/beszel.rs::look", "when the hub was last asked"),
     ("src/monitors/apply.rs::export_once", "whether Kuma's monitors were exported once"),

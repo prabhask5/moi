@@ -76,6 +76,12 @@ impl Kuma {
         Ok(())
     }
 
+    /// A Kuma of before 2.0: what it does not do, and does wrong, moi works around (6E, 6G of QA pass 6).
+    #[must_use]
+    pub fn before_2(&self) -> bool {
+        self.major() < 2
+    }
+
     fn major(&self) -> u32 {
         self.version.split('.').next().and_then(|v| v.parse().ok()).unwrap_or(1)
     }

@@ -25,6 +25,10 @@ Fixes from the sixth pass over a real server.
   takes a one-time link that is good for ten minutes. On a server that has the name already, the
   daemon's daily look at Cloudflare opens it once, as a change in `moi log`; `moi route list` shows
   the path, and `moi route edit <name> --public none` closes it for good.
+- **A monitor renamed twice in a row leaves no second copy inside Uptime Kuma 1.x** (6G), which
+  alerted once more under the old name: such a Kuma keeps a copy of a push monitor that is changed
+  within its interval of its last start, so moi waits that interval out first, and says so. Kuma 2
+  keeps none and is not waited for.
 - **Right after a boot everything says starting, until the start's limit** (6V): the screen's top
   line is "Starting after a reboot (2m 5s): 25 of 26 back; still starting: …", never "All is well"
   beside a ✗; sites, names, the DNS server, monitors, metrics and the tunnel are `?` with "starting

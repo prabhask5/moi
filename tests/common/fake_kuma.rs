@@ -43,6 +43,13 @@ pub struct State {
     pub refuse_test: Option<String>,
     /// The status pages by slug: `{config, groups}` as they were saved.
     pub pages: BTreeMap<String, Value>,
+    /// The time, where a test gives one: with it a 1.x keeps a copy of a push monitor that is stopped
+    /// within its interval of its start, as Kuma 1.23.17 was seen to (6G of QA pass 6; not 2.5.13).
+    pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
+    /// monitor id → when it last started, and the name it had then.
+    started: BTreeMap<i64, (i64, String)>,
+    /// The names of the copies left inside: each alerts once more, under that name.
+    pub copies: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -72,6 +79,29 @@ fn decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+impl State {
+    /// A push monitor is stopped (an edit, a pause, a resume all do it first): within its interval of
+    /// its start, a 1.x cannot take back the timer of its first look.
+    fn stopped(&mut self, id: i64) {
+        let Some(now) = self.clock.as_ref().map(|clock| clock()) else { return };
+        let interval = self.monitors.get(&id).and_then(|m| m["interval"].as_i64()).unwrap_or(60);
+        if let Some((at, name)) = self.started.remove(&id)
+            && self.version.starts_with('1')
+            && now - at < interval
+        {
+            self.copies.push(name);
+        }
+    }
+
+    fn start(&mut self, id: i64) {
+        let Some(now) = self.clock.as_ref().map(|clock| clock()) else { return };
+        if let Some(monitor) = self.monitors.get(&id).filter(|m| m["type"] == "push") {
+            let name = monitor["name"].as_str().unwrap_or_default().to_string();
+            self.started.insert(id, (now, name));
+        }
+    }
 }
 
 impl FakeKuma {
@@ -436,6 +466,7 @@ impl State {
                     monitor["id"] = json!(id);
                     monitor["active"] = json!(true);
                     self.monitors.insert(id, monitor);
+                    self.start(id);
                     json!({ "ok": true, "msg": "Added Successfully.", "monitorID": id })
                 }
             }
@@ -447,7 +478,12 @@ impl State {
                 let id = args[0]["id"].as_i64().unwrap_or_default();
                 match self.monitors.get_mut(&id) {
                     Some(monitor) => {
+                        let runs = monitor["active"] != json!(false);
                         *monitor = args[0].clone();
+                        if runs {
+                            self.stopped(id);
+                            self.start(id);
+                        }
                         json!({ "ok": true, "msg": "Saved.", "monitorID": id })
                     }
                     None => json!({ "ok": false, "msg": "Monitor not found" }),
@@ -456,6 +492,10 @@ impl State {
             "pauseMonitor" | "resumeMonitor" => match self.monitors.get_mut(&id_arg) {
                 Some(m) => {
                     m["active"] = json!(event == "resumeMonitor");
+                    self.stopped(id_arg);
+                    if event == "resumeMonitor" {
+                        self.start(id_arg);
+                    }
                     json!({ "ok": true, "msg": "Done" })
                 }
                 None => json!({ "ok": false, "msg": "Monitor not found" }),
