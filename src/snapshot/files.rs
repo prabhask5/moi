@@ -108,6 +108,11 @@ pub(crate) struct Store<'a> {
     files_read: usize,
     /// No command of the owner's or of moi's made a change since the snapshot before this one.
     quiet: bool,
+    /// Nothing of moi's made a change since then, the daemon's jobs neither: what a file holds now is
+    /// not what moi wrote.
+    untouched: bool,
+    /// moi's own directories: nothing in them ever counts as changing by itself.
+    own: [PathBuf; 2],
     now: i64,
     itself: BTreeMap<String, Itself>,
 }
@@ -172,6 +177,7 @@ impl<'a> Store<'a> {
             itself.extend(rows.map_err(db_err)?.flatten());
         }
         // what the daemon's jobs change by themselves is no command; what somebody typed is
+        // (a file taken out of the history, or put back into it, is a change that wrote no file)
         let before = host
             .read_to_string(&state.volatile().join("captured-at"))
             .ok()
@@ -180,14 +186,26 @@ impl<'a> Store<'a> {
         let quiet = before.is_some_and(|before| {
             db.conn()
                 .query_row(
-                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND by NOT LIKE 'the daemon%'",
+                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND by NOT LIKE 'the daemon%' AND what NOT LIKE 'the history of %'",
                     [before],
                     |r| r.get::<_, i64>(0),
                 )
                 .is_ok_and(|commands| commands == 0)
         });
+        let untouched = before.is_some_and(|before| {
+            db.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND what NOT LIKE 'the history of %'",
+                    [before],
+                    |r| r.get::<_, i64>(0),
+                )
+                .is_ok_and(|changes| changes == 0)
+        });
+        let own = [PathBuf::from("/etc/moi"), state.state().parent().map_or_else(|| state.state(), Path::to_path_buf)];
         Ok(Self {
             host,
+            untouched,
+            own,
             root: state.state(),
             db,
             max_file,
@@ -296,8 +314,12 @@ impl<'a> Store<'a> {
     /// often enough in a row to count as changing by themselves from the next snapshot on.
     ///
     /// "Alone" is: nothing but captured files changed their content (no section moi writes, no file
-    /// that came or went, no owner or mode), and no command made a change since the snapshot before.
-    pub fn settle(&mut self) {
+    /// that came or went, no owner or mode), and nothing of moi's made a change since the snapshot
+    /// before. A file in moi's own directories never counts. The move is a change, with its undo.
+    ///
+    /// A file that changes by itself is recorded all the same when it changes together with something
+    /// else: that is an edit or a redeploy, and the history is for those.
+    pub fn settle(&mut self) -> Result<(), Error> {
         let file = |path: &str| path.starts_with("snapshot/files/");
         let mut modified: Vec<String> = Vec::new();
         let mut other = self.changed.iter().any(|path| !file(path) && path != MANIFEST)
@@ -318,22 +340,43 @@ impl<'a> Store<'a> {
                 None => other = true,
             }
         }
-        let alone = self.quiet && !other;
-        // the other way to count: alone, and no command in the hour before, however long ago the
-        // snapshot before this one was
-        let calm = !other
+        // something else changed with them: what was set aside is recorded after all
+        let aside: Vec<(String, Row)> = self
+            .next
+            .iter()
+            .filter(|(path, _)| path.starts_with("volatile/files/"))
+            .map(|(path, row)| (path.clone(), row.clone()))
+            .collect();
+        if other || !modified.is_empty() {
+            for (beside, row) in aside {
+                let dest = format!("snapshot/files{}", row.source);
+                if let Some(row) = self.copy(&row.collector, Path::new(&row.source), &dest)? {
+                    self.next.insert(dest, row);
+                    self.next.remove(&beside);
+                }
+            }
+        }
+        let alone = self.quiet && self.untouched && !other;
+        // the other way to count: alone, and nothing of moi's in the hour before, however long ago
+        // the snapshot before this one was
+        let calm = self.untouched
+            && !other
             && self
                 .db
                 .conn()
                 .query_row(
-                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND by NOT LIKE 'the daemon%'",
+                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND what NOT LIKE 'the history of %'",
                     [self.now - CALM],
                     |r| r.get::<_, i64>(0),
                 )
-                .is_ok_and(|commands| commands == 0);
+                .is_ok_and(|changes| changes == 0);
         let now = self.now;
+        let mut moved = Vec::new();
         for source in modified {
-            let known = self.itself.entry(source).or_default();
+            if self.own.iter().any(|dir| Path::new(&source).starts_with(dir)) {
+                continue;
+            }
+            let known = self.itself.entry(source.clone()).or_default();
             if known.since.is_none() {
                 let in_a_row = alone && known.streak > 0 && now - known.last <= ROW_WINDOW;
                 known.streak = if in_a_row { known.streak + 1 } else { i64::from(alone) };
@@ -341,11 +384,30 @@ impl<'a> Store<'a> {
                     known.times.push(now);
                 }
                 known.times.retain(|at| now - at <= TIMES_WINDOW);
-                if known.streak >= IN_A_ROW || known.times.len() >= TIMES {
+                if known.streak >= IN_A_ROW {
                     known.since = Some(now);
+                    moved.push((
+                        source,
+                        format!("it changed by itself in {IN_A_ROW} snapshots in a row with nothing else"),
+                    ));
+                } else if known.times.len() >= TIMES {
+                    known.since = Some(now);
+                    moved.push((
+                        source,
+                        format!("it changed by itself {TIMES} times in {TIMES_DAYS} days with nothing else"),
+                    ));
                 }
             }
             known.last = now;
+        }
+        for (source, why) in moved {
+            crate::talk::changed(
+                self.host,
+                crate::talk::Change::new(crate::talk::Place::Server, format!("the history of {source}"), why)
+                    .before("every change of it was an entry")
+                    .after("its changes are out of the history, but when something else changes with it; the backup holds it as before")
+                    .undo(format!("`moi audit --forget {source}`")),
+            );
         }
         // a file that is gone changes no more, and neither does one whose changes are too long ago
         let next = &self.next;
@@ -354,6 +416,7 @@ impl<'a> Store<'a> {
             (known.streak > 0 || known.since.is_some() || !known.times.is_empty())
                 && next.contains_key(&format!("snapshot/files{source}"))
         });
+        Ok(())
     }
 
     /// Remove what nothing produced this time, drop empty directories, and record the new file table.

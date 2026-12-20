@@ -261,7 +261,7 @@ pub fn run_with(
             format!("{}\n", serde_json::to_string_pretty(&stale).unwrap_or_default()),
         );
     }
-    store.settle();
+    store.settle()?;
     own.stable("files.manifest.tsv", store.manifest());
     store.apply("snapshot", own)?;
 

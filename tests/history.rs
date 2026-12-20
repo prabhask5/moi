@@ -367,10 +367,33 @@ fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() 
     assert_eq!(manifest.lines().filter(|l| l.split('\t').nth(3) == Some(FILE)).count(), 1);
     s.write(FILE, "# written by the app, round 5\n");
     assert_eq!(capture(), None);
-    // anything else that changes is recorded as before, without it
+    // taken out is a change, with why and the way back
+    let moved: Vec<(String, String, String)> = s
+        .host
+        .changes()
+        .since(0)
+        .into_iter()
+        .filter(|c| c.what.starts_with("the history of "))
+        .map(|c| (c.what, c.why, c.undo.unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        moved,
+        [(
+            format!("the history of {FILE}"),
+            "it changed by itself in 3 snapshots in a row with nothing else".to_string(),
+            format!("`moi audit --forget {FILE}`")
+        )]
+    );
+    // when something else changes with it, that is an edit or a redeploy: both are recorded
     s.write(FILE, "# written by the app, round 6\n");
     s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.7.10 atlas\n");
-    assert_eq!(capture().expect("the other file").subject, "changed: /etc/hosts");
+    let both = capture().expect("both files");
+    assert!(both.body.contains("/etc/hosts") && both.body.contains(FILE), "{both:?}");
+    assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, round 6\n"));
+    assert_eq!(kept("volatile"), None);
+    // … and alone again, it stays out
+    s.write(FILE, "# written by the app, round 6 and a half\n");
+    assert_eq!(capture(), None);
 
     // the audit names it, with the command that takes it back
     let audit = |args: &[&str]| {
@@ -437,7 +460,7 @@ fn a_file_edited_now_and_then_or_together_with_something_else_stays_in_the_histo
 /// Seen on a real server: files an app rewrites once a day (an indexer's definitions, a list of
 /// releases) were an entry every day, and never "in a row". A file that changed alone three times in
 /// seven days, each time with no command in the hour before, changes by itself too; a change within
-/// the hour after a command does not count.
+/// the hour after a command does not count, and neither does a file in moi's own directory.
 #[test]
 fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
     const FILE: &str = "/opt/services/cloudflared/config.yml";
@@ -462,6 +485,10 @@ fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
         s.write(FILE, &format!("# written by the app, day {round}\n"));
         assert_eq!(s.snapshot().expect("recorded").subject, format!("changed: {FILE}"), "day {round}");
     }
+    let moved = s.host.changes().since(0).into_iter().find(|c| c.what == format!("the history of {FILE}")).unwrap();
+    let (why, undo) = (moved.why, moved.undo.unwrap_or_default());
+    assert_eq!(why, "it changed by itself 3 times in 7 days with nothing else");
+    assert_eq!(undo, format!("`moi audit --forget {FILE}`"));
     // the fourth day: out of the history, and still kept
     s.fixture.advance(day);
     s.write(FILE, "# written by the app, day 4\n");
@@ -469,4 +496,12 @@ fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
     let kept = |tree: &str| s.host.read_to_string(&state.join(format!("{tree}/files{FILE}"))).ok();
     assert_eq!(kept("volatile").as_deref(), Some("# written by the app, day 4\n"));
     assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, day 3\n"));
+    // moi's own configuration, changed as often: every change of it stays an entry
+    const OWN: &str = "/etc/moi/rules.v4";
+    for round in 1..=5 {
+        s.fixture.advance(day);
+        s.write(OWN, &format!("# rules, day {round}\n"));
+        let entry = s.snapshot().unwrap_or_else(|| panic!("day {round}"));
+        assert!(entry.body.contains(OWN), "{entry:?}");
+    }
 }
