@@ -117,6 +117,27 @@ pub struct Found {
     pub published: bool,
 }
 
+impl Found {
+    /// What a hub of the owner's lacks for moi to use it where it is (ARCHITECTURE.md § An app that
+    /// was there): the folder it shares with the server, and a port published on the server.
+    pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
+        let mut misfits = Vec::new();
+        if self.sockets.is_none() {
+            misfits.push(crate::fit::Misfit::new(
+                format!("shares no folder with this server (a volume at {SOCKETS}, as in Beszel's own example)"),
+                "it cannot reach an agent that has no port, and moi cannot put this server into it",
+            ));
+        }
+        if !self.published {
+            misfits.push(crate::fit::Misfit::new(
+                "publishes no port on this server",
+                "the agent here can dial it only at its container's address, which Docker gives anew at every start: the agent is rewritten and restarted after every boot",
+            ));
+        }
+        misfits
+    }
+}
+
 fn found(container: &Value, network: Option<&str>) -> Found {
     let bind = |at: &str| {
         container["Mounts"].as_array().into_iter().flatten().find_map(|mount| {

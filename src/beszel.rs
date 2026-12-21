@@ -367,7 +367,10 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
     let token = token.or_else(|| {
         h.read_to_string(Path::new(agent::TOKEN)).ok().map(|kept| kept.trim().to_string()).filter(|t| !t.is_empty())
     });
-    let dial = token.as_deref().filter(|_| !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
+    // a hub of the owner's that publishes no port, kept as it is after the question: its address is
+    // another after every boot, so the agent is not told to dial it and answers on its socket only
+    let dialed = open.found.ours || open.found.published || !crate::fit::declined(db, "beszel", &open.found.container);
+    let dial = token.as_deref().filter(|_| dialed && !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
     match agent::up(host, &shared, &key, dial) {
         Ok(done) => kept.done.extend(done),
         Err(why) => kept.standing.agent = Some(why),

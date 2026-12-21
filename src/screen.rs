@@ -779,8 +779,11 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
 }
 
 /// What waits for the owner, in the order it is shown.
-fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<Waiting> {
+fn waiting(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Vec<Waiting> {
     let mut out = Vec::new();
+    // an app of the owner's that does not fit moi, and whether moi's own replaces it
+    out.extend(crate::fit::waiting(host, config, db).into_iter().map(|(what, command)| Waiting { what, command }));
+    let host = host.as_ref();
     let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
     let read = |path: &Path| host.read_to_string(path).unwrap_or_default();
     // Debian and Ubuntu leave the first two, zypper the third; dnf and pacman leave no file, and the
@@ -978,7 +981,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         disks: disks(host, config, latest.get("storage")),
         services: services(host, config, db, &latest, devbox.len()),
         lately: lately(h, state, db, &checked, now),
-        waiting: waiting(h, config, state, db),
+        waiting: waiting(host, config, state, db),
         starting: None,
     };
     if let Some((since, look)) = verify::starting_look(h, db) {

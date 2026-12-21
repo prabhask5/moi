@@ -52,6 +52,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/devbox.rs::open_pairing", "that moi opened the pairing page once: without it, it does so once"),
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
+    ("src/fit.rs::kept", "a no of the owner's to replacing an app of theirs: without it, asked"),
     ("src/init/beszel.rs::decided", "an answer to init"),
     ("src/init/beszel.rs::look", "an answer to init"),
     ("src/init/beszel.rs::turn_off", "an answer to init"),

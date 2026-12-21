@@ -233,6 +233,33 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
+/// One group asked outside `moi init`, as `moi init <group>` without its name would ask it: what
+/// is set is not asked again. What it leaves open is said after it.
+///
+/// # Errors
+/// What the group could not write.
+pub fn ask_one(host: &Arc<dyn Host>, paths: &Paths, key: &str, out: &mut dyn Write) -> Result<(), Error> {
+    let Some(ask) = GROUPS.iter().find(|group| group.key == key).and_then(|group| group.ask) else { return Ok(()) };
+    let found = super::discover(host);
+    let flags = Flags::default();
+    let mut session = Session {
+        host,
+        paths,
+        flags: &flags,
+        found: &found,
+        change: false,
+        first: false,
+        out,
+        open: Vec::new(),
+        cleanup: None,
+    };
+    ask(&mut session)?;
+    for open in std::mem::take(&mut session.open) {
+        session.tell(&format!("Still open: {open}"));
+    }
+    Ok(())
+}
+
 /// How a question ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {

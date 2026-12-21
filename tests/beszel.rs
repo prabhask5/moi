@@ -501,6 +501,9 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     hub.add_system("old-agent", "/beszel_socket/beszel.sock", "paused");
     answers(&server, &["y", "", EMAIL, "FAKE-owner-pw", ""]);
     let (out, open) = run(&server, Answers::default(), false, false);
+    // it fits (the shared folder, and its port on the server): never asked whether moi's own replaces it
+    assert_eq!(replace_question(&server), Vec::<String>::new());
+    assert_eq!(cestmoi::fit::waiting(&server.host, &config(&server), &db(&server)), Vec::new());
     let asked = server.fixture.asked();
     let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
@@ -546,22 +549,170 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     assert!(!read(&wrong, "/etc/moi/secrets.toml").contains("FAKE-wrong-pw"));
 }
 
-#[test]
-fn a_hub_without_a_socket_folder_is_not_edited_and_moi_offers_one_of_its_own() {
+// ------------------------------------------------------------- a hub of the owner's that does not fit
+
+/// A hub of the owner's as it stood on a real server: the shared folder, and no port published, so
+/// the agent dialed its container's address and was rewritten and restarted after every boot.
+fn owners_hub_without_a_port() -> server::Container {
+    server::container("metrics-hub", "henrygd/beszel:0.21.2")
+        .exposes(8090)
+        .bind("/srv/beszel/data", "/beszel_data")
+        .bind("/srv/beszel/sockets", "/beszel_socket")
+        .compose("metrics", "hub")
+        .on("web")
+}
+
+/// Beszel on, with that hub and the owner's login to it. `UP` brings moi's own beside it.
+fn on_with_a_hub_that_does_not_fit(test: &str) -> (Server, FakeHub, FakeHub) {
     let mut build = server::named("shared");
-    build.container(
+    build.container(owners_hub_without_a_port());
+    let server = build.open(test);
+    let text = format!(
+        "{BASE}\n[beszel]\nenabled = true\ncontainer = \"metrics-hub\"\nemail = \"{EMAIL}\"\npassword = \"secret:beszel_password\"\n"
+    );
+    common::write_config(&server.fixture, &text, Some("[secrets]\nbeszel_password = \"FAKE-owner-pw\"\n"));
+    machine(&server);
+    let theirs = FakeHub::with_user(EMAIL, "FAKE-owner-pw");
+    theirs.serve(&server.fixture, HUB_INSIDE);
+    theirs.add_system("nas", "192.0.2.7", "up");
+    let ours = FakeHub::fresh();
+    ours.serve(&server.fixture, HUB);
+    let mut after = server::named("shared");
+    after.container(owners_hub_without_a_port());
+    after.container(made_container());
+    let fixture = server.fixture.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
+    (server, theirs, ours)
+}
+
+fn replace_question(server: &Server) -> Vec<String> {
+    server.fixture.asked().iter().filter(|q| q.contains("Replace it with moi's own?")).map(|q| flat(q)).collect()
+}
+
+/// One question, with what does not fit and what it costs, what a yes does and what cannot be
+/// moved. A yes installs moi's own hub, makes this server's system and the agent again in it, and
+/// stops and removes the old container; its data is not touched.
+#[test]
+fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois_own_in_its_place() {
+    let (server, theirs, ours) = on_with_a_hub_that_does_not_fit("beszel-replace-yes");
+    answers(&server, &["y", ""]);
+    let (out, open) = run(&server, Answers::default(), false, false);
+    let asked = replace_question(&server);
+    assert_eq!(asked.len(), 1, "{:?}", server.fixture.asked());
+    let q = &asked[0];
+    assert!(q.contains("Beszel's hub in the container metrics-hub, which is yours"), "{q}");
+    assert!(q.contains("it publishes no port on this server, so the agent here can dial it only at its container's address, which Docker gives anew at every start: the agent is rewritten and restarted after every boot."), "{q}");
+    assert!(q.contains("moi installs its own hub henrygd/beszel:0.21.2 in /opt/services/beszel"), "{q}");
+    assert!(q.contains("makes what is moi's again in it (this server's system, and the agent on this server), then stops and removes the container metrics-hub"), "{q}");
+    assert!(q.contains("Its data stays where it is, as data nobody uses, which the daily cleanup looks at."), "{q}");
+    assert!(q.contains("Not moved: what the old hub recorded"), "{q}");
+    assert!(q.contains("the agent answers on its socket in the shared folder only, and no longer dials the hub. moi does not ask again"), "{q}");
+    assert!(q.contains("`moi init beszel --no-beszel` takes moi's own away again; the container metrics-hub does not come back by itself"), "{q}");
+    assert!(open.is_empty(), "{open:?}\n{out}");
+    // moi's own, with the owner's address as its first user, this server in it, and the agent dialing its port
+    assert_eq!(config(&server).beszel.container.as_deref(), Some("beszel"));
+    assert_eq!(config(&server).beszel.email.as_deref(), Some(EMAIL));
+    assert!(read(&server, "/opt/services/beszel/compose.yaml").contains("127.0.0.1:8090:8090"));
+    assert_eq!(ours.systems().len(), 1);
+    assert!(read(&server, agent::UNIT).contains("Environment=HUB_URL=http://127.0.0.1:8090\n"));
+    assert!(read(&server, agent::UNIT).contains("LISTEN=/opt/services/beszel/beszel_socket/moi/moi-server.sock"));
+    // the old container stopped and removed, its volumes not; nothing of the old hub's was changed
+    let requests = server.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r.starts_with("POST /containers/metrics-hub/stop")), "{requests:?}");
+    assert!(requests.iter().any(|r| r == "DELETE /containers/metrics-hub?force=true"), "{requests:?}");
+    assert_eq!(theirs.systems().len(), 1, "the owner's own system is still the only one in the old hub");
+    let changes = server.host.changes().take();
+    let gone = changes.iter().find(|c| c.what == "the container metrics-hub").expect("said");
+    assert_eq!(gone.after.as_deref(), Some("stopped and removed; its data is where it was, and nothing uses it"));
+    assert!(gone.undo.as_deref().unwrap_or_default().starts_with("`moi undo "), "{gone:?}");
+}
+
+/// A no is remembered and never asked again, by `moi init` or by `moi doctor --fix`; moi works with
+/// what the hub has: the agent on its socket, and no address written into its unit.
+#[test]
+fn a_no_to_replacing_the_hub_is_remembered_and_the_agent_no_longer_dials_it() {
+    let (server, theirs, _) = on_with_a_hub_that_does_not_fit("beszel-replace-no");
+    // before the answer: as it was, dialed at the address its container has
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(read(&server, agent::UNIT).contains(&format!("Environment=HUB_URL=http://{HUB_INSIDE}\n")));
+    answers(&server, &["n"]);
+    run(&server, Answers::default(), false, false);
+    assert_eq!(replace_question(&server).len(), 1);
+    assert_eq!(config(&server).beszel.container.as_deref(), Some("metrics-hub"));
+    assert_eq!(ran(&server, UP), 0);
+    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.problem(), None, "{kept:?}");
+    let unit = read(&server, agent::UNIT);
+    assert!(!unit.contains("HUB_URL") && !unit.contains("TOKEN_FILE"), "{unit}");
+    assert!(unit.contains("Environment=LISTEN=/srv/beszel/sockets/moi/moi-server.sock\n"), "{unit}");
+    assert_eq!(theirs.systems().len(), 2);
+    // a boot later the hub's container has another address: nothing of the agent's changes
+    server.host.changes().take();
+    let restarts = ran(&server, "systemctl restart moi-metrics-agent.service");
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts);
+    assert_eq!(server.host.changes().take().len(), 0);
+    // never asked again
+    answers(&server, &["y", "y", "y"]);
+    run(&server, Answers::default(), false, false);
+    let (_, out) = moi(&server, &["doctor", "--fix"]);
+    assert_eq!(replace_question(&server).len(), 1, "{out}\n{:?}", server.fixture.asked());
+    assert_eq!(config(&server).beszel.container.as_deref(), Some("metrics-hub"));
+    // the flag is the way back: moi's own, and the old container stays without a question at a terminal
+    let (out, _) = run(&server, Answers { beszel_own_hub: true, ..Answers::default() }, true, false);
+    assert_eq!(config(&server).beszel.container.as_deref(), Some("beszel"), "{out}");
+    assert!(flat(&out).contains("The container metrics-hub stays as it is, beside moi's own"), "{out}");
+    assert!(!server.fixture.docker_requests().iter().any(|r| r.starts_with("DELETE ")));
+}
+
+/// Nobody at a terminal, or `--yes`: nothing is replaced and nothing removed, and the question
+/// waits, named with its command, in what init leaves open and on moi's screen.
+#[test]
+fn without_a_terminal_a_hub_that_does_not_fit_is_left_as_it_is_and_the_question_waits() {
+    let (server, theirs, _) = on_with_a_hub_that_does_not_fit("beszel-replace-nobody");
+    for yes in [false, true] {
+        let (_, open) = run(&server, Answers::default(), yes, false);
+        assert_eq!(server.fixture.asked(), Vec::<String>::new());
+        assert_eq!(ran(&server, UP), 0);
+        assert_eq!(config(&server).beszel.container.as_deref(), Some("metrics-hub"));
+        assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+        let line = open.iter().find(|line| line.contains("does not fit moi")).unwrap_or_else(|| panic!("{open:?}"));
+        assert_eq!(
+            line,
+            "Beszel's hub in the container metrics-hub is yours and does not fit moi (it publishes no port on this server): whether moi's own replaces it is asked by `moi init beszel` at a terminal (or `--beszel-own-hub`)"
+        );
+    }
+    assert_eq!(theirs.systems().len(), 2);
+    let waiting = cestmoi::fit::waiting(&server.host, &config(&server), &db(&server));
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0].1, "moi init beszel");
+    assert!(waiting[0].0.starts_with("Beszel's hub in the container metrics-hub is yours and does not fit moi"));
+}
+
+/// A hub with neither the folder nor a port, while Beszel is off: `--yes` installs nothing and
+/// removes nothing; at a terminal a yes to the one question installs moi's own under another name
+/// than the container that has `beszel`, and removes that one.
+#[test]
+fn a_hub_without_a_socket_folder_is_not_edited_and_a_yes_replaces_it() {
+    let theirs = || {
         server::container("beszel", "henrygd/beszel:latest")
             .exposes(8090)
             .bind("/srv/beszel/data", "/beszel_data")
-            .on("web"),
-    );
+            .on("web")
+    };
+    let mut build = server::named("shared");
+    build.container(theirs());
     let server = build.open("beszel-no-folder");
     common::write_config(&server.fixture, BASE, Some("[secrets]\n"));
     machine(&server);
-    // `--yes` takes the default, which is no hub of moi's own, and removes nothing
     let (_, open) = run(&server, Answers { beszel: true, ..Answers::default() }, true, false);
     assert_eq!(open.len(), 1, "{open:?}");
-    assert!(open[0].contains("`./beszel_socket:/beszel_socket`") && open[0].contains("--beszel-own-hub"), "{open:?}");
+    assert!(
+        open[0].contains("it shares no folder with this server") && open[0].contains("--beszel-own-hub"),
+        "{open:?}"
+    );
     assert!(!server.host.exists(Path::new(install::DIR)));
     assert!(!config(&server).beszel.enabled);
     assert!(
@@ -569,39 +720,26 @@ fn a_hub_without_a_socket_folder_is_not_edited_and_moi_offers_one_of_its_own() {
         "{:?}",
         server.fixture.docker_requests()
     );
-    // a hub of moi's own: the old one is asked about, a no keeps it, and moi's takes another name
     let hub = FakeHub::fresh();
     hub.serve(&server.fixture, HUB);
     let mut after = server::named("shared");
-    after.container(
-        server::container("beszel", "henrygd/beszel:latest")
-            .exposes(8090)
-            .bind("/srv/beszel/data", "/beszel_data")
-            .on("web"),
-    );
+    after.container(theirs());
     let mut ours = made_container();
     ours.0["Name"] = serde_json::json!("/moi-beszel");
-    ours.0["NetworkSettings"]["Networks"]["web"]["IPAddress"] = serde_json::json!("172.20.64.3");
     after.container(ours);
     let fixture = server.fixture.clone();
     server.fixture.add_command(UP, 0, "");
     server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
-    answers(&server, &["y", "y", "n", EMAIL, ""]);
+    answers(&server, &["y", "y", EMAIL, ""]);
     let (out, _) = run(&server, Answers::default(), false, false);
-    let asked = server.fixture.asked();
-    let own = asked
-        .iter()
-        .find(|q| q.starts_with("\nA hub of moi's own beside the one in the container beszel\n"))
-        .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" "))
-        .expect("asked");
-    assert!(own.contains("shares no folder with this server (a volume at /beszel_socket"), "{own}");
-    assert!(own.contains("moi does not edit a compose file of yours to give it one"), "{own}");
-    assert!(asked.iter().any(|q| q.starts_with("\nThe old hub's container beszel\n")), "{asked:?}");
-    assert!(flat(&out).contains("The hub in the container beszel stays as it is."), "{out}");
-    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
-    assert!(read(&server, "/opt/services/beszel/compose.yaml").contains("container_name: moi-beszel\n"));
+    let asked = replace_question(&server);
+    assert_eq!(asked.len(), 1, "{:?}", server.fixture.asked());
+    assert!(asked[0].contains("it shares no folder with this server (a volume at /beszel_socket, as in Beszel's own example), so it cannot reach an agent that has no port, and moi cannot put this server into it; it publishes no port on this server"), "{}", asked[0]);
+    assert!(read(&server, "/opt/services/beszel/compose.yaml").contains("container_name: moi-beszel\n"), "{out}");
     assert_eq!(config(&server).beszel.container.as_deref(), Some("moi-beszel"));
     assert_eq!(hub.systems().len(), 1);
+    let requests = server.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "DELETE /containers/beszel?force=true"), "{requests:?}");
 }
 
 #[test]

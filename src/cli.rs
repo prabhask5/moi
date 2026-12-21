@@ -3857,6 +3857,10 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         if let Some(config) = &config
             && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())
         {
+            // an app of the owner's that does not fit moi: whether moi's own replaces it, asked once
+            if fix && !cli.json {
+                crate::fit::ask_in_doctor(&host, &paths, config, &db, out)?;
+            }
             crate::cloudflare::rivals::ask_in_the_way(&host, config, &paths, &db, out);
             crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
             // the monitors moi paused: whether to delete each now, asked of somebody at a terminal (P)
