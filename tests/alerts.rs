@@ -127,7 +127,7 @@ fn events(kuma: &FakeKuma, name: &str) -> usize {
 /// The Kuma container moi's compose file makes, as Docker shows it once it runs.
 fn made_container() -> server::Container {
     server::container(install::CONTAINER, &format!("{}:{}", install::IMAGE, install::VERSION))
-        .exposes(3001)
+        .publishes_on("127.0.0.1", 3001, 3001)
         .label("moi.made", "uptime-kuma")
         .bind("/opt/services/uptime-kuma/data", "/app/data")
         .on("web")
@@ -159,27 +159,29 @@ fn kuma_is_installed_where_none_runs_and_gets_its_first_user() {
     let (server, kuma) = without_kuma("alerts-install");
     assert_eq!(look(&server).missing, ["no Uptime Kuma: nobody is told when something breaks"]);
     let (out, open) = run(&server, Answers::default(), true, false);
-    // a compose project of one pinned release, on the shared network, kept from Watchtower, no port published
+    // a compose project of one pinned release, on the shared network, kept from Watchtower, its
+    // port published on the server itself only
     let compose = server.host.read_to_string(Path::new("/opt/services/uptime-kuma/compose.yaml")).unwrap();
-    assert_eq!(compose, install::compose("web"));
+    assert_eq!(compose, install::compose("web", 3001));
     for line in [
         "image: louislam/uptime-kuma:2.5.13\n",
         "com.centurylinklabs.watchtower.enable: \"false\"\n",
         "moi.made: \"uptime-kuma\"\n",
         "    name: web\n    external: true\n",
         "./data:/app/data\n",
+        "    ports:\n      - \"127.0.0.1:3001:3001\"\n",
     ] {
         assert!(compose.contains(line), "{line} in {compose}");
     }
-    assert!(!compose.contains("ports:"), "{compose}");
+    assert!(!compose.contains("0.0.0.0"), "{compose}");
     // no docker monitors since moi 0.9.14: Kuma has no need of Docker's socket
     assert!(!compose.contains("docker.sock"), "{compose}");
     assert!(server.fixture.commands_run().contains(&UP.to_string()));
-    // reached by its container's address on the shared network, looked up each time
+    // reached at its port on the server itself, the same after every boot
     let config = config(&server);
     assert_eq!(config.monitors.kuma.container.as_deref(), Some("uptime-kuma"));
     assert_eq!(config.monitors.kuma.url, None);
-    assert_eq!(monitors::url(&server.host, &config).as_deref(), Some("http://172.20.64.2:3001"));
+    assert_eq!(monitors::url(&server.host, &config).as_deref(), Some("http://127.0.0.1:3001"));
     // the first user: the name asked (here its default), the password made by moi, shown once, kept as a secret
     assert_eq!(config.monitors.kuma.username.as_deref(), Some("admin"));
     let password = config.monitors.kuma.password.clone().unwrap().expose().to_string();
@@ -235,15 +237,16 @@ fn a_kuma_that_is_there_is_used_and_never_installed_again() {
     common::write_config(&server.fixture, "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n", None);
     let kuma = FakeKuma::new("1.23.17", "ada", "FAKE-kuma-pw");
     kuma.serve(&server.fixture);
-    answers(&server, &["y", "ada", "FAKE-kuma-pw", "4", ""]);
+    // it publishes no port, so whether moi's own replaces it is asked first: no
+    answers(&server, &["n", "y", "ada", "FAKE-kuma-pw", "4", ""]);
     let (out, _) =
         run(&server, Answers { no_watchdog: true, no_status_page: true, ..Answers::default() }, false, false);
     assert!(
-        server.fixture.asked()[0].trim_start().starts_with("Uptime Kuma at http://"),
+        server.fixture.asked()[1].trim_start().starts_with("Uptime Kuma at http://"),
         "{:?}",
         server.fixture.asked()
     );
-    assert!(server.fixture.asked()[0].contains("in the container kuma"), "{:?}", server.fixture.asked());
+    assert!(server.fixture.asked()[1].contains("in the container kuma"), "{:?}", server.fixture.asked());
     let config = config(&server);
     assert_eq!(config.monitors.kuma.container.as_deref(), Some("kuma"));
     assert_eq!(config.monitors.kuma.username.as_deref(), Some("ada"));
@@ -267,17 +270,19 @@ fn a_kuma_that_is_there_is_used_and_never_installed_again() {
 
 #[test]
 fn the_address_of_kumas_container_is_asked_of_docker_each_time() {
+    // one of the owner's that publishes no port
+    let theirs = || server::container("kuma", "louislam/uptime-kuma:2").exposes(3001).on("web");
     let mut build = server::named("shared");
-    build.container(made_container());
+    build.container(theirs());
     let server = build.open("alerts-address");
     common::write_config(
         &server.fixture,
-        "[network]\nshared = \"web\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\n",
+        "[network]\nshared = \"web\"\n\n[monitors.kuma]\ncontainer = \"kuma\"\n",
         None,
     );
     assert_eq!(monitors::url(&server.host, &config(&server)).as_deref(), Some("http://172.20.64.2:3001"));
     // made again, Docker gives it another address
-    let mut moved = made_container();
+    let mut moved = theirs();
     moved.0["NetworkSettings"]["Networks"]["web"]["IPAddress"] = json!("172.20.64.9");
     let mut build = server::named("shared");
     build.container(moved);
@@ -285,6 +290,234 @@ fn the_address_of_kumas_container_is_asked_of_docker_each_time() {
     assert_eq!(monitors::url(&server.host, &config(&server)).as_deref(), Some("http://172.20.64.9:3001"));
     let docker = Docker::new(Arc::clone(&server.host));
     assert_eq!(install::address(&docker, "nothing-of-that-name", Some("web")), None);
+}
+
+/// Docker gives a container another address whenever it is made again, which every boot can do.
+/// moi's own Kuma is reached at its port on the server itself: the address moi hands to what
+/// reports by itself (devbox's update report) is the same afterwards.
+#[test]
+fn a_boot_that_gives_mois_kuma_another_address_changes_nothing_of_where_it_is_reached() {
+    let mut build = server::named("shared");
+    build.container(made_container());
+    let server = build.open("alerts-own-address");
+    common::write_config(
+        &server.fixture,
+        "[network]\nshared = \"web\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\n",
+        None,
+    );
+    let before = monitors::url(&server.host, &config(&server));
+    assert_eq!(before.as_deref(), Some("http://127.0.0.1:3001"));
+    let mut moved = made_container();
+    moved.0["NetworkSettings"]["Networks"]["web"]["IPAddress"] = json!("172.20.64.9");
+    let mut build = server::named("shared");
+    build.container(moved);
+    build.engine(&server.fixture);
+    assert_eq!(monitors::url(&server.host, &config(&server)), before);
+}
+
+/// A Kuma moi installed before its port was published gets the port once, as a change: the two
+/// lines in moi's compose file and nothing else of it, the first free port where 3001 is taken.
+#[test]
+fn a_kuma_moi_installed_before_gets_its_port_on_the_server_once_as_a_change() {
+    let server = server::named("shared").open("alerts-publish");
+    let old = install::compose("web", 3001).replace("    ports:\n      - \"127.0.0.1:3001:3001\"\n", "");
+    assert!(!old.contains("ports:"));
+    let file = Path::new("/opt/services/uptime-kuma/compose.yaml");
+    server.host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+    server.host.write(file, old.as_bytes(), 0o644).unwrap();
+    // something of the owner's listens on 3001
+    server.fixture.add_command(
+        "ss -tulpnH",
+        0,
+        "tcp   LISTEN 0      4096         0.0.0.0:3001       0.0.0.0:*    users:((\"node\",pid=812,fd=19))\n",
+    );
+    server.fixture.add_command(UP, 0, "");
+    let db = db(&server);
+    assert_eq!(install::publish(&server.host, &db), Ok(Some(3002)));
+    assert_eq!(server.host.read_to_string(file).unwrap(), install::compose("web", 3002));
+    assert_eq!(server.fixture.commands_run().iter().filter(|c| *c == UP).count(), 1);
+    let changes = server.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert!(changes[0].after.as_deref().unwrap_or_default().contains("127.0.0.1:3002"), "{changes:?}");
+    // once: the next look changes nothing
+    assert_eq!(install::publish(&server.host, &db), Ok(None));
+    assert_eq!(server.fixture.commands_run().iter().filter(|c| *c == UP).count(), 1);
+    // one of the owner's in that directory is never edited
+    let other = server::named("shared").open("alerts-publish-theirs");
+    other.host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+    other.host.write(file, b"services:\n  uptime-kuma:\n    environment:\n      A: b\n", 0o644).unwrap();
+    assert_eq!(install::publish(&other.host, &self::db(&other)), Ok(None));
+    assert!(other.fixture.commands_run().is_empty());
+}
+
+/// devbox's own file holds the address its update report goes to. Once Kuma is at another (its
+/// container made again, or the port it got on the server), the daemon's look says so with the
+/// command that gives devbox the new one, and says nothing once the two agree.
+#[test]
+fn an_address_of_kumas_that_devbox_holds_and_kuma_left_waits_with_its_command() {
+    let mut build = server::named("shared");
+    build.container(made_container());
+    build.file(
+        "/etc/devbox/devbox.toml",
+        "[monitor]\nupdates_url = \"http://172.20.64.2:3001/api/push/FAKEdevboxTok0001\"\n",
+    );
+    let server = build.open("alerts-devbox-address");
+    common::write_config(
+        &server.fixture,
+        "[network]\nshared = \"web\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\n",
+        None,
+    );
+    let db = db(&server);
+    db.conn()
+        .execute(
+            "INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, 'FAKEdevboxTok0001', 0)",
+            [monitors::DEVBOX_UPDATES],
+        )
+        .unwrap();
+    assert_eq!(
+        cestmoi::fit::look(&server.host, &config(&server), &db),
+        [(
+            "devbox reports its updates to http://172.20.64.2:3001, where Uptime Kuma no longer answers (it is at http://127.0.0.1:3001): devbox gets the address it has now with".to_string(),
+            "moi devbox up".to_string()
+        )]
+    );
+    server
+        .host
+        .write(
+            Path::new("/etc/devbox/devbox.toml"),
+            b"[monitor]\nupdates_url = \"http://127.0.0.1:3001/api/push/FAKEdevboxTok0001\"\n",
+            0o644,
+        )
+        .unwrap();
+    assert_eq!(cestmoi::fit::look(&server.host, &config(&server), &db), Vec::new());
+}
+
+// ------------------------------------------------------- an Uptime Kuma of the owner's that does not fit
+
+/// A Kuma of the owner's on a Docker network with no port published. `UP` puts moi's own beside
+/// it, new and without a user.
+fn with_a_kuma_that_does_not_fit(test: &str) -> (Server, FakeKuma) {
+    let theirs = || server::container("kuma", "louislam/uptime-kuma:2").exposes(3001).on("web");
+    let mut build = server::named("shared");
+    build.container(theirs());
+    let server = build.open(test);
+    common::write_config(
+        &server.fixture,
+        "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n",
+        Some("[secrets]\n"),
+    );
+    let kuma = FakeKuma::new("2.5.13", "ada", "FAKE-kuma-pw");
+    kuma.serve(&server.fixture);
+    let mut after = server::named("shared");
+    after.container(theirs());
+    after.container(made_container());
+    let fixture = server.fixture.clone();
+    let new = kuma.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(
+        UP,
+        Arc::new(move || {
+            new.state().users.clear();
+            after.engine(&fixture);
+        }),
+    );
+    (server, kuma)
+}
+
+fn replace_questions(server: &Server) -> Vec<String> {
+    server
+        .fixture
+        .asked()
+        .iter()
+        .filter(|q| q.contains("Replace it with moi's own?"))
+        .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+fn ups(server: &Server) -> usize {
+    server.fixture.commands_run().iter().filter(|c| *c == UP).count()
+}
+
+/// One question, with what does not fit and what it costs. A yes installs moi's own, which gets
+/// its first user and moi's monitors, then stops and removes the old container.
+#[test]
+fn a_kuma_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois_own_in_its_place() {
+    let (server, kuma) = with_a_kuma_that_does_not_fit("alerts-replace-yes");
+    // yes, Enter for the first user's name, alerts not now
+    answers(&server, &["y", "", "4", ""]);
+    let (out, _) =
+        run(&server, Answers { no_watchdog: true, no_status_page: true, ..Answers::default() }, false, false);
+    let asked = replace_questions(&server);
+    assert_eq!(asked.len(), 1, "{:#?}", server.fixture.asked());
+    let q = &asked[0];
+    assert!(q.contains("Uptime Kuma in the container kuma, which is yours"), "{q}");
+    assert!(q.contains("it publishes no port on this server and has no fixed address, so moi reaches it at its container's address, which Docker gives anew at every start"), "{q}");
+    assert!(
+        q.contains("moi installs its own Uptime Kuma louislam/uptime-kuma:2.5.13 in /opt/services/uptime-kuma"),
+        "{q}"
+    );
+    assert!(q.contains("then stops and removes the container kuma"), "{q}");
+    assert!(q.contains("Not moved: the history of every monitor, and the monitors, notifications, status pages and users that are yours, not moi's"), "{q}");
+    assert!(q.contains("the container kuma does not come back by itself"), "{q}");
+    assert!(!server.fixture.asked().iter().any(|q| q.contains("May moi make its monitors there?")), "{out}");
+    assert!(!server.fixture.asked().iter().any(|q| q.contains("Install it?")), "{out}");
+    assert_eq!(ups(&server), 1);
+    let requests = server.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "POST /containers/kuma/stop"), "{requests:?}");
+    assert!(requests.iter().any(|r| r == "DELETE /containers/kuma?force=true"), "{requests:?}");
+    let config = config(&server);
+    assert_eq!(config.monitors.kuma.container.as_deref(), Some("uptime-kuma"));
+    assert_eq!(monitors::url(&server.host, &config).as_deref(), Some("http://127.0.0.1:3001"));
+    assert_eq!(config.monitors.kuma.username.as_deref(), Some("admin"));
+    assert_eq!(kuma.state().users.len(), 1, "the new one's first user");
+    assert!(kuma.monitor_named("Server Resources").is_some(), "{out}");
+}
+
+/// A no is remembered: moi goes on with the one that is there, and neither `moi init` nor
+/// `moi doctor --fix` asks again.
+#[test]
+fn a_no_to_replacing_kuma_is_remembered_and_the_one_that_is_there_is_used() {
+    let (server, _) = with_a_kuma_that_does_not_fit("alerts-replace-no");
+    let flags = || Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
+    answers(&server, &["n", "y", "ada", "FAKE-kuma-pw", "4", ""]);
+    run(&server, flags(), false, false);
+    assert_eq!(replace_questions(&server).len(), 1, "{:#?}", server.fixture.asked());
+    assert_eq!(config(&server).monitors.kuma.container.as_deref(), Some("kuma"));
+    assert_eq!(cestmoi::fit::look(&server.host, &config(&server), &db(&server)), Vec::new());
+    answers(&server, &["4", ""]);
+    run(&server, flags(), false, true);
+    answers(&server, &["", "", "", ""]);
+    moi(&server, &["doctor", "--fix"]);
+    assert_eq!(replace_questions(&server).len(), 1, "{:#?}", server.fixture.asked());
+    assert_eq!(ups(&server), 0);
+    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+}
+
+/// Nobody at a terminal, or `--yes`: nothing is installed or removed, and the question waits with
+/// its command. One that publishes a port fits and is never asked about.
+#[test]
+fn without_a_terminal_a_kuma_that_does_not_fit_is_left_as_it_is_and_one_that_fits_is_never_asked_about() {
+    let (server, _) = with_a_kuma_that_does_not_fit("alerts-replace-nobody");
+    let (_, open) = run(&server, Answers::default(), true, false);
+    assert_eq!(server.fixture.asked(), Vec::<String>::new());
+    assert_eq!(ups(&server), 0);
+    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+    let expected = "Uptime Kuma in the container kuma is yours and does not fit moi (it publishes no port on this server and has no fixed address): whether moi's own replaces it is asked by `moi init monitors` at a terminal (or `--kuma-own`)";
+    assert!(open.iter().any(|line| line == expected), "{open:?}");
+    let waiting = cestmoi::fit::waiting(&db(&server));
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0].1, "moi init monitors");
+
+    let mut build = server::named("shared");
+    build.container(server::container("kuma", "louislam/uptime-kuma:2").publishes(3001).on("web"));
+    let fits = build.open("alerts-replace-fits");
+    common::write_config(&fits.fixture, "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n", None);
+    FakeKuma::new("2.5.13", "ada", "FAKE-kuma-pw").serve(&fits.fixture);
+    answers(&fits, &["y", "ada", "FAKE-kuma-pw", "4", ""]);
+    run(&fits, Answers { no_watchdog: true, no_status_page: true, ..Answers::default() }, false, false);
+    assert_eq!(replace_questions(&fits), Vec::<String>::new());
+    assert_eq!(config(&fits).monitors.kuma.url.as_deref(), Some("http://127.0.0.1:3001"));
+    assert_eq!(cestmoi::fit::look(&fits.host, &config(&fits), &db(&fits)), Vec::new());
 }
 
 #[test]

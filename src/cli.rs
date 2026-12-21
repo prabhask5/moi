@@ -3589,10 +3589,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             && let Ok(kuma) = crate::monitors::connect(&host, config)
             && !kuma.version.is_empty()
         {
-            doc["kuma"] = json!({
-                "version": kuma.version,
-                "tells_again": !crate::monitors::upgrade::before_2(&kuma.version),
-            });
+            doc["kuma"] = json!({ "version": kuma.version });
         }
         doc["firewall"] = match &config {
             Some(config) => {
@@ -3643,46 +3640,13 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
-        // which Uptime Kuma is in front of moi, and what its alerts can do (6E of QA pass 6); one
-        // of before 2.0 is offered the move, with `--fix` at a terminal
+        // which Uptime Kuma is in front of moi, and what it does with moi's monitors: the same for
+        // every version, since no monitor of moi's has a repeat
         if let Some(config) = config.as_ref().filter(|config| config.monitors.kuma.enabled)
             && let Ok(kuma) = crate::monitors::connect(&host, config)
             && !kuma.version.is_empty()
         {
-            let version = kuma.version.clone();
-            drop(kuma);
-            let _ = writeln!(out);
-            if !crate::monitors::upgrade::before_2(&version) {
-                let _ = writeln!(out, "{}.", crate::monitors::upgrade::alerts(&version));
-            } else if let Ok(loaded) = crate::config::load(host.as_ref(), &paths) {
-                let state = StateDir::new(PathBuf::from(&config.state.dir));
-                if fix {
-                    let _ = state.ensure(host.as_ref());
-                }
-                match state.open_db(host.as_ref()) {
-                    Ok(db) => {
-                        let shared = Arc::new(loaded.config.clone());
-                        let cx = crate::monitors::upgrade::Cx {
-                            host: &host,
-                            config: &shared,
-                            paths: &loaded.paths,
-                            state: &state,
-                            db: &db,
-                            masker: &loaded.masker,
-                        };
-                        crate::monitors::upgrade::offer(&cx, &version, fix, false, false, out);
-                    }
-                    // no record of moi's yet, so nothing to remember an answer in: named only
-                    Err(_) => {
-                        let _ = writeln!(
-                            out,
-                            "{}. {}.",
-                            crate::monitors::upgrade::alerts(&version),
-                            crate::monitors::upgrade::OFFERS
-                        );
-                    }
-                }
-            }
+            let _ = writeln!(out, "\n{}.", crate::monitors::alerts_line(&kuma.version));
         }
         // the router's port for devbox, tried from outside the home once a day
         if let Some(config) = &config {
@@ -3893,6 +3857,10 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         if let Some(config) = &config
             && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())
         {
+            // an app of the owner's that does not fit moi: whether moi's own replaces it, asked once
+            if fix && !cli.json {
+                crate::fit::ask_in_doctor(&host, &paths, config, &db, out)?;
+            }
             crate::cloudflare::rivals::ask_in_the_way(&host, config, &paths, &db, out);
             crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
             // the monitors moi paused: whether to delete each now, asked of somebody at a terminal (P)
@@ -4624,28 +4592,6 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         } else {
             let asks = groups::still_missing_text(&would_ask).replacen("still missing", "a run would ask about", 1);
             let _ = writeln!(out, "\n{asks}\nNothing changes without your answers to those questions.");
-        }
-        // an Uptime Kuma of before 2.0: what `moi init monitors` would ask about it (6E of QA pass 6)
-        if (args.groups.is_empty() || args.groups.iter().any(|g| g == "monitors"))
-            && let Ok(loaded) = crate::config::load(host.as_ref(), &paths)
-            && loaded.config.monitors.kuma.enabled
-            && let Ok(kuma) = crate::monitors::connect(&host, &loaded.config)
-        {
-            let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-            if let Ok(db) = state.open_db(host.as_ref()) {
-                let shared = Arc::new(loaded.config.clone());
-                let cx = crate::monitors::upgrade::Cx {
-                    host: &host,
-                    config: &shared,
-                    paths: &loaded.paths,
-                    state: &state,
-                    db: &db,
-                    masker: &loaded.masker,
-                };
-                let version = kuma.version.clone();
-                drop(kuma);
-                crate::monitors::upgrade::offer(&cx, &version, false, true, true, out);
-            }
         }
         return Ok(());
     }

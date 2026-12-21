@@ -38,6 +38,9 @@ pub struct Kept {
     /// The last try from outside the home: when, and what it found.
     #[serde(default)]
     pub proof: Option<Proof>,
+    /// What `moi.db` held when this was loaded (`state::record`): no part of the record.
+    #[serde(skip)]
+    pub base: crate::state::record::Base,
 }
 
 /// A try of port [`EXTERNAL`] from outside the home ([`crate::cloudflare::reach`]).
@@ -80,15 +83,13 @@ impl Kept {
 }
 
 pub fn kept(db: &Db) -> Kept {
-    db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    crate::state::record::load(db, SETTING, |kept: &Kept| &kept.base)
 }
 
+/// The daemon's job and `moi devbox up` both keep it: what another kept since this one was read
+/// stays (`state::record::save`).
 fn keep(db: &Db, kept: &Kept) {
-    if *kept == Kept::default() {
-        db.unset_setting(SETTING);
-    } else {
-        db.set_setting(SETTING, &serde_json::to_string(kept).unwrap_or_default());
-    }
+    crate::state::record::save(db, SETTING, kept, &kept.base);
 }
 
 /// Write down what the owner answered.

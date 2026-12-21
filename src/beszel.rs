@@ -258,6 +258,20 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
             standing.relay.get_or_insert_with(|| format!("{} does not listen", relay::SOCKET_UNIT));
         }
     };
+    // moi's own hub answers on a port of the server itself: one installed before it did gets it now
+    let docker = Docker::new(Arc::clone(host));
+    let network = config.network.shared.as_deref();
+    if let Some(hub) = config.beszel.container.as_deref().and_then(|c| install::named(&docker, c, network)) {
+        match install::publish(host, &docker, db, &hub, network) {
+            Ok(Some(port)) => changed(h, hub_published(&hub.container, port)),
+            Ok(None) => {}
+            Err(why) => {
+                kept.standing.hub = Some(format!("moi could not give it its port on this server: {why}"));
+                services(&mut kept.standing);
+                return;
+            }
+        }
+    }
     let open = match open(host, config) {
         Ok(open) => open,
         Err(Trouble::Refused(why)) => {
@@ -353,7 +367,10 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
     let token = token.or_else(|| {
         h.read_to_string(Path::new(agent::TOKEN)).ok().map(|kept| kept.trim().to_string()).filter(|t| !t.is_empty())
     });
-    let dial = token.as_deref().filter(|_| !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
+    // a hub of the owner's that publishes no port, kept as it is after the question: its address is
+    // another after every boot, so the agent is not told to dial it and answers on its socket only
+    let dialed = open.found.ours || open.found.published || !crate::fit::declined(db, "beszel", &open.found.container);
+    let dial = token.as_deref().filter(|_| dialed && !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
     match agent::up(host, &shared, &key, dial) {
         Ok(done) => kept.done.extend(done),
         Err(why) => kept.standing.agent = Some(why),
@@ -657,6 +674,21 @@ pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Res
         db.unset_setting(key);
     }
     Ok(done)
+}
+
+/// moi's own hub got its port on the server itself.
+fn hub_published(container: &str, port: u16) -> Change {
+    Change::new(
+        Place::Server,
+        format!("Beszel's hub in {}", install::DIR),
+        "the agent on this server dialed the hub at its container's address, which Docker gives anew at every start: after a boot the agent's service was written and restarted again. A port of the server itself is the same after every boot",
+    )
+    .before(format!("no port published: the container {container} was reached at its address on the Docker network"))
+    .after(format!(
+        "{}/compose.yaml publishes the hub's port as 127.0.0.1:{port}, which answers on this server only; the container {container} was made again from it, with what it recorded",
+        install::DIR
+    ))
+    .undo("none needed: the port answers on this server only, and nothing else of the hub changed")
 }
 
 /// A system moi added to the hub, as a change.

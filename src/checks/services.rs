@@ -581,11 +581,10 @@ impl Check for Services {
             // 4f. what rules that fired on their own since the last run have to report; a recorded run
             // takes them, a manual one only shows them
             if let Ok(db) = cx.state.open_db(cx.host.as_ref()) {
-                for report in crate::heal::pending(&db) {
+                let waiting =
+                    if cx.mode == Mode::Record { crate::heal::take_pending(&db) } else { crate::heal::pending(&db) };
+                for report in waiting {
                     bad.report(Some(report));
-                }
-                if cx.mode == Mode::Record {
-                    crate::heal::clear_pending(&db);
                 }
             }
             // 5. rules for named things failing (restart the VPN stack, …), in configured order; a

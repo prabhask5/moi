@@ -127,6 +127,18 @@ fn config_of(container: &Value) -> Config {
 }
 
 impl Homepage {
+    /// What a Homepage of the owner's lacks for moi to use it where it is
+    /// (ARCHITECTURE.md § An app that was there): its configuration in a directory of this server.
+    pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
+        match self.config {
+            Config::Inside => vec![crate::fit::Misfit::new(
+                "keeps its configuration inside its container, not in a directory of this server",
+                "moi cannot write a card into it, and what you set up in it is gone whenever its container is made again",
+            )],
+            Config::Directory(_) | Config::File(_) => Vec::new(),
+        }
+    }
+
     /// `services.yaml` on the host.
     fn path(&self) -> Result<PathBuf, Error> {
         match &self.config {

@@ -695,3 +695,132 @@ fn with_adguard_home_handing_out_addresses_the_servers_own_address_is_checked_on
         .expect("a problem");
     assert_eq!(problem.command, "moi init adguard");
 }
+
+// ------------------------------------------------- an AdGuard Home of the owner's that does not fit
+
+const INSIDE: &str = "172.20.64.2:8085";
+
+/// AdGuard Home in use, the owner's, on a network of Docker's with no port 53 published: nothing
+/// at home can ask it. `UP` takes its place with moi's own, fresh.
+fn in_use_and_does_not_fit(test: &str) -> (Server, FakeAdGuard, FakeAdGuard) {
+    let mut build = server::named("shared");
+    build.container(
+        server::container("dns", "adguard/adguardhome:v0.107.71")
+            .bind("/opt/stacks/adguard/conf", "/opt/adguardhome/conf")
+            .on("web"),
+    );
+    build.file("/opt/stacks/adguard/conf/AdGuardHome.yaml", "http:\n  address: 0.0.0.0:8085\n");
+    let server = build.open(test);
+    common::write_config(&server.fixture, CONFIG, Some("[secrets]\n"));
+    server.fixture.add_command("ip route", 0, ROUTES);
+    let theirs = FakeAdGuard::new();
+    theirs.serve(&server.fixture, INSIDE);
+    let mut record = house::kept(&db(&server));
+    record.in_use = true;
+    record.devices = Some("none".to_string());
+    house::keep(&db(&server), &record);
+    let ours = FakeAdGuard::fresh();
+    ours.serve(&server.fixture, WEB);
+    let mut after = server::named("shared");
+    after.container(made_container());
+    let fixture = server.fixture.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
+    (server, theirs, ours)
+}
+
+fn replace_questions(server: &Server) -> Vec<String> {
+    server.fixture.asked().iter().filter(|q| q.contains("Replace it with moi's own?")).map(|q| flat(q)).collect()
+}
+
+fn ran(server: &Server, line: &str) -> usize {
+    server.fixture.commands_run().iter().filter(|c| c.as_str() == line).count()
+}
+
+/// One question, with what does not fit and what it costs. A yes stops and removes the old
+/// container first, for moi's own answers on the same port, then installs moi's own with the two
+/// names for the house, and asks again how the devices come to use it.
+#[test]
+fn an_adguard_home_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois_own_in_its_place() {
+    let (server, _, _) = in_use_and_does_not_fit("init-adguard-replace-yes");
+    // yes to the one question, Enter for the user's name, and not now for the devices
+    let (out, open) = run(&server, Answers::default(), false, &["y", "", "3", ""]);
+    let asked = replace_questions(&server);
+    assert_eq!(asked.len(), 1, "{:#?}", server.fixture.asked());
+    let q = &asked[0];
+    assert!(q.contains("AdGuard Home in the container dns, which is yours"), "{q}");
+    assert!(q.contains("it does not answer DNS on port 53 of this server (it publishes no such port, or on the server itself only), so no device at home can ask it, and the names moi gives your apps lead nowhere."), "{q}");
+    assert!(q.contains("moi installs its own AdGuard Home v1.0.2 in /opt/services/adguard"), "{q}");
+    assert!(q.contains("(the names for the house, *.home and home, and the names of your apps kept at home), then stops and removes the container dns"), "{q}");
+    assert!(q.contains("Not moved: its block lists, clients, settings and query log"), "{q}");
+    assert!(q.contains("the container dns does not come back by itself"), "{q}");
+    assert!(!server.fixture.asked().iter().any(|q| q.contains("Install it?")), "the yes was the yes to the install");
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    assert_eq!(ran(&server, UP), 1);
+    let requests = server.fixture.docker_requests();
+    let stopped = requests.iter().position(|r| r == "POST /containers/dns/stop").expect("stopped");
+    assert!(requests.iter().any(|r| r == "DELETE /containers/dns?force=true"), "{requests:?}");
+    assert!(read(&server, "/opt/services/adguard/compose.yaml").starts_with("# AdGuard Home, made by moi."));
+    assert!(stopped < requests.len());
+    let record = house::kept(&db(&server));
+    assert!(record.in_use);
+    assert_eq!(record.rewrites, [pair("*.home"), pair("home")]);
+    assert_eq!(record.devices.as_deref(), Some("none"), "asked again, and answered not now");
+    assert!(
+        server.fixture.asked().iter().any(|q| q.contains("How the devices at home come to use AdGuard Home")),
+        "{:#?}",
+        server.fixture.asked()
+    );
+}
+
+/// A no is remembered and never asked again, by `moi init` or `moi doctor --fix`; nothing is
+/// installed or removed, and moi goes on with the one that is there.
+#[test]
+fn a_no_to_replacing_adguard_home_is_remembered() {
+    let (server, _, _) = in_use_and_does_not_fit("init-adguard-replace-no");
+    server.host.write(Path::new("/etc/moi/adguard-password"), fake::PASSWORD.as_bytes(), 0o600).unwrap();
+    let flags = || Answers {
+        adguard_user: Some(fake::USERNAME.to_string()),
+        adguard_password_file: Some("/etc/moi/adguard-password".into()),
+        ..Answers::default()
+    };
+    run(&server, flags(), false, &["n", ""]);
+    assert_eq!(replace_questions(&server).len(), 1, "{:#?}", server.fixture.asked());
+    assert_eq!(ran(&server, UP), 0);
+    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+    assert_eq!(cestmoi::fit::waiting(&db(&server)), Vec::new());
+    run(&server, flags(), false, &["y", "y", "y"]);
+    let mut out = Vec::new();
+    let _ = cestmoi::cli::execute(&cestmoi::cli::parse(&["doctor", "--fix"]).unwrap(), server.host.clone(), &mut out);
+    assert_eq!(replace_questions(&server).len(), 1, "{:#?}", server.fixture.asked());
+    assert_eq!(ran(&server, UP), 0);
+}
+
+/// Nobody at a terminal, or `--yes`, or the flag without a terminal: nothing is replaced or
+/// removed, and the question waits with its command. One that fits is never asked about.
+#[test]
+fn without_a_terminal_an_adguard_home_that_does_not_fit_is_left_as_it_is_and_one_that_fits_is_never_asked_about() {
+    let (server, _, _) = in_use_and_does_not_fit("init-adguard-replace-nobody");
+    for (yes, own) in [(false, false), (true, false), (true, true)] {
+        let (_, open) = run(&server, Answers { adguard_own: own, ..Answers::default() }, yes, &[]);
+        assert_eq!(server.fixture.asked(), Vec::<String>::new());
+        assert_eq!(ran(&server, UP), 0);
+        assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+        let expected = if own {
+            "moi's own AdGuard Home answers on port 53 of this server, which the container dns has, and moi removes nothing it did not make without a question: `moi init adguard` at a terminal asks"
+        } else {
+            "AdGuard Home in the container dns is yours and does not fit moi (it does not answer DNS on port 53 of this server (it publishes no such port, or on the server itself only)): whether moi's own replaces it is asked by `moi init adguard` at a terminal (or `--adguard-own`)"
+        };
+        assert!(open.iter().any(|line| line == expected), "{open:?}");
+    }
+    let config = config::load(server.host.as_ref(), &paths()).unwrap().config;
+    let waiting = cestmoi::fit::look(&server.host, &config, &db(&server));
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0].1, "moi init adguard");
+
+    let (fits, _, flags) = used("init-adguard-replace-fits");
+    run(&fits, flags, false, &["", "3", ""]);
+    assert_eq!(replace_questions(&fits), Vec::<String>::new());
+    let config = config::load(fits.host.as_ref(), &paths()).unwrap().config;
+    assert_eq!(cestmoi::fit::look(&fits.host, &config, &db(&fits)), Vec::new());
+}

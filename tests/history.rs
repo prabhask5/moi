@@ -511,3 +511,87 @@ fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
         assert!(entry.body.contains(OWN), "{entry:?}");
     }
 }
+
+/// Seen on a real server, the day after the release that learnt which files change by themselves:
+/// files an app rewrites once a day were entries again, because the count began with that release.
+/// The history holds what changed before: the first snapshot of a moi that has not looked at it
+/// counts the entries of the last seven days in which a file changed alone, with no command in the
+/// hour before, so a file that did so three times is out of the history at its next change, not
+/// three days later.
+#[test]
+fn what_changed_alone_before_this_moi_was_installed_counts_from_the_history() {
+    const FILE: &str = "/opt/services/cloudflared/config.yml";
+    let s = server("hist-learnt-from-before");
+    let state = s.state.state();
+    let day = Duration::from_secs(86_400);
+    s.snapshot();
+    for round in 1..=3 {
+        s.fixture.advance(day);
+        s.write(FILE, &format!("# written by the app, day {round}\n"));
+        assert_eq!(s.snapshot().expect("recorded").subject, format!("changed: {FILE}"), "day {round}");
+    }
+    // a file changed with a command in the hour before, three times: those were the command's
+    const EDITED: &str = "/opt/services/cloudflared/docker-compose.yml";
+    let before = s.host.read_to_string(Path::new(EDITED)).unwrap();
+    for round in 1..=3 {
+        s.fixture.advance(Duration::from_secs(7200));
+        let db = s.state.open_db(s.host.as_ref()).unwrap();
+        let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "the tunnel's rules", "asked for");
+        change.by = "moi route add".to_string();
+        cestmoi::talk::store(&db, s.host.now(), &[change]).unwrap();
+        drop(db);
+        s.fixture.advance(Duration::from_secs(600));
+        s.write(EDITED, &format!("{before}# edited, {round}\n"));
+        assert!(s.snapshot().is_some(), "round {round}");
+    }
+    // the moi of before knew nothing of it: no count, and no word that it looked at the history
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    db.conn().execute("DELETE FROM self_changing", []).unwrap();
+    db.conn().execute("DELETE FROM changes WHERE what LIKE 'the history of %'", []).unwrap();
+    db.unset_setting("snapshot.learnt_from_history");
+    drop(db);
+    s.host.changes().take();
+    // the next day the app writes its file again: no entry, and the move is said once, with its undo
+    s.fixture.advance(day);
+    s.write(FILE, "# written by the app, day 4\n");
+    assert_eq!(s.snapshot(), None);
+    let kept = |tree: &str| s.host.read_to_string(&state.join(format!("{tree}/files{FILE}"))).ok();
+    assert_eq!(kept("volatile").as_deref(), Some("# written by the app, day 4\n"));
+    assert_eq!(kept("snapshot").as_deref(), Some("# written by the app, day 3\n"));
+    let moved: Vec<_> =
+        s.host.changes().since(0).into_iter().filter(|c| c.what.starts_with("the history of ")).collect();
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0].what, format!("the history of {FILE}"));
+    assert_eq!(moved[0].why, "it changed by itself 3 times in 7 days with nothing else");
+    assert_eq!(moved[0].undo.as_deref(), Some(format!("`moi audit --forget {FILE}`").as_str()));
+    // the file a command changed is an entry as before
+    s.fixture.advance(day);
+    s.write(EDITED, &format!("{before}# edited by hand\n"));
+    assert_eq!(s.snapshot().expect("recorded").subject, format!("changed: {EDITED}"));
+}
+
+/// Seen on a real server: an app's `lockfile` in its configuration folder was among the changes of
+/// a snapshot. A lock says that a program runs, not how the server is set up: none is recorded,
+/// whatever it holds. A file that pins versions (`flake.lock`) is configuration and stays.
+#[test]
+fn a_lock_file_is_never_recorded() {
+    let s = server("hist-lockfile");
+    let state = s.state.state();
+    s.host.create_dir_all(Path::new("/opt/services/cloudflared/qBittorrent"), 0o755).unwrap();
+    for name in ["lockfile", ".lock", "app.lck", "flake.lock", "settings.conf"] {
+        s.write(&format!("/opt/services/cloudflared/qBittorrent/{name}"), "1\n");
+    }
+    s.snapshot();
+    let recorded =
+        |name: &str| s.host.exists(&state.join(format!("snapshot/files/opt/services/cloudflared/qBittorrent/{name}")));
+    assert!(recorded("settings.conf") && recorded("flake.lock"));
+    for lock in ["lockfile", ".lock", "app.lck"] {
+        assert!(!recorded(lock), "{lock}");
+    }
+    let manifest = s.host.read_to_string(&state.join("snapshot/files.manifest.tsv")).unwrap();
+    assert!(!manifest.contains("lockfile"), "{manifest}");
+    // and a change of it is no entry
+    s.fixture.advance(Duration::from_secs(900));
+    s.write("/opt/services/cloudflared/qBittorrent/lockfile", "2\n");
+    assert_eq!(s.snapshot(), None);
+}

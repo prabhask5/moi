@@ -36,13 +36,37 @@ const UP_TIMEOUT: Duration = Duration::from_secs(900);
 /// How long the hub may take to answer after its container started.
 const READY: Duration = Duration::from_secs(120);
 
+/// Where the port moi's own hub has on this server is kept (`moi.db`), so that it is the same one
+/// after every boot and at every look.
+pub const PORT_KEPT: &str = "beszel.port";
+
+/// The lines that publish the hub's port, as they stand in moi's compose file.
+fn ports(port: u16) -> String {
+    format!("    ports:\n      - \"127.0.0.1:{port}:{PORT}\"\n")
+}
+
+/// The port of moi's own hub on this server: the one kept, else [`PORT`] or the first after it that
+/// nothing on this server listens on, kept from then on.
+pub fn port(host: &dyn Host, db: &crate::state::db::Db) -> u16 {
+    if let Some(kept) = db.setting(PORT_KEPT).and_then(|kept| kept.parse().ok()) {
+        return kept;
+    }
+    let taken: Vec<u16> =
+        crate::sockets::listening(host).into_iter().filter(|s| s.protocol == "tcp").map(|s| s.port).collect();
+    let port = (PORT..PORT.saturating_add(100)).find(|port| !taken.contains(port)).unwrap_or(PORT);
+    db.set_setting(PORT_KEPT, &port.to_string());
+    port
+}
+
 /// The compose file of moi's own hub, on the shared network.
 ///
-/// No port is published: moi reaches the hub at its container's address, people through its name on
-/// the proxy. No `USER_EMAIL` and no `USER_PASSWORD`: the first user is made through the hub's own
+/// Its port is published on the server itself and nowhere else (`127.0.0.1`): that is where moi and
+/// the agent reach it, at an address that is the same after every boot, which its container's on a
+/// Docker network is not. People reach it through its name on the proxy. No `USER_EMAIL` and no `USER_PASSWORD`: the first user is made through the hub's own
 /// call, so no password stands in this file.
-pub fn compose(network: &str, container: &str) -> String {
+pub fn compose(network: &str, container: &str, port: u16) -> String {
     let mark = crate::network::MARK;
+    let ports = ports(port);
     format!(
         r#"{BY_MOI}
 name: {container}
@@ -51,7 +75,7 @@ services:
     image: {IMAGE}:{VERSION}
     container_name: {container}
     restart: unless-stopped
-    volumes:
+{ports}    volumes:
       - ./beszel_data:{DATA}
       - ./beszel_socket:{SOCKETS}
     networks:
@@ -86,8 +110,32 @@ pub struct Found {
     pub sockets: Option<PathBuf>,
     /// The directory of this server the hub keeps its data in, when it is one.
     pub data: Option<PathBuf>,
-    /// Where it answers: its address on the shared network, else the first it has.
+    /// Where it answers: the port it publishes on this server, else its address on the shared
+    /// network, else the first it has.
     pub url: Option<String>,
+    /// It publishes its port on this server, so [`Found::url`] is the same after every boot.
+    pub published: bool,
+}
+
+impl Found {
+    /// What a hub of the owner's lacks for moi to use it where it is
+    /// (ARCHITECTURE.md § An app that was there): the folder it shares with the server, and a port published on the server.
+    pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
+        let mut misfits = Vec::new();
+        if self.sockets.is_none() {
+            misfits.push(crate::fit::Misfit::new(
+                format!("shares no folder with this server (a volume at {SOCKETS}, as in Beszel's own example)"),
+                "it cannot reach an agent that has no port, and moi cannot put this server into it",
+            ));
+        }
+        if !self.published {
+            misfits.push(crate::fit::Misfit::new(
+                "publishes no port on this server",
+                "the agent here can dial it only at its container's address, which Docker gives anew at every start: the agent is rewritten and restarted after every boot",
+            ));
+        }
+        misfits
+    }
 }
 
 fn found(container: &Value, network: Option<&str>) -> Found {
@@ -122,6 +170,7 @@ fn found(container: &Value, network: Option<&str>) -> Found {
         ours: container["Config"]["Labels"][crate::network::MARK] == "beszel",
         sockets: bind(SOCKETS),
         data: bind(DATA),
+        published: published.is_some(),
         url: published.or_else(|| address.map(|ip| format!("http://{ip}:{PORT}"))),
     }
 }
@@ -162,7 +211,13 @@ pub fn installed(host: &dyn Host) -> bool {
 /// # Errors
 /// What stands in the way, in words for the owner: a directory that holds something moi did not
 /// write, Compose failing, or a hub that does not answer in time. Nothing that was there is changed.
-pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, container: &str) -> Result<String, String> {
+pub fn install(
+    host: &Arc<dyn Host>,
+    docker: &Docker,
+    network: &str,
+    container: &str,
+    port: u16,
+) -> Result<String, String> {
     let h = host.as_ref();
     let dir = Path::new(DIR);
     let file = dir.join("compose.yaml");
@@ -178,10 +233,16 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, container: 
     for sub in ["beszel_data", "beszel_socket"] {
         h.create_dir_all(&dir.join(sub), 0o755).map_err(|e| format!("cannot create {DIR}/{sub}: {e}"))?;
     }
-    h.write(&file, compose(network, container).as_bytes(), 0o644)
+    h.write(&file, compose(network, container, port).as_bytes(), 0o644)
         .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     // where Docker runs with SELinux the hub must be allowed into its own two directories
     let _ = crate::selinux::label_volume(h, dir, &[dir.to_path_buf()]);
+    up(host, docker, container, Some(network))
+}
+
+/// Bring moi's compose project up and wait until its hub answers. Returns its address.
+fn up(host: &Arc<dyn Host>, docker: &Docker, container: &str, network: Option<&str>) -> Result<String, String> {
+    let h = host.as_ref();
     let up = Cmd::new("docker")
         .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
         .timeout(UP_TIMEOUT);
@@ -192,7 +253,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, container: 
     let started = h.monotonic();
     let mut last = String::from("its container has no address yet");
     while h.monotonic().saturating_sub(started) < READY {
-        if let Some(url) = named(docker, container, Some(network)).and_then(|hub| hub.url) {
+        if let Some(url) = named(docker, container, network).and_then(|hub| hub.url) {
             match hub::healthy(host, &url) {
                 Ok(()) => return Ok(url),
                 Err(e) => last = e,
@@ -201,6 +262,35 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, container: 
         h.sleep(Duration::from_secs(2));
     }
     Err(format!("the hub was started and is not ready yet ({last}): `moi init beszel` goes on from here once it is"))
+}
+
+/// Give a hub moi installed before its port was published that port, on the server itself: the two
+/// lines in moi's compose file, and the container made again from it, once. `None`: nothing to do
+/// (not moi's hub, or it has the lines). Returns the port.
+///
+/// # Errors
+/// A file that cannot be written, Compose failing, or a hub that does not answer afterwards.
+pub fn publish(
+    host: &Arc<dyn Host>,
+    docker: &Docker,
+    db: &crate::state::db::Db,
+    hub: &Found,
+    network: Option<&str>,
+) -> Result<Option<u16>, String> {
+    let h = host.as_ref();
+    let file = Path::new(DIR).join("compose.yaml");
+    let Some(text) = h.read_to_string(&file).ok().filter(|text| hub.ours && text.starts_with(BY_MOI)) else {
+        return Ok(None);
+    };
+    let before = "    volumes:\n";
+    if text.contains("\n    ports:\n") || !text.contains(before) {
+        return Ok(None);
+    }
+    let port = port(h, db);
+    let with = text.replacen(before, &format!("{}{before}", ports(port)), 1);
+    h.write(&file, with.as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    up(host, docker, &hub.container, network)?;
+    Ok(Some(port))
 }
 
 /// Take moi's own hub away: the container, then the directory with everything the hub recorded.

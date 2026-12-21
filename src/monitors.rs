@@ -11,7 +11,6 @@ pub mod names;
 pub mod page;
 pub mod sender;
 pub mod socket;
-pub mod upgrade;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -188,9 +187,6 @@ pub struct Desired {
     /// kind, never left to Kuma's form (5R of QA pass 5: a push monitor took the form's 60 s, went
     /// pending a minute after every down moi reported, and Kuma tells no one of pending → up).
     pub retry_interval: u64,
-    /// After how many beats down in a row Kuma tells again, with the monitor's message at that time
-    /// (`resendInterval`); 0: never again (5S of QA pass 5).
-    pub resend: u64,
     /// For http monitors: what Kuma asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -243,7 +239,6 @@ impl Desired {
             interval,
             retries,
             retry_interval: interval,
-            resend: 0,
             url: None,
             hostname: None,
             dns_server: None,
@@ -379,20 +374,22 @@ pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
     hosts
 }
 
-/// How long Kuma waits before it tells again of a monitor that stays down, at most.
-pub const RESEND_EVERY: u64 = 1800;
+/// `resendInterval` of every monitor of moi's: Uptime Kuma tells once when a monitor goes down and
+/// once when it is back, and never again in between (the owner's decision). What else fails
+/// meanwhile is on the screen and in `moi status`. *Why not a repeat:* Uptime Kuma 2 writes a down
+/// beat of its own, "No heartbeat in the time window", every interval while a push monitor's last
+/// beat is not up (2.5.13, `server/model/monitor.js`), and counts those with moi's reports towards
+/// the repeat (`server/routers/api-router.js`): a repeat set to 30 minutes came every 13, often with
+/// Kuma's text in place of what fails. Uptime Kuma 1 never repeated what moi reports. With none, both
+/// behave the same for moi.
+pub const RESEND: u64 = 0;
 
-/// The checks whose one monitor reports several things: while it is down, a second failure is told by
-/// Kuma's own resend, every [`RESEND_EVERY`] seconds, with the message that lists everything failing
-/// then (5S of QA pass 5, the owner's choice: no message path of moi's). A monitor of one thing is told
-/// once.
-pub const MANY_THINGS: [&str; 3] = ["services", "resources", "storage"];
-
-/// `resendInterval` of the monitor of the check `name`, reported to every `interval` seconds: the beats
-/// that make [`RESEND_EVERY`] (5 at 6 minutes), for a check of several things; else 0.
+/// What the Uptime Kuma in front of moi does with moi's monitors, after its version: `moi doctor`'s line.
 #[must_use]
-pub fn resend_for(name: &str, interval: u64) -> u64 {
-    if MANY_THINGS.contains(&name) && interval > 0 { RESEND_EVERY.div_ceil(interval) } else { 0 }
+pub fn alerts_line(version: &str) -> String {
+    format!(
+        "Uptime Kuma {version}: it tells you once when a monitor of moi's goes down and once when it is back; what else fails meanwhile is on moi's screen and in `moi status`"
+    )
 }
 
 /// What moi wants monitored (ARCHITECTURE.md § Monitors, "What moi wants").
@@ -407,9 +404,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     for check in crate::checks::enabled(config) {
         if let Some(monitor) = check.monitor(config) {
             let late = check.interval(config).as_secs() * 6 / 5;
-            let mut push = Desired::push(&format!("check:{}", check.name()), &monitor, late);
-            push.resend = resend_for(&check.name(), late);
-            out.push(push);
+            out.push(Desired::push(&format!("check:{}", check.name()), &monitor, late));
         }
     }
     if config.backup.enabled {
@@ -986,7 +981,7 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         ("interval", m.interval, want.interval),
         ("retries", m.retries, want.retries),
         ("retry interval", m.retry_interval, want.retry_interval),
-        ("resend", m.resend, want.resend),
+        ("resend", m.resend, RESEND),
     ];
     let telling = format!(
         "{}, and {}; {yours}",
@@ -998,22 +993,7 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         } else {
             format!("moi's monitor looks again after {} seconds while it fails", want.retry_interval)
         },
-        if want.resend == 0 {
-            "Uptime Kuma tells you once when it goes down".to_string()
-        } else if want.kind == Kind::Push && upgrade::before_2(&inventory.version) {
-            // nothing promises a repeat the Kuma in front of moi cannot send (6E of QA pass 6)
-            format!(
-                "Uptime Kuma {} tells you once when it goes down and not again while it stays down, whatever this is set to: Uptime Kuma 2 tells again every {} minutes, with what fails then, and {}",
-                inventory.version,
-                want.resend * want.interval / 60,
-                upgrade::OFFERS
-            )
-        } else {
-            format!(
-                "Uptime Kuma tells you again every {} minutes while it stays down, with what fails then",
-                want.resend * want.interval / 60
-            )
-        }
+        "Uptime Kuma tells you once when it goes down and once when it is back"
     );
     for (what, have, wanted) in numbers {
         let kuma_s = matches!(what, "retry interval" | "resend");
@@ -1865,26 +1845,49 @@ pub fn paused(host: &dyn Host, db: &Db) -> Vec<Paused> {
         .collect()
 }
 
-/// What moi sent to its push monitors lately, by owner: how a report that is not moi's is told apart.
-const SENT: &str = "monitors.sent";
 /// The push monitors of moi's that got reports moi did not send, as the daemon's last look found.
 const FOREIGN: &str = "monitors.foreign";
+/// The command the screen names beside a report moi did not send. `moi verify` knows the problem by
+/// it: who reports to a monitor is no part of a boot.
+pub const FOREIGN_SEEN_WITH: &str = "moi monitors list";
+/// The monitors whose latest report was not moi's at the daemon's last look: one that is so at two
+/// looks in a row is said.
+const SUSPECTED: &str = "monitors.foreign.seen";
 
-/// Since when moi writes down what it sends to a monitor, and the last twenty reports.
-fn sent(db: &Db) -> BTreeMap<String, (i64, Vec<String>)> {
-    db.setting(SENT).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+/// How many reports to a monitor moi keeps on record.
+const SENT_KEPT: i64 = 20;
+
+/// What moi sent to the monitor of `owner` lately, and since when it is written down: how a report
+/// that is not moi's is told apart. `None` with nothing on record.
+pub fn sent(db: &Db, owner: &str) -> Option<(i64, Vec<String>)> {
+    let rows: Vec<(i64, String)> = db
+        .conn()
+        .prepare("SELECT at, message FROM monitor_sent WHERE owner = ?1 ORDER BY id")
+        .and_then(|mut s| s.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()))
+        .unwrap_or_default();
+    let since = rows.iter().map(|(at, _)| *at).min()?;
+    Some((since, rows.into_iter().map(|(_, message)| message).collect()))
 }
 
-/// Write down a report moi sends: the last twenty of each monitor are kept.
-fn remember_sent(db: &Db, now: i64, owner: &str, message: &str) {
-    let mut all = sent(db);
-    let (_, mine) = all.entry(owner.to_string()).or_insert_with(|| (now, Vec::new()));
-    if !mine.iter().any(|m| m == message) {
-        mine.push(message.to_string());
-    }
-    let extra = mine.len().saturating_sub(20);
-    mine.drain(..extra);
-    db.set_setting(SENT, &serde_json::to_string(&all).unwrap_or_default());
+/// Write down a report moi sends, before it is sent: a row of its own, so that no other thread or
+/// process that reports at the same moment can write over it (the record was one value for every
+/// monitor, read, changed and written back whole, and of two reports at once one was lost and then
+/// taken for another program's). The last twenty of each monitor are kept. The write lock is taken
+/// at the start (`IMMEDIATE`), so a writer waits its turn instead of failing.
+pub fn remember_sent(db: &Db, now: i64, owner: &str, message: &str) {
+    let written =
+        rusqlite::Transaction::new_unchecked(db.conn(), rusqlite::TransactionBehavior::Immediate).and_then(|tx| {
+            tx.execute("INSERT INTO monitor_sent (owner, message, at) VALUES (?1, ?2, ?3)", (owner, message, now))?;
+            tx.execute(
+                "DELETE FROM monitor_sent WHERE owner = ?1 AND id NOT IN
+                 (SELECT id FROM monitor_sent WHERE owner = ?1 ORDER BY id DESC LIMIT ?2)",
+                (owner, SENT_KEPT),
+            )?;
+            tx.commit()
+        });
+    // a database that stayed locked past its time limit: the report goes out all the same, and one
+    // report that is not on record is not yet called another's (`look_for_foreign`)
+    let _ = written;
 }
 
 /// What Uptime Kuma itself writes into a push monitor's heartbeats: not a report of anybody's.
@@ -1892,23 +1895,31 @@ fn kumas_own(message: &str) -> bool {
     message.is_empty() || message.starts_with("No heartbeat in the time window") || message == "OK"
 }
 
-/// Look at the latest reports of moi's push monitors in Kuma's own database: one moi did not send
-/// (an "up" or "down" of another program that was given the same push address) is a problem, with
-/// who probably sent it: a container whose settings hold the monitor's push token.
+/// Look at the latest report of each of moi's push monitors in Kuma's own database: one that no moi
+/// wrote down (an "up" or "down" of another program that was given the same push address) is a
+/// problem once two looks in a row find one, with who probably sent it: a container whose settings
+/// hold the monitor's push token. Only the latest report is judged, so the problem goes by itself
+/// once a report of moi's follows.
 pub fn look_for_foreign(host: &std::sync::Arc<dyn Host>, db: &Db, kuma_db: &str) {
-    let mine = sent(db);
+    let before: BTreeSet<String> =
+        db.setting(SUSPECTED).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let docker = Docker::new(std::sync::Arc::clone(host));
-    let mut found = Vec::new();
+    let (mut suspected, mut found) = (BTreeSet::new(), Vec::new());
     for binding in bindings(db).unwrap_or_default() {
-        let (Some(token), Some((since, said))) = (binding.push_token.as_deref(), mine.get(&binding.owner)) else {
+        let (Some(token), Some((since, said))) = (binding.push_token.as_deref(), sent(db, &binding.owner)) else {
             continue;
         };
-        // only what came after moi began to write down its own: older reports cannot be told apart
         let beats = inventory::heartbeats(host.as_ref(), kuma_db, token, 10);
-        let Some(beat) = beats.iter().find(|b| b.at > *since && !kumas_own(&b.message) && !said.contains(&b.message))
+        // only what came after moi began to write down its own: older reports cannot be told apart
+        let Some(beat) =
+            beats.iter().find(|b| !kumas_own(&b.message)).filter(|b| b.at >= since && !said.contains(&b.message))
         else {
             continue;
         };
+        suspected.insert(binding.owner.clone());
+        if !before.contains(&binding.owner) {
+            continue;
+        }
         let who = docker
             .containers_inspect()
             .unwrap_or_default()
@@ -1929,6 +1940,11 @@ pub fn look_for_foreign(host: &std::sync::Arc<dyn Host>, db: &Db, kuma_db: &str)
             beat.message,
             who.map(|who| format!(": probably {who}, which has its push address")).unwrap_or_default()
         ));
+    }
+    if suspected.is_empty() {
+        db.unset_setting(SUSPECTED);
+    } else {
+        db.set_setting(SUSPECTED, &serde_json::to_string(&suspected).unwrap_or_default());
     }
     if found.is_empty() {
         db.unset_setting(FOREIGN);

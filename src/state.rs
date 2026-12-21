@@ -6,6 +6,7 @@ pub mod db;
 pub mod diff;
 pub mod history;
 pub mod notes;
+pub mod record;
 
 use std::path::{Path, PathBuf};
 

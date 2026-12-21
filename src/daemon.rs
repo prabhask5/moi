@@ -958,6 +958,11 @@ impl Daemon {
                 })
                 .map_err(Error::Io)?;
         }
+        // said before the first job has ended: the screen at a login in the first minute after a
+        // boot knows that the service runs and is taking its first look
+        if let Err(e) = crate::screen::started(&host, self.started) {
+            log.warn(&format!("screen: {e}"), &[]);
+        }
         self.watchers(&events, &log);
         // systemd's watchdog: pinged at half the interval it allows, by this loop only — if the loop
         // hangs, the pings stop and systemd restarts the service

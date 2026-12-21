@@ -189,6 +189,13 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             if let Some(line) = &kept.homepage {
                 log.info(&format!("routes: {line}"), &job);
             }
+            // moi's own Uptime Kuma answers on a port of the server itself: one installed before it
+            // did gets it now, once
+            if let Err(why) = crate::monitors::install::publish(&core.host, &db) {
+                log.warn(&format!("routes: moi could not give its Uptime Kuma a port on this server: {why}"), &job);
+            }
+            // an app of the owner's that does not fit moi waits for its one question
+            crate::fit::look(&core.host, &core.config, &db);
             // the cards in Homepage follow the names this look left
             let cards = crate::homepage::cards::keep(&cx, &docker);
             let said = cards.as_ref().and_then(crate::homepage::cards::Synced::summary);

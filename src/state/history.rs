@@ -310,6 +310,40 @@ impl History {
         Ok((self.entry(id)?, changes))
     }
 
+    /// The entries since `since` (unix seconds), newest first, in which nothing but captured files
+    /// changed their content: no section moi writes, no file that came or went, no owner or mode.
+    /// At most `limit` entries are looked at.
+    pub fn alone_since(&self, since: i64, limit: usize) -> Result<Vec<Alone>, Error> {
+        let Some(head) = self.head() else { return Ok(Vec::new()) };
+        let mut out = Vec::new();
+        for info in self.repo.rev_walk([head.id]).first_parent_only().all().map_err(git)?.take(limit) {
+            let commit = self.repo.find_commit(info.map_err(git)?.id).map_err(git)?;
+            let time = commit.time().map_err(git)?.seconds;
+            if time < since {
+                break;
+            }
+            let Some(parent) = commit.parent_ids().next().and_then(|p| self.repo.find_commit(p.detach()).ok()) else {
+                break;
+            };
+            let old = parent.tree_id().map_err(git)?.detach();
+            let changes = self.changes_between(Some(old), commit.tree_id().map_err(git)?.detach())?;
+            let files: Vec<String> = changes
+                .iter()
+                .filter(|change| change.path != MANIFEST)
+                .filter_map(|change| host_path(&change.path).map(str::to_string))
+                .collect();
+            let only_content = changes.iter().all(|change| {
+                change.status == Status::Modified
+                    && (host_path(&change.path).is_some()
+                        || (change.path == MANIFEST && whose(change.old.as_deref()) == whose(change.new.as_deref())))
+            });
+            if only_content && !files.is_empty() {
+                out.push(Alone { time, before: parent.time().map_err(git)?.seconds, files });
+            }
+        }
+        Ok(out)
+    }
+
     /// `volatile/changelog.txt`: the last commits, for the context file.
     pub fn changelog(&self, host: &dyn Host) -> Result<String, Error> {
         let zone = crate::daemon::zone::load(host);
@@ -357,6 +391,27 @@ impl History {
         out.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(out)
     }
+}
+
+/// An entry in which only captured files changed their content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alone {
+    /// When it was recorded (unix seconds), and the entry before it.
+    pub time: i64,
+    pub before: i64,
+    /// The files, as they are on the server.
+    pub files: Vec<String>,
+}
+
+/// Mode, owner and group of every file a manifest lists (`snapshot::files::Store::manifest`).
+fn whose(manifest: Option<&[u8]>) -> BTreeMap<String, String> {
+    String::from_utf8_lossy(manifest.unwrap_or_default())
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            Some(((*fields.get(3)?).to_string(), fields.get(..3)?.join("\t")))
+        })
+        .collect()
 }
 
 /// Every file of a tree, by path.

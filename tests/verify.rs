@@ -458,6 +458,7 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     };
     let facts = cestmoi::screen::Facts {
         pid: Some(4242),
+        at: 1,
         services: vec![
             service("dns", cestmoi::screen::State::Good, "AdGuard Home answers"),
             service("tunnel", cestmoi::screen::State::Bad, "the connector is not connected"),
@@ -485,6 +486,30 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     assert!(!out.contains("dns: AdGuard Home answers"), "a piece that works is counted, not listed: {out}");
     assert!(out.contains("✗ Cloudflare: record CNAME notes.example.com: gone\n"), "{out}");
     assert!(!out.contains("services: notes (exited)"), "a check's problem is its own line: {out}");
+}
+
+/// Seen on a real server: a push monitor that "gets reports moi did not send" held the boot at
+/// "starting after a reboot", 25 of 26. Who reports to a monitor is nothing a boot brings back or
+/// not: it is on the screen, and no line of the verification.
+#[test]
+fn a_report_moi_did_not_send_is_no_part_of_the_boot() {
+    let s = Server::healthy("verify-foreign-report");
+    let facts = cestmoi::screen::Facts {
+        pid: Some(4242),
+        at: 1,
+        problems: vec![cestmoi::screen::Problem {
+            what: "the push monitor \"Server Resources\" gets reports moi did not send (\"up: OK\")".into(),
+            since: None,
+            command: cestmoi::monitors::FOREIGN_SEEN_WITH.into(),
+        }],
+        ..Default::default()
+    };
+    s.host.create_dir_all(Path::new("/run/moi"), 0o755).unwrap();
+    let text = serde_json::to_string(&facts).unwrap();
+    s.host.write(Path::new(cestmoi::screen::FACTS), text.as_bytes(), 0o644).unwrap();
+    let (_, out) = s.moi(&["verify"]);
+    assert!(!out.contains("reports moi did not send"), "{out}");
+    assert!(out.contains("✓ moi's own pieces: all 0 as they should be"), "{out}");
 }
 
 #[test]

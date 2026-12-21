@@ -240,6 +240,26 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE self_changing ADD COLUMN times TEXT NOT NULL DEFAULT '';
     ",
     },
+    Migration {
+        version: 13,
+        name: "what moi sent to its push monitors, a row for each report",
+        sql: "
+        -- every report moi pushes is written down before it is sent, so that one moi did not send is
+        -- told apart (src/monitors.rs). A row for each: threads and processes that report at once
+        -- each insert their own, and none writes over another's. The record of before was one value
+        -- for every monitor, in which reports were lost; it goes, with what was concluded from it.
+        CREATE TABLE monitor_sent (
+            id      INTEGER PRIMARY KEY,
+            owner   TEXT    NOT NULL,              -- e.g. check:resources
+            message TEXT    NOT NULL,
+            at      INTEGER NOT NULL               -- unix seconds
+        );
+        CREATE INDEX monitor_sent_by_owner ON monitor_sent (owner, id);
+        DELETE FROM settings WHERE key IN ('monitors.sent', 'monitors.foreign');
+        -- an answer to a question moi no longer asks (the move to Uptime Kuma 2)
+        DELETE FROM settings WHERE key = 'kuma.move.no';
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
@@ -334,6 +354,37 @@ impl Db {
             "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         );
+    }
+
+    /// Change a setting from what it holds now (`None`: not set) to what `change` gives (`None`:
+    /// unset), read and written in one transaction that takes the write lock at its start: no other
+    /// thread or process writes in between, so of two that add to the same list at once, neither's
+    /// entry is lost. Seen on a real server with the record of what moi sent to its monitors, which
+    /// was read, changed and written back with two statements.
+    pub fn change_setting(&self, key: &str, change: impl FnOnce(Option<&str>) -> Option<String>) {
+        // inside a transaction that is already open, this is part of it
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate).ok();
+        match change(self.setting(key).as_deref()) {
+            Some(value) => self.set_setting(key, &value),
+            None => self.unset_setting(key),
+        }
+        if let Some(tx) = tx {
+            let _ = tx.commit();
+        }
+    }
+
+    /// [`Db::change_setting`] for a setting that holds JSON: `change` works on the value, which is the
+    /// type's default where the setting is not set or not understood.
+    pub fn change_json<T: serde::de::DeserializeOwned + serde::Serialize + Default>(
+        &self,
+        key: &str,
+        change: impl FnOnce(&mut T),
+    ) {
+        self.change_setting(key, |text| {
+            let mut value: T = text.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+            change(&mut value);
+            Some(serde_json::to_string(&value).unwrap_or_default())
+        });
     }
 
     pub fn unset_setting(&self, key: &str) {

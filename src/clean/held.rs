@@ -163,7 +163,6 @@ pub fn holds(host: &dyn Host, config: &Config, state: &StateDir, db: &Db, item: 
 pub fn want(host: &Arc<dyn Host>, state: &StateDir, db: &Db, item: &Item) -> Result<(), String> {
     let Some(place) = place(state, item) else { return Ok(()) };
     let path = place.to_string_lossy().into_owned();
-    let mut all = wanted(db);
     let export = |cmd: Cmd, file: &Path| -> Result<(), String> {
         let h = host.as_ref();
         let stale =
@@ -211,33 +210,40 @@ pub fn want(host: &Arc<dyn Host>, state: &StateDir, db: &Db, item: &Item) -> Res
         Action::Container(_) | Action::Vm(_) => crate::backup::run::tree_size(host.as_ref(), &place),
         _ => item.bytes(),
     };
-    all.insert(item.id.clone(), Wanted { path, bytes });
-    db.set_setting(WANTED, &serde_json::to_string(&all).unwrap_or_default());
+    // the daily cleanup and `moi clean` at a prompt are two processes, and an export takes minutes
+    db.change_json(WANTED, |all: &mut BTreeMap<String, Wanted>| {
+        all.insert(item.id.clone(), Wanted { path, bytes });
+    });
     Ok(())
 }
 
 /// Forget what is no longer wanted: an item that is gone, in use again or kept. Its export goes.
 pub fn settle(host: &dyn Host, state: &StateDir, db: &Db, still: &[&Item]) {
-    let mut all = wanted(db);
-    let before = all.len();
+    let stays = |id: &String| still.iter().any(|item| &item.id == id);
+    if wanted(db).keys().all(stays) {
+        return;
+    }
     let exports = state.root().join("held");
-    all.retain(|id, want| {
-        let stays = still.iter().any(|item| &item.id == id);
-        if !stays && Path::new(&want.path).starts_with(&exports) {
-            let _ = crate::init::remove_tree(host, Path::new(&want.path));
-        }
-        stays
+    let mut over = Vec::new();
+    db.change_json(WANTED, |all: &mut BTreeMap<String, Wanted>| {
+        all.retain(|id, want| {
+            if !stays(id) {
+                over.push(want.path.clone());
+            }
+            stays(id)
+        });
     });
-    if all.len() != before {
-        db.set_setting(WANTED, &serde_json::to_string(&all).unwrap_or_default());
+    for path in over.iter().map(Path::new).filter(|path| path.starts_with(&exports)) {
+        let _ = crate::init::remove_tree(host, path);
     }
 }
 
 /// An item is gone: nothing of it is wanted any more, and its export goes.
 pub fn gone(host: &dyn Host, state: &StateDir, db: &Db, item: &Item) {
-    let mut all = wanted(db);
-    if all.remove(&item.id).is_some() {
-        db.set_setting(WANTED, &serde_json::to_string(&all).unwrap_or_default());
+    if wanted(db).contains_key(&item.id) {
+        db.change_json(WANTED, |all: &mut BTreeMap<String, Wanted>| {
+            all.remove(&item.id);
+        });
     }
     if let Some(place) = place(state, item).filter(|p| p.starts_with(state.root().join("held"))) {
         let _ = crate::init::remove_tree(host, &place);

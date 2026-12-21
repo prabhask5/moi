@@ -361,6 +361,12 @@ impl Docker {
             .map(|_| ())
     }
 
+    /// Remove a container and nothing else: the volumes it made without a name stay, with what
+    /// they hold. For a container moi did not make.
+    pub fn remove_container_only(&self, container: &str) -> Result<()> {
+        self.send("DELETE", &format!("/containers/{}?force=true", http::encode(container)), None, false).map(|_| ())
+    }
+
     /// Stop a container, by id or name. One that is not running is fine.
     pub fn stop(&self, container: &str) -> Result<()> {
         self.send("POST", &format!("/containers/{}/stop", http::encode(container)), None, false).map(|_| ())

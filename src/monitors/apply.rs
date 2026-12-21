@@ -159,9 +159,11 @@ fn note_restart(host: &Arc<dyn Host>, db: &Db, kuma: &Kuma, id: i64, kind: &str)
         return;
     }
     let now = host::unix_seconds(host.now());
-    let mut kept = restarts(db, now);
-    kept.insert(id.to_string(), now);
-    db.set_setting(RESTARTED, &serde_json::to_string(&kept).unwrap_or_default());
+    // the daemon's sync and one at a prompt are two processes
+    db.change_json(RESTARTED, |kept: &mut std::collections::BTreeMap<String, i64>| {
+        kept.retain(|_, at| now - *at < 86_400);
+        kept.insert(id.to_string(), now);
+    });
 }
 
 /// The fields of Kuma's that say how a public name is asked (ARCHITECTURE.md § Routes, The monitor).
@@ -261,7 +263,7 @@ impl Context<'_> {
             "interval": want.interval,
             "maxretries": want.retries,
             "retryInterval": want.retry_interval,
-            "resendInterval": want.resend,
+            "resendInterval": super::RESEND,
             "notificationIDList": self.notifications().unwrap_or_else(|| json!({})),
             "description": super::description(&want.owner),
         });
@@ -340,7 +342,7 @@ impl Context<'_> {
         set("interval", json!(want.interval));
         set("maxretries", json!(want.retries));
         set("retryInterval", json!(want.retry_interval));
-        set("resendInterval", json!(want.resend));
+        set("resendInterval", json!(super::RESEND));
         match want.kind {
             Kind::Push | Kind::Dns if no_address => {
                 set("url", json!(super::NO_ADDRESS));

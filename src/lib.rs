@@ -28,6 +28,7 @@ pub mod docker;
 pub mod elevate;
 pub mod error;
 pub mod firewall;
+pub mod fit;
 pub mod heal;
 pub mod homepage;
 pub mod host;

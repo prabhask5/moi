@@ -278,6 +278,14 @@ pub fn is_log(name: &str) -> bool {
     name.ends_with(".log") || name.contains(".log.") || name.contains(".log-") || name.ends_with("-log")
 }
 
+/// Whether a file's name is a lock's: it says that a program runs, not how the server is set up
+/// (seen on a real server: an app's `lockfile` in its configuration folder, among a snapshot's
+/// changes). A file that pins versions (`flake.lock`, `Cargo.lock`) is none.
+#[must_use]
+pub fn is_lock(name: &str) -> bool {
+    matches!(name, "lockfile" | "lock" | ".lock" | "LOCK") || name.ends_with(".lck") || name.ends_with(".lockfile")
+}
+
 /// What a walker of the server's files that records its configuration (the snapshot's collectors,
 /// the watcher, the audit's custom files) leaves out: [`remade`] and [`app_data_in_etc`], with why.
 /// The one list (sweep 4 of QA pass 5): no walker composes its own. The backup takes [`remade`]

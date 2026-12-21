@@ -29,7 +29,7 @@ pub struct Answers {
     /// A file that holds the password of that login in a hub that has users already, and nothing else
     #[arg(long, value_name = "FILE")]
     pub beszel_password_file: Option<PathBuf>,
-    /// Install a hub of moi's own where the one that runs shares no folder with this server
+    /// Install a hub of moi's own in place of one of yours (asked at a terminal where yours does not fit moi)
     #[arg(long)]
     pub beszel_own_hub: bool,
     /// Reach Beszel from outside under this public name, for you alone (a route of moi's; `none`: only at home)
@@ -142,6 +142,7 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
         if off {
             return turn_off(s);
         }
+        replace(s)?;
     } else if !turn_on(s)? {
         return Ok(());
     }
@@ -168,7 +169,8 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let network = loaded.config.network.shared.clone();
     let hubs = install::existing(&docker, network.as_deref());
-    let usable = hubs.iter().find(|hub| hub.sockets.is_some()).or(hubs.first()).cloned();
+    let fits = |hub: &install::Found| hub.ours || hub.misfits().is_empty();
+    let usable = hubs.iter().find(|hub| fits(hub)).or(hubs.first()).cloned();
     let agent = format!(
         "installs Beszel's agent {} on this server as the service {} (a program of Beszel's, under a user of its own, reached by the hub through a shared folder, with no port open)",
         install::VERSION,
@@ -180,7 +182,7 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
         ""
     };
     let (now, yes) = match &usable {
-        Some(hub) if hub.sockets.is_some() => (
+        Some(hub) if fits(hub) => (
             format!("Beszel's hub runs here, in the container {}; this server is not in it.", hub.container),
             format!(
                 "moi uses that hub where it is: it {agent}, signs in to the hub (asking for your login) and adds this server to it{devbox}. Nothing else of the hub changes."
@@ -188,10 +190,11 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
         ),
         Some(hub) => (
             format!(
-                "Beszel's hub runs here, in the container {}, and shares no folder with this server, which is how it reaches an agent that has no port.",
-                hub.container
+                "Beszel's hub runs here, in the container {}, and does not fit moi as it is: it {}.",
+                hub.container,
+                hub.misfits().iter().map(|m| m.what.clone()).collect::<Vec<_>>().join(", and ")
             ),
-            "moi says next what using that hub takes, and offers a hub of its own instead.".to_string(),
+            "moi says next what that costs, and asks whether a hub of its own replaces it.".to_string(),
         ),
         None => (
             "no Beszel runs on this server.".to_string(),
@@ -229,93 +232,34 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
         }
     }
     let container = match usable {
-        Some(hub) if hub.sockets.is_some() => {
-            if !hub.running {
-                s.tell(&format!(
-                    "The hub in the container {} does not run, so moi installs no second one. Start it (`docker start {}`), then `moi init beszel`.",
-                    hub.container, hub.container
-                ));
-                s.leave_open(format!(
-                    "Beszel's hub in the container {} does not run: `docker start {}`, then `moi init beszel`",
-                    hub.container, hub.container
-                ));
-                return Ok(false);
-            }
-            decide(s, BESZEL, "used");
-            hub.container
-        }
+        // one that fits is used where it is, unless the flag asks for moi's own in its place
+        Some(hub) if hub.ours || (fits(&hub) && !flags.beszel_own_hub) => match used(s, &hub) {
+            Some(container) => container,
+            None => return Ok(false),
+        },
         Some(hub) => {
-            let own = if flags.beszel_own_hub {
-                Some(true)
-            } else {
-                let question = Question::yes_no(
-                    format!("A hub of moi's own beside the one in the container {}", hub.container),
-                    "Install one?",
-                    format!(
-                        "nothing is installed. To use the hub in {} instead, give it the volume `./beszel_socket:{}` in its compose file, start it again, then `moi init beszel`.",
+            let offer = offer(s.host.as_ref(), &loaded.config, &hub);
+            let (_, _, db) = s.state()?;
+            match crate::fit::ask(s, &db, &offer, flags.beszel_own_hub) {
+                crate::fit::Said::Replace { remove } => {
+                    let Some(container) = installed(s, &docker, network.as_deref())? else { return Ok(false) };
+                    crate::fit::retire(s, &docker, &offer, remove);
+                    container
+                }
+                // it stays: moi works with what it has, which without the shared folder is nothing
+                crate::fit::Said::Keep | crate::fit::Said::Nobody if hub.sockets.is_some() => match used(s, &hub) {
+                    Some(container) => container,
+                    None => return Ok(false),
+                },
+                crate::fit::Said::Keep => {
+                    s.leave_open(format!(
+                        "Beszel: the hub in the container {} stays as you said, and moi cannot use it without the volume `./beszel_socket:{}` in its compose file; with it, `moi init beszel`. A hub of moi's own: `moi init beszel --beszel-own-hub`",
                         hub.container,
                         install::SOCKETS
-                    ),
-                )
-                .now(format!(
-                    "the hub in the container {} shares no folder with this server (a volume at {}, as in Beszel's own example), and through such a folder is how it reaches an agent that has no port. moi does not edit a compose file of yours to give it one.",
-                    hub.container,
-                    install::SOCKETS
-                ))
-                .yes(format!(
-                    "moi installs its own hub {}:{} in {}, with its own first user, and puts this server into it. The hub in {} keeps running with what it recorded, unless you say next that it goes.",
-                    install::IMAGE,
-                    install::VERSION,
-                    install::DIR,
-                    hub.container
-                ))
-                .undo("`moi init beszel --no-beszel --beszel-remove all` removes moi's hub again.");
-                s.confirm(&question, false)
-            };
-            if own != Some(true) {
-                s.leave_open(format!(
-                    "Beszel: give the hub in the container {} the volume `./beszel_socket:{}` in its compose file and start it again, then `moi init beszel`; or a hub of moi's own: `moi init beszel --beszel-own-hub`",
-                    hub.container,
-                    install::SOCKETS
-                ));
-                return Ok(false);
-            }
-            // moi did not make the old one: only its owner, at a terminal, says that it goes
-            let question = Question::yes_no(
-                format!("The old hub's container {}", hub.container),
-                "Remove it?",
-                "it stays as it is, beside moi's own: two hubs, each with its own systems.",
-            )
-            .now(format!("Beszel's hub runs in the container {}; moi did not make it.", hub.container))
-            .yes(format!(
-                "moi stops and removes the container {}. Its data directory stays where it is; what it recorded is not moved into the new hub.",
-                hub.container
-            ))
-            .undo(crate::undo::LISTED);
-            if s.remove(&question, false) == Some(true) {
-                let dir = docker.container(&hub.container).ok().and_then(|c| crate::docker::Docker::compose_dir(&c));
-                let gone = docker.stop(&hub.container).and_then(|()| docker.remove_container(&hub.container));
-                match gone {
-                    Ok(()) => s.changed(
-                        Change::new(
-                            Place::Server,
-                            format!("the container {}", hub.container),
-                            "you said the old hub goes",
-                        )
-                        .before("Beszel's hub, not moi's")
-                        .undo(match dir {
-                            Some(dir) => crate::undo::command(crate::undo::Action::Compose { dir }),
-                            None => "none from moi: it was not made from a Compose project moi knows of; its data is where it was".to_string(),
-                        }),
-                    ),
-                    Err(e) => s.tell(&format!("The container {} could not be removed ({e}): it stays.", hub.container)),
+                    ));
+                    return Ok(false);
                 }
-            } else {
-                s.tell(&format!("The hub in the container {} stays as it is.", hub.container));
-            }
-            match installed(s, &docker, network.as_deref())? {
-                Some(container) => container,
-                None => return Ok(false),
+                crate::fit::Said::Nobody => return Ok(false),
             }
         }
         None => match installed(s, &docker, network.as_deref())? {
@@ -335,6 +279,109 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
             .undo("`moi init beszel --no-beszel`"),
     );
     Ok(true)
+}
+
+/// A hub that is there is used where it is: its container's name, or `None` where it does not run.
+fn used(s: &mut Session<'_>, hub: &install::Found) -> Option<String> {
+    if !hub.running {
+        s.tell(&format!(
+            "The hub in the container {} does not run, so moi installs no second one. Start it (`docker start {}`), then `moi init beszel`.",
+            hub.container, hub.container
+        ));
+        s.leave_open(format!(
+            "Beszel's hub in the container {} does not run: `docker start {}`, then `moi init beszel`",
+            hub.container, hub.container
+        ));
+        return None;
+    }
+    decide(s, BESZEL, "used");
+    Some(hub.container.clone())
+}
+
+/// What replacing a hub of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+fn offer(host: &dyn crate::host::Host, config: &crate::config::Config, hub: &install::Found) -> crate::fit::Offer {
+    let devbox = crate::devbox::host_config(host, config).is_some();
+    crate::fit::Offer {
+        group: "beszel",
+        app: "Beszel's hub",
+        container: hub.container.clone(),
+        misfits: hub.misfits(),
+        own: format!(
+            "its own hub {}:{} in {}, with a first user of its own (your email address, a password moi makes)",
+            install::IMAGE,
+            install::VERSION,
+            install::DIR
+        ),
+        moved: if devbox {
+            "this server's system and the devbox's, and the agent on this server".to_string()
+        } else {
+            "this server's system, and the agent on this server".to_string()
+        },
+        data: crate::fit::DATA_STAYS.to_string(),
+        left: "what the old hub recorded (its history is in its data directory, and stays there), its users, and the systems you added to it"
+            .to_string(),
+        no: if hub.sockets.is_some() {
+            "the hub stays as it is, and moi works with what it has: the agent answers on its socket in the shared folder only, and no longer dials the hub.".to_string()
+        } else {
+            format!(
+                "the hub stays as it is, and moi cannot use it: give it the volume `./beszel_socket:{}` in its compose file and start it again, then `moi init beszel`.",
+                install::SOCKETS
+            )
+        },
+        off: "--no-beszel",
+        flag: "--beszel-own-hub",
+    }
+}
+
+/// The hub in use, where it is the owner's and does not fit.
+pub fn unfit(
+    host: &Arc<dyn crate::host::Host>,
+    config: &crate::config::Config,
+    docker: &Docker,
+) -> Option<crate::fit::Offer> {
+    if !config.beszel.enabled {
+        return None;
+    }
+    let hub = install::named(docker, config.beszel.container.as_deref()?, config.network.shared.as_deref())?;
+    (!hub.ours && !hub.misfits().is_empty()).then(|| offer(host.as_ref(), config, &hub))
+}
+
+/// Beszel is on with a hub of the owner's that does not fit, or the flag asks for moi's own: the one
+/// question, and after a yes moi's own in its place. The login and the systems follow in the steps
+/// after this one, as for any new hub.
+fn replace(s: &mut Session<'_>) -> Result<(), Error> {
+    let flagged = s.flags.beszel_flags.beszel_own_hub;
+    let loaded = s.loaded()?;
+    let network = loaded.config.network.shared.clone();
+    let docker = Docker::new(Arc::clone(s.host));
+    let Some(hub) =
+        loaded.config.beszel.container.as_deref().and_then(|c| install::named(&docker, c, network.as_deref()))
+    else {
+        return Ok(());
+    };
+    if hub.ours || (hub.misfits().is_empty() && !flagged) {
+        return Ok(());
+    }
+    let offer = offer(s.host.as_ref(), &loaded.config, &hub);
+    let (_, _, db) = s.state()?;
+    let crate::fit::Said::Replace { remove } = crate::fit::ask(s, &db, &offer, flagged) else { return Ok(()) };
+    let Some(container) = installed(s, &docker, network.as_deref())? else { return Ok(()) };
+    s.set("beszel", "container", &quoted(&container))?;
+    s.changed(
+        Change::new(
+            Place::Server,
+            format!("beszel.container in {}", s.paths.config.display()),
+            "moi's own hub replaces the one that did not fit",
+        )
+        .before(hub.container.clone())
+        .after(container)
+        .undo(format!(
+            "`moi init beszel --no-beszel --beszel-remove all` removes moi's hub; the container {} is started from where you made it",
+            hub.container
+        )),
+    );
+    crate::fit::retire(s, &docker, &offer, remove);
+    Ok(())
 }
 
 /// moi's own hub, installed: its container's name, or `None` with the reason left open.
@@ -358,7 +405,11 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
             format!("none: {} had no compose.yaml", install::DIR)
         }
     };
-    let done = install::install(s.host, docker, network, container);
+    let port = match s.state() {
+        Ok((_, _, db)) => install::port(s.host.as_ref(), &db),
+        Err(_) => install::PORT,
+    };
+    let done = install::install(s.host, docker, network, container, port);
     task.end(done.is_ok(), done.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = done {
         s.tell(&why);
@@ -371,7 +422,7 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
         Change::new(Place::Server, format!("Beszel's hub in {}", install::DIR), why)
             .before(had_hub)
             .after(format!(
-                "the container {container} runs {}:{} on the network {network}, from {}/compose.yaml; what it records is in {}",
+                "the container {container} runs {}:{} on the network {network}, from {}/compose.yaml, its port on this server only (127.0.0.1:{port}); what it records is in {}",
                 install::IMAGE,
                 install::VERSION,
                 install::DIR,
@@ -566,7 +617,9 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                 .now(format!("the hub in the container {container} is new and has no user: until it has one, anybody at home who opens its page could make one."))
                 .yes(format!("your email address becomes the hub's first user, its admin, and your login to its page (at home: http://{container}.{ending}). moi makes the password and shows it once."))
                 .undo("none needed: the user is yours, and `moi init beszel` asks for its login again when you change it on the hub's page");
-            let Some(address) = email(s, &question) else {
+            // a hub that replaced another: the address moi signed in to the old one with is the owner's
+            let known = beszel::email(config).filter(|_| s.flags.beszel_flags.beszel_email.is_none());
+            let Some(address) = known.or_else(|| email(s, &question)) else {
                 s.leave_open("Beszel's hub has no user yet, so anybody at home who opens its page could make one: `moi init beszel` at a terminal asks for your email address (or `--beszel-email`)");
                 return Ok(false);
             };

@@ -321,6 +321,67 @@ fn old_facts_never_look_current() {
     assert!(nothing.contains("I have nothing to tell yet.") && !nothing.contains("All is well"), "{nothing}");
 }
 
+/// Seen on a real server, at the login a minute after a boot: "✗ moi's service is not doing its
+/// work: what is below may be old", with `systemctl status moi`, while the service ran and was taking
+/// its first look. The daemon says that it started before it has anything to tell, and until the
+/// limit a boot has, the screen says that it starts: no ✗, no command. Past the limit with still
+/// nothing, or with the service gone, the ✗ is back.
+#[test]
+fn right_after_a_boot_a_service_that_runs_and_has_nothing_to_tell_yet_is_starting_not_broken() {
+    let s = server("screen-first-look");
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let broken = "moi's service is not doing its work";
+    // nothing wrote anything, and nothing runs: as it was
+    let (_, nobody) = s.moi(&[]);
+    assert!(flat(&nobody).contains(broken) && nobody.contains("systemctl status moi"), "{nobody}");
+    // the daemon started 45 seconds ago, on a machine that is up for a minute
+    s.fixture.write(Path::new("/proc/uptime"), b"62.10 100.00\n", 0o444).unwrap();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    screen::started(&s.host, now - 45).unwrap();
+    assert_eq!(s.mode(screen::FACTS), 0o644, "no root needed to look");
+    let (code, first) = s.moi(&[]);
+    assert_eq!(code, 0);
+    assert!(first.contains("Starting after a reboot (45s): moi is taking its first look."), "{first}");
+    assert!(!flat(&first).contains(broken) && !first.contains("✗") && !first.contains("systemctl"), "{first}");
+    assert!(!first.contains("All is well") && first.contains("memory"), "{first}");
+    // ten minutes later, with still nothing: that is broken
+    s.fixture.set_now(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(now + 555).unwrap()));
+    let (_, late) = s.moi(&[]);
+    assert!(flat(&late).contains(broken) && late.contains("systemctl status moi"), "{late}");
+    assert!(!late.contains("Starting after a reboot"), "{late}");
+    // within the limit, and the service is gone: broken too
+    s.fixture.set_now(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(now).unwrap()));
+    let facts = Facts { pid: Some(4242), ..screen::read(s.host.as_ref()).unwrap() };
+    s.host.write(Path::new(screen::FACTS), serde_json::to_string(&facts).unwrap().as_bytes(), 0o644).unwrap();
+    s.put("/proc/1/comm", "systemd\n", 0o444);
+    let (_, gone) = s.moi(&[]);
+    assert!(flat(&gone).contains(broken) && !gone.contains("Starting after a reboot"), "{gone}");
+    // a service that started on a machine long up did not start after a reboot
+    let (facts, live) = atlas();
+    let started = Facts { at: 0, started: live.now - 45, problems: Vec::new(), ..facts };
+    let said = draw::screen(&started, &live, &Zone::utc(), at(76));
+    assert!(said.contains("Starting (45s): moi is taking its first look.") && !said.contains("✗"), "{said}");
+}
+
+/// The daemon starts again (an update, a restart by hand) and what it wrote before is still there,
+/// under the old process: until its first job ends, the screen does not say that the service stopped.
+#[test]
+fn a_daemon_that_starts_again_is_not_a_service_that_stopped() {
+    let s = server("screen-restart");
+    let (facts, _) = atlas();
+    s.host.create_dir_all(Path::new("/run/moi"), 0o755).unwrap();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let before = Facts { pid: Some(4242), at: now - 60, stale_at: now + 900, ..facts };
+    s.host.write(Path::new(screen::FACTS), serde_json::to_string(&before).unwrap().as_bytes(), 0o644).unwrap();
+    s.put("/proc/1/comm", "systemd\n", 0o444);
+    let (_, stopped) = s.moi(&[]);
+    assert!(stopped.contains("I stopped looking"), "{stopped}");
+    screen::started(&s.host, now).unwrap();
+    let (_, again) = s.moi(&[]);
+    assert!(!again.contains("I stopped looking") && !again.contains("moi's service is"), "{again}");
+    assert_eq!(screen::read(s.host.as_ref()).unwrap().at, now - 60, "what the last look found stays");
+}
+
 #[test]
 fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
     let s = server("screen-daemon");

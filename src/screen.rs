@@ -47,6 +47,10 @@ pub struct Facts {
     pub stale_at: i64,
     /// The daemon's process.
     pub pid: Option<u32>,
+    /// When that process started (unix seconds): written at its start, before it has looked at
+    /// anything, so that a service taking its first look is not taken for one that does no work.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub started: i64,
     pub server: String,
     pub address: Option<String>,
     /// The kernel's CPU counters at `at`: the difference to now is the true average since.
@@ -66,6 +70,11 @@ pub struct Facts {
     /// A boot that still settles: said first, and never "All is well" (6V of QA pass 6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub starting: Option<Starting>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(seconds: &i64) -> bool {
+    *seconds == 0
 }
 
 /// A boot that still settles: until its limit, what is not back yet is starting, not broken.
@@ -640,7 +649,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
         out.push(Problem { what, since: None, command: "moi status".to_string() });
     }
     for what in crate::monitors::foreign(db) {
-        out.push(Problem { what, since: None, command: "moi monitors list".to_string() });
+        out.push(Problem { what, since: None, command: crate::monitors::FOREIGN_SEEN_WITH.to_string() });
     }
     // (a name that does not answer while a boot settles may be behind a proxy that is not up yet: 6V)
     for wrong in crate::routes::recheck::kept(db).into_iter().filter(|_| !starting) {
@@ -772,6 +781,9 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
 /// What waits for the owner, in the order it is shown.
 fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<Waiting> {
     let mut out = Vec::new();
+    // an app of the owner's that does not fit moi, and whether moi's own replaces it: what the
+    // daemon's last look stored
+    out.extend(crate::fit::waiting(db).into_iter().map(|(what, command)| Waiting { what, command }));
     let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
     let read = |path: &Path| host.read_to_string(path).unwrap_or_default();
     // Debian and Ubuntu leave the first two, zypper the third; dnf and pacman leave no file, and the
@@ -908,6 +920,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         at: now,
         stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),
         pid: None,
+        started: 0,
         server: config.server.name.clone(),
         address: address(h),
         cpu: checks::cpu_counters(h),
@@ -1020,14 +1033,35 @@ pub fn write(
             command: "moi recovery-card".to_string(),
         });
     }
-    facts.pid = if daemon {
-        host.read_link(Path::new("/proc/self")).ok().and_then(|pid| pid.to_str()?.parse().ok())
-    } else {
-        read(host.as_ref()).and_then(|before| before.pid)
-    };
+    let before = read(host.as_ref());
+    facts.pid = if daemon { own_pid(host.as_ref()) } else { before.as_ref().and_then(|before| before.pid) };
+    facts.started = before.map_or(0, |before| before.started);
+    put(host.as_ref(), &facts)
+}
+
+fn own_pid(host: &dyn Host) -> Option<u32> {
+    host.read_link(Path::new("/proc/self")).ok().and_then(|pid| pid.to_str()?.parse().ok())
+}
+
+fn put(host: &dyn Host, facts: &Facts) -> Result<(), Error> {
     let failed = |e| Error::host(format!("cannot write {FACTS}"), e);
     host.create_dir_all(Path::new("/run/moi"), 0o755).map_err(failed)?;
-    host.write(Path::new(FACTS), &serde_json::to_vec(&facts).unwrap_or_default(), 0o644).map_err(failed)
+    host.write(Path::new(FACTS), &serde_json::to_vec(facts).unwrap_or_default(), 0o644).map_err(failed)
+}
+
+/// The daemon started at `now`: said at once, before its first job has ended and anything is known.
+/// What an earlier daemon wrote stays as it is (it is as old as it says), under this process: until
+/// the first job ends, the screen neither says that nothing does the work (right after a boot, when
+/// `/run` is empty) nor that the service stopped (after a restart, when the old process is gone).
+///
+/// # Errors
+/// When the facts cannot be written.
+pub fn started(host: &Arc<dyn Host>, now: i64) -> Result<(), Error> {
+    let h = host.as_ref();
+    let mut facts = read(h).unwrap_or_else(|| Facts { server: host::short_hostname(h), ..Facts::default() });
+    facts.pid = own_pid(h);
+    facts.started = now;
+    put(h, &facts)
 }
 
 pub fn read(host: &dyn Host) -> Option<Facts> {

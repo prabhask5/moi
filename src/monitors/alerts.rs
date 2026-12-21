@@ -204,7 +204,8 @@ pub struct Made {
     pub phone: Option<i64>,
 }
 
-const MADE: &str = "alerts.made";
+/// The notifications moi made in Uptime Kuma, by their ids there.
+pub const MADE: &str = "alerts.made";
 
 pub fn made(db: &Db) -> Made {
     db.setting(MADE).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()

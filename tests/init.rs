@@ -1165,13 +1165,15 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
     // groups before Uptime Kuma's: how the owner hears of gluetun-stack's repairs (Enter: only when one
     // does not fix it), the shared network (yes), the ending of names and the public domain (Enter,
-    // Enter) and where backups go (none for now)
+    // Enter) and where backups go (none for now); the Uptime Kuma that runs publishes no port, so
+    // whether moi's own replaces it comes first (no)
     s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("y");
     s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("no");
+    s.fixture.answer("n");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-kuma-pw");
     let (code, out) = s.moi_out(&["init"]);
@@ -1200,13 +1202,14 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // as above: AdGuard Home's port, gluetun-stack's repairs, the shared network, the ending, the
-    // public domain and where backups go
+    // public domain and where backups go, and a no to moi's own Uptime Kuma in the place of this one
     s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("y");
     s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("no");
+    s.fixture.answer("n");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-wrong");
     s.fixture.answer("");

@@ -3,7 +3,53 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
-## Unreleased
+## 0.9.17
+
+Fixes from the seventh pass over a real server, on devbox-core 0.9.19.
+
+### Breaking
+
+- **Uptime Kuma tells once when a monitor goes down and once when it is back, whatever its
+  version.** Every monitor of moi's has `resendInterval` 0; on Uptime Kuma 2 the three checks of
+  several things no longer tell again while they stay down. `moi monitors sync` puts monitors that
+  had it otherwise right, as a change.
+- **`moi doctor --json` has no `tells_again` in `kuma`.** With it went the question whether an
+  Uptime Kuma 1 is moved to 2: moi works with either and moves none.
+- **moi's own Beszel hub and moi's own Uptime Kuma publish their port on the server itself**
+  (`127.0.0.1:8090`, `127.0.0.1:3001`, or the first port after it that is free). One moi installed
+  before gets the two lines in its compose file and is made again from it once, said as a change.
+  Beszel's agent dials that port, so its service is no longer rewritten and restarted after every
+  boot. `[monitors.kuma] container` is then reached at the port, not at the container's address.
+- **The two questions about a Beszel hub without a socket folder are gone** ("Install a hub of
+  moi's own beside it instead?", "Remove the old hub's container?"): the one question below is in
+  their place. `--beszel-own-hub` now also installs moi's own beside a hub that fits.
+
+### New
+
+- **An app of yours that does not fit moi gets one question: replace it with moi's own?** For
+  Beszel's hub, Uptime Kuma, Homepage and AdGuard Home, at a terminal in `moi init <group>` and
+  `moi doctor --fix`. It says what does not fit and what that costs, what moi makes again in its
+  own and what cannot be moved. A yes installs moi's own and stops and removes the old container;
+  its data stays where it is. A no is remembered, and moi works with what the app has. Without a
+  terminal, and with `--yes`, nothing is replaced: moi's screen names the command. What "fits"
+  means for each app is in ARCHITECTURE.md § An app that was there. New flags: `--kuma-own`,
+  `--homepage-own`, `--adguard-own`.
+- **`moi --json` has `started`** in its facts: when moi's service started, where it runs.
+- **The screen says when devbox's update report goes to an address Uptime Kuma no longer has**, and
+  names `moi devbox up`.
+
+### Fixed
+
+- **moi no longer calls its own reports "reports moi did not send".** Two reports at once could
+  lose one from moi's record of what it sent; each is now a row of its own.
+- **Right after a boot the screen says that moi is taking its first look**, not that its service is
+  not doing its work; `moi verify` says of moi's own pieces that they were not looked at yet.
+- **A card of yours in Homepage for a swarm service its route reaches by name is asked about**, as
+  for any other card that shows another container than its name opens.
+- **A file that changed by itself before moi counted such changes is counted from the history**,
+  and leaves it after three in a row as any other; a lock file is never recorded.
+
+## 0.9.16
 
 Fixes from the sixth pass over a real server, on devbox-core 0.9.18.
 

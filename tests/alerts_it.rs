@@ -233,17 +233,22 @@ fn moi_s_own_kuma_is_installed_from_its_compose_file_and_gets_its_first_user() {
     let host: Arc<dyn Host> = Arc::new(RealHost::new());
     // installed the way init does it: moi's compose file, started with Compose
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("compose.yaml"), install::compose(&network)).unwrap();
+    std::fs::write(dir.join("compose.yaml"), install::compose(&network, 3013)).unwrap();
     docker(&["compose", "--project-directory", dir.to_str().unwrap(), "up", "-d", "--quiet-pull"]);
     let engine = Docker::new(Arc::clone(&host));
-    // found again as the Kuma that is there, and reached by its container's address on the network
+    // found again as the Kuma that is there, and reached at the port it has on the machine itself
     // (the job's other four are Kumas as well: which one is named first is Docker's to say)
     assert!(install::existing(&engine).is_some_and(|(_, running)| running));
-    let url = install::address(&engine, install::CONTAINER, Some(&network)).expect("an address on the network");
+    let url = install::address(&engine, install::CONTAINER, Some(&network)).expect("an address");
+    assert_eq!(url, "http://127.0.0.1:3013");
     let inspected = engine.container(install::CONTAINER).unwrap();
     assert_eq!(inspected["Config"]["Image"], format!("{}:{}", install::IMAGE, install::VERSION));
     assert_eq!(inspected["Config"]["Labels"]["com.centurylinklabs.watchtower.enable"], "false");
-    assert_eq!(inspected["HostConfig"]["PortBindings"], json!({}), "no port of the machine is taken");
+    assert_eq!(
+        inspected["HostConfig"]["PortBindings"],
+        json!({ "3001/tcp": [{ "HostIp": "127.0.0.1", "HostPort": "3013" }] }),
+        "one port, on the machine itself only"
+    );
     let started = Instant::now();
     let mut kuma = loop {
         match Kuma::connect(&host, &url) {

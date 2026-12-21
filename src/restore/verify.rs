@@ -322,10 +322,13 @@ pub fn clear_what_holds_no_longer(host: &dyn Host, db: &Db, items: &[Item]) {
     if boot.failed.is_empty() && host.read_to_string(message).is_ok_and(|text| text.contains("FAILED")) {
         let _ = host.remove_file(message);
     }
-    let _ = db.conn().execute(
-        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (RESULT, serde_json::to_string(&boot).unwrap_or_default()),
-    );
+    // on the record as it stands now: the daemon's verification of a boot may have written a new one
+    // since it was read above, and what that lists is taken off by the same rule
+    db.change_setting(RESULT, |text| {
+        let mut boot: Verified = serde_json::from_str(text?).ok()?;
+        boot.failed.retain(|what| failing.contains(&what.as_str()));
+        Some(serde_json::to_string(&boot).unwrap_or_default())
+    });
 }
 
 /// Remember how a verification went, for moi's screen. The login message of an earlier one that failed
@@ -831,7 +834,8 @@ pub fn verify(
 const MADE: [&str; 8] = ["dns", "sites", "monitors", "alerts", "metrics", "devbox", "firewall", "tunnel"];
 
 fn pieces(host: &dyn Host) -> Vec<Item> {
-    let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some()) else {
+    // facts with no time are the daemon saying that it started: it has not looked at anything yet
+    let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some() && facts.at != 0) else {
         return vec![good(
             "moi's own pieces: not looked at yet since this boot (the daemon looks within minutes of starting; the verification after the reboot holds them)",
         )];
@@ -843,8 +847,9 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
         .map(|service| bad(format!("{}: {}", service.name, service.says), "`moi` shows it with the command that helps"))
         .collect();
     // what is wrong at Cloudflare, with the certificate, the router's port or devbox; a check's own
-    // problem is its line above, what this system lacks (`moi doctor`) is not the rebuild's, and the
-    // last boot's verification is this one's own
+    // problem is its line above, what this system lacks (`moi doctor`) is not the rebuild's, the
+    // last boot's verification is this one's own, and who reports to a push monitor is nothing a boot
+    // brings back or not (it held a boot at "starting after a reboot": the screen says it)
     failing.extend(
         facts
             .problems
@@ -853,6 +858,7 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
                 !problem.command.starts_with("moi check")
                     && !problem.command.starts_with("moi doctor")
                     && problem.command != "moi verify"
+                    && problem.command != crate::monitors::FOREIGN_SEEN_WITH
             })
             .map(|problem| bad(problem.what.clone(), problem.command.clone())),
     );

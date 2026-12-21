@@ -6,6 +6,7 @@
 //! (devbox's editor, a swarm service's task) one whose address is the name moi made. Every other
 //! card is the owner's and is never added, changed or brought back.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -57,19 +58,63 @@ pub struct Record {
     /// once (5O of QA pass 5): asked again only when the card changes.
     #[serde(default)]
     pub asked: Vec<String>,
+    /// By a name at home: where Homepage's own container was last asked to reach what answers it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reached: BTreeMap<String, Reached>,
+    /// What `moi.db` held when this was loaded (`state::record`): no part of the record.
+    #[serde(skip)]
+    pub base: crate::state::record::Base,
+}
+
+/// The addresses moi tried from inside Homepage's container for one name, and the first that answered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reached {
+    pub tried: Vec<String>,
+    pub at: Option<String>,
+    /// When (unix seconds).
+    pub when: i64,
+}
+
+/// How long addresses that did not answer from inside Homepage are left before they are tried again.
+const TRY_AGAIN: i64 = 3600;
+
+/// The first of `addresses` that answers from inside Homepage's own container (`wget`, which its
+/// image has, run there through Docker): the only honest test that Homepage can ask it, since its
+/// container may be on other networks than the proxy and resolves names its own way. Tried once
+/// for the same addresses, and again after [`TRY_AGAIN`] while none answered.
+fn reached_from(
+    cx: &Cx<'_>,
+    docker: &Docker,
+    homepage: &str,
+    name: &str,
+    addresses: Vec<String>,
+    record: &mut Record,
+) -> Option<String> {
+    let now = crate::routes::unix(cx.host.as_ref());
+    if let Some(known) = record.reached.get(name)
+        && known.tried == addresses
+        && (known.at.is_some() || (0..TRY_AGAIN).contains(&(now - known.when)))
+    {
+        return known.at.clone();
+    }
+    let answers = |address: &String| {
+        let asked = ["wget", "-q", "-T", "5", "-O", "/dev/null", address.as_str()];
+        docker.exec(homepage, &asked, &crate::docker::ExecOptions::default()).is_ok_and(|out| out.success())
+    };
+    let at = addresses.iter().find(|address| answers(address)).cloned();
+    record.reached.insert(name.to_string(), Reached { tried: addresses, at: at.clone(), when: now });
+    at
 }
 
 impl Record {
     pub fn load(db: &Db) -> Self {
-        db.setting(KEY).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+        crate::state::record::load(db, KEY, |record: &Self| &record.base)
     }
 
+    /// The daemon's look and the owner's answers both save it: what another saved since this one
+    /// was loaded stays (`state::record::save`).
     pub fn save(&self, db: &Db) {
-        if *self == Self::default() {
-            db.unset_setting(KEY);
-        } else {
-            db.set_setting(KEY, &serde_json::to_string(self).unwrap_or_default());
-        }
+        crate::state::record::save(db, KEY, self, &self.base);
     }
 }
 
@@ -283,7 +328,10 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
     let mut server: Option<Option<String>> = None;
     let mut at_server = || server.get_or_insert_with(|| server_address(cx, docker)).clone();
     let mut wants = Vec::new();
-    let before = Record::load(cx.db).cards;
+    let mut record = Record::load(cx.db);
+    let tried = record.reached.clone();
+    let mut by_name = Vec::new();
+    let before = record.cards.clone();
     let ending = &cx.loaded.config.routes.ending;
     // the containers of each Compose project: a card of the owner's for one of them is the app's
     let listed = docker.containers(true).unwrap_or_default();
@@ -327,9 +375,25 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
                     let health = if entry.health.is_empty() { "/" } else { &entry.health };
                     at_server().map(|address| format!("http://{address}:{port}{health}"))
                 }
-                _ => None,
+                // a task its route reaches by its service's name publishes no port of the server:
+                // it is asked by that name where Homepage's container is on its network, else by
+                // its name at home, whichever answers from inside that container (seen on a real
+                // server: without an address, a card of the owner's for it was never compared)
+                proxy::To::Container { name: service, port } if entry.task => {
+                    let health = if entry.health.is_empty() { "/" } else { &entry.health };
+                    let addresses =
+                        vec![format!("http://{service}:{port}{health}"), format!("http://{}{health}", entry.name)];
+                    by_name.push(entry.name.clone());
+                    reached_from(cx, docker, homepage, &entry.name, addresses, &mut record)
+                }
+                // a container's card names its container, and a redirect answers nothing to ask
+                proxy::To::Host { .. } | proxy::To::Container { .. } | proxy::To::Redirect(_) => None,
             },
         });
+    }
+    record.reached.retain(|name, _| by_name.contains(name));
+    if record.reached != tried {
+        record.save(cx.db);
     }
     if let Some(want) = editor(cx, book, at_server) {
         wants.push(want);
@@ -614,6 +678,16 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker) -> Option<Synced> {
         // an error is not "none": nothing is concluded from it
         Err(_) => return Some(Synced { homepage: record.homepage, cards: record.cards.len(), ..Synced::default() }),
     };
+    // one of the owner's that moi cannot write into, which stays as it is after the owner's no:
+    // nothing is tried, and nothing is a problem
+    if !homepage.misfits().is_empty() && crate::fit::declined(cx.db, "homepage", &homepage.container) {
+        record.homepage = Some(homepage.container.clone());
+        record.problem = None;
+        record.since = 0;
+        record.looked = now;
+        record.save(cx.db);
+        return Some(Synced { homepage: Some(homepage.container), ..Synced::default() });
+    }
     let book = Book::load(cx.db);
     let wants = wants(cx, docker, &book, &homepage.container);
     let result = write(cx, &homepage, &wants, &record.cards, now);

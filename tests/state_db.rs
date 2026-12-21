@@ -67,6 +67,7 @@ fn a_new_database_gets_the_current_schema() {
             "heal_cooldowns",
             "monitor_absences",
             "monitor_bindings",
+            "monitor_sent",
             "remade_files",
             "schedule_runs",
             "schema_history",
@@ -194,6 +195,134 @@ fn the_settings_of_the_removed_migrate_command_are_deleted_and_the_others_kept()
         st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
     };
     assert_eq!(left, ["daemon.boot_id", "offsite.last_upload"]);
+}
+
+/// The record of what moi sent to its monitors was one value in which reports were lost, and a
+/// monitor was called one that "gets reports moi did not send" because of it: both go with the
+/// upgrade, and the record starts again as rows.
+#[test]
+fn the_record_of_sent_reports_that_lost_some_goes_with_what_was_concluded_from_it() {
+    let host = common::minimal_rw("db-migrate-sent");
+    let path = Path::new("/moi.db");
+    {
+        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..12]).unwrap();
+        for (key, value) in [
+            ("monitors.sent", r#"{"check:resources":[1795711200,["OK: RAM 38%, swap 2%, CPU 48C"]]}"#),
+            ("monitors.foreign", r#"["the push monitor \"Server Resources\" gets reports moi did not send"]"#),
+            ("monitors.synced", "1795711200"),
+        ] {
+            db.set_setting(key, value);
+        }
+    }
+    let db = Db::open(host.as_ref(), path).unwrap();
+    assert_eq!((db.setting("monitors.sent"), db.setting("monitors.foreign")), (None, None));
+    assert_eq!(db.setting("monitors.synced").as_deref(), Some("1795711200"));
+    assert_eq!(cestmoi::monitors::foreign(&db), Vec::<String>::new());
+    assert_eq!(cestmoi::monitors::sent(&db, "check:resources"), None);
+}
+
+/// Eight threads, each with its own connection, add to one list at once: every entry is in it.
+#[test]
+fn a_list_changed_by_eight_threads_at_once_keeps_every_entry() {
+    let host = common::minimal_rw("db-change-at-once");
+    let path = Path::new("/moi.db");
+    Db::open(host.as_ref(), path).unwrap();
+    let start = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let threads: Vec<_> = (0..8)
+        .map(|thread| {
+            let (host, start) = (host.clone(), start.clone());
+            std::thread::spawn(move || {
+                let db = Db::open(host.as_ref(), path).unwrap();
+                start.wait();
+                for entry in 0..5 {
+                    db.change_json("a.list", |list: &mut Vec<String>| list.push(format!("{thread}:{entry}")));
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let db = Db::open(host.as_ref(), path).unwrap();
+    let list: Vec<String> = serde_json::from_str(&db.setting("a.list").unwrap()).unwrap();
+    assert_eq!(list.len(), 40, "{list:?}");
+}
+
+/// The daemon's look at the names and a `moi route edit` of the owner's each load the book, work on
+/// it and save it: the one that saves last keeps what the other changed meanwhile.
+#[test]
+fn a_record_saved_by_two_writers_keeps_what_each_changed() {
+    use cestmoi::routes::{Book, Entry};
+    let host = common::minimal_rw("db-record-two-writers");
+    let path = Path::new("/moi.db");
+    let (daemon, command) = (Db::open(host.as_ref(), path).unwrap(), Db::open(host.as_ref(), path).unwrap());
+    let entry = |name: &str, container: &str| -> Entry {
+        serde_json::from_value(serde_json::json!({
+            "name": name, "public": false, "container": container,
+            "to": { "container": { "name": container, "port": 80 } }, "app": container, "who": "me",
+        }))
+        .unwrap()
+    };
+    let mut book = Book::load(&daemon);
+    book.names = vec![entry("notes.home", "notes"), entry("media.home", "media")];
+    book.save(&daemon);
+    // both load; the daemon's look takes its time
+    let mut looked = Book::load(&daemon);
+    let mut edited = Book::load(&command);
+    edited.off.push("media".into());
+    edited.names.retain(|e| e.name != "media.home");
+    edited.labels.insert("notes".into(), "wiki".into());
+    edited.save(&command);
+    looked.names.push(entry("photos.home", "photos"));
+    looked.looked = 1_795_712_400;
+    looked.pages.insert("photos".into(), Some(2342));
+    looked.save(&daemon);
+    let now = Book::load(&command);
+    assert_eq!(now.names.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["notes.home", "photos.home"]);
+    assert_eq!(
+        (now.off.as_slice(), now.labels.get("notes").map(String::as_str)),
+        (&["media".to_string()][..], Some("wiki"))
+    );
+    assert_eq!((now.looked, now.pages.get("photos")), (1_795_712_400, Some(&Some(2342))));
+    // a writer alone saves exactly what it holds, in its order
+    let mut alone = Book::load(&command);
+    alone.names.reverse();
+    alone.save(&command);
+    assert_eq!(Book::load(&daemon).names, alone.names);
+    // and an empty record unsets the key
+    Book::default().save(&command);
+    assert_eq!(command.setting("routes"), None);
+}
+
+#[test]
+fn a_merge_keeps_what_each_side_changed_and_the_later_where_both_changed_the_same() {
+    use cestmoi::state::record::merge;
+    use serde_json::json;
+    let base =
+        json!({"names": [{"name": "a", "port": 1}, {"name": "b", "port": 2}], "off": ["x"], "looked": 1, "said": null});
+    let mine = json!({"names": [{"name": "a", "port": 1}, {"name": "b", "port": 3}], "off": ["x", "y"], "looked": 5, "said": null});
+    let theirs = json!({"names": [{"name": "a", "port": 1, "who": "me"}, {"name": "b", "port": 2}, {"name": "c", "port": 9}], "off": [], "looked": 4, "said": "stopped"});
+    assert_eq!(
+        merge(&base, &mine, &theirs),
+        json!({"names": [{"name": "a", "port": 1, "who": "me"}, {"name": "b", "port": 3}, {"name": "c", "port": 9}], "off": ["y"], "looked": 5, "said": "stopped"})
+    );
+    // elements a name does not tell apart are told apart by all they hold
+    let events = |at: &[i64]| json!(at.iter().map(|at| json!({"name": "a", "at": at})).collect::<Vec<_>>());
+    assert_eq!(merge(&events(&[1, 2]), &events(&[2, 3]), &events(&[1, 2, 4])), events(&[2, 4, 3]));
+    // pairs go by their first part
+    assert_eq!(
+        merge(&json!([["a", "1"], ["b", "2"]]), &json!([["a", "9"], ["b", "2"]]), &json!([["a", "1"]])),
+        json!([["a", "9"]])
+    );
+    assert_eq!(
+        merge(&json!([["a", "1"]]), &json!([["a", "9"]]), &json!([["a", "7"], ["c", "3"]])),
+        json!([["a", "9"], ["c", "3"]])
+    );
+    // a reason with its time is one value
+    assert_eq!(
+        merge(&json!({"problem": null}), &json!({"problem": ["no", 5]}), &json!({"problem": ["none", 3]})),
+        json!({"problem": ["no", 5]})
+    );
 }
 
 #[test]

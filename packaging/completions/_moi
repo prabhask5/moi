@@ -79,13 +79,16 @@ _arguments "${_arguments_options[@]}" : \
 '--no-watchdog[No watchdog]' \
 '(--no-status-page)--status-page[Make the status page without asking]' \
 '--no-status-page[No status page]' \
+'(--no-kuma)--kuma-own[Install moi'\''s own Uptime Kuma in place of one of yours (asked at a terminal where yours does not fit moi)]' \
 '(--no-homepage)--homepage[Keep a card in Homepage for every app with a name at home; installs Homepage where none runs]' \
 '--no-homepage[No Homepage\: moi installs none, adds no card and touches none that is there]' \
+'(--no-homepage)--homepage-own[Install moi'\''s own Homepage in place of one of yours (asked at a terminal where yours does not fit moi)]' \
 '(--no-beszel)--beszel[Beszel\: this server'\''s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)]' \
 '--no-beszel[No Beszel; where moi set it up, turn it off again]' \
-'--beszel-own-hub[Install a hub of moi'\''s own where the one that runs shares no folder with this server]' \
+'--beszel-own-hub[Install a hub of moi'\''s own in place of one of yours (asked at a terminal where yours does not fit moi)]' \
 '--no-adguard[Do not install AdGuard Home where none runs]' \
 '--free-port-53[Let moi switch off systemd-resolved'\''s listener on port 53 when AdGuard Home cannot have the port]' \
+'(--no-adguard)--adguard-own[Install moi'\''s own AdGuard Home in place of one of yours (asked at a terminal where yours does not fit moi)]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
