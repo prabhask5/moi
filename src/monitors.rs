@@ -1865,26 +1865,49 @@ pub fn paused(host: &dyn Host, db: &Db) -> Vec<Paused> {
         .collect()
 }
 
-/// What moi sent to its push monitors lately, by owner: how a report that is not moi's is told apart.
-const SENT: &str = "monitors.sent";
 /// The push monitors of moi's that got reports moi did not send, as the daemon's last look found.
 const FOREIGN: &str = "monitors.foreign";
+/// The command the screen names beside a report moi did not send. `moi verify` knows the problem by
+/// it: who reports to a monitor is no part of a boot.
+pub const FOREIGN_SEEN_WITH: &str = "moi monitors list";
+/// The monitors whose latest report was not moi's at the daemon's last look: one that is so at two
+/// looks in a row is said.
+const SUSPECTED: &str = "monitors.foreign.seen";
 
-/// Since when moi writes down what it sends to a monitor, and the last twenty reports.
-fn sent(db: &Db) -> BTreeMap<String, (i64, Vec<String>)> {
-    db.setting(SENT).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+/// How many reports to a monitor moi keeps on record.
+const SENT_KEPT: i64 = 20;
+
+/// What moi sent to the monitor of `owner` lately, and since when it is written down: how a report
+/// that is not moi's is told apart. `None` with nothing on record.
+pub fn sent(db: &Db, owner: &str) -> Option<(i64, Vec<String>)> {
+    let rows: Vec<(i64, String)> = db
+        .conn()
+        .prepare("SELECT at, message FROM monitor_sent WHERE owner = ?1 ORDER BY id")
+        .and_then(|mut s| s.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()))
+        .unwrap_or_default();
+    let since = rows.iter().map(|(at, _)| *at).min()?;
+    Some((since, rows.into_iter().map(|(_, message)| message).collect()))
 }
 
-/// Write down a report moi sends: the last twenty of each monitor are kept.
-fn remember_sent(db: &Db, now: i64, owner: &str, message: &str) {
-    let mut all = sent(db);
-    let (_, mine) = all.entry(owner.to_string()).or_insert_with(|| (now, Vec::new()));
-    if !mine.iter().any(|m| m == message) {
-        mine.push(message.to_string());
-    }
-    let extra = mine.len().saturating_sub(20);
-    mine.drain(..extra);
-    db.set_setting(SENT, &serde_json::to_string(&all).unwrap_or_default());
+/// Write down a report moi sends, before it is sent: a row of its own, so that no other thread or
+/// process that reports at the same moment can write over it (the record was one value for every
+/// monitor, read, changed and written back whole, and of two reports at once one was lost and then
+/// taken for another program's). The last twenty of each monitor are kept. The write lock is taken
+/// at the start (`IMMEDIATE`), so a writer waits its turn instead of failing.
+pub fn remember_sent(db: &Db, now: i64, owner: &str, message: &str) {
+    let written =
+        rusqlite::Transaction::new_unchecked(db.conn(), rusqlite::TransactionBehavior::Immediate).and_then(|tx| {
+            tx.execute("INSERT INTO monitor_sent (owner, message, at) VALUES (?1, ?2, ?3)", (owner, message, now))?;
+            tx.execute(
+                "DELETE FROM monitor_sent WHERE owner = ?1 AND id NOT IN
+                 (SELECT id FROM monitor_sent WHERE owner = ?1 ORDER BY id DESC LIMIT ?2)",
+                (owner, SENT_KEPT),
+            )?;
+            tx.commit()
+        });
+    // a database that stayed locked past its time limit: the report goes out all the same, and one
+    // report that is not on record is not yet called another's (`look_for_foreign`)
+    let _ = written;
 }
 
 /// What Uptime Kuma itself writes into a push monitor's heartbeats: not a report of anybody's.
@@ -1892,23 +1915,31 @@ fn kumas_own(message: &str) -> bool {
     message.is_empty() || message.starts_with("No heartbeat in the time window") || message == "OK"
 }
 
-/// Look at the latest reports of moi's push monitors in Kuma's own database: one moi did not send
-/// (an "up" or "down" of another program that was given the same push address) is a problem, with
-/// who probably sent it: a container whose settings hold the monitor's push token.
+/// Look at the latest report of each of moi's push monitors in Kuma's own database: one that no moi
+/// wrote down (an "up" or "down" of another program that was given the same push address) is a
+/// problem once two looks in a row find one, with who probably sent it: a container whose settings
+/// hold the monitor's push token. Only the latest report is judged, so the problem goes by itself
+/// once a report of moi's follows.
 pub fn look_for_foreign(host: &std::sync::Arc<dyn Host>, db: &Db, kuma_db: &str) {
-    let mine = sent(db);
+    let before: BTreeSet<String> =
+        db.setting(SUSPECTED).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let docker = Docker::new(std::sync::Arc::clone(host));
-    let mut found = Vec::new();
+    let (mut suspected, mut found) = (BTreeSet::new(), Vec::new());
     for binding in bindings(db).unwrap_or_default() {
-        let (Some(token), Some((since, said))) = (binding.push_token.as_deref(), mine.get(&binding.owner)) else {
+        let (Some(token), Some((since, said))) = (binding.push_token.as_deref(), sent(db, &binding.owner)) else {
             continue;
         };
-        // only what came after moi began to write down its own: older reports cannot be told apart
         let beats = inventory::heartbeats(host.as_ref(), kuma_db, token, 10);
-        let Some(beat) = beats.iter().find(|b| b.at > *since && !kumas_own(&b.message) && !said.contains(&b.message))
+        // only what came after moi began to write down its own: older reports cannot be told apart
+        let Some(beat) =
+            beats.iter().find(|b| !kumas_own(&b.message)).filter(|b| b.at >= since && !said.contains(&b.message))
         else {
             continue;
         };
+        suspected.insert(binding.owner.clone());
+        if !before.contains(&binding.owner) {
+            continue;
+        }
         let who = docker
             .containers_inspect()
             .unwrap_or_default()
@@ -1929,6 +1960,11 @@ pub fn look_for_foreign(host: &std::sync::Arc<dyn Host>, db: &Db, kuma_db: &str)
             beat.message,
             who.map(|who| format!(": probably {who}, which has its push address")).unwrap_or_default()
         ));
+    }
+    if suspected.is_empty() {
+        db.unset_setting(SUSPECTED);
+    } else {
+        db.set_setting(SUSPECTED, &serde_json::to_string(&suspected).unwrap_or_default());
     }
     if found.is_empty() {
         db.unset_setting(FOREIGN);

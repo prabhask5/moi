@@ -67,6 +67,7 @@ fn a_new_database_gets_the_current_schema() {
             "heal_cooldowns",
             "monitor_absences",
             "monitor_bindings",
+            "monitor_sent",
             "remade_files",
             "schedule_runs",
             "schema_history",
@@ -194,6 +195,30 @@ fn the_settings_of_the_removed_migrate_command_are_deleted_and_the_others_kept()
         st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
     };
     assert_eq!(left, ["daemon.boot_id", "offsite.last_upload"]);
+}
+
+/// The record of what moi sent to its monitors was one value in which reports were lost, and a
+/// monitor was called one that "gets reports moi did not send" because of it: both go with the
+/// upgrade, and the record starts again as rows.
+#[test]
+fn the_record_of_sent_reports_that_lost_some_goes_with_what_was_concluded_from_it() {
+    let host = common::minimal_rw("db-migrate-sent");
+    let path = Path::new("/moi.db");
+    {
+        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..12]).unwrap();
+        for (key, value) in [
+            ("monitors.sent", r#"{"check:resources":[1795711200,["OK: RAM 38%, swap 2%, CPU 48C"]]}"#),
+            ("monitors.foreign", r#"["the push monitor \"Server Resources\" gets reports moi did not send"]"#),
+            ("monitors.synced", "1795711200"),
+        ] {
+            db.set_setting(key, value);
+        }
+    }
+    let db = Db::open(host.as_ref(), path).unwrap();
+    assert_eq!((db.setting("monitors.sent"), db.setting("monitors.foreign")), (None, None));
+    assert_eq!(db.setting("monitors.synced").as_deref(), Some("1795711200"));
+    assert_eq!(cestmoi::monitors::foreign(&db), Vec::<String>::new());
+    assert_eq!(cestmoi::monitors::sent(&db, "check:resources"), None);
 }
 
 #[test]

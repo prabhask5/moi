@@ -640,7 +640,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
         out.push(Problem { what, since: None, command: "moi status".to_string() });
     }
     for what in crate::monitors::foreign(db) {
-        out.push(Problem { what, since: None, command: "moi monitors list".to_string() });
+        out.push(Problem { what, since: None, command: crate::monitors::FOREIGN_SEEN_WITH.to_string() });
     }
     // (a name that does not answer while a boot settles may be behind a proxy that is not up yet: 6V)
     for wrong in crate::routes::recheck::kept(db).into_iter().filter(|_| !starting) {

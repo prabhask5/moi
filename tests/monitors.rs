@@ -494,17 +494,71 @@ fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     assert_eq!(plan.steps.iter().map(|s| s.kuma_id).collect::<Vec<_>>(), [Some(2), Some(3)], "the same monitors");
 }
 
-#[test]
-fn a_push_monitor_that_gets_reports_moi_did_not_send_is_named_with_who_probably_sent_them() {
-    let s = server("monitors-foreign-pushes");
+/// Kuma's database in the overlay, as a copy of the fixture's: what a test adds to it stays its own.
+fn kumas_database(s: &Server) -> PathBuf {
     let copy = s.overlay.join(KUMA_DB.trim_start_matches('/'));
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::copy(common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
+    copy
+}
+
+/// An Uptime Kuma that takes every push and writes it into its database as a heartbeat of the
+/// monitor with that token, at `at` (unix seconds), as the real one does.
+fn kuma_takes_pushes(s: &Server, database: &Path, at: i64) {
+    let database = database.to_path_buf();
+    s.fixture.set_http(Arc::new(move |_, raw| {
+        let line = String::from_utf8_lossy(raw).lines().next().unwrap_or_default().to_string();
+        if let Some(rest) = line.strip_prefix("GET /api/push/") {
+            let (token, query) = rest.split_once('?').unwrap();
+            let param = |name: &str| {
+                let value = query.split(['&', ' ']).find_map(|p| p.strip_prefix(&format!("{name}="))).unwrap_or("");
+                let (mut out, mut bytes) = (Vec::new(), value.bytes());
+                while let Some(byte) = bytes.next() {
+                    if byte == b'%' {
+                        let hex = [bytes.next().unwrap(), bytes.next().unwrap()];
+                        out.push(u8::from_str_radix(std::str::from_utf8(&hex).unwrap(), 16).unwrap());
+                    } else {
+                        out.push(byte);
+                    }
+                }
+                String::from_utf8(out).unwrap()
+            };
+            let kuma = rusqlite::Connection::open(&database).unwrap();
+            kuma.busy_timeout(std::time::Duration::from_secs(30)).unwrap();
+            kuma.execute(
+                "INSERT INTO heartbeat (monitor_id, status, msg, time)
+                 SELECT id, ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', ?4, 'unixepoch') FROM monitor WHERE push_token = ?1",
+                (token, i64::from(param("status") == "up"), param("msg"), at),
+            )
+            .unwrap();
+        }
+        b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}".to_vec()
+    }));
+}
+
+/// The push monitors of the fixture's Kuma, bound as a sync binds them.
+const PUSHED_TO: [(&str, i64, &str); 4] = [
+    ("check:resources", 1, "FAKEresourcesTok01"),
+    ("check:services", 2, "FAKEservicesTok002"),
+    ("check:storage", 3, "FAKEstorageTok0003"),
+    ("check:backup", 4, "FAKEbackupTok00004"),
+];
+
+// 2026-11-26 16:40 UTC: before the fixture's heartbeats, which are of 16:55
+const BEFORE_THE_BEATS: i64 = 1_795_711_200;
+
+#[test]
+fn a_push_monitor_that_gets_reports_moi_did_not_send_is_named_with_who_probably_sent_them() {
+    let s = server("monitors-foreign-pushes");
+    kumas_database(&s);
     let db = s.db();
     monitors::apply::bind(&db, "check:resources", 1, Some("FAKEresourcesTok01"), 0).unwrap();
     // moi began to write down its own reports before the fixture's heartbeats
-    let since = 1_795_711_200; // 2026-11-26 16:40 UTC
-    db.set_setting("monitors.sent", &serde_json::json!({ "check:resources": [since, ["older"]] }).to_string());
+    monitors::remember_sent(&db, BEFORE_THE_BEATS, "check:resources", "older");
+    // seen once, it is looked at again before anything is said: a report is another's only when no
+    // moi wrote it down and two looks in a row find one
+    monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    assert_eq!(monitors::foreign(&db), Vec::<String>::new());
     monitors::look_for_foreign(&s.host, &db, KUMA_DB);
     let found = monitors::foreign(&db);
     assert_eq!(found.len(), 1, "{found:?}");
@@ -514,31 +568,163 @@ fn a_push_monitor_that_gets_reports_moi_did_not_send_is_named_with_who_probably_
         "{found:?}"
     );
     // what moi sent itself is no problem
-    db.set_setting(
-        "monitors.sent",
-        &serde_json::json!({ "check:resources": [since, ["older", "CPU 4% | Mem 41% | Swap 2% | Temp 48C | Load 0.42"]] })
-            .to_string(),
+    monitors::remember_sent(
+        &db,
+        BEFORE_THE_BEATS,
+        "check:resources",
+        "CPU 4% | Mem 41% | Swap 2% | Temp 48C | Load 0.42",
     );
     monitors::look_for_foreign(&s.host, &db, KUMA_DB);
     assert_eq!(monitors::foreign(&db), Vec::<String>::new());
 }
 
-/// Sweep 5 of QA pass 5: with no record of what moi sent, no report is one moi did not send: the
-/// look says nothing of the monitor (`tests/records.rs` names this case).
+/// With no record of what moi sent, no report is one moi did not send: the look says nothing of the
+/// monitor (`tests/records.rs` names this case).
 #[test]
 fn a_push_monitor_with_no_record_of_what_moi_sent_gets_no_foreign_reports() {
     let s = server("monitors-foreign-no-record");
-    let copy = s.overlay.join(KUMA_DB.trim_start_matches('/'));
-    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
-    std::fs::copy(common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
+    kumas_database(&s);
     let db = s.db();
     monitors::apply::bind(&db, "check:resources", 1, Some("FAKEresourcesTok01"), 0).unwrap();
+    for _ in 0..2 {
+        monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+        assert_eq!(monitors::foreign(&db), Vec::<String>::new());
+    }
+    // with the record, the same reports are another program's
+    monitors::remember_sent(&db, BEFORE_THE_BEATS, "check:resources", "older");
+    for _ in 0..2 {
+        monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    }
+    assert_eq!(monitors::foreign(&db).len(), 1);
+}
+
+/// A report of another's that moi's own next report follows is over: only a monitor's latest report
+/// is judged, so the line goes by itself at the next look.
+#[test]
+fn a_foreign_report_that_is_no_longer_the_latest_clears_by_itself() {
+    let s = server("monitors-foreign-clears");
+    let database = kumas_database(&s);
+    let db = s.db();
+    monitors::apply::bind(&db, "check:resources", 1, Some("FAKEresourcesTok01"), 0).unwrap();
+    monitors::remember_sent(&db, BEFORE_THE_BEATS, "check:resources", "older");
+    for _ in 0..2 {
+        monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    }
+    assert_eq!(monitors::foreign(&db).len(), 1);
+    kuma_takes_pushes(&s, &database, cestmoi::host::unix_seconds(s.host.now()));
+    monitors::push(&s.host, &s.config(), &db, "check:resources", "up", "OK: RAM 29%, swap 0%, CPU 76C").unwrap();
     monitors::look_for_foreign(&s.host, &db, KUMA_DB);
     assert_eq!(monitors::foreign(&db), Vec::<String>::new());
-    // with the record, the same reports are another program's
-    db.set_setting("monitors.sent", &serde_json::json!({ "check:resources": [1_795_711_200, ["older"]] }).to_string());
-    monitors::look_for_foreign(&s.host, &db, KUMA_DB);
-    assert_eq!(monitors::foreign(&db).len(), 1);
+}
+
+/// Seen on a real server: the daemon's checks, each on its own thread with its own connection, and a
+/// `moi check --push` of another process reported at the same moment, and what one of them sent was
+/// missing from the record afterwards. Every report of every thread and of the other process is in it.
+#[test]
+fn reports_of_eight_threads_and_another_process_at_once_are_all_written_down() {
+    let s = server("monitors-sent-at-once");
+    let database = kumas_database(&s);
+    kuma_takes_pushes(&s, &database, cestmoi::host::unix_seconds(s.host.now()));
+    let db = s.db();
+    for (owner, id, token) in PUSHED_TO {
+        monitors::apply::bind(&db, owner, id, Some(token), 0).unwrap();
+    }
+    let config = s.config();
+    let start = Arc::new(std::sync::Barrier::new(9));
+    let threads: Vec<_> = (0..8)
+        .map(|thread| {
+            let (host, config, start) = (s.host.clone(), config.clone(), start.clone());
+            std::thread::spawn(move || {
+                let state = StateDir::new("/var/lib/moi");
+                let db = state.open_db(host.as_ref()).unwrap();
+                start.wait();
+                for (owner, _, _) in PUSHED_TO {
+                    monitors::push(&host, &config, &db, owner, "up", &format!("OK: thread {thread}")).unwrap();
+                }
+            })
+        })
+        .collect();
+    // the other process: the binary on the same server, as `moi check --push` at a prompt
+    start.wait();
+    let other = std::process::Command::new(env!("CARGO_BIN_EXE_moi"))
+        .args(["check", "--push"])
+        .env_clear()
+        .env("MOI_ROOT", common::fixture_dir("atlas"))
+        .env("MOI_ROOT_OVERLAY", &s.overlay)
+        .output()
+        .unwrap();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let said = String::from_utf8_lossy(&other.stdout).into_owned();
+    // `[resources] up: OK: RAM 38%, …`
+    let of_the_process: Vec<(String, String)> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix('[')?.split_once("] "))
+        .filter(|(_, rest)| rest.starts_with("up: ") || rest.starts_with("down: "))
+        .map(|(check, rest)| (format!("check:{check}"), rest.split_once(": ").unwrap().1.to_string()))
+        .collect();
+    assert_eq!(of_the_process.len(), 3, "{said}\n{}", String::from_utf8_lossy(&other.stderr));
+    for (owner, _, _) in PUSHED_TO {
+        let record = monitors::sent(&db, owner).unwrap_or_else(|| panic!("no record for {owner}")).1;
+        for thread in 0..8 {
+            assert!(
+                record.contains(&format!("OK: thread {thread}")),
+                "{owner}: thread {thread} is missing: {record:?}"
+            );
+        }
+        for (_, message) in of_the_process.iter().filter(|(of, _)| of == owner) {
+            assert!(record.contains(message), "{owner}: the other process's report is missing: {record:?}");
+        }
+    }
+}
+
+/// The boot of the finding: reports from before it are on record, then every check reports at once
+/// with what it finds now, and the daemon looks. Nothing moi sent is another's, at the first look or
+/// the second.
+#[test]
+fn after_a_boot_with_every_check_reporting_at_once_the_look_finds_nothing_foreign() {
+    let s = server("monitors-foreign-after-boot");
+    let database = kumas_database(&s);
+    let db = s.db();
+    for (owner, id, token) in PUSHED_TO {
+        monitors::apply::bind(&db, owner, id, Some(token), 0).unwrap();
+    }
+    let config = s.config();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    for boot in 0..6 {
+        // each boot is five minutes after the last, and its reports are its own
+        let at = now + boot * 300;
+        s.fixture.set_now(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(at).unwrap()));
+        kuma_takes_pushes(&s, &database, at);
+        let start = Arc::new(std::sync::Barrier::new(PUSHED_TO.len()));
+        let threads: Vec<_> = PUSHED_TO
+            .iter()
+            .map(|(owner, _, _)| {
+                let (host, config, start) = (s.host.clone(), config.clone(), start.clone());
+                std::thread::spawn(move || {
+                    let db = StateDir::new("/var/lib/moi").open_db(host.as_ref()).unwrap();
+                    start.wait();
+                    monitors::push(
+                        &host,
+                        &config,
+                        &db,
+                        owner,
+                        "up",
+                        &format!("OK: RAM 29%, swap 0%, CPU {}C", 70 + boot),
+                    )
+                    .unwrap();
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        for look in 0..2 {
+            monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+            assert_eq!(monitors::foreign(&db), Vec::<String>::new(), "after boot {boot}, look {look}");
+        }
+    }
 }
 
 // ------------------------------------------------------------------ the planner

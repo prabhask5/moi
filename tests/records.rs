@@ -30,7 +30,7 @@ const RECORDED: &[(&str, &str)] = &[
     ("src/network.rs::keep", "tests/records.rs::a_shared_network_gone_with_no_record_is_not_called_somebody_elses"),
     ("src/firewall/firewalld.rs::record", "tests/records.rs::with_no_record_of_what_moi_opened_nothing_is_closed"),
     (
-        "src/monitors.rs::sent",
+        "src/monitors.rs::look_for_foreign",
         "tests/monitors.rs::a_push_monitor_with_no_record_of_what_moi_sent_gets_no_foreign_reports",
     ),
     ("src/beszel.rs::sleep_or_wake", "tests/beszel.rs::a_devbox_found_asleep_with_no_record_has_no_since"),
@@ -79,7 +79,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/screen.rs::waiting", "what the last looks left waiting"),
     ("src/devbox.rs::sleeps_warning", "devbox's last word on its sleeps"),
     ("src/init/groups.rs::not_connected", "what the last look could not reach"),
-    ("src/monitors.rs::foreign", "what the last look found: `sent`'s case holds it"),
+    ("src/monitors.rs::foreign", "what the last look found: `look_for_foreign`'s case holds it"),
     ("src/monitors.rs::paused", "the monitors moi paused, to resume them"),
     ("src/cloudflare/rivals.rs::overwrites", "what the last look found overwritten"),
     // an answer kept for a minute, asked again when it is older or missing

@@ -240,6 +240,24 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE self_changing ADD COLUMN times TEXT NOT NULL DEFAULT '';
     ",
     },
+    Migration {
+        version: 13,
+        name: "what moi sent to its push monitors, a row for each report",
+        sql: "
+        -- every report moi pushes is written down before it is sent, so that one moi did not send is
+        -- told apart (src/monitors.rs). A row for each: threads and processes that report at once
+        -- each insert their own, and none writes over another's. The record of before was one value
+        -- for every monitor, in which reports were lost; it goes, with what was concluded from it.
+        CREATE TABLE monitor_sent (
+            id      INTEGER PRIMARY KEY,
+            owner   TEXT    NOT NULL,              -- e.g. check:resources
+            message TEXT    NOT NULL,
+            at      INTEGER NOT NULL               -- unix seconds
+        );
+        CREATE INDEX monitor_sent_by_owner ON monitor_sent (owner, id);
+        DELETE FROM settings WHERE key IN ('monitors.sent', 'monitors.foreign');
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
