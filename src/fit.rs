@@ -200,6 +200,7 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
 pub fn offers(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<Offer> {
     let docker = Docker::new(Arc::clone(host));
     [
+        crate::init::monitors::unfit(host, config, &docker),
         crate::init::adguard::unfit(host, config, db, &docker),
         crate::init::homepage::unfit(host, config, &docker),
         crate::init::beszel::unfit(host, config, &docker),

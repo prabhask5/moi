@@ -86,6 +86,9 @@ pub struct Answers {
     /// Give the status page this public name, open to anyone (a route of moi's; `none`: no public name)
     #[arg(long, value_name = "NAME")]
     pub status_name: Option<String>,
+    /// Install moi's own Uptime Kuma in place of one of yours (asked at a terminal where yours does not fit moi)
+    #[arg(long, conflicts_with = "no_kuma")]
+    pub kuma_own: bool,
 }
 
 /// What the owner decided that no key of `moi.toml` holds (the `settings` table): `declined`, or what
@@ -300,11 +303,21 @@ const MONITORS_MADE: &str = "a monitor for each of moi's checks (resources, stor
 fn place(s: &mut Session<'_>) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let kuma = &loaded.config.monitors.kuma;
-    if kuma.enabled {
-        return Ok(true);
-    }
     let docker = Docker::new(Arc::clone(s.host));
     let there = if s.found.docker { install::existing(&docker) } else { None };
+    if kuma.enabled {
+        // the one in use, where it is the owner's and does not fit (or the flag asks for moi's own)
+        let mine = install::installed(s.host.as_ref());
+        let theirs = match (&kuma.container, &there) {
+            (Some(container), _) if !(mine && container == install::CONTAINER) => Some(container.clone()),
+            (None, Some((container, _))) if s.flags.alerts_flags.kuma_own && !mine => Some(container.clone()),
+            _ => None,
+        };
+        if let Some(container) = theirs {
+            replace(s, &docker, &container)?;
+        }
+        return Ok(true);
+    }
     // moi's own, from a run that stopped before it answered (slow to start, or its image half
     // downloaded): installed again, which starts it and waits, never taken for somebody's
     let own = install::installed(s.host.as_ref())
@@ -318,6 +331,14 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
             "Uptime Kuma (the container {container}) is stopped, so moi made no monitors: start it (`docker start {container}`), then `moi init monitors`"
         ));
         return Ok(false);
+    }
+    // one of the owner's that runs and does not fit: the one question first
+    if let Some((container, true)) = there.as_ref().filter(|_| !own) {
+        match replace(s, &docker, container)? {
+            Replaced::Yes => return Ok(true),
+            Replaced::Failed => return Ok(false),
+            Replaced::No => {}
+        }
     }
     if let Some(url) = s.found.kuma_url.clone().filter(|_| !own) {
         let container = s.found.kuma_container.clone();
@@ -438,11 +459,22 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
             return Ok(false);
         }
     }
+    install_own(s, &docker, &network, "you said yes to installing Uptime Kuma")
+}
+
+/// moi's own Uptime Kuma, installed and named in the configuration, its data in the backup.
+/// `false`: it could not be, and why is said and left open.
+fn install_own(s: &mut Session<'_>, docker: &Docker, network: &str, why: &str) -> Result<bool, Error> {
+    let nobody = format!("no Uptime Kuma: {}", monitors::NOBODY);
+    let port = match s.state() {
+        Ok((_, _, db)) => install::port(s.host.as_ref(), &db),
+        Err(_) => install::PORT,
+    };
     let task = crate::ui::current()
         .task("installing Uptime Kuma")
         .explain("its image is downloaded, its container started, and its database made")
         .expect(Duration::from_secs(90));
-    let installed = install::install(s.host, &docker, &network);
+    let installed = install::install(s.host, docker, network, port);
     task.end(installed.is_ok(), installed.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = installed {
         s.say(&why);
@@ -450,7 +482,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(false);
     }
     s.set("monitors.kuma", "container", &quoted(install::CONTAINER))?;
-    config_change(s, "[monitors.kuma] container", None, install::CONTAINER, "you said yes to installing Uptime Kuma");
+    config_change(s, "[monitors.kuma] container", None, install::CONTAINER, why);
     decide(s, KUMA, "installed");
     // what makes this server this server now includes Kuma's data
     let loaded = s.loaded()?;
@@ -469,6 +501,101 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         );
     }
     Ok(true)
+}
+
+/// What replacing an Uptime Kuma of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+fn offer(docker: &Docker, container: &str) -> crate::fit::Offer {
+    crate::fit::Offer {
+        group: "monitors",
+        app: "Uptime Kuma",
+        container: container.to_string(),
+        misfits: install::misfits(docker, container),
+        own: format!(
+            "its own Uptime Kuma {}:{} in {}, with a first user of its own and a password moi makes",
+            install::IMAGE,
+            install::VERSION,
+            install::DIR
+        ),
+        moved: "moi's monitors, each with the address it reports to as before; where alerts go and the status page are asked about again, for the new one has none".to_string(),
+        data: crate::fit::DATA_STAYS.to_string(),
+        left: "the history of every monitor, and the monitors, notifications, status pages and users that are yours, not moi's".to_string(),
+        no: "it stays as it is, and moi works with what it has.".to_string(),
+        off: "--no-kuma",
+        flag: "--kuma-own",
+    }
+}
+
+/// The Uptime Kuma in use, where it is the owner's and does not fit.
+pub fn unfit(
+    host: &Arc<dyn crate::host::Host>,
+    config: &crate::config::Config,
+    docker: &Docker,
+) -> Option<crate::fit::Offer> {
+    let kuma = &config.monitors.kuma;
+    let container = kuma.container.as_deref().filter(|_| kuma.enabled)?;
+    let own = install::installed(host.as_ref()) && container == install::CONTAINER;
+    (!own && !install::misfits(docker, container).is_empty()).then(|| offer(docker, container))
+}
+
+/// How the question about an Uptime Kuma of the owner's ended.
+enum Replaced {
+    /// moi's own is installed and named in the configuration.
+    Yes,
+    /// It stays, or nobody could be asked: the run goes on with what is there.
+    No,
+    /// A yes that could not be done: said, and left open.
+    Failed,
+}
+
+/// An Uptime Kuma of the owner's that does not fit, or the flag: the one question, and after a yes
+/// moi's own in its place. moi's container is called `uptime-kuma`: where the owner's has that name
+/// it goes first, which only a yes at a terminal allows. What moi knew of the old one (where alerts
+/// go, the status page, the watchdog) is forgotten, so the steps after this one ask as for a new one.
+fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Replaced, Error> {
+    let flagged = s.flags.alerts_flags.kuma_own;
+    let offer = offer(docker, container);
+    if !flagged && offer.misfits.is_empty() {
+        return Ok(Replaced::No);
+    }
+    let (loaded, _, db) = s.state()?;
+    let crate::fit::Said::Replace { remove } = crate::fit::ask(s, &db, &offer, flagged) else {
+        return Ok(Replaced::No);
+    };
+    let Some(network) = loaded.config.network.shared.clone() else {
+        s.leave_open(
+            "moi installs its Uptime Kuma on the network your apps share, which `moi init network` sets first; then `moi init monitors`",
+        );
+        return Ok(Replaced::Failed);
+    };
+    let same_name = container == install::CONTAINER;
+    if same_name && !remove {
+        s.leave_open(format!(
+            "moi's own Uptime Kuma takes the container name {}, which yours has, and moi removes nothing it did not make without a question: `moi init monitors` at a terminal asks",
+            install::CONTAINER
+        ));
+        return Ok(Replaced::Failed);
+    }
+    if same_name {
+        crate::fit::retire(s, docker, &offer, remove);
+    }
+    if !install_own(s, docker, &network, "moi's own Uptime Kuma replaces the one that did not fit")? {
+        return Ok(Replaced::Failed);
+    }
+    if !same_name {
+        crate::fit::retire(s, docker, &offer, remove);
+    }
+    let host = Arc::clone(s.host);
+    super::edit::apply(host.as_ref(), s.paths, |text| {
+        let text = super::edit::unset(text, "monitors.kuma", "url");
+        super::edit::unset(&text, "monitors.kuma", "notifications")
+    })?;
+    db.unset_setting(alerts::MADE);
+    for key in [WATCHDOG, STATUS_PAGE] {
+        if db.setting(key).is_some_and(|said| said != DECLINED) {
+            db.unset_setting(key);
+        }
+    }
+    Ok(Replaced::Yes)
 }
 
 /// Step two: a login. A new Kuma gets its first user here, with a password moi makes; one that has

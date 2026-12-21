@@ -53,6 +53,15 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
     ("src/fit.rs::kept", "a no of the owner's to replacing an app of theirs: without it, asked"),
+    (
+        "src/fit.rs::waiting",
+        "the apps of the owner's that do not fit, for moi's screen: without it, no line until the daemon's next look",
+    ),
+    ("src/init/monitors.rs::replace", "what was decided about the watchdog and the status page: without one, asked"),
+    (
+        "src/monitors/install.rs::port",
+        "the port moi's Uptime Kuma has on this server: without it, the first free one, kept",
+    ),
     ("src/init/beszel.rs::decided", "an answer to init"),
     ("src/init/beszel.rs::look", "an answer to init"),
     ("src/init/beszel.rs::turn_off", "an answer to init"),

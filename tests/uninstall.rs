@@ -133,7 +133,7 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
     let dir = "/opt/services/uptime-kuma";
     s.host.create_dir_all(Path::new(&format!("{dir}/data")), 0o755).unwrap();
     s.host
-        .write(Path::new(&format!("{dir}/compose.yaml")), monitors::install::compose("moi").as_bytes(), 0o644)
+        .write(Path::new(&format!("{dir}/compose.yaml")), monitors::install::compose("moi", 3001).as_bytes(), 0o644)
         .unwrap();
     s.host.write(Path::new(&format!("{dir}/data/kuma.db")), b"history", 0o644).unwrap();
     // a project of the owner's beside it, with a compose file moi did not write
