@@ -624,7 +624,10 @@ fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois
     assert_eq!(theirs.systems().len(), 1, "the owner's own system is still the only one in the old hub");
     let changes = server.host.changes().take();
     let gone = changes.iter().find(|c| c.what == "the container metrics-hub").expect("said");
-    assert_eq!(gone.after.as_deref(), Some("stopped and removed; its data is where it was, and nothing uses it"));
+    assert_eq!(
+        gone.after.as_deref(),
+        Some("stopped and removed. Its data stays where it is, as data nobody uses, which the daily cleanup looks at.")
+    );
     assert!(gone.undo.as_deref().unwrap_or_default().starts_with("`moi undo "), "{gone:?}");
 }
 

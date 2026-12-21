@@ -261,7 +261,7 @@ pub fn ask_in_doctor(
     }
     for offer in offers(host, config, db) {
         if !declined(db, offer.group, &offer.container) {
-            crate::init::groups::ask_one(host, paths, offer.group, out)?;
+            crate::init::groups::run_one(host, paths, offer.group, out)?;
         }
     }
     Ok(())

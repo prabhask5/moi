@@ -122,6 +122,9 @@ left open:
   whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
     `--domain example.com` (`--domain none` for none)
   nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go
+  Uptime Kuma in the container uptime-kuma is yours and does not fit moi (it publishes no port on
+    this server and has no fixed address): whether moi's own replaces it is asked by `moi init
+    monitors` at a terminal (or `--kuma-own`)
   moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
     it
   AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi
@@ -269,6 +272,9 @@ left open:
   whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
     `--domain example.com` (`--domain none` for none)
   nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go
+  Uptime Kuma in the container uptime-kuma is yours and does not fit moi (it publishes no port on
+    this server and has no fixed address): whether moi's own replaces it is asked by `moi init
+    monitors` at a terminal (or `--kuma-own`)
   moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
     it
   AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi

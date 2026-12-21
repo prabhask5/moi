@@ -1641,7 +1641,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `homepage` | `enabled` | asked (homepage) | whether moi keeps a card in Homepage for every name at home |
 | `monitors.healthchecks` | `expect_watchdog` | asked (monitors) | on with a watchdog, moi's or one that is there |
 | `monitors.healthchecks` | `ping_url` | asked (monitors) | hidden, tried, kept as a secret; asked only when none works; Enter: no watchdog, or the stored one stays |
-| `monitors.kuma` | `container` | found on the machine (monitors) | the Kuma container, asked each time for the port it publishes on the server, else its address; moi's own when it installed one |
+| `monitors.kuma` | `container` | found on the machine (monitors) | the Kuma container, asked for its address each time; moi's own when it installed one |
 | `monitors.kuma` | `enabled` | found on the machine (monitors) | on where Uptime Kuma runs |
 | `monitors.kuma` | `freshness` | default |  |
 | `monitors.kuma` | `group` | default | no group |

@@ -238,7 +238,7 @@ pub const GROUPS: &[Group] = &[
 ///
 /// # Errors
 /// What the group could not write.
-pub fn ask_one(host: &Arc<dyn Host>, paths: &Paths, key: &str, out: &mut dyn Write) -> Result<(), Error> {
+pub fn run_one(host: &Arc<dyn Host>, paths: &Paths, key: &str, out: &mut dyn Write) -> Result<(), Error> {
     let Some(ask) = GROUPS.iter().find(|group| group.key == key).and_then(|group| group.ask) else { return Ok(()) };
     let found = super::discover(host);
     let flags = Flags::default();

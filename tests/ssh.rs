@@ -1648,6 +1648,8 @@ fn a_rebuild_brings_back_the_connector_of_a_tunnel_made_for_the_public_names_alo
     s.host.create_dir_all(&Path::new(bundle).join("var/lib/moi/state/snapshot"), 0o700).unwrap();
     s.write(&format!("{bundle}/etc/moi/moi.toml"), &s.read("/etc/moi/moi.toml"), 0o644);
     s.write(&format!("{bundle}/etc/moi/secrets.toml"), &s.read("/etc/moi/secrets.toml"), 0o600);
+    // as a moi.db that came back whole: a record of its own here, not one loaded from another database
+    let kept: pieces::Pieces = serde_json::from_value(serde_json::to_value(&kept).unwrap()).unwrap();
     kept.save(&s.db());
     let made = s.api.changes().len();
 

@@ -458,6 +458,7 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     };
     let facts = cestmoi::screen::Facts {
         pid: Some(4242),
+        at: 1,
         services: vec![
             service("dns", cestmoi::screen::State::Good, "AdGuard Home answers"),
             service("tunnel", cestmoi::screen::State::Bad, "the connector is not connected"),
@@ -495,6 +496,7 @@ fn a_report_moi_did_not_send_is_no_part_of_the_boot() {
     let s = Server::healthy("verify-foreign-report");
     let facts = cestmoi::screen::Facts {
         pid: Some(4242),
+        at: 1,
         problems: vec![cestmoi::screen::Problem {
             what: "the push monitor \"Server Resources\" gets reports moi did not send (\"up: OK\")".into(),
             since: None,
