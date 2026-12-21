@@ -16,6 +16,9 @@ use crate::init::groups::Session;
 use crate::state::db::Db;
 use crate::talk::{Change, Place, Question};
 
+/// What becomes of the data of an app that keeps it in a directory or a volume of this server.
+pub const DATA_STAYS: &str = "Its data stays where it is, as data nobody uses, which the daily cleanup looks at.";
+
 /// One thing an app of the owner's lacks, and what it costs to use the app without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Misfit {
@@ -45,6 +48,8 @@ pub struct Offer {
     pub own: String,
     /// What is moi's in the old one and is made again in the new: `this server's system and the agent on it`.
     pub moved: String,
+    /// What becomes of the old one's data: a sentence.
+    pub data: String,
     /// What cannot be moved: `the old hub's history`.
     pub left: String,
     /// What moi does with the old one after a no.
@@ -58,7 +63,7 @@ pub struct Offer {
 impl Offer {
     /// The one question. It removes a container moi did not make, so `--yes` never answers it.
     pub fn question(&self) -> Question {
-        let Self { group, app, container, own, moved, left, no, off, flag, .. } = self;
+        let Self { group, app, container, own, moved, data, left, no, off, flag, .. } = self;
         let why = if self.misfits.is_empty() {
             "it fits moi as it is; you asked for moi's own".to_string()
         } else {
@@ -71,7 +76,7 @@ impl Offer {
         )
         .now(format!("{why}."))
         .yes(format!(
-            "moi installs {own}, makes what is moi's again in it ({moved}), then stops and removes the container {container}. Its data stays where it is, as data nobody uses, which the daily cleanup looks at. Not moved: {left}."
+            "moi installs {own}, makes what is moi's again in it ({moved}), then stops and removes the container {container}. {data} Not moved: {left}."
         ))
         .undo(format!(
             "`moi init {group} {off}` takes moi's own away again; the container {container} does not come back by itself: start it from where you made it."
@@ -172,7 +177,7 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
                 format!("you said that moi's own {} replaces it", offer.app),
             )
             .before(format!("{}, not moi's", offer.app))
-            .after("stopped and removed; its data is where it was, and nothing uses it")
+            .after(format!("stopped and removed. {}", offer.data))
             .undo(match dir {
                 Some(dir) => crate::undo::command(crate::undo::Action::Compose { dir }),
                 None => "none from moi: it was not made from a Compose project moi knows of; its data is where it was"
@@ -186,7 +191,10 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
 /// Every app in use that is the owner's and does not fit, as it stands now.
 pub fn offers(host: &Arc<dyn Host>, config: &Config) -> Vec<Offer> {
     let docker = Docker::new(Arc::clone(host));
-    [crate::init::beszel::unfit(host, config, &docker)].into_iter().flatten().collect()
+    [crate::init::homepage::unfit(host, config, &docker), crate::init::beszel::unfit(host, config, &docker)]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// What waits for the owner's answer: the apps that do not fit and were not decided about, each

@@ -1150,3 +1150,141 @@ fn doctor_fix_asks_about_a_card_of_the_owners_that_shows_another_container() {
     assert!(asked.contains("Make its status dot show sonarr?"), "{asked}\n{out}");
     assert_eq!(file(&server), wrong.replace("container: traefik", "container: sonarr"), "{asked}");
 }
+
+// --------------------------------------------------------- a Homepage of the owner's that does not fit
+
+/// Homepage on, with one of the owner's whose configuration is inside its container. `UP` brings
+/// moi's own beside it.
+fn on_with_a_homepage_that_does_not_fit(test: &str) -> Server {
+    let theirs = || server::container("dash", "ghcr.io/gethomepage/homepage:v1.5.0").exposes(3000).on("web");
+    let mut b = build();
+    b.container(theirs());
+    let server = b.open(test);
+    common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+    let run = Run::new(&server);
+    run.db.set_setting(group::ASKED, "yes");
+    run.names(the_three());
+    let mut after = build();
+    after.container(theirs());
+    after.container(
+        server::container(homepage::CONTAINER, "ghcr.io/gethomepage/homepage:v2.9.1")
+            .exposes(3000)
+            .label("moi.made", "homepage")
+            .bind("/opt/services/homepage/config", "/app/config")
+            .on("web"),
+    );
+    let fixture = server.fixture.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
+    server.fixture.set_http(Arc::new(|_, raw| {
+        let text = String::from_utf8_lossy(raw);
+        let body = if text.contains("/api/healthcheck") { "up" } else { "" };
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes()
+    }));
+    server
+}
+
+fn facts(run: &Run<'_>) -> cestmoi::screen::Facts {
+    cestmoi::screen::gather(&run.server.host, &run.loaded.config, &run.state, &run.db, &run.loaded.masker)
+}
+
+fn replace_questions(server: &Server) -> Vec<String> {
+    server.fixture.asked().iter().filter(|q| q.contains("Replace it with moi's own?")).map(|q| flat(q)).collect()
+}
+
+fn ran(server: &Server, line: &str) -> usize {
+    server.fixture.commands_run().iter().filter(|c| c.as_str() == line).count()
+}
+
+/// One question, with what does not fit and what it costs. A yes installs moi's own Homepage, with
+/// a card for every app with a name at home, and stops and removes the old container.
+#[test]
+fn a_homepage_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois_own_in_its_place() {
+    let server = on_with_a_homepage_that_does_not_fit("cards-replace-yes");
+    server.fixture.answer("y");
+    server.fixture.answer("");
+    let (out, open) = init(&server, Answers::default(), false, false);
+    let asked = replace_questions(&server);
+    assert_eq!(asked.len(), 1, "{:?}", server.fixture.asked());
+    let q = &asked[0];
+    assert!(q.contains("Homepage in the container dash, which is yours"), "{q}");
+    assert!(q.contains("it keeps its configuration inside its container, not in a directory of this server, so moi cannot write a card into it, and what you set up in it is gone whenever its container is made again."), "{q}");
+    assert!(q.contains("moi installs its own Homepage in /opt/services/homepage"), "{q}");
+    assert!(q.contains("makes what is moi's again in it (a card for every app with a name at home), then stops and removes the container dash"), "{q}");
+    assert!(q.contains("copy it out first if you want it (`docker cp dash:/app/config ./homepage-config`)"), "{q}");
+    assert!(q.contains("Not moved: your own cards, bookmarks, widgets and settings."), "{q}");
+    assert!(q.contains("the container dash does not come back by itself"), "{q}");
+    assert!(open.is_empty(), "{open:?}\n{out}");
+    assert_eq!(ran(&server, UP), 1);
+    let requests = server.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "POST /containers/dash/stop"), "{requests:?}");
+    assert!(requests.iter().any(|r| r == "DELETE /containers/dash?force=true"), "{requests:?}");
+    let cards = server.host.read_to_string(Path::new("/opt/services/homepage/config/services.yaml")).unwrap();
+    for name in ["jellyfin.home", "sonarr.home", "notes.home"] {
+        assert!(cards.contains(&format!("href: http://{name}\n")), "{cards}");
+    }
+}
+
+/// A no is remembered: never asked again, by `moi init` or `moi doctor --fix`, nothing is
+/// installed or removed, and the Homepage moi cannot write into is no problem from then on.
+#[test]
+fn a_no_to_replacing_homepage_is_remembered_and_is_no_problem_afterwards() {
+    let server = on_with_a_homepage_that_does_not_fit("cards-replace-no");
+    let run = Run::new(&server);
+    assert!(run.keep().unwrap().problem.is_some());
+    server.fixture.answer("n");
+    let (_, open) = init(&server, Answers::default(), false, false);
+    assert_eq!(replace_questions(&server).len(), 1);
+    assert!(open.is_empty(), "{open:?}");
+    assert_eq!(ran(&server, UP), 0);
+    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+    let synced = run.keep().unwrap();
+    assert_eq!((synced.homepage.as_deref(), synced.problem), (Some("dash"), None));
+    let problems = facts(&run).problems;
+    assert!(!problems.iter().any(|p| p.what.starts_with("Homepage: moi cannot write its cards")), "{problems:?}");
+    assert!(!facts(&run).waiting.iter().any(|w| w.what.contains("does not fit moi")));
+    let said = standing(&server, Answers::default());
+    assert!(said.set.iter().any(|line| line.contains("stays as it is, as you chose")), "{said:?}");
+    for _ in 0..3 {
+        server.fixture.answer("y");
+    }
+    init(&server, Answers::default(), false, false);
+    let mut out = Vec::new();
+    let _ = cestmoi::cli::execute(&cestmoi::cli::parse(&["doctor", "--fix"]).unwrap(), server.host.clone(), &mut out);
+    assert_eq!(replace_questions(&server).len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(ran(&server, UP), 0);
+}
+
+/// Nobody at a terminal, or `--yes`: nothing is replaced, and the question waits with its command,
+/// in what init leaves open and on moi's screen. A Homepage whose configuration is in a directory
+/// of this server fits, and is never asked about.
+#[test]
+fn without_a_terminal_a_homepage_that_does_not_fit_is_left_as_it_is_and_one_that_fits_is_never_asked_about() {
+    let server = on_with_a_homepage_that_does_not_fit("cards-replace-nobody");
+    for yes in [false, true] {
+        let (_, open) = init(&server, Answers::default(), yes, false);
+        assert_eq!(server.fixture.asked(), Vec::<String>::new());
+        assert_eq!(ran(&server, UP), 0);
+        assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+        assert!(
+            open.iter().any(|line| line
+                == "Homepage in the container dash is yours and does not fit moi (it keeps its configuration inside its container, not in a directory of this server): whether moi's own replaces it is asked by `moi init homepage` at a terminal (or `--homepage-own`)"),
+            "{open:?}"
+        );
+    }
+    let run = Run::new(&server);
+    let waiting = facts(&run).waiting;
+    assert!(
+        waiting.iter().any(|w| w.command == "moi init homepage" && w.what.contains("does not fit moi")),
+        "{waiting:?}"
+    );
+
+    let fits = open("cards-replace-fits", true, Some(true));
+    let run = Run::new(&fits);
+    run.db.set_setting(group::ASKED, "yes");
+    run.names(the_three());
+    fits.fixture.answer("y");
+    init(&fits, Answers::default(), false, false);
+    assert_eq!(replace_questions(&fits), Vec::<String>::new());
+    assert!(!facts(&run).waiting.iter().any(|w| w.what.contains("does not fit moi")));
+}

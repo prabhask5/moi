@@ -34,6 +34,9 @@ pub struct Answers {
     /// With --no-homepage: what becomes of a Homepage moi installed [default: keep]
     #[arg(long, value_name = "WHAT", value_parser = ["remove", "keep"])]
     pub homepage_install: Option<String>,
+    /// Install moi's own Homepage in place of one of yours (asked at a terminal where yours does not fit moi)
+    #[arg(long, conflicts_with = "no_homepage")]
+    pub homepage_own: bool,
 }
 
 /// The setting of `moi.db` that says the question was answered: a no is not asked again.
@@ -110,6 +113,11 @@ pub fn look(s: &Session<'_>) -> Standing {
         Some(true) => {
             let record = cards::Record::load(&db);
             match (&record.homepage, &record.problem) {
+                (Some(container), None) if crate::fit::declined(&db, "homepage", container) => {
+                    standing.set.push(format!(
+                        "Homepage (the container {container}) stays as it is, as you chose: moi writes no card into it"
+                    ))
+                }
                 (Some(container), None) => standing.set.push(format!(
                     "Homepage (the container {container}) shows {} of moi's",
                     count(record.cards.len(), "card")
@@ -180,7 +188,34 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         return Ok(());
     }
     let running = cards::find(&docker).map_err(Error::Usage)?;
+    // one of the owner's that does not fit, or the flag: the one question, and moi's own after a yes
+    let theirs = running
+        .as_ref()
+        .filter(|found| !(found.container == homepage::CONTAINER && install::installed(s.host.as_ref())));
+    let flagged = s.flags.homepage_flags.homepage_own;
+    let mut kept_as_it_is = false;
+    let replaced = match theirs.filter(|found| flagged || !found.misfits().is_empty()) {
+        Some(found) => {
+            let offer = offer(found);
+            let (_, _, db) = s.state()?;
+            match crate::fit::ask(s, &db, &offer, flagged) {
+                crate::fit::Said::Replace { remove } => {
+                    if !replace(s, &docker, &offer, remove)? {
+                        return Ok(());
+                    }
+                    true
+                }
+                crate::fit::Said::Keep => {
+                    kept_as_it_is = true;
+                    false
+                }
+                crate::fit::Said::Nobody => false,
+            }
+        }
+        None => false,
+    };
     match (&running, homepage::existing(&docker)) {
+        (Some(_), _) if replaced => {}
         (Some(found), _) => {
             if was != Some(true) {
                 s.tell(&format!(
@@ -214,7 +249,82 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
     if let Ok((_, _, db)) = s.state() {
         db.set_setting(ASKED, "yes");
     }
+    if kept_as_it_is {
+        // said once in the question; nothing is left open about what the owner decided
+        return Ok(());
+    }
     sync(s, &docker)
+}
+
+/// What replacing a Homepage of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+fn offer(found: &homepage::Homepage) -> crate::fit::Offer {
+    let container = &found.container;
+    let inside = matches!(found.config, homepage::Config::Inside);
+    crate::fit::Offer {
+        group: "homepage",
+        app: "Homepage",
+        container: container.clone(),
+        misfits: found.misfits(),
+        own: format!(
+            "its own Homepage in {} (a Docker Compose project, its settings in {}/config, yours to edit)",
+            homepage::DIR,
+            homepage::DIR
+        ),
+        moved: "a card for every app with a name at home".to_string(),
+        data: if inside {
+            format!(
+                "What you set up in it is in no directory of this server and goes with the container: copy it out first if you want it (`docker cp {container}:/app/config ./homepage-config`)."
+            )
+        } else {
+            crate::fit::DATA_STAYS.to_string()
+        },
+        left: "your own cards, bookmarks, widgets and settings".to_string(),
+        no: if inside {
+            "the Homepage stays as it is, and moi writes no card into it.".to_string()
+        } else {
+            "the Homepage stays as it is, and moi keeps its cards in it as before.".to_string()
+        },
+        off: "--no-homepage",
+        flag: "--homepage-own",
+    }
+}
+
+/// The Homepage in use, where it is the owner's and does not fit.
+pub fn unfit(
+    host: &Arc<dyn crate::host::Host>,
+    config: &crate::config::Config,
+    docker: &Docker,
+) -> Option<crate::fit::Offer> {
+    if !config.homepage.on() {
+        return None;
+    }
+    let found = cards::find(docker).ok().flatten()?;
+    let theirs = !(found.container == homepage::CONTAINER && install::installed(host.as_ref()));
+    (theirs && !found.misfits().is_empty()).then(|| offer(&found))
+}
+
+/// moi's own Homepage in the place of the owner's. moi's container is called `homepage`: where the
+/// owner's has that name it goes first, which only a yes at a terminal allows. `false`: not done,
+/// and why is said and left open.
+fn replace(s: &mut Session<'_>, docker: &Docker, offer: &crate::fit::Offer, remove: bool) -> Result<bool, Error> {
+    let same_name = offer.container == homepage::CONTAINER;
+    if same_name && !remove {
+        s.leave_open(format!(
+            "moi's own Homepage takes the container name {}, which yours has, and moi removes nothing it did not make without a question: `moi init homepage` at a terminal asks",
+            homepage::CONTAINER
+        ));
+        return Ok(false);
+    }
+    if same_name {
+        crate::fit::retire(s, docker, offer, remove);
+    }
+    if !install_own(s, docker)? {
+        return Ok(false);
+    }
+    if !same_name {
+        crate::fit::retire(s, docker, offer, remove);
+    }
+    Ok(true)
 }
 
 /// Install moi's own Homepage. `false`: it could not be, and why is said and left open.

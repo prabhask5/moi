@@ -317,6 +317,7 @@ fn offer(host: &dyn crate::host::Host, config: &crate::config::Config, hub: &ins
         } else {
             "this server's system, and the agent on this server".to_string()
         },
+        data: crate::fit::DATA_STAYS.to_string(),
         left: "what the old hub recorded (its history is in its data directory, and stays there), its users, and the systems you added to it"
             .to_string(),
         no: if hub.sockets.is_some() {

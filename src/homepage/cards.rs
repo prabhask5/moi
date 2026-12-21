@@ -678,6 +678,16 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker) -> Option<Synced> {
         // an error is not "none": nothing is concluded from it
         Err(_) => return Some(Synced { homepage: record.homepage, cards: record.cards.len(), ..Synced::default() }),
     };
+    // one of the owner's that moi cannot write into, which stays as it is after the owner's no:
+    // nothing is tried, and nothing is a problem
+    if !homepage.misfits().is_empty() && crate::fit::declined(cx.db, "homepage", &homepage.container) {
+        record.homepage = Some(homepage.container.clone());
+        record.problem = None;
+        record.since = 0;
+        record.looked = now;
+        record.save(cx.db);
+        return Some(Synced { homepage: Some(homepage.container), ..Synced::default() });
+    }
     let book = Book::load(cx.db);
     let wants = wants(cx, docker, &book, &homepage.container);
     let result = write(cx, &homepage, &wants, &record.cards, now);
