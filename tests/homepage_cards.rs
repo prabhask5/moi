@@ -1001,6 +1001,127 @@ fn a_card_of_the_owners_for_a_swarm_tasks_name_that_shows_another_container_is_a
     assert_eq!(file(&server).matches("dokploy.home").count(), 1);
 }
 
+/// What Homepage's own container reaches: the canned answer to the try moi makes from inside it.
+fn reaches(test: &str, homepage: &str, address: &str) {
+    let line = format!("wget -q -T 5 -O /dev/null {address}");
+    let canned = common::scratch_path(&format!("{test}-case"))
+        .join("docker/exec")
+        .join(homepage)
+        .join(format!("{}.out", cestmoi::host::FixtureHost::command_key(&line)));
+    std::fs::create_dir_all(canned.parent().unwrap()).unwrap();
+    std::fs::write(&canned, "").unwrap();
+}
+
+/// How often moi tried an address from inside a container.
+fn tries(server: &Server) -> usize {
+    server
+        .fixture
+        .docker_requests()
+        .iter()
+        .filter(|r| r.contains("/exec") && r.starts_with("POST /containers/"))
+        .count()
+}
+
+/// Dokploy as it runs on a real server: a swarm service whose route leads to it by the service's name.
+fn dokploy_by_its_service() -> Entry {
+    Entry {
+        to: To::Container { name: "dokploy".into(), port: 3000 },
+        health: "/api/trpc/settings.health".into(),
+        task: true,
+        ..entry("dokploy.1.95aca2b6ec54770bef3e7fc04", "dokploy.home", "Dokploy", 3000)
+    }
+}
+
+/// Seen on a real server, a pass after the test above: the same card, still never asked about.
+/// There the route leads to the swarm service by its name (`dokploy:3000`), not to a port of the
+/// server, and only a task reached on a port of the server had an address for Homepage to ask. A
+/// task reached by its service's name is asked there too, at an address moi has tried from inside
+/// Homepage's own container; then the card is asked about, once, and a yes sets it right.
+#[test]
+fn a_card_of_the_owners_for_a_swarm_service_routed_by_its_name_is_asked_about_once_and_set_right() {
+    let test = "cards-wrong-container-service-by-name";
+    let mut b = build();
+    b.container(owners_homepage());
+    let wrong = "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n        container: dokploy-traefik\n";
+    b.file(&format!("{DIR}/services.yaml"), wrong);
+    b.file(&format!("{DIR}/docker.yaml"), "my-docker:\n  socket: /var/run/docker.sock\n");
+    let server = b.open(test);
+    reaches(test, "dash", "http://dokploy:3000/api/trpc/settings.health");
+    common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    // nobody at a terminal: nothing changes, nothing is asked, and nothing is marked as asked
+    run.keep().unwrap();
+    assert_eq!(file(&server), wrong);
+    assert_eq!(Record::load(&run.db).asked, Vec::<String>::new());
+    // asked at a terminal; a yes makes the dot show whether Dokploy answers
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("Make its status dot show Dokploy?"), "{asked}");
+    assert!(asked.contains("says `container: dokploy-traefik`, so its dot shows dokploy-traefik's state"), "{asked}");
+    assert!(
+        asked.contains("moi replaces `container: dokploy-traefik` in that card with `siteMonitor: http://dokploy:3000/api/trpc/settings.health`"),
+        "{asked}"
+    );
+    assert_eq!(
+        file(&server),
+        "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n        siteMonitor: http://dokploy:3000/api/trpc/settings.health\n",
+        "one line of the owner's card changed, and no other"
+    );
+    // never asked again, no second card beside the owner's, and the address is not tried at every look
+    let tried = tries(&server);
+    assert_eq!(tried, 1, "{:?}", server.fixture.docker_requests());
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(file(&server).matches("dokploy.home").count(), 1);
+    assert_eq!(tries(&server), tried);
+}
+
+/// Where Homepage's container is not on the service's network, the name at home is what it can
+/// ask; and where it reaches neither, the card is left as it is and nothing is asked: moi offers no
+/// address it has not seen answer from there. What did not answer is tried again after an hour.
+#[test]
+fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_all() {
+    let test = "cards-service-by-name-reach";
+    let mut b = build();
+    b.container(owners_homepage());
+    b.file(&format!("{DIR}/services.yaml"), "- Apps: []\n");
+    b.file(&format!("{DIR}/docker.yaml"), "my-docker:\n  socket: /var/run/docker.sock\n");
+    let server = b.open(test);
+    common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    // nothing answers from inside Homepage: moi's card has no dot, and the tries are not repeated at once
+    run.keep().unwrap();
+    assert!(
+        file(&server).contains("href: http://dokploy.home\n") && !file(&server).contains("siteMonitor"),
+        "{}",
+        file(&server)
+    );
+    assert_eq!(tries(&server), 2, "the service by its name, then the name at home");
+    run.keep().unwrap();
+    assert_eq!(tries(&server), 2, "not again within the hour");
+    // a wrong card of the owner's, with no address that answers: not asked about
+    let wrong = "- Apps:\n    - Dokploy:\n        href: http://dokploy.home\n        container: dokploy-traefik\n";
+    server.host.write(&Path::new(DIR).join("services.yaml"), wrong.as_bytes(), 0o644).unwrap();
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked(), Vec::<String>::new());
+    // an hour later the name at home answers from there: asked, and set right with that address
+    reaches(test, "dash", "http://dokploy.home/api/trpc/settings.health");
+    server.fixture.advance(std::time::Duration::from_secs(3601));
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("with `siteMonitor: http://dokploy.home/api/trpc/settings.health`"), "{asked}");
+    assert!(
+        file(&server).contains("        siteMonitor: http://dokploy.home/api/trpc/settings.health\n"),
+        "{}",
+        file(&server)
+    );
+}
+
 /// 6F: `moi doctor --fix` at a terminal asks about such a card too; without a terminal it asks
 /// nothing and marks nothing.
 #[test]
