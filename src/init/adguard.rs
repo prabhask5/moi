@@ -38,6 +38,9 @@ pub struct Answers {
     /// Let moi switch off systemd-resolved's listener on port 53 when AdGuard Home cannot have the port
     #[arg(long)]
     pub free_port_53: bool,
+    /// Install moi's own AdGuard Home in place of one of yours (asked at a terminal where yours does not fit moi)
+    #[arg(long, conflicts_with = "no_adguard")]
+    pub adguard_own: bool,
 }
 
 /// The first line of moi's compose file: how a file that is there is known as moi's.
@@ -181,7 +184,38 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
     let mut record = house::kept(&db);
     let ending = ending(s);
     let address = lan.address;
-    if let Some(found) = house::adguard(s.host, docker).filter(|f| f.state != State::NotSetUp || !f.mine) {
+    // one of the owner's that does not fit, or the flag: the one question; after a yes the old one
+    // goes first, for moi's own answers on the same port 53
+    let mut replaced = false;
+    let there = house::adguard(s.host, docker).filter(|f| f.state != State::NotSetUp || !f.mine);
+    if let Some(found) = there.as_ref().filter(|f| !f.mine)
+        && (s.flags.adguard.adguard_own || !adguard::misfits(docker, found).is_empty())
+    {
+        let offer = offer(docker, found, &ending);
+        match crate::fit::ask(s, &db, &offer, s.flags.adguard.adguard_own) {
+            crate::fit::Said::Replace { remove: true } => {
+                crate::fit::retire(s, docker, &offer, true);
+                // what moi knew of the old one is not true of the new
+                record.in_use = false;
+                record.login_refused = false;
+                record.rewrites.clear();
+                record.theirs.clear();
+                record.alike.clear();
+                record.devices = None;
+                house::keep(&db, &record);
+                replaced = true;
+            }
+            crate::fit::Said::Replace { remove: false } => {
+                s.leave_open(format!(
+                    "moi's own AdGuard Home answers on port 53 of this server, which the container {} has, and moi removes nothing it did not make without a question: `moi init adguard` at a terminal asks",
+                    found.container
+                ));
+                return Ok(None);
+            }
+            crate::fit::Said::Keep | crate::fit::Said::Nobody => {}
+        }
+    }
+    if let Some(found) = there.filter(|_| !replaced) {
         if !record.in_use {
             let question = Question::yes_no(
                 format!("AdGuard Home in the container {}", found.container),
@@ -213,7 +247,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         return sign_in(s, &found);
     }
     let nothing = format!("no AdGuard Home: names like jellyfin.{ending} lead nowhere on the devices at home");
-    if s.flags.adguard.no_adguard || (record.declined && !s.change) {
+    if !replaced && (s.flags.adguard.no_adguard || (record.declined && !s.change)) {
         record.declined = true;
         house::keep(&db, &record);
         if s.flags.adguard.no_adguard {
@@ -236,7 +270,8 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         adguard::WEB_PORT
     ))
     .undo("`moi uninstall` asks whether it goes, with its data, and nothing else of moi's goes without its own yes");
-    match s.confirm(&question, true) {
+    // the yes to replacing the owner's was the yes to this one
+    match if replaced { Some(true) } else { s.confirm(&question, true) } {
         Some(true) => {}
         Some(false) => {
             record.declined = true;
@@ -383,6 +418,42 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
     firewall(s, lan, false);
     backed_up(s)?;
     Ok(Some(client))
+}
+
+/// What replacing an AdGuard Home of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+fn offer(docker: &Docker, found: &Found, ending: &str) -> crate::fit::Offer {
+    crate::fit::Offer {
+        group: "adguard",
+        app: "AdGuard Home",
+        container: found.container.clone(),
+        misfits: adguard::misfits(docker, found),
+        own: format!(
+            "its own AdGuard Home {} in {DIR}, with a first user of its own and a password moi makes, answering DNS on port 53 of this server",
+            adguard::VERSION
+        ),
+        moved: format!("the names for the house, *.{ending} and {ending}, and the names of your apps kept at home"),
+        data: crate::fit::DATA_STAYS.to_string(),
+        left: "its block lists, clients, settings and query log, the rewrites you made yourself, and the addresses it handed out where it did (DHCP): moi asks next how your devices come to use the new one. Until the new one answers, nothing at home that asks this server resolves a name"
+            .to_string(),
+        no: "it stays as it is, and moi works with what it has.".to_string(),
+        off: "--no-adguard",
+        flag: "--adguard-own",
+    }
+}
+
+/// The AdGuard Home in use, where it is the owner's and does not fit.
+pub fn unfit(
+    host: &Arc<dyn crate::host::Host>,
+    config: &crate::config::Config,
+    db: &crate::state::db::Db,
+    docker: &Docker,
+) -> Option<crate::fit::Offer> {
+    if !house::kept(db).in_use {
+        return None;
+    }
+    let found = house::adguard(host, docker).filter(|found| !found.mine)?;
+    let ending = crate::routes::ending(config).to_string();
+    (!adguard::misfits(docker, &found).is_empty()).then(|| offer(docker, &found, &ending))
 }
 
 /// Write moi's compose project and start it; wait until the first-time setup answers.

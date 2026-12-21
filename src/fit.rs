@@ -139,19 +139,27 @@ pub enum Said {
 pub fn ask(s: &mut Session<'_>, db: &Db, offer: &Offer, flagged: bool) -> Said {
     if flagged {
         forget(db, offer.group);
+        answered(db, offer.group);
         return Said::Replace { remove: false };
     }
     if declined(db, offer.group, &offer.container) {
         return Said::Keep;
     }
     match s.remove(&offer.question(), false) {
-        Some(true) => Said::Replace { remove: true },
+        Some(true) => {
+            answered(db, offer.group);
+            Said::Replace { remove: true }
+        }
         Some(false) => {
             decline(db, offer.group, &offer.container);
+            answered(db, offer.group);
             Said::Keep
         }
         None => {
             let (what, command) = offer.waiting();
+            db.change_json(WAITING, |stored: &mut BTreeMap<String, (String, String)>| {
+                stored.insert(offer.group.to_string(), offer.waiting());
+            });
             s.leave_open(format!("{what} `{command}` at a terminal (or `{}`)", offer.flag));
             Said::Nobody
         }
@@ -189,22 +197,46 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
 }
 
 /// Every app in use that is the owner's and does not fit, as it stands now.
-pub fn offers(host: &Arc<dyn Host>, config: &Config) -> Vec<Offer> {
+pub fn offers(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<Offer> {
     let docker = Docker::new(Arc::clone(host));
-    [crate::init::homepage::unfit(host, config, &docker), crate::init::beszel::unfit(host, config, &docker)]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        crate::init::adguard::unfit(host, config, db, &docker),
+        crate::init::homepage::unfit(host, config, &docker),
+        crate::init::beszel::unfit(host, config, &docker),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
-/// What waits for the owner's answer: the apps that do not fit and were not decided about, each
-/// with the command that asks (moi's screen, `moi status`).
-pub fn waiting(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<(String, String)> {
-    offers(host, config)
+/// What the last look found waiting, by group: the text and the command it reads on into.
+const WAITING: &str = "apps.unfit";
+
+/// Look at the apps in use and store which of the owner's do not fit and were not decided about
+/// (the daemon, with its look at the names; `moi init` and `moi doctor` after their questions).
+/// Returns them, each with the command that asks.
+pub fn look(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<(String, String)> {
+    let found: BTreeMap<String, (String, String)> = offers(host, config, db)
         .iter()
         .filter(|offer| !declined(db, offer.group, &offer.container))
-        .map(Offer::waiting)
-        .collect()
+        .map(|offer| (offer.group.to_string(), offer.waiting()))
+        .collect();
+    db.change_json(WAITING, |stored: &mut BTreeMap<String, (String, String)>| stored.clone_from(&found));
+    found.into_values().collect()
+}
+
+/// What waits for the owner's answer, as the last look stored it (moi's screen: it asks nothing).
+pub fn waiting(db: &Db) -> Vec<(String, String)> {
+    let stored: BTreeMap<String, (String, String)> =
+        db.setting(WAITING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    stored.into_values().collect()
+}
+
+/// An answer was given for a group: it waits no longer.
+fn answered(db: &Db, group: &str) {
+    db.change_json(WAITING, |stored: &mut BTreeMap<String, (String, String)>| {
+        stored.remove(group);
+    });
 }
 
 /// `moi doctor --fix` at a terminal: the question of each app that does not fit and was not decided
@@ -222,7 +254,7 @@ pub fn ask_in_doctor(
     if !host.at_terminal() {
         return Ok(());
     }
-    for offer in offers(host, config) {
+    for offer in offers(host, config, db) {
         if !declined(db, offer.group, &offer.container) {
             crate::init::groups::ask_one(host, paths, offer.group, out)?;
         }

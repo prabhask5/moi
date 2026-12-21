@@ -336,6 +336,34 @@ fn published(container: &Value, port: u16) -> Option<(String, u16)> {
     Some((reachable(binding["HostIp"].as_str().unwrap_or_default()), host_port))
 }
 
+/// What an AdGuard Home of the owner's lacks for moi to use it where it is (ARCHITECTURE.md § An
+/// app that was there): DNS on a port of this server the house can reach (the host's network, or
+/// port 53 published on more than the server itself), and a version moi can talk to, where its
+/// image or its page says which it is.
+pub fn misfits(docker: &Docker, found: &Found) -> Vec<crate::fit::Misfit> {
+    let mut misfits = Vec::new();
+    let for_the_house = found.host_network
+        || docker.container(&found.container).is_ok_and(|container| {
+            let binding = &container["NetworkSettings"]["Ports"]["53/udp"][0];
+            let binding = if binding.is_null() { &container["NetworkSettings"]["Ports"]["53/tcp"][0] } else { binding };
+            binding["HostPort"].as_str().is_some_and(|port| port == "53")
+                && !binding["HostIp"].as_str().unwrap_or_default().starts_with("127.")
+        });
+    if !for_the_house {
+        misfits.push(crate::fit::Misfit::new(
+            "does not answer DNS on port 53 of this server (it publishes no such port, or on the server itself only)",
+            "no device at home can ask it, and the names moi gives your apps lead nowhere",
+        ));
+    }
+    if let Some(version) = found.version.as_deref().filter(|version| too_old(version)) {
+        misfits.push(crate::fit::Misfit::new(
+            format!("is {version}, older than {OLDEST}"),
+            "moi cannot sign in to it or keep your apps' names in it",
+        ));
+    }
+    misfits
+}
+
 /// The container's own address on a network of Docker's.
 fn own_address(container: &Value) -> Option<String> {
     let networks = container["NetworkSettings"]["Networks"].as_object()?;

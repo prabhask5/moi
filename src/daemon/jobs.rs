@@ -189,6 +189,8 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             if let Some(line) = &kept.homepage {
                 log.info(&format!("routes: {line}"), &job);
             }
+            // an app of the owner's that does not fit moi waits for its one question
+            crate::fit::look(&core.host, &core.config, &db);
             // the cards in Homepage follow the names this look left
             let cards = crate::homepage::cards::keep(&cx, &docker);
             let said = cards.as_ref().and_then(crate::homepage::cards::Synced::summary);

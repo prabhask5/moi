@@ -503,7 +503,7 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     let (out, open) = run(&server, Answers::default(), false, false);
     // it fits (the shared folder, and its port on the server): never asked whether moi's own replaces it
     assert_eq!(replace_question(&server), Vec::<String>::new());
-    assert_eq!(cestmoi::fit::waiting(&server.host, &config(&server), &db(&server)), Vec::new());
+    assert_eq!(cestmoi::fit::look(&server.host, &config(&server), &db(&server)), Vec::new());
     let asked = server.fixture.asked();
     let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
@@ -685,7 +685,9 @@ fn without_a_terminal_a_hub_that_does_not_fit_is_left_as_it_is_and_the_question_
         );
     }
     assert_eq!(theirs.systems().len(), 2);
-    let waiting = cestmoi::fit::waiting(&server.host, &config(&server), &db(&server));
+    // init stored it for moi's screen, and the daemon's look finds the same
+    assert_eq!(cestmoi::fit::waiting(&db(&server)).len(), 1);
+    let waiting = cestmoi::fit::look(&server.host, &config(&server), &db(&server));
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0].1, "moi init beszel");
     assert!(waiting[0].0.starts_with("Beszel's hub in the container metrics-hub is yours and does not fit moi"));
