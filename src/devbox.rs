@@ -56,6 +56,27 @@ pub fn host_config(host: &dyn Host, config: &Config) -> Option<toml::Table> {
     host.read_to_string(Path::new(CONFIG)).ok()?.parse().ok()
 }
 
+/// devbox reports its updates to the address `devbox.toml` holds (`[monitor] updates_url`), written
+/// at `moi devbox up`. Where moi gave it and Uptime Kuma is at another address now (its container
+/// was made again, or it got its port on the server), the report goes nowhere: what to say, and
+/// the command that gives devbox the address of now.
+pub fn reports_elsewhere(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<(String, String)> {
+    let found = host_config(host.as_ref(), config)?;
+    let held = found.get("monitor")?.get("updates_url")?.as_str()?;
+    let now = crate::monitors::bound_push_url(host, config, db, crate::monitors::DEVBOX_UPDATES)?;
+    // the same monitor at another address; another monitor is one the owner named
+    let (at, token) = held.rsplit_once("/api/push/")?;
+    let (at_now, token_now) = now.rsplit_once("/api/push/")?;
+    (token == token_now && at != at_now).then(|| {
+        (
+            format!(
+                "devbox reports its updates to {at}, where Uptime Kuma no longer answers (it is at {at_now}): devbox gets the address it has now with"
+            ),
+            "moi devbox up".to_string(),
+        )
+    })
+}
+
 /// Whether the server's own shell through devbox's gateway is on, and the command that reaches it:
 /// read off devbox's own `devbox.toml` (a `[host_shell]` table while it is on), so nothing is asked.
 /// `None` without devbox.

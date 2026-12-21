@@ -350,6 +350,48 @@ fn a_kuma_moi_installed_before_gets_its_port_on_the_server_once_as_a_change() {
     assert!(other.fixture.commands_run().is_empty());
 }
 
+/// devbox's own file holds the address its update report goes to. Once Kuma is at another (its
+/// container made again, or the port it got on the server), the daemon's look says so with the
+/// command that gives devbox the new one, and says nothing once the two agree.
+#[test]
+fn an_address_of_kumas_that_devbox_holds_and_kuma_left_waits_with_its_command() {
+    let mut build = server::named("shared");
+    build.container(made_container());
+    build.file(
+        "/etc/devbox/devbox.toml",
+        "[monitor]\nupdates_url = \"http://172.20.64.2:3001/api/push/FAKEdevboxTok0001\"\n",
+    );
+    let server = build.open("alerts-devbox-address");
+    common::write_config(
+        &server.fixture,
+        "[network]\nshared = \"web\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\n",
+        None,
+    );
+    let db = db(&server);
+    db.conn()
+        .execute(
+            "INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, 'FAKEdevboxTok0001', 0)",
+            [monitors::DEVBOX_UPDATES],
+        )
+        .unwrap();
+    assert_eq!(
+        cestmoi::fit::look(&server.host, &config(&server), &db),
+        [(
+            "devbox reports its updates to http://172.20.64.2:3001, where Uptime Kuma no longer answers (it is at http://127.0.0.1:3001): devbox gets the address it has now with".to_string(),
+            "moi devbox up".to_string()
+        )]
+    );
+    server
+        .host
+        .write(
+            Path::new("/etc/devbox/devbox.toml"),
+            b"[monitor]\nupdates_url = \"http://127.0.0.1:3001/api/push/FAKEdevboxTok0001\"\n",
+            0o644,
+        )
+        .unwrap();
+    assert_eq!(cestmoi::fit::look(&server.host, &config(&server), &db), Vec::new());
+}
+
 // ------------------------------------------------------- an Uptime Kuma of the owner's that does not fit
 
 /// A Kuma of the owner's on a Docker network with no port published. `UP` puts moi's own beside

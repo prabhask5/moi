@@ -217,11 +217,15 @@ const WAITING: &str = "apps.unfit";
 /// (the daemon, with its look at the names; `moi init` and `moi doctor` after their questions).
 /// Returns them, each with the command that asks.
 pub fn look(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<(String, String)> {
-    let found: BTreeMap<String, (String, String)> = offers(host, config, db)
+    let mut found: BTreeMap<String, (String, String)> = offers(host, config, db)
         .iter()
         .filter(|offer| !declined(db, offer.group, &offer.container))
         .map(|offer| (offer.group.to_string(), offer.waiting()))
         .collect();
+    // an address of Uptime Kuma's that another file holds and that is no longer its address
+    if let Some(waits) = crate::devbox::reports_elsewhere(host, config, db) {
+        found.insert("devbox".to_string(), waits);
+    }
     db.change_json(WAITING, |stored: &mut BTreeMap<String, (String, String)>| stored.clone_from(&found));
     found.into_values().collect()
 }
