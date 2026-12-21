@@ -834,7 +834,8 @@ pub fn verify(
 const MADE: [&str; 8] = ["dns", "sites", "monitors", "alerts", "metrics", "devbox", "firewall", "tunnel"];
 
 fn pieces(host: &dyn Host) -> Vec<Item> {
-    let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some()) else {
+    // facts with no time are the daemon saying that it started: it has not looked at anything yet
+    let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some() && facts.at != 0) else {
         return vec![good(
             "moi's own pieces: not looked at yet since this boot (the daemon looks within minutes of starting; the verification after the reboot holds them)",
         )];

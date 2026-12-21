@@ -175,10 +175,28 @@ pub fn uptime(seconds: u64) -> String {
     }
 }
 
+/// For how long (seconds) a service that runs and has nothing to tell yet has been taking its first
+/// look, while that is no longer than a boot may take to settle: the first job after a boot ends
+/// minutes after the daemon started, and until then nothing is known, which is not "broken". `None`
+/// once something is known, past that limit, or when the service does not run.
+fn first_look(facts: &Facts, live: &Live) -> Option<i64> {
+    let elapsed = live.now - facts.started;
+    (facts.at == 0 && facts.started > 0 && live.running && (0..crate::restore::verify::SETTLE).contains(&elapsed))
+        .then_some(elapsed)
+}
+
 /// The one sentence the server says as itself.
 fn sentence(facts: &Facts, live: &Live, zone: &Zone) -> (Tone, String) {
     let up = live.uptime.map(|s| format!("I've been up {}.", uptime(s))).unwrap_or_default();
-    if facts.at == 0 {
+    if let Some(elapsed) = first_look(facts, live) {
+        // a service installed or started on a machine long up did not start after a reboot
+        let booted = live
+            .uptime
+            .is_some_and(|up| i64::try_from(up).is_ok_and(|up| up <= elapsed + crate::restore::verify::SETTLE));
+        let starting = if booted { "Starting after a reboot" } else { "Starting" };
+        let took = took(u64::try_from(elapsed).unwrap_or(0) * 1000);
+        (Tone::Warn, format!("{starting} ({took}): moi is taking its first look."))
+    } else if facts.at == 0 {
         (Tone::Warn, "I have nothing to tell yet.".to_string())
     } else if !live.running {
         (Tone::Bad, format!("I stopped looking at {}.", when(facts.at, live.now, zone)))
@@ -267,7 +285,7 @@ fn problems(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize)
             None,
             "moi doctor --fix",
         );
-    } else if facts.at == 0 || live.now > facts.stale_at {
+    } else if first_look(facts, live).is_none() && (facts.at == 0 || live.now > facts.stale_at) {
         tell("moi's service is not doing its work: what is below may be old", None, "systemctl status moi");
     }
     for problem in &facts.problems {
