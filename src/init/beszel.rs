@@ -358,7 +358,11 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
             format!("none: {} had no compose.yaml", install::DIR)
         }
     };
-    let done = install::install(s.host, docker, network, container);
+    let port = match s.state() {
+        Ok((_, _, db)) => install::port(s.host.as_ref(), &db),
+        Err(_) => install::PORT,
+    };
+    let done = install::install(s.host, docker, network, container, port);
     task.end(done.is_ok(), done.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = done {
         s.tell(&why);
@@ -371,7 +375,7 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
         Change::new(Place::Server, format!("Beszel's hub in {}", install::DIR), why)
             .before(had_hub)
             .after(format!(
-                "the container {container} runs {}:{} on the network {network}, from {}/compose.yaml; what it records is in {}",
+                "the container {container} runs {}:{} on the network {network}, from {}/compose.yaml, its port on this server only (127.0.0.1:{port}); what it records is in {}",
                 install::IMAGE,
                 install::VERSION,
                 install::DIR,

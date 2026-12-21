@@ -50,6 +50,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/cloudflare/rivals.rs::left_running", "the owner's no to stopping a DDNS container"),
     ("src/devbox.rs::hand_made", "the owner's no to a file of theirs in the proxy's folder"),
     ("src/devbox.rs::open_pairing", "that moi opened the pairing page once: without it, it does so once"),
+    ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/init/beszel.rs::decided", "an answer to init"),
     ("src/init/beszel.rs::look", "an answer to init"),
     ("src/init/beszel.rs::turn_off", "an answer to init"),

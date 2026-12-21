@@ -76,6 +76,15 @@ impl Container {
         self
     }
 
+    /// … and publishes on one address of the machine only, at a port of the machine's that may differ.
+    pub fn publishes_on(mut self, address: &str, at: u16, port: u16) -> Self {
+        self = self.exposes(port);
+        let bound = json!([{ "HostIp": address, "HostPort": at.to_string() }]);
+        self.0["HostConfig"]["PortBindings"][format!("{port}/tcp")] = bound.clone();
+        self.0["NetworkSettings"]["Ports"][format!("{port}/tcp")] = bound;
+        self
+    }
+
     pub fn label(mut self, key: &str, value: &str) -> Self {
         self.0["Config"]["Labels"][key] = json!(value);
         self

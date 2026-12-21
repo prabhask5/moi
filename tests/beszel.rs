@@ -27,7 +27,10 @@ fn flat(text: &str) -> String {
 }
 
 const BASE: &str = "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n";
-const HUB: &str = "172.20.64.2:8090";
+/// Where moi's own hub answers: its port on the server itself.
+const HUB: &str = "127.0.0.1:8090";
+/// Where a hub that publishes no port answers: its container's address, for as long as it has it.
+const HUB_INSIDE: &str = "172.20.64.2:8090";
 const UP: &str = "docker compose --project-directory /opt/services/beszel up -d --quiet-pull";
 const EMAIL: &str = "alex@example.com";
 const SERVER_SOCKET: &str = "/beszel_socket/moi/moi-server.sock";
@@ -58,6 +61,11 @@ fn ran(server: &Server, line: &str) -> usize {
 
 /// The hub's container as moi's compose file makes it.
 fn made_container() -> server::Container {
+    made_before().publishes_on("127.0.0.1", 8090, 8090)
+}
+
+/// The hub's container as moi's compose file made it before it published a port.
+fn made_before() -> server::Container {
     server::container(install::CONTAINER, &format!("{}:{}", install::IMAGE, install::VERSION))
         .exposes(8090)
         .label("moi.made", "beszel")
@@ -330,19 +338,20 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
     let flags = Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() };
     let (out, open) = run(&server, flags.clone(), true, false);
     // a compose project of one pinned release, on the shared network, kept from Watchtower, with
-    // the folder it shares with the server; no port and no password in the file
+    // the folder it shares with the server; its port on the server itself only, no password in the file
     let compose = read(&server, "/opt/services/beszel/compose.yaml");
-    assert_eq!(compose, install::compose("web", "beszel"));
+    assert_eq!(compose, install::compose("web", "beszel", 8090));
     for line in [
         "image: henrygd/beszel:0.21.2\n",
         "com.centurylinklabs.watchtower.enable: \"false\"\n",
         "moi.made: \"beszel\"\n",
         "    name: web\n    external: true\n",
         "./beszel_socket:/beszel_socket\n",
+        "    ports:\n      - \"127.0.0.1:8090:8090\"\n",
     ] {
         assert!(compose.contains(line), "{line} in {compose}");
     }
-    for absent in ["ports:", "USER_EMAIL", "USER_PASSWORD"] {
+    for absent in ["0.0.0.0", "USER_EMAIL", "USER_PASSWORD"] {
         assert!(!compose.contains(absent), "{compose}");
     }
     assert_eq!(ran(&server, UP), 1);
@@ -375,7 +384,10 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
         assert!(unit.contains(line), "{line} in {unit}");
     }
     let hub_url = unit.lines().find_map(|l| l.strip_prefix("Environment=HUB_URL=")).unwrap_or_else(|| panic!("{unit}"));
-    assert!(hub_url.starts_with("http://") && hub_url.ends_with(":8090"), "{hub_url}");
+    assert_eq!(hub_url, "http://127.0.0.1:8090");
+    let compose = read(&server, "/opt/services/beszel/compose.yaml");
+    assert!(compose.contains("    ports:\n      - \"127.0.0.1:8090:8090\"\n"), "{compose}");
+    assert_eq!(db(&server).setting(install::PORT_KEPT).as_deref(), Some("8090"));
     for absent in ["Environment=TOKEN=", "45876", "PORT"] {
         assert!(!unit.contains(absent), "{unit}");
     }
@@ -475,7 +487,7 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     let mut build = server::named("shared");
     build.container(
         server::container("metrics-hub", "henrygd/beszel:0.20.0")
-            .exposes(8090)
+            .publishes(8090)
             .bind("/srv/beszel/data", "/beszel_data")
             .bind("/srv/beszel/sockets", "/beszel_socket")
             .on("web"),
@@ -559,7 +571,7 @@ fn a_hub_without_a_socket_folder_is_not_edited_and_moi_offers_one_of_its_own() {
     );
     // a hub of moi's own: the old one is asked about, a no keeps it, and moi's takes another name
     let hub = FakeHub::fresh();
-    hub.serve(&server.fixture, "172.20.64.3:8090");
+    hub.serve(&server.fixture, HUB);
     let mut after = server::named("shared");
     after.container(
         server::container("beszel", "henrygd/beszel:latest")
@@ -1137,11 +1149,92 @@ fn a_reboot_that_changed_nothing_changes_nothing_of_the_agents_service() {
 fn the_hub_is_dialed_where_it_is_after_every_boot() {
     let (server, _) = set_up("beszel-hub-published", &|build| {
         build.container(server::container("hub-of-mine", "henrygd/beszel:0.21.2").publishes(8090).on("web"));
+        build.container(server::container("inside", "henrygd/beszel:0.21.2").exposes(8090).on("web"));
     });
     let docker = cestmoi::docker::Docker::new(server.host.clone());
     let url = |container: &str| install::named(&docker, container, Some("web")).unwrap().url;
     assert_eq!(url("hub-of-mine").as_deref(), Some("http://127.0.0.1:8090"));
     assert_eq!(url("beszel"), Some(format!("http://{HUB}")));
+    assert_eq!(url("inside"), Some(format!("http://{HUB_INSIDE}")));
+}
+
+/// Seen on a real server: after a boot Docker gave the hub's container another address, and moi
+/// wrote the agent's service again ("HUB_URL=http://172.20.0.9:8090 → HUB_URL=http://172.20.0.7:8090")
+/// and restarted it. moi's own hub answers on a port of the server itself, which no boot moves.
+#[test]
+fn a_boot_that_gives_the_hubs_container_another_address_changes_nothing_of_the_agents_service() {
+    let (server, _) = set_up("beszel-boot-address", &|_| {});
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    let unit = read(&server, agent::UNIT);
+    assert!(unit.contains("Environment=HUB_URL=http://127.0.0.1:8090\n"), "{unit}");
+    let restarts = ran(&server, "systemctl restart moi-metrics-agent.service");
+    server.host.changes().take();
+    // the next boot: the hub's container came up with another address on the shared network
+    let mut after = server::named("shared");
+    let mut moved = made_container();
+    moved.0["NetworkSettings"]["Networks"]["web"]["IPAddress"] = serde_json::json!("172.20.64.9");
+    after.container(moved);
+    after.engine(&server.fixture);
+    let docker = cestmoi::docker::Docker::new(server.host.clone());
+    let address = docker.container("beszel").unwrap()["NetworkSettings"]["Networks"]["web"]["IPAddress"].clone();
+    assert_eq!(address, "172.20.64.9");
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.problem(), None, "{kept:?}");
+    assert_eq!(read(&server, agent::UNIT), unit);
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts);
+    let said: Vec<String> = server.host.changes().take().iter().map(|c| c.what.clone()).collect();
+    assert_eq!(said, Vec::<String>::new());
+}
+
+/// A hub moi installed before its port was published gets the port at the daemon's next look: two
+/// lines in moi's compose file, the container made again once, said as a change, and the agent
+/// dialing the port from then on. The port is the first that is free on this server, and kept.
+#[test]
+fn a_hub_moi_installed_before_gets_its_port_on_the_server_once_as_a_change() {
+    let mut build = server::named("shared");
+    build.container(made_before());
+    let old = install::compose("web", "beszel", 8090).replace("    ports:\n      - \"127.0.0.1:8090:8090\"\n", "");
+    assert!(!old.contains("ports"), "{old}");
+    build.file("/opt/services/beszel/compose.yaml", &old);
+    let server = build.open("beszel-port-later");
+    let text = format!(
+        "{BASE}\n[beszel]\nenabled = true\ncontainer = \"beszel\"\nemail = \"{EMAIL}\"\npassword = \"secret:beszel_password\"\n"
+    );
+    common::write_config(&server.fixture, &text, Some("[secrets]\nbeszel_password = \"FAKE-beszel-pw\"\n"));
+    machine(&server);
+    let hub = FakeHub::with_user(EMAIL, "FAKE-beszel-pw");
+    hub.serve(&server.fixture, HUB_INSIDE);
+    hub.serve(&server.fixture, "127.0.0.1:8091");
+    // something else on this server listens on 8090 already
+    server.fixture.add_command(
+        "ss -tulpnH",
+        0,
+        "tcp LISTEN 0 4096 0.0.0.0:8090 0.0.0.0:* users:((\"wiki\",pid=411,fd=3))\n",
+    );
+    let mut after = server::named("shared");
+    after.container(made_before().publishes_on("127.0.0.1", 8091, 8090));
+    let fixture = server.fixture.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
+
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.problem(), None, "{kept:?}");
+    let now = read(&server, "/opt/services/beszel/compose.yaml");
+    assert_eq!(now, install::compose("web", "beszel", 8091), "nothing else of the file changed");
+    assert_eq!(ran(&server, UP), 1);
+    assert_eq!(db(&server).setting(install::PORT_KEPT).as_deref(), Some("8091"));
+    let changes = server.host.changes().take();
+    let change = changes.iter().find(|c| c.what == "Beszel's hub in /opt/services/beszel").expect("said");
+    assert!(change.after.as_deref().unwrap_or_default().contains("127.0.0.1:8091"), "{change:?}");
+    assert!(change.why.contains("which Docker gives anew at every start"), "{change:?}");
+    assert!(read(&server, agent::UNIT).contains("Environment=HUB_URL=http://127.0.0.1:8091\n"));
+    // once: the next look changes nothing, and the port is the kept one whatever listens by then
+    let restarts = ran(&server, "systemctl restart moi-metrics-agent.service");
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(ran(&server, UP), 1);
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts);
+    assert_eq!(server.host.changes().take().len(), 0);
+    assert_eq!(install::port(server.host.as_ref(), &db(&server)), 8091);
 }
 
 // ---------------------------------------------------------------------------------- outside, and off
@@ -1187,7 +1280,7 @@ fn turning_it_off_removes_what_moi_runs_and_asks_about_what_holds_history() {
     server.host.create_dir_all(Path::new(install::DIR), 0o755).unwrap();
     server
         .host
-        .write(&Path::new(install::DIR).join("compose.yaml"), install::compose("web", "beszel").as_bytes(), 0o644)
+        .write(&Path::new(install::DIR).join("compose.yaml"), install::compose("web", "beszel", 8090).as_bytes(), 0o644)
         .unwrap();
     beszel::keep(&server.host, &config(&server), &db(&server));
     hub.add_system("nas", "192.0.2.7", "up");
@@ -1208,7 +1301,7 @@ fn turning_it_off_removes_what_moi_runs_and_asks_about_what_holds_history() {
     other.host.create_dir_all(Path::new(install::DIR), 0o755).unwrap();
     other
         .host
-        .write(&Path::new(install::DIR).join("compose.yaml"), install::compose("web", "beszel").as_bytes(), 0o644)
+        .write(&Path::new(install::DIR).join("compose.yaml"), install::compose("web", "beszel", 8090).as_bytes(), 0o644)
         .unwrap();
     other.fixture.add_command("docker compose --project-directory /opt/services/beszel down", 0, "");
     beszel::keep(&other.host, &config(&other), &db(&other));
