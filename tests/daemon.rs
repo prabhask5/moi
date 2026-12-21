@@ -1632,13 +1632,12 @@ fn every_push_monitor_waits_longer_than_its_sender_takes_between_two_sends() {
     }
 }
 
-/// 5R and 5S of QA pass 5 (sweep 7): every field Kuma's rules turn on is moi's to set, for every kind.
-/// A push monitor has no retry and waits its whole interval again while it is down, so a Kuma that
-/// waits the retry interval after a down never goes pending before moi's next report (and pending → up
-/// is never told). A check's monitor that reports several things has Kuma resend while it is down
-/// every 30 minutes, with the message of that moment; every other monitor tells once.
+/// Every field Kuma's rules turn on is moi's to set, for every kind. A push monitor has no retry and
+/// waits its whole interval again while it is down, so a Kuma that waits the retry interval after a
+/// down never goes pending before moi's next report (and pending → up is never told). No monitor has
+/// a repeat: Kuma tells once when it goes down and once when it is back.
 #[test]
-fn every_monitor_sets_kumas_retry_and_resend_and_a_push_monitor_never_goes_pending() {
+fn every_monitor_sets_kumas_retry_and_a_push_monitor_never_goes_pending() {
     use cestmoi::monitors::Kind;
     let s = server("daemon-push-retries");
     StateDir::new("/var/lib/moi").ensure(s.host.as_ref()).unwrap();
@@ -1657,12 +1656,8 @@ fn every_monitor_sets_kumas_retry_and_resend_and_a_push_monitor_never_goes_pendi
             let report = s_interval(&config, check).unwrap_or(d.interval * 5 / 6);
             assert!(report < d.retry_interval, "{} would go pending before moi's next report", d.owner);
         }
-        let resend =
-            if ["services", "resources", "storage"].contains(&check) { 1800_u64.div_ceil(d.interval) } else { 0 };
-        assert_eq!(d.resend, resend, "{}", d.owner);
     }
-    let services = wanted.rows.iter().find(|d| d.owner == "check:services").unwrap();
-    assert_eq!((services.interval, services.resend), (360, 5));
+    assert_eq!(cestmoi::monitors::RESEND, 0);
 }
 
 /// The interval of the check `name`, in seconds; `None` for what is no check (the backup).

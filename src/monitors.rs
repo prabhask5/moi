@@ -11,7 +11,6 @@ pub mod names;
 pub mod page;
 pub mod sender;
 pub mod socket;
-pub mod upgrade;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -188,9 +187,6 @@ pub struct Desired {
     /// kind, never left to Kuma's form (5R of QA pass 5: a push monitor took the form's 60 s, went
     /// pending a minute after every down moi reported, and Kuma tells no one of pending → up).
     pub retry_interval: u64,
-    /// After how many beats down in a row Kuma tells again, with the monitor's message at that time
-    /// (`resendInterval`); 0: never again (5S of QA pass 5).
-    pub resend: u64,
     /// For http monitors: what Kuma asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -243,7 +239,6 @@ impl Desired {
             interval,
             retries,
             retry_interval: interval,
-            resend: 0,
             url: None,
             hostname: None,
             dns_server: None,
@@ -379,20 +374,22 @@ pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
     hosts
 }
 
-/// How long Kuma waits before it tells again of a monitor that stays down, at most.
-pub const RESEND_EVERY: u64 = 1800;
+/// `resendInterval` of every monitor of moi's: Uptime Kuma tells once when a monitor goes down and
+/// once when it is back, and never again in between (the owner's decision). What else fails
+/// meanwhile is on the screen and in `moi status`. *Why not a repeat:* Uptime Kuma 2 writes a down
+/// beat of its own, "No heartbeat in the time window", every interval while a push monitor's last
+/// beat is not up (2.5.13, `server/model/monitor.js`), and counts those with moi's reports towards
+/// the repeat (`server/routers/api-router.js`): a repeat set to 30 minutes came every 13, often with
+/// Kuma's text in place of what fails. Uptime Kuma 1 never repeated what moi reports. With none, both
+/// behave the same for moi.
+pub const RESEND: u64 = 0;
 
-/// The checks whose one monitor reports several things: while it is down, a second failure is told by
-/// Kuma's own resend, every [`RESEND_EVERY`] seconds, with the message that lists everything failing
-/// then (5S of QA pass 5, the owner's choice: no message path of moi's). A monitor of one thing is told
-/// once.
-pub const MANY_THINGS: [&str; 3] = ["services", "resources", "storage"];
-
-/// `resendInterval` of the monitor of the check `name`, reported to every `interval` seconds: the beats
-/// that make [`RESEND_EVERY`] (5 at 6 minutes), for a check of several things; else 0.
+/// What the Uptime Kuma in front of moi does with moi's monitors, after its version: `moi doctor`'s line.
 #[must_use]
-pub fn resend_for(name: &str, interval: u64) -> u64 {
-    if MANY_THINGS.contains(&name) && interval > 0 { RESEND_EVERY.div_ceil(interval) } else { 0 }
+pub fn alerts_line(version: &str) -> String {
+    format!(
+        "Uptime Kuma {version}: it tells you once when a monitor of moi's goes down and once when it is back; what else fails meanwhile is on moi's screen and in `moi status`"
+    )
 }
 
 /// What moi wants monitored (ARCHITECTURE.md § Monitors, "What moi wants").
@@ -407,9 +404,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     for check in crate::checks::enabled(config) {
         if let Some(monitor) = check.monitor(config) {
             let late = check.interval(config).as_secs() * 6 / 5;
-            let mut push = Desired::push(&format!("check:{}", check.name()), &monitor, late);
-            push.resend = resend_for(&check.name(), late);
-            out.push(push);
+            out.push(Desired::push(&format!("check:{}", check.name()), &monitor, late));
         }
     }
     if config.backup.enabled {
@@ -986,7 +981,7 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         ("interval", m.interval, want.interval),
         ("retries", m.retries, want.retries),
         ("retry interval", m.retry_interval, want.retry_interval),
-        ("resend", m.resend, want.resend),
+        ("resend", m.resend, RESEND),
     ];
     let telling = format!(
         "{}, and {}; {yours}",
@@ -998,22 +993,7 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         } else {
             format!("moi's monitor looks again after {} seconds while it fails", want.retry_interval)
         },
-        if want.resend == 0 {
-            "Uptime Kuma tells you once when it goes down".to_string()
-        } else if want.kind == Kind::Push && upgrade::before_2(&inventory.version) {
-            // nothing promises a repeat the Kuma in front of moi cannot send (6E of QA pass 6)
-            format!(
-                "Uptime Kuma {} tells you once when it goes down and not again while it stays down, whatever this is set to: Uptime Kuma 2 tells again every {} minutes, with what fails then, and {}",
-                inventory.version,
-                want.resend * want.interval / 60,
-                upgrade::OFFERS
-            )
-        } else {
-            format!(
-                "Uptime Kuma tells you again every {} minutes while it stays down, with what fails then",
-                want.resend * want.interval / 60
-            )
-        }
+        "Uptime Kuma tells you once when it goes down and once when it is back"
     );
     for (what, have, wanted) in numbers {
         let kuma_s = matches!(what, "retry interval" | "resend");

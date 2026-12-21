@@ -738,7 +738,6 @@ fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
         interval,
         retries: 1,
         retry_interval: interval,
-        resend: 0,
         url: None,
         hostname: None,
         dns_server: None,

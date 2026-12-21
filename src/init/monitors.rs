@@ -218,36 +218,10 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     if !login(s)? {
         return Ok(());
     }
-    move_to_2(s)?;
     let chosen = where_alerts_go(s)?;
     let watched = watchdog(s)?;
     sync(s, chosen || watched)?;
     status_page(s)
-}
-
-/// An Uptime Kuma of before 2.0 tells once of a monitor that stays down: the move to 2.x is offered
-/// here, to somebody at a terminal (`--yes` never answers it; `monitors::upgrade`).
-fn move_to_2(s: &mut Session<'_>) -> Result<(), Error> {
-    let loaded = s.loaded()?;
-    let Ok(kuma) = monitors::connect(s.host, &loaded.config) else { return Ok(()) };
-    let version = kuma.version.clone();
-    drop(kuma);
-    if !monitors::upgrade::before_2(&version) {
-        return Ok(());
-    }
-    // on a first run the state directory is made here: nothing before this group needed it
-    let (_, state, db) = s.state()?;
-    let shared = Arc::new(loaded.config.clone());
-    let cx = monitors::upgrade::Cx {
-        host: s.host,
-        config: &shared,
-        paths: &loaded.paths,
-        state: &state,
-        db: &db,
-        masker: &loaded.masker,
-    };
-    monitors::upgrade::offer(&cx, &version, !s.flags.yes, true, false, s.out);
-    Ok(())
 }
 
 /// How long a session with Kuma may sit unused and still be used again. Kuma drops one that was

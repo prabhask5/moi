@@ -542,6 +542,10 @@ impl State {
 /// as `(second, status, told)`. `two`: Kuma 2, whose handler for a pushed beat counts the downs in a
 /// row and tells again after `resendInterval` of them; 1.23's tells of a pushed beat only when the
 /// status changes ("DOWN -> DOWN = not important") and never reads `resendInterval` there.
+/// Kuma 2's own look runs on its own timer, which a pushed beat does not start again (2.5.13: the
+/// handler of `/api/push/:pushToken` stores the beat and arms nothing), so while a monitor is down
+/// its looks write their "No heartbeat in the time window" beats between moi's reports, and both
+/// count towards the repeat: seen on a real server as a repeat every 13 minutes where 30 was set.
 /// `pushes` are moi's reports, `(second, up)`, in order. A pushed status is the beat's, as sent; the
 /// monitor's own look, `interval` after an up and `retryInterval` after
 /// anything else, finds "no heartbeat in the time window" when the last beat was not up, and is then
@@ -588,7 +592,10 @@ pub fn push_rules(monitor: &Value, pushes: &[(u64, bool)], until: u64, two: bool
         match next_push {
             Some(at) if at <= look && at <= until => {
                 let up = pushes.next().unwrap().1;
-                look = beat(at, up, true, &mut beats);
+                let next = beat(at, up, true, &mut beats);
+                if !two {
+                    look = next;
+                }
             }
             _ if look <= until => {
                 // the monitor's own look: an up within the interval waits for the rest of it

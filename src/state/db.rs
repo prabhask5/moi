@@ -256,6 +256,8 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         CREATE INDEX monitor_sent_by_owner ON monitor_sent (owner, id);
         DELETE FROM settings WHERE key IN ('monitors.sent', 'monitors.foreign');
+        -- an answer to a question moi no longer asks (the move to Uptime Kuma 2)
+        DELETE FROM settings WHERE key = 'kuma.move.no';
     ",
     },
 ];

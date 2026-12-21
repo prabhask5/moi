@@ -94,7 +94,6 @@ const NO_VERDICT: &[(&str, &str)] = &[
         "src/monitors/apply.rs::restarts",
         "when moi last made a Kuma 1.x start a push monitor: without it, nothing is waited for",
     ),
-    ("src/monitors/upgrade.rs::offer", "a no to the move to Uptime Kuma 2: without it, doctor asks"),
     ("src/restore/verify.rs::starting_look", "the last look at a boot that settles: without it, only since when"),
     ("src/beszel.rs::look", "when the hub was last asked"),
     ("src/monitors/apply.rs::export_once", "whether Kuma's monitors were exported once"),

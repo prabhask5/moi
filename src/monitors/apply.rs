@@ -263,7 +263,7 @@ impl Context<'_> {
             "interval": want.interval,
             "maxretries": want.retries,
             "retryInterval": want.retry_interval,
-            "resendInterval": want.resend,
+            "resendInterval": super::RESEND,
             "notificationIDList": self.notifications().unwrap_or_else(|| json!({})),
             "description": super::description(&want.owner),
         });
@@ -342,7 +342,7 @@ impl Context<'_> {
         set("interval", json!(want.interval));
         set("maxretries", json!(want.retries));
         set("retryInterval", json!(want.retry_interval));
-        set("resendInterval", json!(want.resend));
+        set("resendInterval", json!(super::RESEND));
         match want.kind {
             Kind::Push | Kind::Dns if no_address => {
                 set("url", json!(super::NO_ADDRESS));

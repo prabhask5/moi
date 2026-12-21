@@ -1448,15 +1448,14 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     assert!(!s.kuma.state().monitors.contains_key(&drill), "deleted after the yes");
 }
 
-/// 5R and 5S of QA pass 5 (sweep 7), through Kuma's own rules: every push monitor as moi makes it in
-/// Uptime Kuma is told down once when moi reports a problem, never goes pending while the problem holds
-/// (Kuma does not tell pending → up), is told up when moi reports it gone, and a monitor of several
-/// things is told again within 30 minutes while it stays down, so a second failure is heard: by Uptime
-/// Kuma 2. Uptime Kuma 1.23 tells of it once, whatever the monitor's resend is (6E of QA pass 6: its
-/// handler for a pushed beat never reads it; this test held the opposite until then). Kuma's form
-/// values, which moi used to leave, went pending a minute after the down and lost the up.
+/// Through Kuma's own rules: every push monitor as moi makes it in Uptime Kuma is told down once when
+/// moi reports a problem, never goes pending while the problem holds (Kuma does not tell pending →
+/// up), and is told up when moi reports it gone. Nothing is told in between, by Uptime Kuma 1 or 2,
+/// however long it stays down. Seen on a real server with Uptime Kuma 2.5.13 and a repeat set to five
+/// beats, meant as 30 minutes: emails at 17:05, 17:18, 17:30 and 17:45 for one failure, two of them
+/// with Kuma's own "No heartbeat in the time window".
 #[test]
-fn every_push_monitor_is_told_down_once_never_pending_and_up_again_under_kumas_rules() {
+fn every_push_monitor_is_told_down_once_and_up_once_and_nothing_in_between() {
     for version in ["1.23.17", "2.5.13"] {
         told_as_that_kuma_tells(version);
     }
@@ -1486,30 +1485,48 @@ fn told_as_that_kuma_tells(version: &str) {
         let beats = push_rules(monitor, &pushes, until, two);
         let name = monitor["name"].as_str().unwrap();
         assert!(!beats.iter().any(|b| b.1 == "pending"), "{name} went pending: {beats:?}");
-        let told: Vec<&(u64, &str, bool)> = beats.iter().filter(|b| b.2).collect();
-        assert_eq!(told.first().map(|b| (b.0, b.1)), Some((fails, "down")), "{name}: {beats:?}");
-        assert_eq!(told.last().map(|b| (b.0, b.1)), Some((mended, "up")), "{name}: {beats:?}");
-        let again: Vec<u64> = told.iter().filter(|b| b.1 == "down" && b.0 > fails).map(|b| b.0).collect();
-        let owner =
-            monitor["description"].as_str().unwrap().trim_start_matches("Managed by moi (").trim_end_matches(')');
-        let many = ["check:services", "check:resources", "check:storage"].contains(&owner);
-        if many && two {
-            assert!(again.first().is_some_and(|at| at - fails <= 1800 + interval), "{name}: told again {again:?}");
-        } else {
-            assert_eq!(again, Vec::<u64>::new(), "{name} is told once by Uptime Kuma {version}");
-        }
+        let told: Vec<(u64, &str)> = beats.iter().filter(|b| b.2).map(|b| (b.0, b.1)).collect();
+        assert_eq!(told, [(fails, "down"), (mended, "up")], "{name}, by Uptime Kuma {version}: {beats:?}");
     }
-    // the same down and up with what Kuma's form gives: pending a minute later, and the up never told
-    let services = pushed.iter().find(|m| m["description"] == "Managed by moi (check:services)").unwrap();
-    let mut form = services.clone();
-    (form["maxretries"], form["retryInterval"], form["resendInterval"]) = (json!(1), json!(60), json!(0));
-    let beats = push_rules(&form, &[(100, true), (300, false), (400, true)], 450, two);
-    assert_eq!(&beats[1..], &[(300, "down", true), (360, "pending", false), (400, "up", false)], "{beats:?}");
 }
 
-/// Sweep 7 of QA pass 5: every field of Kuma's that moi relies on is one moi sends, for each kind of
-/// monitor it makes; none is left to Kuma's form (5R: a push monitor took the form's retry interval of
-/// 60 s and went pending a minute after a down). Read from the fake Kuma, as moi sent it.
+/// No monitor of moi's has a repeat, of whatever kind, as made and as kept: one that has one (moi's
+/// own of before, set to five beats, or a change in Kuma's pages) is put right at the next sync, as a
+/// change with its reason.
+#[test]
+fn no_monitor_of_mois_has_a_repeat_and_one_that_has_is_put_right_as_a_change() {
+    let s = Server::synced_with_adguard("sync-no-repeat");
+    let mine = |s: &Server| -> Vec<Value> {
+        let all = s.kuma.state().monitors.values().cloned().collect::<Vec<_>>();
+        all.into_iter().filter(|m| m["description"].as_str().is_some_and(|d| d.starts_with("Managed by moi"))).collect()
+    };
+    let kinds: std::collections::BTreeSet<String> =
+        mine(&s).iter().map(|m| m["type"].as_str().unwrap().to_string()).collect();
+    assert!(kinds.contains("push") && kinds.len() > 1, "more than one kind of monitor: {kinds:?}");
+    for monitor in mine(&s) {
+        assert_eq!(monitor["resendInterval"], json!(0), "{}", monitor["name"]);
+    }
+    // as 0.9.16 left the three checks of several things, and one of each other kind changed by hand
+    let ids: Vec<i64> = mine(&s).iter().map(|m| m["id"].as_i64().unwrap()).collect();
+    {
+        let mut state = s.kuma.state();
+        for id in &ids {
+            state.monitors.get_mut(id).unwrap()["resendInterval"] = json!(5);
+        }
+    }
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    let said = unwrapped(&out);
+    assert!(said.contains("resend 5 → resend 0; because"), "{said}");
+    assert!(said.contains("Uptime Kuma tells you once when it goes down and once when it is back"), "{said}");
+    assert!(!said.contains("again every"), "{said}");
+    assert_eq!(report(&out), format!("{} updated", ids.len()));
+    for monitor in mine(&s) {
+        assert_eq!(monitor["resendInterval"], json!(0), "{}", monitor["name"]);
+    }
+    s.nothing_to_do();
+}
+
 #[test]
 fn every_monitor_moi_makes_sends_each_field_it_relies_on_for_its_kind() {
     let s = Server::synced_with_adguard("sync-every-field");
@@ -1578,117 +1595,40 @@ fn a_push_monitor_renamed_twice_in_a_row_leaves_no_copy_inside_a_kuma_1() {
     }
 }
 
-// ------------------------------------------------------------------ the move to Uptime Kuma 2
+// ------------------------------------------------------------------ one Kuma like the other
 
-/// 6E of QA pass 6. Seen on a real server: "Server Internal Services" stayed down for 40 minutes, moi
-/// reporting it down every 5, and Uptime Kuma 1.23.17 told of it once: its handler for what moi
-/// reports alerts only when the status changes, and never reads the repeat moi set. Uptime Kuma 2's
-/// does. So: nothing says a 1.x tells again; doctor names the version and what it does; and the move
-/// to the pinned 2.x is offered to somebody at a terminal, with a copy of everything first and one
-/// command that puts it all back.
+/// With no repeat on any monitor, Uptime Kuma 1 and 2 do the same with what moi reports: `moi
+/// doctor` names the version with the same sentence for both, calls neither a problem, says nothing
+/// of a repeat, and nobody is asked to move from one to the other, by doctor or by `moi init
+/// monitors`, at a terminal or not.
 #[test]
-fn a_kuma_of_before_2_is_named_offered_the_move_and_put_back_by_one_command() {
-    const DIR: &str = "/opt/services/monitoring/uptime-kuma";
-    let compose = format!("{DIR}/docker-compose.yml");
-    let s = server("sync-move-to-2", "1.23.17");
-    // the move's own backup is the backup's to test: this server has none set up
-    s.edit_config(|text| text.replace("[backup]\n", "[backup]\nenabled = false\n"));
-    let before = s.host.read_to_string(Path::new(&compose)).unwrap();
-    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-
-    // nothing promises a repeat this Kuma cannot send
-    let (_, plan) = s.moi(&["monitors", "sync", "--dry-run"]);
-    assert!(!flat(&plan).contains("tells you again every"), "{plan}");
-
-    // without a terminal: the version, what it does, and the command; nothing asked, nothing changed
-    let (_, said) = s.moi(&["doctor"]);
-    assert!(
-        flat(&said).contains("Uptime Kuma 1.23.17: it tells you once when a monitor moi reports to goes down, and never again while it stays down. `moi init monitors` at a terminal offers the move to Uptime Kuma 2.5.13"),
-        "{said}"
-    );
-    assert_eq!(s.fixture.asked(), Vec::<String>::new());
-
-    // a dry run: the whole question, and nothing else
-    let (_, dry) = s.moi(&["init", "monitors", "--dry-run"]);
-    let dry = flat(&dry);
-    assert!(dry.contains("[dry-run] `moi init monitors` would ask, and change nothing before a yes:"), "{dry}");
-    assert!(dry.contains("Move it to Uptime Kuma 2.5.13?"), "{dry}");
-    assert!(dry.contains("The move is one way"), "{dry}");
-    assert!(dry.contains("the copy in moi's archive is the only way back"), "{dry}");
-    assert_eq!(s.host.read_to_string(Path::new(&compose)).unwrap(), before);
-    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("docker compose") || c.starts_with("tar ")));
-
-    // at a terminal, a no: remembered by doctor, nothing changed
-    s.fixture.answer("n");
-    s.moi(&["doctor", "--fix"]);
-    let asked = flat(&s.fixture.asked().join("\n"));
-    assert!(asked.contains("Uptime Kuma 1.23.17 in the container uptime-kuma"), "{asked}");
-    assert!(asked.contains("Now: it tells you once when a monitor moi reports to goes down"), "{asked}");
-    assert!(asked.contains(&format!("copies {DIR}/data whole into its archive")), "{asked}");
-    assert!(asked.contains("Undo: `moi undo` with the code moi prints when the move is done, one command"), "{asked}");
-    assert_eq!(s.host.read_to_string(Path::new(&compose)).unwrap(), before);
-    let moves = || s.fixture.asked().iter().filter(|q| q.contains("Move it to Uptime Kuma")).count();
-    assert_eq!(moves(), 1);
-    s.fixture.answer("n");
-    s.moi(&["doctor", "--fix"]);
-    assert_eq!(moves(), 1, "a no is not asked about again by doctor");
-
-    // a yes, through the state the no left: stopped, copied, the image set, started, waited for, checked
-    let stop = format!("docker compose --project-directory {DIR} stop");
-    let up = format!("docker compose --project-directory {DIR} up -d");
-    s.fixture.add_command(&stop, 0, "");
-    s.fixture.add_command(&up, 0, "");
-    s.fixture.add_command("tar -czf ...", 0, "");
-    let kuma = s.kuma.clone();
-    s.fixture.on_command(&up, Arc::new(move || kuma.state().version = "2.5.13".to_string()));
-    let db = StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
-    db.unset_setting("kuma.move.no");
-    drop(db);
-    s.fixture.answer("y");
-    let (_, out) = s.moi(&["doctor", "--fix"]);
-    let out = flat(&out);
-    assert!(out.contains("Uptime Kuma 2.5.13 runs with all"), "{out}");
-    assert!(out.contains("it tells you again every 30 minutes"), "{out}");
-    let after = s.host.read_to_string(Path::new(&compose)).unwrap();
-    assert_eq!(after, before.replace("louislam/uptime-kuma:1.23.17", "louislam/uptime-kuma:2.5.13"));
-    let ran = s.fixture.commands_run();
-    let at = |start: &str| ran.iter().position(|c| c.starts_with(start)).unwrap_or_else(|| panic!("{start}: {ran:?}"));
-    let packed = &ran[at("tar -czf ")];
-    assert!(
-        packed.contains("/archive/kuma/") && packed.ends_with("-C / opt/services/monitoring/uptime-kuma/data"),
-        "{packed}"
-    );
-    assert!(at(&stop) < at("tar -czf ") && at("tar -czf ") < at(&up), "{ran:?}");
-
-    // the one command that puts it back
-    let undo = out.split("undo: `moi undo ").nth(1).and_then(|rest| rest.split('`').next()).expect(&out).to_string();
-    s.fixture.add_command("mv -T ...", 0, "");
-    s.fixture.add_command("tar -xzf ...", 0, "");
-    let kuma = s.kuma.clone();
-    s.fixture.on_command(&up, Arc::new(move || kuma.state().version = "1.23.17".to_string()));
-    let (code, said) = s.moi(&["undo", &undo, "--yes"]);
-    assert_eq!(code, 0, "{said}");
-    assert_eq!(s.host.read_to_string(Path::new(&compose)).unwrap(), before);
-    let ran = s.fixture.commands_run();
-    let last =
-        |start: &str| ran.iter().rposition(|c| c.starts_with(start)).unwrap_or_else(|| panic!("{start}: {ran:?}"));
-    assert!(ran[last("mv -T ")].starts_with(&format!("mv -T {DIR}/data ")), "{ran:?}");
-    assert!(
-        last(&stop) < last("mv -T ") && last("mv -T ") < last("tar -xzf ") && last("tar -xzf ") < last(&up),
-        "{ran:?}"
-    );
-}
-
-/// 6E: a Kuma that no compose file of this server started is named, with why, and left alone.
-#[test]
-fn a_kuma_moi_cannot_move_is_named_with_why() {
-    let s = server("sync-move-by-hand", "1.23.17");
-    s.host
-        .write(Path::new("/opt/services/monitoring/uptime-kuma/docker-compose.yml"), b"services: {}\n", 0o644)
-        .unwrap();
-    s.fixture.answer("y");
-    let (_, said) = s.moi(&["doctor", "--fix"]);
-    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(said.contains("moi does not move it to Uptime Kuma 2: /opt/services/monitoring/uptime-kuma/docker-compose.yml has 0 `image:` lines of Uptime Kuma"), "{said}");
-    assert!(!s.fixture.asked().iter().any(|q| q.contains("Move it to Uptime Kuma")));
+fn a_kuma_of_before_2_is_no_problem_and_nobody_is_asked_to_move_it() {
+    let compose = "/opt/services/monitoring/uptime-kuma/docker-compose.yml";
+    for version in ["1.23.17", "2.5.13"] {
+        let s = server(&format!("sync-one-kuma-like-the-other-{version}"), version);
+        let before = s.host.read_to_string(Path::new(compose)).unwrap();
+        let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        // somebody at a terminal, who takes each default
+        for _ in 0..40 {
+            s.fixture.answer("");
+        }
+        for command in [&["doctor"][..], &["doctor", "--fix"], &["init", "monitors", "--dry-run"]] {
+            let (_, said) = s.moi(command);
+            let said = flat(&said);
+            for word in ["tells you again", "tells again", "Move it to", "the move to Uptime Kuma"] {
+                assert!(!said.contains(word), "{command:?} on {version} says \"{word}\": {said}");
+            }
+            if command[0] == "doctor" {
+                assert!(
+                    said.contains(&format!("Uptime Kuma {version}: it tells you once when a monitor of moi's goes down and once when it is back; what else fails meanwhile is on moi's screen and in `moi status`.")),
+                    "{said}"
+                );
+            }
+        }
+        assert!(!s.fixture.asked().iter().any(|q| q.contains("Uptime Kuma 2")), "{:?}", s.fixture.asked());
+        assert_eq!(s.host.read_to_string(Path::new(compose)).unwrap(), before);
+        let (_, json) = s.moi(&["--json", "doctor"]);
+        let doc: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(doc["kuma"], json!({ "version": version }), "{json}");
+    }
 }
