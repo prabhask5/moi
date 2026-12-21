@@ -5,7 +5,7 @@ whatever another tool or a script reads from moi, and settings that moi no longe
 
 ## 0.9.17
 
-Fixes from the seventh pass over a real server.
+Fixes from the seventh pass over a real server, on devbox-core 0.9.19.
 
 ### Breaking
 
