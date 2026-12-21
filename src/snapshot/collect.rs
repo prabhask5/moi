@@ -108,7 +108,8 @@ pub struct Walk {
     /// Stop after this many files.
     pub limit: usize,
     /// Leave out logs: a folder named `log` or `logs`, and every file a log's name
-    /// ([`crate::deployers::is_log`]), rotated ones included.
+    /// ([`crate::deployers::is_log`]), rotated ones included; and lock files
+    /// ([`crate::deployers::is_lock`]).
     pub skip_logs: bool,
 }
 
@@ -179,7 +180,8 @@ pub fn walk_files(host: &dyn Host, root: &Path, walk: &Walk) -> Vec<PathBuf> {
                 }
                 Ok(FileKind::File | FileKind::Symlink)
                     if !walk.skip_suffixes.iter().any(|s| name.ends_with(s.as_str()))
-                        && !(walk.skip_logs && crate::deployers::is_log(&name)) =>
+                        && !(walk.skip_logs
+                            && (crate::deployers::is_log(&name) || crate::deployers::is_lock(&name))) =>
                 {
                     out.insert(path);
                 }

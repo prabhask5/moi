@@ -44,6 +44,12 @@ const TIMES_WINDOW: i64 = TIMES_DAYS * 86_400;
 /// How long before a change a command must not have made one, for the change to count as the file's own.
 const CALM: i64 = 3600;
 
+/// Set once the history was looked at for what changed alone before this moi counted it.
+const LEARNT: &str = "snapshot.learnt_from_history";
+
+/// How many entries of the history that look reads at most.
+const LEARN_FROM: usize = 1000;
+
 /// What moi knows of a file that may change by itself (`self_changing` in `moi.db`).
 #[derive(Debug, Clone, Default)]
 struct Itself {
@@ -73,6 +79,18 @@ pub fn forget_by_itself(db: &Db, path: &str) -> Vec<String> {
         let _ = db.conn().execute("DELETE FROM self_changing WHERE path = ?1", [file]);
     }
     gone
+}
+
+fn by_times() -> String {
+    format!("it changed by itself {TIMES} times in {TIMES_DAYS} days with nothing else")
+}
+
+/// The change that says a file's changes are out of the history from now on.
+fn left_the_history(source: &str, why: String) -> crate::talk::Change {
+    crate::talk::Change::new(crate::talk::Place::Server, format!("the history of {source}"), why)
+        .before("every change of it was an entry")
+        .after("its changes are out of the history, alone or with anything else; the backup holds it as before")
+        .undo(format!("`moi audit --forget {source}`"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,7 +222,7 @@ impl<'a> Store<'a> {
                 .is_ok_and(|changes| changes == 0)
         });
         let own = [PathBuf::from("/etc/moi"), state.state().parent().map_or_else(|| state.state(), Path::to_path_buf)];
-        Ok(Self {
+        let mut store = Self {
             host,
             untouched,
             before,
@@ -219,7 +237,62 @@ impl<'a> Store<'a> {
             quiet,
             now: crate::host::unix_seconds(host.now()),
             itself,
-        })
+        };
+        if db.setting(LEARNT).is_none() {
+            store.learn(state);
+            db.set_setting(LEARNT, "1");
+        }
+        Ok(store)
+    }
+
+    /// Count what the history holds of the last [`TIMES_DAYS`] days: the entries in which a file
+    /// changed alone, with nothing of moi's since the entry before and none in the hour before. A
+    /// moi that counts only from its own first snapshot leaves a file an app rewrites once a day in
+    /// the history for days more (seen on a real server, the day after the release that began to
+    /// count). Once: from then on every snapshot counts for itself ([`Store::settle`]).
+    fn learn(&mut self, state: &StateDir) {
+        if !self.host.exists(&state.state().join(".git")) {
+            return;
+        }
+        let Ok(history) = crate::state::history::History::open(self.host, state) else { return };
+        let Ok(mut alone) = history.alone_since(self.now - TIMES_WINDOW, LEARN_FROM) else { return };
+        alone.reverse();
+        let calm = |from: i64, to: i64| {
+            self.db
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM changes WHERE time > ?1 AND time <= ?2 AND what NOT LIKE 'the history of %'",
+                    [from, to],
+                    |r| r.get::<_, i64>(0),
+                )
+                .is_ok_and(|changes| changes == 0)
+        };
+        let mut counted: BTreeSet<String> = BTreeSet::new();
+        for entry in alone {
+            if !calm(entry.before, entry.time) || !calm(entry.time - CALM, entry.time) {
+                continue;
+            }
+            for source in entry.files {
+                if self.own.iter().any(|dir| Path::new(&source).starts_with(dir)) {
+                    continue;
+                }
+                let known = self.itself.entry(source.clone()).or_default();
+                // a snapshot this moi counted itself is the same change, seconds before its entry
+                if known.since.is_none() && !known.times.iter().any(|at| (entry.time - at).abs() <= 300) {
+                    known.times.push(entry.time);
+                    known.last = known.last.max(entry.time);
+                    counted.insert(source);
+                }
+            }
+        }
+        for source in counted {
+            let Some(known) = self.itself.get_mut(&source) else { continue };
+            known.times.sort_unstable();
+            if known.times.len() >= TIMES && self.previous.contains_key(&format!("snapshot/files{source}")) {
+                known.since = Some(self.now);
+                crate::talk::changed(self.host, left_the_history(&source, by_times()));
+            }
+        }
     }
 
     /// Store a collector's output. A path already claimed by an earlier collector is left to it.
@@ -394,22 +467,13 @@ impl<'a> Store<'a> {
                     ));
                 } else if known.times.len() >= TIMES {
                     known.since = Some(now);
-                    moved.push((
-                        source,
-                        format!("it changed by itself {TIMES} times in {TIMES_DAYS} days with nothing else"),
-                    ));
+                    moved.push((source, by_times()));
                 }
             }
             known.last = now;
         }
         for (source, why) in moved {
-            crate::talk::changed(
-                self.host,
-                crate::talk::Change::new(crate::talk::Place::Server, format!("the history of {source}"), why)
-                    .before("every change of it was an entry")
-                    .after("its changes are out of the history, alone or with anything else; the backup holds it as before")
-                    .undo(format!("`moi audit --forget {source}`")),
-            );
+            crate::talk::changed(self.host, left_the_history(&source, why));
         }
         // a file that is gone changes no more, and neither does one whose changes are too long ago
         let next = &self.next;
