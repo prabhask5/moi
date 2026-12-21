@@ -123,8 +123,8 @@ fn fixed(inspected: &Value) -> bool {
     })
 }
 
-/// What an Uptime Kuma of the owner's lacks for moi to use it where it is (ARCHITECTURE.md § An
-/// app that was there): an address on this server that is the same after every boot, which is a
+/// What an Uptime Kuma of the owner's lacks for moi to use it where it is
+/// (ARCHITECTURE.md § An app that was there): an address on this server that is the same after every boot, which is a
 /// port it publishes or an address its compose file fixes.
 pub fn misfits(docker: &Docker, container: &str) -> Vec<crate::fit::Misfit> {
     let Ok(inspected) = docker.container(container) else { return Vec::new() };

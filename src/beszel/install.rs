@@ -118,8 +118,8 @@ pub struct Found {
 }
 
 impl Found {
-    /// What a hub of the owner's lacks for moi to use it where it is (ARCHITECTURE.md § An app that
-    /// was there): the folder it shares with the server, and a port published on the server.
+    /// What a hub of the owner's lacks for moi to use it where it is
+    /// (ARCHITECTURE.md § An app that was there): the folder it shares with the server, and a port published on the server.
     pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
         let mut misfits = Vec::new();
         if self.sockets.is_none() {

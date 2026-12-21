@@ -127,8 +127,8 @@ fn config_of(container: &Value) -> Config {
 }
 
 impl Homepage {
-    /// What a Homepage of the owner's lacks for moi to use it where it is (ARCHITECTURE.md § An app
-    /// that was there): its configuration in a directory of this server.
+    /// What a Homepage of the owner's lacks for moi to use it where it is
+    /// (ARCHITECTURE.md § An app that was there): its configuration in a directory of this server.
     pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
         match self.config {
             Config::Inside => vec![crate::fit::Misfit::new(

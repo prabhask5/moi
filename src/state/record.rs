@@ -1,6 +1,6 @@
 //! A record of `moi.db` that is loaded, worked on and saved whole, by more than one writer.
 //!
-//! Spec: ARCHITECTURE.md § Snapshot (moi.db, "No writer writes over another").
+//! Spec: ARCHITECTURE.md § Snapshot (No writer writes over another).
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};

@@ -336,8 +336,8 @@ fn published(container: &Value, port: u16) -> Option<(String, u16)> {
     Some((reachable(binding["HostIp"].as_str().unwrap_or_default()), host_port))
 }
 
-/// What an AdGuard Home of the owner's lacks for moi to use it where it is (ARCHITECTURE.md § An
-/// app that was there): DNS on a port of this server the house can reach (the host's network, or
+/// What an AdGuard Home of the owner's lacks for moi to use it where it is
+/// (ARCHITECTURE.md § An app that was there): DNS on a port of this server the house can reach (the host's network, or
 /// port 53 published on more than the server itself), and a version moi can talk to, where its
 /// image or its page says which it is.
 pub fn misfits(docker: &Docker, found: &Found) -> Vec<crate::fit::Misfit> {
