@@ -177,19 +177,20 @@ pub struct Pieces {
     pub domains: Vec<Domain>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wildcards: Vec<Wildcard>,
+    /// What `moi.db` held when this was loaded (`state::record`): no part of the record.
+    #[serde(skip)]
+    pub base: crate::state::record::Base,
 }
 
 impl Pieces {
     pub fn load(db: &Db) -> Self {
-        db.setting(KEY).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+        crate::state::record::load(db, KEY, |pieces: &Self| &pieces.base)
     }
 
+    /// The daemon's look at Cloudflare and the owner's commands both save it: what another saved
+    /// since this one was loaded stays (`state::record::save`).
     pub fn save(&self, db: &Db) {
-        if *self == Self::default() {
-            db.unset_setting(KEY);
-        } else {
-            db.set_setting(KEY, &serde_json::to_string(self).unwrap_or_default());
-        }
+        crate::state::record::save(db, KEY, self, &self.base);
     }
 
     pub fn route(&self, hostname: &str) -> Option<&Route> {

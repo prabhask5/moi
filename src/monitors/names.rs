@@ -22,12 +22,30 @@ fn read(db: &Db, key: &str) -> BTreeMap<String, String> {
     db.setting(key).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn write(db: &Db, key: &str, names: &BTreeMap<String, String>) {
-    if names.is_empty() {
-        db.unset_setting(key);
-    } else {
-        db.set_setting(key, &serde_json::to_string(names).unwrap_or_default());
+/// Change the names under `key`, from what is kept now: the daemon's sync and a `moi monitors
+/// rename` at a prompt are two processes, and neither writes over the other's name
+/// (`Db::change_setting`).
+fn change(db: &Db, key: &str, change: impl FnOnce(&mut BTreeMap<String, String>)) {
+    db.change_setting(key, |text| {
+        let mut names: BTreeMap<String, String> =
+            text.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+        change(&mut names);
+        (!names.is_empty()).then(|| serde_json::to_string(&names).unwrap_or_default())
+    });
+}
+
+/// Keep what a look changed in the names under `key`, and only that: each name that is new or
+/// another now, and each that went, on top of what is kept at that moment.
+fn write_changes(db: &Db, key: &str, before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) {
+    if before == after {
+        return;
     }
+    change(db, key, |names| {
+        names.retain(|owner, _| after.contains_key(owner) || !before.contains_key(owner));
+        for (owner, name) in after.iter().filter(|(owner, name)| before.get(*owner) != Some(*name)) {
+            names.insert(owner.clone(), name.clone());
+        }
+    });
 }
 
 /// The owner's names, by owner key.
@@ -37,12 +55,12 @@ pub fn own(db: &Db) -> BTreeMap<String, String> {
 
 /// Keep `name` as the owner's for the monitor of `owner`, or forget it (`None`: moi's name again).
 pub fn set(db: &Db, owner: &str, name: Option<&str>) {
-    let mut names = own(db);
-    match name {
-        Some(name) => names.insert(owner.to_string(), name.to_string()),
-        None => names.remove(owner),
-    };
-    write(db, OWN, &names);
+    change(db, OWN, |names| {
+        match name {
+            Some(name) => names.insert(owner.to_string(), name.to_string()),
+            None => names.remove(owner),
+        };
+    });
 }
 
 /// Two names are the same to whoever reads them when only capitals and spaces differ.
@@ -148,26 +166,27 @@ pub fn apply(
         wanted.rows[i].default = Some(moi_s);
         wanted.rows[i].name.clone_from(&m.name);
     }
-    if record && (own.clone(), given.clone()) != before {
-        write(db, OWN, &own);
-        write(db, GIVEN, &given);
+    if record {
+        write_changes(db, OWN, &before.0, &own);
+        write_changes(db, GIVEN, &before.1, &given);
     }
 }
 
 /// Write down the name moi has just given the monitor of `owner`.
 pub fn given(db: &Db, owner: &str, name: &str) {
-    let mut given = read(db, GIVEN);
-    given.insert(owner.to_string(), name.to_string());
-    write(db, GIVEN, &given);
+    change(db, GIVEN, |given| {
+        given.insert(owner.to_string(), name.to_string());
+    });
 }
 
 /// Forget the names of the monitor of `owner`, which moi has just deleted: a monitor made for it later
 /// is a new one, with moi's name.
 pub fn forget(db: &Db, owner: &str) {
     for key in [OWN, GIVEN] {
-        let mut names = read(db, key);
-        if names.remove(owner).is_some() {
-            write(db, key, &names);
+        if read(db, key).contains_key(owner) {
+            change(db, key, |names| {
+                names.remove(owner);
+            });
         }
     }
 }

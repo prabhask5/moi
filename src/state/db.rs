@@ -354,6 +354,37 @@ impl Db {
         );
     }
 
+    /// Change a setting from what it holds now (`None`: not set) to what `change` gives (`None`:
+    /// unset), read and written in one transaction that takes the write lock at its start: no other
+    /// thread or process writes in between, so of two that add to the same list at once, neither's
+    /// entry is lost. Seen on a real server with the record of what moi sent to its monitors, which
+    /// was read, changed and written back with two statements.
+    pub fn change_setting(&self, key: &str, change: impl FnOnce(Option<&str>) -> Option<String>) {
+        // inside a transaction that is already open, this is part of it
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate).ok();
+        match change(self.setting(key).as_deref()) {
+            Some(value) => self.set_setting(key, &value),
+            None => self.unset_setting(key),
+        }
+        if let Some(tx) = tx {
+            let _ = tx.commit();
+        }
+    }
+
+    /// [`Db::change_setting`] for a setting that holds JSON: `change` works on the value, which is the
+    /// type's default where the setting is not set or not understood.
+    pub fn change_json<T: serde::de::DeserializeOwned + serde::Serialize + Default>(
+        &self,
+        key: &str,
+        change: impl FnOnce(&mut T),
+    ) {
+        self.change_setting(key, |text| {
+            let mut value: T = text.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+            change(&mut value);
+            Some(serde_json::to_string(&value).unwrap_or_default())
+        });
+    }
+
     pub fn unset_setting(&self, key: &str) {
         let _ = self.conn.execute("DELETE FROM settings WHERE key = ?1", [key]);
     }

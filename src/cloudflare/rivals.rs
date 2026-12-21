@@ -313,9 +313,11 @@ pub fn who(host: &dyn Host, docker: &Docker, name: &str) -> Option<String> {
 pub fn overwritten(host: &dyn Host, docker: &Docker, db: &Db, name: &str, how: &str) -> Option<String> {
     let now = crate::routes::unix(host);
     let who = who(host, docker, name);
-    let mut all: Vec<Overwrite> = overwrites(db).into_iter().filter(|o| now - o.at < 86_400).collect();
-    all.push(Overwrite { name: name.to_string(), at: now, how: how.to_string(), who: who.clone() });
-    db.set_setting(OVERWRITTEN, &serde_json::to_string(&all).unwrap_or_default());
+    // the job that keeps the records and the one that keeps the devbox's both write here
+    db.change_json(OVERWRITTEN, |all: &mut Vec<Overwrite>| {
+        all.retain(|o| now - o.at < 86_400);
+        all.push(Overwrite { name: name.to_string(), at: now, how: how.to_string(), who: who.clone() });
+    });
     who
 }
 

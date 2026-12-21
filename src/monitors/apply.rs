@@ -159,9 +159,11 @@ fn note_restart(host: &Arc<dyn Host>, db: &Db, kuma: &Kuma, id: i64, kind: &str)
         return;
     }
     let now = host::unix_seconds(host.now());
-    let mut kept = restarts(db, now);
-    kept.insert(id.to_string(), now);
-    db.set_setting(RESTARTED, &serde_json::to_string(&kept).unwrap_or_default());
+    // the daemon's sync and one at a prompt are two processes
+    db.change_json(RESTARTED, |kept: &mut std::collections::BTreeMap<String, i64>| {
+        kept.retain(|_, at| now - *at < 86_400);
+        kept.insert(id.to_string(), now);
+    });
 }
 
 /// The fields of Kuma's that say how a public name is asked (ARCHITECTURE.md § Routes, The monitor).

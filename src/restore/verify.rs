@@ -322,10 +322,13 @@ pub fn clear_what_holds_no_longer(host: &dyn Host, db: &Db, items: &[Item]) {
     if boot.failed.is_empty() && host.read_to_string(message).is_ok_and(|text| text.contains("FAILED")) {
         let _ = host.remove_file(message);
     }
-    let _ = db.conn().execute(
-        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (RESULT, serde_json::to_string(&boot).unwrap_or_default()),
-    );
+    // on the record as it stands now: the daemon's verification of a boot may have written a new one
+    // since it was read above, and what that lists is taken off by the same rule
+    db.change_setting(RESULT, |text| {
+        let mut boot: Verified = serde_json::from_str(text?).ok()?;
+        boot.failed.retain(|what| failing.contains(&what.as_str()));
+        Some(serde_json::to_string(&boot).unwrap_or_default())
+    });
 }
 
 /// Remember how a verification went, for moi's screen. The login message of an earlier one that failed

@@ -73,6 +73,9 @@ pub struct Kept {
     /// With AdGuard Home handing out the addresses, this server took its own as a lease from it at
     /// the last look: the address and since when.
     pub lease: Option<(String, i64)>,
+    /// What `moi.db` held when this was loaded (`state::record`): no part of the record.
+    #[serde(skip)]
+    pub base: crate::state::record::Base,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,15 +98,13 @@ pub struct Dns {
 }
 
 pub fn kept(db: &Db) -> Kept {
-    db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    crate::state::record::load(db, SETTING, |kept: &Kept| &kept.base)
 }
 
+/// The daemon's look at the house and the owner's commands both keep it: what another kept since
+/// this one was read stays (`state::record::save`).
 pub fn keep(db: &Db, kept: &Kept) {
-    if *kept == Kept::default() {
-        db.unset_setting(SETTING);
-    } else {
-        db.set_setting(SETTING, &serde_json::to_string(kept).unwrap_or_default());
-    }
+    crate::state::record::save(db, SETTING, kept, &kept.base);
 }
 
 // ------------------------------------------------------------------------------------- AdGuard Home

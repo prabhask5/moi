@@ -174,9 +174,7 @@ impl Healer {
     /// Change the repairs kept in `moi.db`.
     pub fn update_repairs(&self, change: impl FnOnce(&mut Vec<Repair>)) {
         if let Ok(db) = self.state.open_db(self.host.as_ref()) {
-            let mut kept = repairs(&db);
-            change(&mut kept);
-            keep_repairs(&db, &kept);
+            change_repairs(&db, change);
         }
     }
 
@@ -408,15 +406,13 @@ impl Healer {
             report
         };
         if let Ok(db) = self.state.open_db(self.host.as_ref()) {
-            let mut waiting = pending(&db);
-            // a fault that lasts is reported once per message, however often its rule fired
-            if !waiting.contains(&report) {
-                waiting.push(report.clone());
-            }
-            let _ = db.conn().execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (PENDING, serde_json::to_string(&waiting).unwrap_or_default()),
-            );
+            // a fault that lasts is reported once per message, however often its rule fired; two rules
+            // that fire at once each add their own (`Db::change_json`)
+            db.change_json(PENDING, |waiting: &mut Vec<String>| {
+                if !waiting.contains(&report) {
+                    waiting.push(report.clone());
+                }
+            });
         }
         Some(report)
     }
@@ -493,10 +489,15 @@ pub fn repairs(db: &crate::state::db::Db) -> Vec<Repair> {
     db.setting(REPAIRS).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
 }
 
-/// Keep `repairs`, the latest [`REPAIRS_KEPT`].
-pub fn keep_repairs(db: &crate::state::db::Db, repairs: &[Repair]) {
-    let from = repairs.len().saturating_sub(REPAIRS_KEPT);
-    db.set_setting(REPAIRS, &serde_json::to_string(&repairs[from..]).unwrap_or_default());
+/// Change the repairs kept, of which the latest [`REPAIRS_KEPT`] stay. Each rule's job, the services
+/// check and `moi log` change them, each on its own thread or in its own process: read and written
+/// in one transaction, so that none writes over another's repair (`Db::change_json`).
+pub fn change_repairs(db: &crate::state::db::Db, change: impl FnOnce(&mut Vec<Repair>)) {
+    db.change_json(REPAIRS, |kept: &mut Vec<Repair>| {
+        change(kept);
+        let extra = kept.len().saturating_sub(REPAIRS_KEPT);
+        kept.drain(..extra);
+    });
 }
 
 /// The repairs that fixed it at once and that `moi log` has not shown yet: for `moi status`.
@@ -506,10 +507,8 @@ pub fn unseen(db: &crate::state::db::Db) -> Vec<Repair> {
 
 /// `moi log` showed them.
 pub fn seen(db: &crate::state::db::Db) {
-    let mut kept = repairs(db);
-    if kept.iter().any(|r| !r.seen) {
-        kept.iter_mut().for_each(|r| r.seen = true);
-        keep_repairs(db, &kept);
+    if repairs(db).iter().any(|r| !r.seen) {
+        change_repairs(db, |kept| kept.iter_mut().for_each(|r| r.seen = true));
     }
 }
 
@@ -595,9 +594,15 @@ pub fn pending(db: &crate::state::db::Db) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Forget the waiting reports (they went into a services message).
-pub fn clear_pending(db: &crate::state::db::Db) {
-    let _ = db.conn().execute("DELETE FROM settings WHERE key = ?1", [PENDING]);
+/// The waiting reports, taken: they go into a services message. Read and forgotten in one
+/// transaction, so that a report a rule adds at that moment is either taken or still waits.
+pub fn take_pending(db: &crate::state::db::Db) -> Vec<String> {
+    let mut taken = Vec::new();
+    db.change_setting(PENDING, |text| {
+        taken = text.and_then(|json| serde_json::from_str(json).ok()).unwrap_or_default();
+        None
+    });
+    taken
 }
 
 /// Packets an interface has sent since it came up, as its driver counts them.
