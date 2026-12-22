@@ -112,8 +112,6 @@ pub enum Vm {
     Other(String),
 }
 
-impl Vm {}
-
 /// Whether the VM sleeps: the instance as Incus has it, asked through devbox's own client exactly as
 /// `devbox status` asks it (`devbox_core::incus::Incus::instance`), so that moi and devbox cannot
 /// disagree (docs/sources.md). Incus answers from what it knows and wakes no VM. `None` without devbox.
