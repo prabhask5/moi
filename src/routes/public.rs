@@ -1593,9 +1593,32 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     let mut book = Book::load(cx.db);
     let mut pieces = Pieces::load(cx.db);
     let known = book.entry(name).is_some_and(|e| e.public) || pieces.route(name).is_some_and(|r| r.through_proxy);
-    if !known {
-        return Err(Error::Usage(format!("{name} is not a public name of moi's (`moi route list` shows them)")));
-    }
+    // what `moi route add` was given is the container: its one public name is meant
+    let of_container: Vec<String> =
+        book.names.iter().filter(|e| e.public && e.container == name).map(|e| e.name.clone()).collect();
+    let name = match of_container.as_slice() {
+        _ if known => name,
+        [one] => one.as_str(),
+        [] => {
+            let meant = book.names.iter().find(|e| e.public && e.name.starts_with(&format!("{name}.")));
+            return Err(Error::Usage(match meant {
+                Some(entry) => format!(
+                    "{name} is not a public name of moi's, and nothing was removed: did you mean {}? `moi route remove {}` takes it away",
+                    entry.name, entry.name
+                ),
+                None => format!(
+                    "{name} is not a public name of moi's, and the container {name} has none (`moi route list` shows them)"
+                ),
+            }));
+        }
+        several => {
+            return Err(Error::Usage(format!(
+                "the container {name} has {} public names, and nothing was removed: `moi route remove` with one of {}",
+                several.len(),
+                several.join(", ")
+            )));
+        }
+    };
     let mut done = Vec::new();
     // the one command that makes it again as it is, read before anything goes
     let again = book

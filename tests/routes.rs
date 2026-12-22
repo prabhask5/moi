@@ -559,9 +559,13 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
 
     // a public name comes and goes: the wildcard record keeps the tunnel and the domain's rules
     assert_eq!(s.add().0, 0);
-    let (code, out) = s.moi(&["route", "remove", NAME]);
+    // … taken away by what `add` was given, the container: it has this one public name
+    let (code, out) = s.moi(&["route", "remove", "seerr"]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("delete the tunnel") && !out.contains("rules for example.com"), "{out}");
+    let (code, out) = s.moi(&["route", "remove", "seerr"]);
+    assert_eq!(code, 2, "{out}");
+    assert_eq!(out, "seerr is not a public name of moi's, and the container seerr has none (`moi route list` shows them)");
     assert!(!s.api.tunnel("moi-atlas").unwrap().deleted);
     assert!(s.api.rules("moi-atlas").iter().any(|r| r["hostname"] == WILDCARD));
     assert_eq!(s.api.records_of(WILDCARD).len(), 1);
