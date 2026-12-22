@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::audit::human;
 use crate::config::Config;
@@ -171,8 +172,12 @@ pub struct Survey {
     pub never: Vec<(String, String)>,
     /// What the user kept before.
     pub kept: Vec<String>,
-    /// What the user kept and is no longer on this server, by what `moi keep` was given.
+    /// What the user kept and is not left over now, though it is still on this server or moi
+    /// cannot tell: something uses it again.
     pub kept_gone: Vec<String>,
+    /// What the user kept and is on this server no more, by the key it is kept under.
+    #[serde(skip)]
+    pub(crate) kept_missing: Vec<String>,
     /// Nothing says which files packages own: every file counts as the system's.
     pub ownership_unknown: bool,
     /// The server's zone, for the times a person reads.
@@ -237,8 +242,14 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     }
     // what the user kept before is theirs
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
-    survey.kept_gone =
-        kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).map(|id| shown(id)).collect();
+    let absent: Vec<&String> = kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).collect();
+    if !absent.is_empty() {
+        let docker = docker.then_some(&engine);
+        let (missing, unused): (Vec<&String>, Vec<&String>) =
+            absent.into_iter().partition(|id| missing(host.as_ref(), docker, &containers, id));
+        survey.kept_missing = missing.into_iter().cloned().collect();
+        survey.kept_gone = unused.into_iter().map(|id| shown(id)).collect();
+    }
     survey.items.retain(|i| !kept.contains(&i.id));
     let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
     survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
@@ -782,6 +793,29 @@ fn named(id: &str) -> &str {
     id.split_once(':').map_or(id, |(_, name)| name)
 }
 
+/// Whether what a kept id names is on this server no more. What cannot be asked (Docker does not
+/// answer, a kind with no place to look) is never said to be gone.
+fn missing(host: &dyn Host, docker: Option<&Docker>, containers: &[Value], id: &str) -> bool {
+    let Some((kind, name)) = id.split_once(':') else { return false };
+    // listed, and not among them
+    let absent = |listed: Result<Vec<Value>, crate::docker::DockerError>, key: &str| {
+        listed.is_ok_and(|all| !all.iter().any(|one| one[key].as_str() == Some(name)))
+    };
+    match kind {
+        "copy" | "log" | "dir" => !host.exists(Path::new(name)),
+        // a line of a crontab is kept as `<file>:<command>`
+        "cron" => !host.exists(Path::new(name.split(':').next().unwrap_or(name))),
+        "unit" => !host.exists(&Path::new("/etc/systemd/system").join(name)),
+        "image" => docker.is_some_and(|engine| absent(engine.images(), "Id")),
+        "volume" => docker.is_some_and(|engine| absent(engine.volumes(), "Name")),
+        "stopped" | "replaced" => {
+            docker.is_some()
+                && !containers.iter().any(|c| c["Name"].as_str().is_some_and(|n| n.trim_start_matches('/') == name))
+        }
+        _ => false,
+    }
+}
+
 /// An id as a person reads it: the path, the unit or the name, and an image without a name as
 /// `the image` with the start of its id.
 pub(crate) fn shown(id: &str) -> String {
@@ -841,9 +875,26 @@ pub fn keep_named(
 }
 
 /// `moi keep --list`: what the user kept, as it is named, and what of it is no longer there.
-pub fn kept_list(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> (Vec<String>, Vec<String>) {
+pub fn kept_list(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    db: &Db,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let found = survey(host, config, state, Some(db));
-    (found.kept, found.kept_gone)
+    // what is on this server no more is kept no more: nothing is left to keep
+    keep(db, &found.kept_missing, false);
+    let dropped: Vec<String> = found.kept_missing.iter().map(|id| shown(id)).collect();
+    for what in &dropped {
+        talk::changed(
+            host.as_ref(),
+            Change::new(Place::Server, what.clone(), "it is on this server no more, so nothing is left to keep")
+                .before("kept as yours: the cleanup left it")
+                .after("no longer kept")
+                .undo("none needed: `moi keep` keeps a thing of that name again, should one come back"),
+        );
+    }
+    (found.kept, found.kept_gone, dropped)
 }
 
 /// One question for each thing that is nobody's and still works, the first time it is found at a

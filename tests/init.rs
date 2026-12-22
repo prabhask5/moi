@@ -502,7 +502,10 @@ fn a_declared_path_without_a_reason_is_given_the_one_init_finds() {
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
     let why = "a container mounts it, and `media` in its path says media or downloads, which can be had again";
-    assert!(flat(&out).contains(&flat(&format!("why /mnt/storage/media is data that can be had again: no reason → {why}"))), "{out}");
+    assert!(
+        flat(&out).contains(&flat(&format!("why /mnt/storage/media is data that can be had again: no reason → {why}"))),
+        "{out}"
+    );
     let (_, list) = s.moi(&["data"]);
     assert!(list.contains(why) && !list.contains("no reason given"), "{list}");
 }

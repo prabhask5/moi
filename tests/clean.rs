@@ -1291,6 +1291,16 @@ fn moi_keep_keeps_a_leftover_as_the_owners_and_its_undo_takes_that_back() {
     assert!(undone.is_ok(), "{undone:?}\n{text}");
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     assert!(found.items.iter().any(|i| i.what == "cron job /etc/cron.d/report-old"), "{:#?}", found.items);
+    // a kept thing that is on this server no more leaves the list, as a change
+    let (kept, _) = moi(&["keep", "/etc/cron.d/report-old"]);
+    assert!(kept.is_ok(), "{kept:?}");
+    server.host.remove_file(Path::new("/etc/cron.d/report-old")).unwrap();
+    let (_, list) = moi(&["keep", "--list"]);
+    let said = list.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(list.starts_with("Nothing is kept: "), "{list}");
+    assert!(said.contains("/etc/cron.d/report-old: kept as yours: the cleanup left it → no longer kept"), "{list}");
+    let (_, list) = moi(&["keep", "--list"]);
+    assert!(!list.contains("report-old"), "{list}");
     // what is in use is not left over, and cannot be kept
     let (refused, _) = moi(&["keep", "/etc/cron.d/sysstat"]);
     assert!(refused.as_ref().is_err_and(|e| e.contains("`moi clean` lists what is")), "{refused:?}");

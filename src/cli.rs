@@ -2386,9 +2386,9 @@ fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mu
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
     let Some(name) = name.filter(|_| !list) else {
-        let (kept, gone) = crate::clean::kept_list(&host, &loaded.config, &state, &db);
+        let (kept, gone, dropped) = crate::clean::kept_list(&host, &loaded.config, &state, &db);
         if cli.json {
-            print_json(out, &json!({ "ok": true, "kept": kept, "no_longer_here": gone }));
+            print_json(out, &json!({ "ok": true, "kept": kept, "no_longer_here": gone, "dropped": dropped }));
         } else if kept.is_empty() && gone.is_empty() {
             let _ = writeln!(out, "Nothing is kept: `moi keep <name>` keeps something `moi clean` lists.");
         } else {
@@ -2397,7 +2397,7 @@ fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mu
                 let _ = writeln!(out, "  {what}");
             }
             for what in &gone {
-                let _ = writeln!(out, "  {what}  (no longer on this server)");
+                let _ = writeln!(out, "  {what}  (not left over now: something uses it again)");
             }
             let _ = writeln!(out, "`moi undo` lists the code that takes each back.");
         }
