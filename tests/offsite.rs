@@ -189,6 +189,120 @@ fn at_most_one_upload_per_interval() {
     assert_eq!(uploads(&s), 2);
 }
 
+/// Seen on a real server: several backups a day, each over a gigabyte, added up to more than
+/// `max_local` within `keep_local`. The night's run failed with "backups exceed 20 GB", nothing went
+/// off this server, and the cleanup did not run after it. The oldest go to make room now, never
+/// the run just made, and never one that is newer than the last copy off this server.
+#[test]
+fn past_the_limit_the_oldest_local_backups_go_and_the_run_succeeds() {
+    use cestmoi::clean;
+    const LIMIT: u64 = 2 << 20;
+    let backups = Path::new("/mnt/storage/backups");
+    let setup = |test: &str, runs: &[&str], uploaded: &str| {
+        let s = server(test);
+        s.edit_config(|t| t.replace("max_local = \"20GB\"", "max_local = \"2MB\""));
+        for name in runs {
+            s.host.create_dir_all(&backups.join(name), 0o700).unwrap();
+            s.host.write(&backups.join(name).join("configs.tar.gz"), &vec![7u8; 300_000], 0o600).unwrap();
+        }
+        let db = StateDir::new("/var/lib/moi");
+        db.ensure(s.host.as_ref()).unwrap();
+        let at = cestmoi::host::unix_seconds(parse_rfc3339(uploaded).unwrap());
+        db.open_db(s.host.as_ref()).unwrap().set_setting("offsite.last_upload", &at.to_string());
+        s
+    };
+    let left = |s: &Server| {
+        let mut names = s.host.read_dir(backups).unwrap();
+        names.sort();
+        names
+    };
+    let uploads =
+        |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag nightly")).count();
+    let lines = |out: &str| -> Vec<String> {
+        out.lines().filter_map(|l| l.split_once("] ").map(|(_, rest)| rest.to_string())).collect()
+    };
+
+    // six nights within keep_local (7d), the last of them uploaded at 03:35, and two runs since
+    let nights = [
+        "2026-11-20_0330",
+        "2026-11-21_0330",
+        "2026-11-22_0330",
+        "2026-11-23_0330",
+        "2026-11-24_0330",
+        "2026-11-25_0330",
+    ];
+    let since = ["2026-11-25_1500", "2026-11-25_1800"];
+    let all: Vec<&str> = nights.iter().chain(&since).copied().collect();
+    let s = setup("offsite-room", &all, "2026-11-25T08:35:00Z");
+    let (code, out) = s.moi(&["backup"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("ERROR"), "{out}");
+    assert_eq!(uploads(&s), 1, "the run went off this server");
+    let kept = left(&s);
+    let gone: Vec<&str> = all.iter().copied().filter(|name| !kept.iter().any(|k| k == name)).collect();
+    // the oldest, in their order, and no more of them than it takes
+    assert!(!gone.is_empty() && gone[..] == nights[..gone.len()], "{gone:?}");
+    let size = |name: &str| cestmoi::backup::run::tree_size(s.host.as_ref(), &backups.join(name));
+    let total: u64 = kept.iter().map(|name| size(name)).sum();
+    assert!(total <= LIMIT && total + 300_000 > LIMIT, "{total}");
+    assert!(kept.iter().any(|k| k == "2026-11-26_1200"), "the run just made stays: {kept:?}");
+    // each a change, as the age rule's are
+    let files = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), Some("/etc/moi/secrets.toml".into()));
+    let config = Arc::new(cestmoi::config::load(s.host.as_ref(), &files).unwrap().config);
+    let state = StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    for name in &gone {
+        let (why, undo): (String, String) = db
+            .conn()
+            .query_row(
+                "SELECT why, undo FROM changes WHERE what = ?1",
+                [format!("the backup /mnt/storage/backups/{name}")],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("a change");
+        assert_eq!(
+            why,
+            "the backups on this server added up to more than 2.0 MB (`backup.max_local`), and it was the oldest"
+        );
+        assert_eq!(undo, "none here: the copies off this server keep older days");
+    }
+    // the cleanup after it runs: the last backup did not fail
+    let daily = clean::daily(&s.host, &config, &files, &state, &db);
+    assert_eq!(daily.skipped, "", "{daily:?}");
+
+    // every run is newer than the last copy off this server, and the upload waits for its interval:
+    // none goes, and the run is no failure
+    let hours_ago = "2026-11-26T15:00:00Z";
+    let s = setup("offsite-room-kept", &["2026-11-26_1030", "2026-11-26_1045", "2026-11-26_1100"], hours_ago);
+    for name in ["2026-11-26_1110", "2026-11-26_1120", "2026-11-26_1130", "2026-11-26_1140", "2026-11-26_1150"] {
+        s.host.create_dir_all(&backups.join(name), 0o700).unwrap();
+        s.host.write(&backups.join(name).join("configs.tar.gz"), &vec![7u8; 300_000], 0o600).unwrap();
+    }
+    let before = left(&s);
+    let (code, out) = s.moi(&["backup"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(uploads(&s), 0, "{out}");
+    assert_eq!(left(&s).len(), before.len() + 1, "none went");
+    assert!(
+        lines(&out).contains(
+            &"Over 2.0 MB for now: the backups that are left are newer than the last copy off this server, and go once the next one is there"
+                .to_string()
+        ),
+        "{out}"
+    );
+    // the next night's run is uploaded, and then they may go
+    s.fixture.advance(Duration::from_secs(86_400));
+    let (code, out) = s.moi(&["backup"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(uploads(&s), 1);
+    let kept = left(&s);
+    assert!(!kept.iter().any(|k| k == "2026-11-26_1030"), "{kept:?}");
+    assert!(kept.iter().any(|k| k == "2026-11-27_1200"), "{kept:?}");
+    let total: u64 =
+        kept.iter().map(|name| cestmoi::backup::run::tree_size(s.host.as_ref(), &backups.join(name))).sum();
+    assert!(total <= LIMIT, "{total}");
+}
+
 #[test]
 fn nothing_is_uploaded_when_the_account_is_past_its_limits_or_cannot_be_asked() {
     let usage = |ops: &str, storage: u64| {

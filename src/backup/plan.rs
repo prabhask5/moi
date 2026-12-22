@@ -35,10 +35,22 @@ pub struct Root {
     pub files: u64,
 }
 
+/// One of the biggest things in the archive: a file or a directory directly inside a [`Root`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Big {
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// How many of the biggest are named.
+const BIGGEST: usize = 5;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Plan {
     pub dumps: Vec<Dump>,
     pub roots: Vec<Root>,
+    /// What takes the most room in the archive, biggest first: where a backup that grew grew.
+    pub biggest: Vec<Big>,
     /// (path or pattern, why it is left out)
     pub excluded: Vec<(String, String)>,
     /// Paths in the set that do not exist on this machine.
@@ -53,12 +65,32 @@ fn env_value(env: &Value, key: &str) -> Option<String> {
         .find_map(|e| e.strip_prefix(&format!("{key}=")).map(str::to_string))
 }
 
+/// Why what `moi pull` brought is in no backup.
+pub const PULLED_WHY: &str = "a copy `moi pull` brought from the backups, which hold it";
+
+/// Where `moi pull` puts what it brings, each copy in a directory named for when it came
+/// (`2026-12-14T221315Z`): copies of what the backups hold, never backed up again. The way back of
+/// a rebuild and its log are kept beside them, and stay in the backup.
+pub fn pulled(config: &Config) -> String {
+    format!("{}/restore", config.state.dir.trim_end_matches('/'))
+}
+
+/// Whether a name in [`pulled`] is a copy's: the time `moi pull` names it for.
+pub fn pulled_copy(name: &str) -> bool {
+    name.len() == 18
+        && name.ends_with('Z')
+        && name.as_bytes()[10] == b'T'
+        && name.starts_with(|c: char| c.is_ascii_digit())
+}
+
 /// Decides what a walk leaves out.
 #[derive(Debug, Clone)]
 pub struct Excluder {
     /// (path prefix, why)
     prefixes: Vec<(String, String)>,
     patterns: Vec<String>,
+    /// [`pulled`]: the copies in it are left out.
+    pulled: String,
 }
 
 impl Excluder {
@@ -91,13 +123,17 @@ impl Excluder {
                 prefixes.push((pattern.clone(), "backup.exclude".to_string()));
             }
         }
-        Self { prefixes, patterns }
+        Self { prefixes, patterns, pulled: pulled(config) }
     }
 
     /// Why a path is left out, if it is.
     pub fn why(&self, path: &str) -> Option<String> {
         if let Some((_, why)) = self.prefixes.iter().find(|(prefix, _)| under(path, prefix)) {
             return Some(why.clone());
+        }
+        let copy = path.strip_prefix(self.pulled.as_str()).and_then(|rest| rest.strip_prefix('/'));
+        if copy.is_some_and(|rest| pulled_copy(rest.split('/').next().unwrap_or_default())) {
+            return Some(PULLED_WHY.to_string());
         }
         self.patterns.iter().find(|pattern| wildcard(pattern, path)).map(|pattern| format!("backup.exclude {pattern}"))
     }
@@ -191,6 +227,7 @@ impl Plan {
         }
         // ---- paths: the outermost of nested ones, measured
         let all: Vec<&(String, String)> = identity.paths.iter().collect();
+        let mut biggest: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         for (path, why) in &identity.paths {
             if all.iter().any(|(other, _)| other != path && under(path, other)) {
                 continue;
@@ -204,14 +241,23 @@ impl Plan {
                 continue;
             }
             let (mut bytes, mut files) = (0u64, 0u64);
-            walk(host, Path::new(path), &excluder, &mut |_, meta| {
+            walk(host, Path::new(path), &excluder, &mut |file, meta| {
                 if meta.kind == FileKind::File {
                     bytes += meta.size;
                     files += 1;
+                    // counted for what holds it directly inside the root
+                    let inside = file.strip_prefix(path).ok().and_then(|rest| rest.components().next());
+                    let holder = inside.map_or_else(|| PathBuf::from(path), |first| Path::new(path).join(first));
+                    *biggest.entry(holder.to_string_lossy().into_owned()).or_default() += meta.size;
                 }
             });
             plan.roots.push(Root { path: path.clone(), why: why.clone(), bytes, files });
         }
+        let mut biggest: Vec<Big> =
+            biggest.into_iter().filter(|(_, bytes)| *bytes > 0).map(|(path, bytes)| Big { path, bytes }).collect();
+        biggest.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
+        biggest.truncate(BIGGEST);
+        plan.biggest = biggest;
         // ---- what is left out, said once each
         for (path, reason) in identity.fungible() {
             plan.excluded.push((
@@ -226,6 +272,12 @@ impl Plan {
         }
         for pattern in &config.backup.exclude {
             plan.excluded.push((pattern.clone(), "backup.exclude".to_string()));
+        }
+        if config.backup.enabled {
+            let dir = pulled(config);
+            for name in host.read_dir(Path::new(&dir)).unwrap_or_default().into_iter().filter(|n| pulled_copy(n)) {
+                plan.excluded.push((format!("{dir}/{name}"), PULLED_WHY.to_string()));
+            }
         }
         plan.excluded.sort();
         plan.excluded.dedup();

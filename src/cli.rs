@@ -5123,13 +5123,37 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
         let mounted = crate::snapshot::mounts(host.as_ref()).iter().any(|m| m.target == *mount);
         guards.push((mounted, format!("{mount} is {}mounted", if mounted { "" } else { "not " })));
     }
+    // past the limit a run makes room from the oldest: only a backup too big by itself fails one
+    let zone = crate::daemon::zone::load(host.as_ref());
+    let mut for_room: Vec<String> = Vec::new();
     if let Some(dir) = &backup.local_dir {
         let total = run::tree_size(host.as_ref(), Path::new(dir));
         let limit = backup.max_local.bytes();
-        guards.push((
-            total <= limit,
-            format!("local backups use {} of {} allowed", crate::audit::human(total), crate::audit::human(limit)),
-        ));
+        let said =
+            format!("local backups use {} of {} allowed", crate::audit::human(total), crate::audit::human(limit));
+        let aged =
+            crate::host::unix_seconds(host.now()) - i64::try_from(backup.keep_local.as_secs()).unwrap_or(i64::MAX);
+        let runs = run::may_go(host.as_ref(), &db, backup, dir, &zone, "");
+        let last = run::last_run(host.as_ref(), dir, &zone)
+            .map(|name| run::tree_size(host.as_ref(), &Path::new(dir).join(name)));
+        if last.is_some_and(|size| size > limit) {
+            guards
+                .push((false, format!("{said}, and the last one alone is {}", crate::audit::human(last.unwrap_or(0)))));
+        } else if total <= limit {
+            guards.push((true, said));
+        } else {
+            // the next run is taken to be as big as the last
+            let mut left = total.saturating_add(last.unwrap_or(0));
+            for (name, size) in runs {
+                if run::older_than(&name, &zone, aged) {
+                    left = left.saturating_sub(size);
+                } else if left > limit {
+                    left = left.saturating_sub(size);
+                    for_room.push(name);
+                }
+            }
+            guards.push((true, format!("{said}: the oldest go at the next run to make room")));
+        }
     }
     for dump in plan.dumps.iter().filter(|d| d.container.is_none()) {
         guards.push((false, format!("{} is not running, so its database cannot be copied: start it first", dump.name)));
@@ -5154,6 +5178,12 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                 root.files,
                 root.why
             );
+        }
+        if !plan.biggest.is_empty() {
+            let _ = writeln!(out, "the biggest in them:");
+            for big in &plan.biggest {
+                let _ = writeln!(out, "  {:<52} {:>9}", big.path, crate::audit::human(big.bytes));
+            }
         }
         if !plan.missing.is_empty() {
             let _ = writeln!(out, "not on this machine (skipped):");
@@ -5183,9 +5213,26 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                 .after(format!("{} database dumps and about {files} files", plan.dumps.len()))
                 .undo("none needed: it goes by itself once it is older than how long backups are kept here"),
             );
-            let zone = crate::daemon::zone::load(host.as_ref());
             let limit =
                 crate::host::unix_seconds(host.now()) - i64::try_from(backup.keep_local.as_secs()).unwrap_or(i64::MAX);
+            for name in &for_room {
+                would.push(
+                    crate::talk::Change::new(
+                        crate::talk::Place::Server,
+                        format!("the backup {}", Path::new(dir).join(name).display()),
+                        format!(
+                            "the backups on this server would add up to more than {} (`backup.max_local`), and it is the oldest",
+                            crate::audit::human(backup.max_local.bytes())
+                        ),
+                    )
+                    .before("kept")
+                    .undo(if backup.offsite.enabled {
+                        "none here: the copies off this server keep older days"
+                    } else {
+                        "none: it cannot be brought back"
+                    }),
+                );
+            }
             for name in host.read_dir(Path::new(dir)).unwrap_or_default() {
                 if run::older_than(&name, &zone, limit) {
                     would.push(
