@@ -298,7 +298,7 @@ pub(super) fn pieces(
                 s.ok(format!("{name}: `{dir}` is in the backup ({why}); a rebuild starts it again"))
             }
             Coverage::Fungible(why) => {
-                s.info(format!("{name}: `{dir}` is declared fungible ({why}): a rebuild starts it empty"))
+                s.info(format!("{name}: `{dir}` is declared data that can be had again ({why}): a rebuild starts it empty"))
             }
             _ => s.gap(format!(
                 "{name}: `{dir}` is not in the backup, and a rebuild starts it empty — `moi data keep {dir}` keeps it in the backup"

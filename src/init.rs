@@ -765,7 +765,7 @@ pub fn suggestions(found: &Found, existing: &crate::config::Config) -> Vec<Strin
     }
     let covered: Vec<String> = existing.backup.paths.iter().chain(&existing.data.fungible).cloned().collect();
     for path in missing(&covered, &found.backup_paths) {
-        out.push(format!("backup.paths: {path:?} is neither backed up nor declared fungible"));
+        out.push(format!("backup.paths: {path:?} is neither backed up nor declared data that can be had again"));
     }
     for path in missing(&covered, &found.fungible) {
         out.push(format!("data.fungible: {path:?} looks replaceable and is not declared"));
