@@ -214,7 +214,7 @@ fn came_back_now(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
 }
 
 /// The stacks of the list that are stopped now and were when the daemon last looked: stopped by the
-/// owner, and still brought up at boot unless taken off the list.
+/// user, and still brought up at boot unless taken off the list.
 #[must_use]
 pub fn stopped_by_owner(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<String> {
     let Some((stopped, _)) = stopped_before(db) else { return Vec::new() };
@@ -529,7 +529,7 @@ pub fn ask_about_stopped(host: &Arc<dyn Host>, config: &Config, paths: &Paths, d
 }
 
 /// `moi status`'s line for each stack of the list that was stopped when the daemon last looked and the
-/// owner was not asked about yet: it stays stopped after a boot, and `moi doctor` asks whether to take
+/// user was not asked about yet: it stays stopped after a boot, and `moi doctor` asks whether to take
 /// it off the list.
 #[must_use]
 pub fn reminders(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {

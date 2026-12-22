@@ -1,7 +1,7 @@
 //! The apps moi knows: one table, and the lookup by image. For an app that many people run, the table
 //! supplies what moi would otherwise guess: its name, the port its page is on, a health address that
 //! says more than "a page came". An app that is not here works as any container does, and whatever the
-//! owner wrote in `moi.toml` wins over the table.
+//! user wrote in `moi.toml` wins over the table.
 //!
 //! Spec: ARCHITECTURE.md § Config (The apps moi knows), which also says how to add one. Used by
 //! `moi init` for the probes of `[checks.services]`. The same table knows the stores of data

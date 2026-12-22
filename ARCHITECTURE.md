@@ -18,7 +18,7 @@ This document is how moi works and why: the module map, where moi keeps things o
 
 ```
                          ┌──────────────────────── a Linux server (systemd) ─────────────────────────┐
-  owner ── moi <cmd> ──▶ │  moi (CLI) ──── /run/moi.sock ────▶ moi daemon (moi.service)               │
+  you ──── moi <cmd> ──▶ │  moi (CLI) ──── /run/moi.sock ────▶ moi daemon (moi.service)               │
                          │                                    scheduler · watchers (Docker events,    │
                          │                                    inotify) · checks · heal · boot tasks · │
                          │                                    backups · firewall                      │

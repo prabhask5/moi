@@ -40,7 +40,6 @@ pub enum DockerError {
 }
 
 impl DockerError {
-
     pub fn is_not_found(&self) -> bool {
         matches!(self, DockerError::Api { status: 404, .. })
     }

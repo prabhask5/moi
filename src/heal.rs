@@ -59,10 +59,9 @@ pub struct Healer {
 }
 
 impl Healer {
-
     /// A rule's trigger fired because `failed` failed (the names of the services check, a container,
     /// a network card): act, record what changed with why, and keep the repair ([`Repair`]) so that the
-    /// owner is told of it as the rule says ([`crate::config::Tell`]).
+    /// user is told of it as the rule says ([`crate::config::Tell`]).
     pub fn heal(&self, rule: &HealRule, why: &str, failed: &str) -> Heal {
         let name = &rule.name;
         let did = did(&rule.action);

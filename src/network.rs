@@ -2,7 +2,7 @@
 //! on, so that the proxy reaches each of them by name (ARCHITECTURE.md § The shared network).
 //!
 //! `moi init` finds it, or makes one called `moi`; the daemon puts the proxy and the containers the
-//! owner named back on it after they are recreated. Nothing is ever taken off a network here.
+//! user named back on it after they are recreated. Nothing is ever taken off a network here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

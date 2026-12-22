@@ -26,7 +26,7 @@ use crate::state::db::Db;
 use crate::talk::{Change, Place, Question};
 
 /// The secrets moi keeps for its buckets. Their names begin with `moi_`, so that none is a name the
-/// owner gave the keys of a bucket of their own: those stay what they are.
+/// user gave the keys of a bucket of their own: those stay what they are.
 pub const KEY_ID: &str = "moi_r2_access_key_id";
 pub const KEY_SECRET: &str = "moi_r2_secret_access_key";
 const ENDPOINT: &str = "moi_r2_endpoint";

@@ -43,7 +43,6 @@ impl Wrong {
     pub fn line(&self) -> String {
         format!("{}: {}", self.name, self.why)
     }
-
 }
 
 /// What the daemon's last look found: nothing is asked again.
