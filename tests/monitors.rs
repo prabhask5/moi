@@ -961,7 +961,8 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
         ]
     );
     // the question names the monitor, what it has in common with moi's, and what each answer does
-    let first = plan.questions[0].question().render("[y/N]", 1000).trim_start().to_string();
+    let asked = plan.questions[0].choice();
+    let first = format!("{}{}", asked.body(1000), asked.lines().join("\n")).trim_start().to_string();
     assert!(first.starts_with("The monitor \"Media server\" in Uptime Kuma\n"), "{first}");
     assert!(
         first.contains(
@@ -969,10 +970,16 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
         ),
         "{first}"
     );
-    assert!(first.contains("If no:    \"Media server\" stays as it is and gets the tag `manual`"), "{first}");
-    assert!(first.contains("Undo:     `moi monitors managed 1` after a no: it takes the tag `manual` off"), "{first}");
-    assert!(first.ends_with("Keep it, or replace it with moi's? [y/N] "), "{first}");
-    let push = plan.questions[2].question().render("[y/N]", 1000);
+    assert!(
+        first.contains("Keep it as yours         \"Media server\" stays as it is and gets the tag `manual`"),
+        "{first}"
+    );
+    assert!(
+        first.contains("Undo:     `moi monitors managed 1` after keeping it: it takes the tag `manual` off"),
+        "{first}"
+    );
+    assert!(first.contains("\nReplace it with moi's    a copy of \"Media server\" with all its settings"), "{first}");
+    let push = plan.questions[2].choice().lines().join("\n");
     assert!(push.contains("is made beside it all the same, because only moi sends it reports"), "{push}");
     assert_eq!(plan.waiting().len(), 4);
 

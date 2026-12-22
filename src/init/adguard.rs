@@ -901,29 +901,33 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
         None if s.flags.yes => "none".to_string(),
         None => {
             let range = lan.dhcp_range().map(|(first, last)| format!(" ({first} to {last})")).unwrap_or_default();
-            let question = Question::yes_no(
+            let choice = crate::talk::Choice::new(
                 "How the devices at home come to use AdGuard Home",
-                "Which way?",
-                format!("(Not now) nothing changes on your router or your devices: only a device whose DNS server you set to {address} by hand uses AdGuard Home. `moi init adguard` asks again."),
+                [
+                    (
+                        "Router",
+                        format!("you type {address} as the DNS server in your router's settings: moi shows the steps, then checks that a device asks AdGuard Home. Best where the router can do it: devices still get an address while this server is down"),
+                    ),
+                    (
+                        "AdGuard Home",
+                        format!("it hands out the addresses: it becomes the DHCP server at home{range}, for a router that cannot set the DNS server; the router's own DHCP server is switched off first"),
+                    ),
+                    (
+                        "Not now",
+                        format!("nothing changes on your router or your devices: only a device whose DNS server you set to {address} by hand uses AdGuard Home. `moi init adguard` asks again"),
+                    ),
+                ],
+                0,
             )
             .now(format!(
                 "AdGuard Home answers on {address}, port 53. Your devices still ask the DNS server your router hands out, so names like photos.{ending} do not work on them yet. Once they use AdGuard Home they depend on this server for every name: while it or AdGuard Home is down, they reach no site. Give them no second, public DNS server beside it: they ask whichever answers first, and names that end in .{ending} then fail at random."
             ))
-            .yes(format!(
-                "Router: you type {address} as the DNS server in your router's settings (moi shows the steps, then checks that a device asks AdGuard Home). Best where the router can do it: devices still get an address while this server is down. AdGuard Home hands out the addresses: it becomes the DHCP server at home{range}, for a router that cannot set the DNS server; the router's own DHCP server is switched off first."
-            ))
             .undo("none from moi for the router: its DNS server is your router's setting, which moi only shows the steps for. For AdGuard Home's addresses, `moi undo` lists the change with the code that switches its DHCP server off again (then switch the router's on)");
-            let options = [
-                format!("The router hands out {address} (best)"),
-                "AdGuard Home hands out the addresses".to_string(),
-                "Not now".to_string(),
-            ];
-            let options: Vec<&str> = options.iter().map(String::as_str).collect();
             if !typing(s) {
                 s.leave_open("how the devices at home come to use AdGuard Home: `moi init adguard` at a terminal asks (or `--adguard-devices router|dhcp|none`)");
                 return Ok(());
             }
-            match crate::talk::ask_choice(s.host.as_ref(), &question, &options, 0) {
+            match crate::talk::ask_choice(s.host.as_ref(), &choice) {
                 Some(n) => HOW[n].to_string(),
                 None => {
                     s.leave_open("how the devices at home come to use AdGuard Home: `moi init adguard` at a terminal asks (or `--adguard-devices router|dhcp|none`)");

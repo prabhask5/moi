@@ -646,8 +646,7 @@ pub struct Question {
 /// Put a [`Question`] to whoever is at the terminal: replace the monitor with moi's, or keep it as
 /// the user's (Enter); `None` when nobody is there, and then nothing happens to it.
 pub fn put(host: &dyn Host, question: &Question) -> Option<Answer> {
-    let options = ["Keep it as yours", "Replace it with moi's"];
-    crate::talk::ask_choice(host, &question.question(), &options, 0)
+    crate::talk::ask_choice(host, &question.choice())
         .map(|chosen| if chosen == 1 { Answer::Replace } else { Answer::Keep })
 }
 
@@ -723,11 +722,11 @@ impl Question {
         self.desired.kind == Kind::Push
     }
 
-    /// The question as it is asked: a yes replaces the monitor somebody made with moi's.
-    pub fn question(&self) -> crate::talk::Question {
+    /// The question as it is asked: keep the monitor somebody made (Enter), or replace it with moi's.
+    pub fn choice(&self) -> crate::talk::Choice {
         let it = what(&self.owner);
         let mine = format!("moi's monitor \"{}\" for {it}", self.desired.name);
-        let no = if self.beside() {
+        let keep = if self.beside() {
             format!(
                 "\"{}\" stays as it is and gets the tag `{MANUAL_TAG}`: it is yours, and moi never changes it or asks again. {mine} is made beside it all the same, because only moi sends it reports",
                 self.monitor
@@ -738,10 +737,14 @@ impl Question {
                 self.monitor
             )
         };
-        crate::talk::Question::yes_no(
+        let replace = format!(
+            "a copy of \"{}\" with all its settings goes to the archive (/var/lib/moi/archive/kuma), then it is deleted with its history, and {mine} takes its place; moi keeps that one right from then on",
+            self.monitor
+        );
+        crate::talk::Choice::new(
             format!("The monitor \"{}\" in Uptime Kuma", self.monitor),
-            "Keep it, or replace it with moi's?",
-            no,
+            [("Keep it as yours", keep), ("Replace it with moi's", replace)],
+            0,
         )
         .now(format!(
             "it is a {} monitor that moi did not make, and it {}. moi wants {mine}, because {}",
@@ -749,12 +752,8 @@ impl Question {
             self.why,
             wanted_for(&self.desired)
         ))
-        .yes(format!(
-            "a copy of \"{}\" with all its settings goes to the archive (/var/lib/moi/archive/kuma), then it is deleted with its history, and {mine} takes its place; moi keeps that one right from then on",
-            self.monitor
-        ))
         .undo(format!(
-            "`moi monitors managed {}` after a no: it takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After a yes, the history is gone with it; the copy in the archive keeps every setting it had",
+            "`moi monitors managed {}` after keeping it: it takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After replacing it, the history is gone with it; the copy in the archive keeps every setting it had",
             self.kuma_id
         ))
     }

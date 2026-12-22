@@ -770,26 +770,29 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         Some(who) => who,
         None => {
             let default = usize::from(was == Some(Who::Anyone));
-            let options = [
-                "Me: only you, after Cloudflare's sign-in (a code e-mailed to you)",
-                "Anyone: everybody on the internet; only the app's own login protects it",
-            ];
-            let question = Question::text(
+            let question = crate::talk::Choice::new(
                 format!("Who may open {name}"),
-                "Who may open it?",
-                format!("it is {}.", if default == 1 { "anyone" } else { "only you" }),
+                [
+                    (
+                        "Me",
+                        format!("only you, after Cloudflare's sign-in (a code e-mailed to you): nobody but you even reaches {app}"),
+                    ),
+                    (
+                        "Anyone",
+                        format!("everybody on the internet: {app}'s own login is all that stands in the way"),
+                    ),
+                ],
+                default,
             )
             .now(match was {
                 Some(who) => format!("{name} is open to {}.", who.words()),
                 None => format!("{name} is new: nobody reaches {app} through it yet."),
             })
-            .yes(format!(
-                "Me: nobody but you even reaches {app}; Cloudflare asks for the sign-in in front of it. Anyone: {app}'s own login is all that stands in the way."
-            ));
+            .undo(format!("`moi route edit {name} --who me` or `--who anyone` changes it afterwards"));
             let chosen = if asked.answers_itself() || !host.at_terminal() {
                 Some(default)
             } else {
-                crate::talk::ask_choice(host.as_ref(), &question, &options, default)
+                crate::talk::ask_choice(host.as_ref(), &question)
             };
             match chosen {
                 Some(1) => Who::Anyone,
@@ -940,21 +943,23 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             Some(video) => video,
             None if asked.yes || !host.at_terminal() => Video::Home,
             None => {
-                let question = Question::text(
+                let question = crate::talk::Choice::new(
                     format!("A public name for {app}, which serves video"),
-                    "Which?",
-                    format!("{app} stays at home only: no public name is made, and nothing changes."),
+                    [
+                        (
+                            "Home only",
+                            format!("{app} is reached only at home: no public name is made, and nothing changes"),
+                        ),
+                        (
+                            "Public name all the same",
+                            format!("{app} gets a public name through Cloudflare, at your own risk"),
+                        ),
+                    ],
+                    0,
                 )
                 .now(said.clone())
-                .yes(format!(
-                    "Public: {app} gets a public name through Cloudflare all the same, at your own risk (`moi route remove` takes it away again). Home: {app} is reached only at home."
-                ));
-                let options = ["Home only: no public name", "Public name all the same"];
-                if crate::talk::ask_choice(host.as_ref(), &question, &options, 0) == Some(1) {
-                    Video::Public
-                } else {
-                    Video::Home
-                }
+                .undo(format!("`moi route remove {name}` takes the public name away again"));
+                if crate::talk::ask_choice(host.as_ref(), &question) == Some(1) { Video::Public } else { Video::Home }
             }
         };
         if answer == Video::Home {

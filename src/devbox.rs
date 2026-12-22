@@ -1233,17 +1233,28 @@ impl Cx<'_> {
         let steps = token::add_permissions_for(server, &which, &[token::DNS.name], zone, &[token::Scope::Devbox]);
         let mut why = reason.to_string();
         for _ in 0..crate::secret::TRIES {
-            let question = Question::yes_no(
+            let choice = crate::talk::Choice::new(
                 format!("The Cloudflare API token moi has, for the DNS record {name}"),
-                "What now?",
-                format!("moi leaves the record {name} to you, and devbox is set up all the same."),
+                [
+                    (
+                        "Try the token again",
+                        "after the edit at Cloudflare the token keeps its value: moi tries the one it has again"
+                            .to_string(),
+                    ),
+                    ("Type another token", "moi asks for it, tries it and keeps it".to_string()),
+                    (
+                        "Leave the record to me",
+                        format!("moi leaves the record {name} to you, and devbox is set up all the same"),
+                    ),
+                ],
+                0,
             )
-            .after_steps(steps.clone())
-            .now(format!("moi has {which}, and it cannot edit {name}: {why}."))
-            .yes("after the edit at Cloudflare the token keeps its value: moi tries the one it has again. Or type another token.")
+            .now(format!(
+                "moi has {which}, and it cannot edit {name}: {why}.\n{}",
+                steps.render(crate::talk::width().saturating_sub(12)).trim_end()
+            ))
             .undo(format!("`moi devbox down` deletes the record; `moi secret unset {key}` forgets the token."));
-            let options = ["Try the token again (I edited it)", "Type another token", "Leave the record to me"];
-            match crate::talk::ask_choice(self.host.as_ref(), &question, &options, 0) {
+            match crate::talk::ask_choice(self.host.as_ref(), &choice) {
                 Some(0) => match check(stored) {
                     None => return Ok(Some(stored.clone())),
                     Some(still) => why = format!("it still cannot: {still}"),

@@ -325,10 +325,19 @@ fn a_choice_is_typed_as_a_number_or_a_name_where_the_arrows_cannot_be_used() {
     assert_eq!(talk::chosen("9", &options, 3), None);
     let host = common::minimal();
     host.answer("phone");
-    let question = Question::yes_no("Where alerts go", "Where?", "no alerts are sent.");
-    assert_eq!(talk::ask_choice(&host, &question, &options, 3), Some(1));
+    let choice = talk::Choice::new(
+        "Where alerts go",
+        [("Email", "through a mail service"), ("Phone", "a push"), ("Both", "the two"), ("Not now", "nobody is told")],
+        3,
+    );
+    assert_eq!(talk::ask_choice(&host, &choice), Some(1));
     let asked = host.asked().join("");
-    assert!(asked.contains("  1. Email\n  2. Phone\n  3. Both\n  4. Not now (Enter)\nWhere? [4] "), "{asked}");
+    assert!(
+        asked.contains(
+            "  1. Email      through a mail service\n  2. Phone      a push\n  3. Both       the two\n  4. Not now    nobody is told (Enter)\nNumber or name [4] "
+        ),
+        "{asked}"
+    );
 }
 
 /// Each way of a set of steps ends in its own words: a second way that took the first one's Then or

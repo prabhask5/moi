@@ -773,34 +773,38 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         } else {
             // what moi's monitors alert through now and still works is kept by Enter
             let keep = !working.is_empty();
-            let mut options: Vec<String> = Vec::new();
+            let mut offers: Vec<(String, String)> = Vec::new();
             if keep {
-                options.push(format!("Keep them as they are: {}", working.join(", ")));
+                offers.push((
+                    "Keep them".to_string(),
+                    format!("they keep going through {}, which work: nothing new is made", working.join(", ")),
+                ));
             }
-            options.extend(["Email", "Phone", "Both: email and phone", "Not now"].iter().map(|o| (*o).to_string()));
-            options.extend(others.iter().map(|(name, kind)| format!("\"{name}\" ({kind}), as it is in Uptime Kuma")));
-            let question = Question::text(
-                "Where this server's alerts go",
-                "How should this server tell you when something is wrong?",
-                if keep {
-                    format!("they keep going through {}, which work: nothing new is made", working.join(", "))
-                } else {
-                    "both: email and the phone".to_string()
-                },
-            )
-            .now(format!(
-                "{}.\nEmail: moi sets up sending through a mail service you have (Resend, Brevo, SMTP2GO, Mailjet, Gmail or another), and tests it.\nPhone: a push to the free ntfy app, on a topic moi makes for this server, tested too.\nA notification Uptime Kuma has already: moi's monitors use it as it is, and moi never changes it.",
-                if before.is_empty() {
+            offers.extend(
+                [
+                    ("Email", "moi sets up sending through a mail service you have (Resend, Brevo, SMTP2GO, Mailjet, Gmail or another), and tests it"),
+                    ("Phone", "a push to the free ntfy app, on a topic moi makes for this server, tested too"),
+                    ("Both", "email and the phone"),
+                    ("Not now", "nobody is told for now, and `moi init monitors` asks again"),
+                ]
+                .iter()
+                .map(|(name, does)| ((*name).to_string(), (*does).to_string())),
+            );
+            offers.extend(others.iter().map(|(name, kind)| {
+                (
+                    format!("\"{name}\""),
+                    format!("the {kind} notification Uptime Kuma has already: moi's monitors use it as it is, and moi never changes it"),
+                )
+            }));
+            let default = if keep { 0 } else { 2 };
+            let question = crate::talk::Choice::new("Where this server's alerts go", offers, default)
+                .now(if before.is_empty() {
                     format!("Uptime Kuma watches this server, and {}", monitors::NOBODY)
                 } else {
                     format!("moi's monitors alert through {}", before.join(", "))
-                }
-            ))
-            .undo("`moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
-            let names: Vec<&str> = options.iter().map(String::as_str).collect();
-            let default = if keep { 0 } else { 2 };
-            let picked =
-                if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question, &names, default) } else { None };
+                })
+                .undo("`moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
+            let picked = if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question) } else { None };
             picked.map(|n| match (keep, n) {
                 (true, 0) => Choice { existing: working.clone(), ..Choice::default() },
                 (true, n) => pick(n - 1, &others),
@@ -1288,16 +1292,14 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         Some(key) => Some(key.clone()),
         None if flags.smtp_host.is_some() => Some(alerts::OTHER.to_string()),
         None => {
-            let mut options: Vec<String> =
-                alerts::PROVIDERS.iter().map(|p| format!("{} ({})", p.name, p.host)).collect();
-            options.push("Another mail server: you give its name, port and login".to_string());
-            let question = Question::text("The mail service that sends alerts", "Which one sends them?", "Resend")
-                .now("Uptime Kuma sends email through a mail service's server, with a key or password of yours from there")
-                .yes("moi shows what to do at that service, then asks for the sender, the key and where alerts go")
+            let mut offers: Vec<(String, String)> =
+                alerts::PROVIDERS.iter().map(|p| (p.name.to_string(), p.host.to_string())).collect();
+            offers.push(("Another mail server".to_string(), "you give its name, port and login".to_string()));
+            let question = crate::talk::Choice::new("The mail service that sends alerts", offers, 0)
+                .now("Uptime Kuma sends email through a mail service's server, with a key or password of yours from there. moi shows what to do at that service, then asks for the sender, the key and where alerts go")
                 .undo("`moi init monitors` asks again and changes it");
-            let names: Vec<&str> = options.iter().map(String::as_str).collect();
             // a mail service needs a key: nothing to take by default without somebody there
-            let picked = if asking { crate::talk::ask_choice(s.host.as_ref(), &question, &names, 0) } else { None };
+            let picked = if asking { crate::talk::ask_choice(s.host.as_ref(), &question) } else { None };
             picked.map(|n| alerts::PROVIDERS.get(n).map_or(alerts::OTHER, |p| p.key).to_string())
         }
     };

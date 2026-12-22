@@ -2849,15 +2849,13 @@ fn pick_monitor<'a>(
         ))),
         [one] => Ok(one),
         several => {
-            let options: Vec<String> = several.iter().map(|m| format!("id {}: a {} monitor", m.id, m.kind)).collect();
-            let question = crate::talk::Question::text(
-                format!("Uptime Kuma has {} monitors named \"{name}\"", several.len()),
-                "Which one?",
-                "the first",
+            let choice = crate::talk::Choice::new(
+                format!("Which monitor named \"{name}\" this command changes"),
+                several.iter().map(|m| (format!("id {}", m.id), format!("a {} monitor", m.kind))),
+                0,
             )
-            .yes("the one chosen is the one this command changes");
-            let names: Vec<&str> = options.iter().map(String::as_str).collect();
-            let id = crate::talk::ask_choice(host, &question, &names, 0).map(|n| several[n].id);
+            .now(format!("Uptime Kuma has {} monitors named \"{name}\"", several.len()));
+            let id = crate::talk::ask_choice(host, &choice).map(|n| several[n].id);
             several.iter().find(|m| Some(m.id) == id).copied().ok_or_else(|| {
                 let ids: Vec<String> = several.iter().map(|m| m.id.to_string()).collect();
                 Error::Usage(format!(
@@ -6637,37 +6635,33 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                         .yes("the reverse proxy sends it to the port typed instead."),
                 )
                 .and_then(|p| p.parse().ok());
-                let options = [
-                    "Keep it as it is".to_string(),
-                    format!("On: {full} answers at home"),
-                    format!("Off: {full} stops answering, and the daemon does not make it again"),
-                ];
-                let options: Vec<&str> = options.iter().map(String::as_str).collect();
-                change.on = match crate::talk::ask_choice(
-                    host.as_ref(),
-                    &Question::text(format!("The name {full}"), "Which?", "it stays as it is.")
-                        .undo(format!("`moi route edit {full} --on` or `--off` switches it back.")),
-                    &options,
+                let choice = crate::talk::Choice::new(
+                    format!("The name {full}"),
+                    [
+                        ("Keep it", "it stays as it is".to_string()),
+                        ("On", format!("{full} answers at home")),
+                        ("Off", format!("{full} stops answering, and the daemon does not make it again")),
+                    ],
                     0,
-                ) {
+                )
+                .undo(format!("`moi route edit {full} --on` or `--off` switches it back."));
+                change.on = match crate::talk::ask_choice(host.as_ref(), &choice) {
                     Some(1) => Some(true),
                     Some(2) => Some(false),
                     _ => None,
                 };
                 if loaded.config.homepage.on() {
-                    let options = [
-                        "Keep it as it is".to_string(),
-                        format!("Yes: Homepage shows a card for {full}"),
-                        "No: its card goes, and moi makes none again".to_string(),
-                    ];
-                    let options: Vec<&str> = options.iter().map(String::as_str).collect();
-                    card = match crate::talk::ask_choice(
-                        host.as_ref(),
-                        &Question::text(format!("{full} on Homepage"), "Which?", "its card stays as it is.")
-                            .undo(format!("`moi route edit {full} --homepage yes` or `no` switches it back.")),
-                        &options,
+                    let choice = crate::talk::Choice::new(
+                        format!("{full} on Homepage"),
+                        [
+                            ("Keep it", "its card stays as it is".to_string()),
+                            ("Yes", format!("Homepage shows a card for {full}")),
+                            ("No", "its card goes, and moi makes none again".to_string()),
+                        ],
                         0,
-                    ) {
+                    )
+                    .undo(format!("`moi route edit {full} --homepage yes` or `no` switches it back."));
+                    card = match crate::talk::ask_choice(host.as_ref(), &choice) {
                         Some(1) => Some(true),
                         Some(2) => Some(false),
                         _ => None,

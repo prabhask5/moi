@@ -10,7 +10,7 @@ use crate::config::Paths;
 use crate::error::Error;
 use crate::host::Host;
 use crate::state::db::Db;
-use crate::talk::{self, Change, Place, Question};
+use crate::talk::{self, Change, Place};
 
 /// The directories the user said no to both questions for, one path a line.
 const DECLINED: &str = "audit.large.declined";
@@ -55,23 +55,24 @@ pub fn offer(
         // what is too large for the archive is not removed here: the daily cleanup takes what is
         // nobody's once an off-site backup holds it
         let small = bytes < ARCHIVED_UP_TO;
-        let mut options = vec!["leave it for now", "keep it in the backup", "it is data that can be had again"];
+        let mut offers = vec![
+            ("Leave it", "it stays as it is, a gap, and `moi audit` asks again".to_string()),
+            (
+                "Keep it in the backup",
+                format!("added to `backup.paths` in {}, and the next backup keeps it", paths.config.display()),
+            ),
+            (
+                "It can be had again",
+                "media, downloads, a cache: added to `data.fungible`, out of the backup and no gap".to_string(),
+            ),
+        ];
         if small {
-            options.push("remove it now, a copy into moi's archive first");
+            offers.push(("Remove it now", "everything in it goes into moi's archive, then it is deleted".to_string()));
         }
-        let question = Question::text(
-            format!("{dir} ({size})"),
-            "What is it?",
-            "it stays as it is, a gap, and `moi audit` asks again.",
-        )
+        let choice = talk::Choice::new(format!("{dir} ({size})"), offers, 0)
             .now(format!("{dir} holds {size} and is not in the backup: a broken disk or a lost server loses it."))
-            .yes(format!(
-                "kept in the backup: added to `backup.paths` in {config}, and the next backup keeps it. Data that can be had again (media, downloads, a cache): added to `data.fungible`, out of the backup and no gap.{removed}",
-                config = paths.config.display(),
-                removed = if small { " Removed: everything in it goes into moi's archive, then it is deleted." } else { "" },
-            ))
             .undo(format!("`moi data forget {dir}`; of a removal, the `moi undo` its change names"));
-        match talk::ask_choice(host.as_ref(), &question, &options, 0) {
+        match talk::ask_choice(host.as_ref(), &choice) {
             Some(1) => {
                 add(host.as_ref(), paths, "backup", "paths", dir, "kept by the backup from the next one on")?;
                 settled += 1;
