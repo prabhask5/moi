@@ -14,6 +14,8 @@ use crate::error::Error;
 use crate::host::Host;
 use crate::init::groups::Session;
 use crate::state::db::Db;
+use serde_json::Value;
+
 use crate::talk::{Change, Place, Question};
 
 /// What becomes of the data of an app that keeps it in a directory or a volume of this server.
@@ -58,12 +60,82 @@ pub struct Offer {
     pub off: &'static str,
     /// The flag that is the yes: `--beszel-own-hub`.
     pub flag: &'static str,
+    /// The images of what belongs to the app besides its Compose project, as
+    /// [`crate::apps::repository`] gives them: every container of one goes with it ([`stack`]).
+    pub also: &'static [&'static str],
+}
+
+/// What of the owner's goes with an app's container when moi's own replaces it: the app is more
+/// than the one container moi talks to (seen on a real server: the old hub's agent, in the same
+/// Compose project, went on reporting to a hub that was gone).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stack {
+    /// The other containers that go, by name.
+    pub with: Vec<String>,
+    /// The directory of its Compose project, where every container of the project goes: nothing
+    /// is left for a boot to bring up.
+    pub dir: Option<String>,
+}
+
+fn label<'a>(container: &'a Value, key: &str) -> &'a str {
+    let labels =
+        if container["Config"]["Labels"].is_object() { &container["Config"]["Labels"] } else { &container["Labels"] };
+    labels[key].as_str().unwrap_or_default()
+}
+
+fn name_of(container: &Value) -> String {
+    container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
+}
+
+fn image_of(container: &Value) -> &str {
+    container["Config"]["Image"].as_str().unwrap_or_default()
+}
+
+/// The containers that go with `container`: those of its Compose project, and every container of
+/// one of the images `also` (the app's own agents on this server, whatever project they are in).
+/// A container of the project that is another app of the table, or has a name of its own among
+/// moi's names, is not part of this app: it stays, and so does the project on the boot list.
+pub fn stack(docker: &Docker, db: Option<&Db>, container: &str, also: &[&str]) -> Stack {
+    let all = docker.containers_inspect().unwrap_or_default();
+    let Some(main) = all.iter().find(|c| name_of(c) == container) else { return Stack::default() };
+    let project = label(main, "com.docker.compose.project");
+    let app = crate::apps::lookup(image_of(main)).map(|app| app.name);
+    let named: Vec<String> =
+        db.map(|db| crate::routes::Book::load(db).names).unwrap_or_default().into_iter().map(|e| e.container).collect();
+    let mut with = Vec::new();
+    let mut stays = false;
+    for other in all.iter().filter(|c| name_of(c) != container) {
+        let name = name_of(other);
+        let agent = also.contains(&crate::apps::repository(image_of(other)));
+        let same_project = !project.is_empty() && label(other, "com.docker.compose.project") == project;
+        let another_app =
+            crate::apps::lookup(image_of(other)).is_some_and(|other| Some(other.name) != app) || named.contains(&name);
+        if agent || (same_project && !another_app) {
+            with.push(name);
+        } else if same_project {
+            stays = true;
+        }
+    }
+    with.sort();
+    let dir = (!project.is_empty() && !stays).then(|| Docker::compose_dir(main)).flatten();
+    Stack { with, dir }
 }
 
 impl Offer {
     /// The one question. It removes a container moi did not make, so `--yes` never answers it.
-    pub fn question(&self) -> Question {
+    pub fn question(&self, stack: &Stack) -> Question {
         let Self { group, app, container, own, moved, data, left, no, off, flag, .. } = self;
+        let with = match stack.with.as_slice() {
+            [] => String::new(),
+            names => format!(
+                " and, with it, {} ({})",
+                names.join(", "),
+                match &stack.dir {
+                    Some(dir) => format!("the rest of its Compose project in {dir}"),
+                    None => "what belongs to it on this server".to_string(),
+                }
+            ),
+        };
         let why = if self.misfits.is_empty() {
             "it fits moi as it is; you asked for moi's own".to_string()
         } else {
@@ -76,7 +148,7 @@ impl Offer {
         )
         .now(format!("{why}."))
         .yes(format!(
-            "moi installs {own}, makes what is moi's again in it ({moved}), then stops and removes the container {container}. {data} Not moved: {left}."
+            "moi stops and removes the container {container}{with}, then installs {own}, and makes what is moi's again in it ({moved}). The names, the cards, the monitors and the checks that lead to {container} lead to moi's own afterwards. {data} Not moved: {left}."
         ))
         .undo(format!(
             "`moi init {group} {off}` takes moi's own away again; the container {container} does not come back by itself: start it from where you made it."
@@ -145,7 +217,8 @@ pub fn ask(s: &mut Session<'_>, db: &Db, offer: &Offer, flagged: bool) -> Said {
     if declined(db, offer.group, &offer.container) {
         return Said::Keep;
     }
-    match s.remove(&offer.question(), false) {
+    let stack = stack(&Docker::new(Arc::clone(s.host)), Some(db), &offer.container, offer.also);
+    match s.remove(&offer.question(&stack), false) {
         Some(true) => {
             answered(db, offer.group);
             Said::Replace { remove: true }
@@ -166,33 +239,276 @@ pub fn ask(s: &mut Session<'_>, db: &Db, offer: &Offer, flagged: bool) -> Said {
     }
 }
 
-/// The old container after moi's own took its place: stopped and removed where the owner said so
-/// at a terminal, a change with its undo; its data is not touched. Otherwise it is said to stay.
-pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool) {
+/// The old container where moi's own takes its place: stopped and removed where the owner said so
+/// at a terminal, with what goes with it ([`Stack`]), each a change with its undo; their data is not
+/// touched, and a Compose project of which nothing is left leaves what moi brings up at boot.
+/// Otherwise it is said to stay. `Some`: the container went, with the undo that brings it back.
+pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool) -> Option<String> {
     let container = &offer.container;
     if !remove {
         s.tell(&format!(
             "The container {container} stays as it is, beside moi's own: moi removes nothing it did not make without a question at a terminal. `docker rm -f {container}` removes it; its data stays where it is."
         ));
+        return None;
+    }
+    // what goes with it, looked at while it is still there
+    let stack = match s.state() {
+        Ok((_, _, db)) => stack(docker, Some(&db), container, offer.also),
+        Err(_) => stack(docker, None, container, offer.also),
+    };
+    let dir = docker.container(container).ok().and_then(|c| Docker::compose_dir(&c));
+    // from here until moi's own answers, what asks the container finds nothing: no failure
+    if let Ok((_, _, db)) = s.state() {
+        replacing_until(s.host.as_ref(), &db, container, REPLACING_FOR);
+    }
+    let undo = |dir: &Option<String>| match dir {
+        Some(dir) => crate::undo::command(crate::undo::Action::Compose { dir: dir.clone() }),
+        None => {
+            "none from moi: it was not made from a Compose project moi knows of; its data is where it was".to_string()
+        }
+    };
+    if let Err(e) = docker.stop(container).and_then(|()| docker.remove_container_only(container)) {
+        s.tell(&format!("The container {container} could not be removed ({e}): it stays."));
+        if let Ok((_, _, db)) = s.state() {
+            replacing_until(s.host.as_ref(), &db, container, 0);
+        }
+        return None;
+    }
+    let back = undo(&dir);
+    s.changed(
+        Change::new(
+            Place::Server,
+            format!("the container {container}"),
+            format!("you said that moi's own {} replaces it", offer.app),
+        )
+        .before(format!("{}, not moi's", offer.app))
+        .after(format!("stopped and removed. {}", offer.data))
+        .undo(back.clone()),
+    );
+    for other in &stack.with {
+        let from = docker.container(other).ok().and_then(|c| Docker::compose_dir(&c));
+        match docker.stop(other).and_then(|()| docker.remove_container_only(other)) {
+            Ok(()) => {
+                s.changed(
+                    Change::new(
+                        Place::Server,
+                        format!("the container {other}"),
+                        format!("it belongs to {} in the container {container}, which moi's own replaces", offer.app),
+                    )
+                    .before("running, not moi's")
+                    .after("stopped and removed; its data stays where it is")
+                    .undo(undo(&from)),
+                );
+                forget_probes(s, other);
+            }
+            Err(e) => s.tell(&format!("The container {other} could not be removed ({e}): it stays.")),
+        }
+    }
+    // nothing of the project is left: a boot must not bring it up again
+    if let Some(dir) = &stack.dir
+        && let Ok((loaded, _, db)) = s.state()
+        && crate::boot::stacks(s.host.as_ref(), &loaded.config).iter().any(|stack| stack == dir.trim_end_matches('/'))
+    {
+        let also = crate::boot::Also { policy: Some(false), stop: Some(false) };
+        let why = format!("its containers were {}, which moi's own replaces", offer.app);
+        if let Err(e) = crate::boot::take_off(s.host, &loaded.config, s.paths, Some(&db), dir, &why, also) {
+            s.tell(&format!("{dir} is still among what moi brings up at boot ({e}): `moi boot remove {dir}`."));
+        }
+    }
+    Some(back)
+}
+
+/// moi's own could not be installed after the old container went: said with the way back, for
+/// what the owner had runs no longer.
+pub fn not_installed(s: &mut Session<'_>, offer: &Offer, back: &str) {
+    // an undo that is a command brings it back; otherwise the words say where it is started from
+    let way = if back.starts_with('`') {
+        format!("{back} brings it back as it was")
+    } else {
+        back.trim_start_matches("none from moi: ").to_string()
+    };
+    s.tell(&format!("moi's own {} is not installed, and the container {} is gone: {way}.", offer.app, offer.container));
+}
+
+/// The containers moi is replacing right now, each with the time until which that is so.
+const REPLACING: &str = "apps.replacing";
+/// How long a replacement may take: the old container goes, an image is downloaded, moi's own
+/// starts. Past it the mark holds no longer, whatever became of the command that set it.
+const REPLACING_FOR: i64 = 15 * 60;
+/// How long after moi's own is there what leads to it may still settle.
+const SETTLING_FOR: i64 = 2 * 60;
+
+fn replacing_until(host: &dyn Host, db: &Db, container: &str, seconds: i64) {
+    let until = crate::host::unix_seconds(host.now()) + seconds;
+    db.change_json(REPLACING, |marks: &mut BTreeMap<String, i64>| {
+        marks.insert(container.to_string(), until);
+    });
+}
+
+/// The containers moi is replacing with its own at this moment (their old names): what asks them
+/// finds nothing there, and that is no failure (the services check, whose probes name them).
+pub fn replacing(host: &dyn Host, db: &Db) -> Vec<String> {
+    let now = crate::host::unix_seconds(host.now());
+    let marks: BTreeMap<String, i64> =
+        db.setting(REPLACING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    marks.into_iter().filter(|(_, until)| *until > now).map(|(name, _)| name).collect()
+}
+
+/// Take the probes of the services check that name a container moi removed out of `moi.toml`, as a
+/// change: a probe of what is gone for good fails for ever, and tells nobody anything.
+pub fn forget_probes(s: &mut Session<'_>, container: &str) {
+    let Ok(before) = s.host.read_to_string(&s.paths.config) else { return };
+    let (after, names) = crate::init::edit::drop_probes(&before, container);
+    if names.is_empty() {
         return;
     }
-    let dir = docker.container(container).ok().and_then(|c| Docker::compose_dir(&c));
-    match docker.stop(container).and_then(|()| docker.remove_container_only(container)) {
-        Ok(()) => s.changed(
+    let back =
+        crate::undo::keep_copy(s.host.as_ref(), &crate::undo::archive(s.host.as_ref(), s.paths), &s.paths.config);
+    if crate::init::edit::write(s.host.as_ref(), s.paths, &before, &after).is_ok() {
+        s.changed(
             Change::new(
                 Place::Server,
-                format!("the container {container}"),
-                format!("you said that moi's own {} replaces it", offer.app),
+                format!("checks.services in {}", s.paths.config.display()),
+                format!("moi removed the container {container}, and a probe of what is gone would fail from now on"),
             )
-            .before(format!("{}, not moi's", offer.app))
-            .after(format!("stopped and removed. {}", offer.data))
-            .undo(match dir {
-                Some(dir) => crate::undo::command(crate::undo::Action::Compose { dir }),
-                None => "none from moi: it was not made from a Compose project moi knows of; its data is where it was"
-                    .to_string(),
-            }),
-        ),
-        Err(e) => s.tell(&format!("The container {container} could not be removed ({e}): it stays.")),
+            .before(format!("{} asked the container {container}", probes(&names)))
+            .after("no longer asked")
+            .undo(back),
+        );
+    }
+}
+
+fn probes(names: &[String]) -> String {
+    match names {
+        [one] => format!("the probe {one}"),
+        many => format!("the probes {}", many.join(", ")),
+    }
+}
+
+/// After the owner's container `old` went: what named it names `new`, moi's own in its place, each a
+/// change. A name at home stays the name it was; a public name keeps its record, its sign-in and its
+/// monitor, and only its route in the proxy is written again; the probes of the services check ask
+/// the new container. `new` is `None` where moi's own could not be installed: the probes go, for a
+/// probe of what moi removed is never left failing. With the same name there is nothing to do: that
+/// is why the old one goes first. `at`: where moi's own is known to answer.
+pub fn follow(s: &mut Session<'_>, docker: &Docker, old: &str, new: Option<&str>, at: Option<crate::proxy::To>) {
+    // the replacement is over: what asks the name counts again, once what leads to it has settled
+    if let Ok((_, _, db)) = s.state() {
+        replacing_until(s.host.as_ref(), &db, old, if new.is_some() { SETTLING_FOR } else { 0 });
+    }
+    let Some(new) = new else {
+        forget_probes(s, old);
+        return;
+    };
+    if new == old {
+        return;
+    }
+    // ---- the probes
+    if let Ok(before) = s.host.read_to_string(&s.paths.config) {
+        let (after, names) = crate::init::edit::retarget_probes(&before, old, new);
+        if !names.is_empty() {
+            let back = crate::undo::keep_copy(
+                s.host.as_ref(),
+                &crate::undo::archive(s.host.as_ref(), s.paths),
+                &s.paths.config,
+            );
+            if crate::init::edit::write(s.host.as_ref(), s.paths, &before, &after).is_ok() {
+                s.changed(
+                    Change::new(
+                        Place::Server,
+                        format!("checks.services in {}", s.paths.config.display()),
+                        format!("moi's own in the container {new} replaced the container {old}"),
+                    )
+                    .before(format!("{} asked the container {old}", probes(&names)))
+                    .after(format!("asks the container {new}"))
+                    .undo(back),
+                );
+            }
+        }
+    }
+    // ---- the names: the book first, then the routes of the public ones
+    let Ok((loaded, state, db)) = s.state() else { return };
+    let mut book = crate::routes::Book::load(&db);
+    let ending = crate::routes::ending(&loaded.config).to_string();
+    let mut moved: Vec<crate::routes::Entry> = Vec::new();
+    for entry in book.names.iter_mut().filter(|e| e.container == old) {
+        entry.container = new.to_string();
+        if let crate::proxy::To::Container { name, .. } = &mut entry.to {
+            *name = new.to_string();
+        }
+        entry.problem = None;
+        moved.push(entry.clone());
+    }
+    // the name at home stays what it was: the first part the old container gave it is kept for the new
+    if !book.labels.contains_key(new) {
+        let first = book.labels.remove(old).or_else(|| {
+            moved
+                .iter()
+                .find(|e| !e.public)
+                .and_then(|e| e.name.strip_suffix(&format!(".{ending}")))
+                .map(str::to_string)
+        });
+        if let Some(first) = first {
+            book.labels.insert(new.to_string(), first);
+        }
+    }
+    // a port the owner named was the old container's: moi knows where its own answers
+    book.ports.remove(old);
+    for list in [&mut book.off, &mut book.on, &mut book.no_card] {
+        for name in list.iter_mut().filter(|name| *name == old) {
+            *name = new.to_string();
+        }
+    }
+    book.missing.remove(old);
+    let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
+    let opened = crate::routes::open(&cx, docker, false);
+    // where moi's own answers, as the look at the names finds it (another port than the old one's,
+    // a port of the server itself); where it cannot say yet, for an app that was started a moment
+    // ago, where its installer knows it to be
+    let to = crate::routes::lan::look(&cx, docker, &mut book, opened.as_ref().ok())
+        .ok()
+        .and_then(|seen| seen.into_iter().find(|one| one.owner() == new).and_then(|one| one.to))
+        .or(at);
+    if let Some(to) = &to {
+        for entry in &mut moved {
+            entry.to = to.clone();
+        }
+        for entry in book.names.iter_mut().filter(|e| e.container == new) {
+            entry.to = to.clone();
+        }
+    }
+    book.save(&db);
+    for entry in &moved {
+        let written = match &opened {
+            Ok(opened) => opened.proxy.put(&entry.route()).map(|_| ()).map_err(|e| e.to_string()),
+            Err(why) => Err(why.clone()),
+        };
+        match written {
+            Ok(()) => s.changed(
+                Change::new(
+                    Place::Proxy,
+                    format!("route {}", entry.name),
+                    format!("moi's own in the container {new} replaced the container {old}"),
+                )
+                .before(format!("{} → the container {old}, which is gone", entry.name))
+                .after(format!(
+                    "{} → {}{}",
+                    entry.name,
+                    crate::routes::lan::to_words(&entry.to),
+                    if entry.public { "; its DNS record, its sign-in and its monitor are as they were" } else { "" }
+                ))
+                .undo(if entry.public {
+                    format!("`moi route remove {}` takes the public name away", entry.name)
+                } else {
+                    format!("`moi route edit {} --off`", entry.name)
+                }),
+            ),
+            // the book says where it leads: the daemon's next look at the names writes the route
+            Err(why) => s.tell(&format!(
+                "{} leads to {new} from the next look at the names on (in five minutes at most): its route could not be written now ({why}).",
+                entry.name
+            )),
+        }
     }
 }
 

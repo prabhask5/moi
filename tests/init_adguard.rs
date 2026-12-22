@@ -750,8 +750,8 @@ fn an_adguard_home_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes
     let q = &asked[0];
     assert!(q.contains("AdGuard Home in the container dns, which is yours"), "{q}");
     assert!(q.contains("it does not answer DNS on port 53 of this server (it publishes no such port, or on the server itself only), so no device at home can ask it, and the names moi gives your apps lead nowhere."), "{q}");
-    assert!(q.contains("moi installs its own AdGuard Home v1.0.2 in /opt/services/adguard"), "{q}");
-    assert!(q.contains("(the names for the house, *.home and home, and the names of your apps kept at home), then stops and removes the container dns"), "{q}");
+    assert!(q.contains("moi stops and removes the container dns, then installs its own AdGuard Home v1.0.2 in /opt/services/adguard"), "{q}");
+    assert!(q.contains("(the names for the house, *.home and home, and the names of your apps kept at home). The names, the cards, the monitors and the checks that lead to dns lead to moi's own afterwards."), "{q}");
     assert!(q.contains("Not moved: its block lists, clients, settings and query log"), "{q}");
     assert!(q.contains("the container dns does not come back by itself"), "{q}");
     assert!(!server.fixture.asked().iter().any(|q| q.contains("Install it?")), "the yes was the yes to the install");
@@ -770,6 +770,57 @@ fn an_adguard_home_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes
         server.fixture.asked().iter().any(|q| q.contains("How the devices at home come to use AdGuard Home")),
         "{:#?}",
         server.fixture.asked()
+    );
+}
+
+/// A name of moi's that leads to a container: at home or public.
+fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::routes::Entry {
+    cestmoi::routes::Entry {
+        name: name.into(),
+        public,
+        container: container.into(),
+        to: cestmoi::proxy::To::Container { name: container.into(), port },
+        app: container.into(),
+        who: cestmoi::routes::Who::Anyone,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    }
+}
+
+/// What named the owner's AdGuard Home names moi's own after the yes. moi's own is on the host's
+/// network, so its names lead to its port on the server itself; the probe of the services check
+/// asks the new container instead of one that is gone.
+#[test]
+fn what_named_the_old_adguard_home_names_mois_own_after_it_is_replaced() {
+    let (server, _, _) = in_use_and_does_not_fit("init-adguard-replace-follow");
+    let with = format!(
+        "{CONFIG}\n[checks.services]\nenabled = true\nnetwork = \"web\"\nhttp = [\n  {{ name = \"dns\", target = \"dns\", path = \"8085/\" }},\n]\n"
+    );
+    server.host.write(Path::new("/etc/moi/moi.toml"), with.as_bytes(), 0o644).unwrap();
+    let mut book = cestmoi::routes::Book::load(&db(&server));
+    book.put(name_of("adguard.home", false, "dns", 8085));
+    book.put(name_of("dns.example.com", true, "dns", 8085));
+    book.save(&db(&server));
+    let (out, open) = run(&server, Answers::default(), false, &["y", "", "3", ""]);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    let book = cestmoi::routes::Book::load(&db(&server));
+    for name in ["adguard.home", "dns.example.com"] {
+        let entry = book.entry(name).unwrap_or_else(|| panic!("{name}: {:?}", book.names));
+        assert_eq!(entry.container, adguard::CONTAINER, "{name}");
+        assert_eq!(entry.to, cestmoi::proxy::To::Host { port: 8085 }, "{name}");
+    }
+    let toml = read(&server, "/etc/moi/moi.toml");
+    assert!(
+        toml.contains(&format!("{{ name = \"dns\", target = \"{}\", path = \"8085/\" }},", adguard::CONTAINER)),
+        "{toml}"
     );
 }
 

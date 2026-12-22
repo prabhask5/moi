@@ -160,6 +160,22 @@ pub fn address(docker: &Docker, container: &str, network: Option<&str>) -> Optio
     Some(format!("http://{found}:{PORT}"))
 }
 
+/// What stands in the way of installing moi's own Uptime Kuma, known before anything is touched:
+/// [`DIR`] holding something moi did not write.
+pub fn in_the_way(host: &dyn Host) -> Option<String> {
+    let dir = Path::new(DIR);
+    let theirs = match host.read_to_string(&dir.join("compose.yaml")) {
+        Ok(text) => !text.starts_with(BY_MOI),
+        // a directory with something in it and no compose file of moi's is somebody's
+        Err(_) => !host.read_dir(dir).unwrap_or_default().is_empty(),
+    };
+    theirs.then(|| {
+        format!(
+            "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the Uptime Kuma that belongs to it, or move the directory away, and run `moi init` again"
+        )
+    })
+}
+
 /// Install moi's own Uptime Kuma on `network` and wait until it answers. Returns its address.
 ///
 /// # Errors
@@ -168,15 +184,8 @@ pub fn address(docker: &Docker, container: &str, network: Option<&str>) -> Optio
 pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, port: u16) -> Result<String, String> {
     let dir = Path::new(DIR);
     let file = dir.join("compose.yaml");
-    let theirs = match host.read_to_string(&file) {
-        Ok(text) => !text.starts_with(BY_MOI),
-        // a directory with something in it and no compose file of moi's is somebody's
-        Err(_) => !host.read_dir(dir).unwrap_or_default().is_empty(),
-    };
-    if theirs {
-        return Err(format!(
-            "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the Uptime Kuma that belongs to it, or move the directory away, and run `moi init` again"
-        ));
+    if let Some(why) = in_the_way(host.as_ref()) {
+        return Err(why);
     }
     host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot create {DIR}: {e}"))?;
     host.write(&file, compose(network, port).as_bytes(), 0o644)

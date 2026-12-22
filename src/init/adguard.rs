@@ -187,6 +187,8 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
     // one of the owner's that does not fit, or the flag: the one question; after a yes the old one
     // goes first, for moi's own answers on the same port 53
     let mut replaced = false;
+    // the owner's container that went for moi's own, with the undo that brings it back
+    let mut went: Option<(crate::fit::Offer, String)> = None;
     let there = house::adguard(s.host, docker).filter(|f| f.state != State::NotSetUp || !f.mine);
     if let Some(found) = there.as_ref().filter(|f| !f.mine)
         && (s.flags.adguard.adguard_own || !adguard::misfits(docker, found).is_empty())
@@ -194,7 +196,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         let offer = offer(docker, found, &ending);
         match crate::fit::ask(s, &db, &offer, s.flags.adguard.adguard_own) {
             crate::fit::Said::Replace { remove: true } => {
-                crate::fit::retire(s, docker, &offer, true);
+                went = crate::fit::retire(s, docker, &offer, true).map(|back| (offer.clone(), back));
                 // what moi knew of the old one is not true of the new
                 record.in_use = false;
                 record.login_refused = false;
@@ -302,9 +304,19 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         Err(why) => {
             s.tell(&why);
             s.leave_open(format!("{nothing}: {why}"));
+            if let Some((offer, back)) = &went {
+                crate::fit::follow(s, docker, &offer.container, None, None);
+                crate::fit::not_installed(s, offer, back);
+            }
             return Ok(None);
         }
     };
+    // what led to the old container leads to moi's own
+    if let Some((offer, _)) = &went {
+        // moi's own is on the host's network: its page is a port of the server itself
+        let at = crate::proxy::To::Host { port: adguard::WEB_PORT };
+        crate::fit::follow(s, docker, &offer.container, Some(&found.container), Some(at));
+    }
     s.changed(
         Change::new(Place::Server, format!("AdGuard Home in {DIR}"), because(s, None))
             .before(had_adguard)
@@ -438,6 +450,7 @@ fn offer(docker: &Docker, found: &Found, ending: &str) -> crate::fit::Offer {
         no: "it stays as it is, and moi works with what it has.".to_string(),
         off: "--no-adguard",
         flag: "--adguard-own",
+        also: &[],
     }
 }
 

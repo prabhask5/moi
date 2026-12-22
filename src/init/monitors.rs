@@ -522,6 +522,7 @@ fn offer(docker: &Docker, container: &str) -> crate::fit::Offer {
         no: "it stays as it is, and moi works with what it has.".to_string(),
         off: "--no-kuma",
         flag: "--kuma-own",
+        also: &[],
     }
 }
 
@@ -575,14 +576,24 @@ fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Repl
         ));
         return Ok(Replaced::Failed);
     }
-    if same_name {
-        crate::fit::retire(s, docker, &offer, remove);
-    }
-    if !install_own(s, docker, &network, "moi's own Uptime Kuma replaces the one that did not fit")? {
+    // what is known to stand in the way is said before anything of the owner's goes
+    if let Some(why) = install::in_the_way(s.host.as_ref()) {
+        s.tell(&why);
+        s.leave_open(format!("moi's own Uptime Kuma is not installed: {why}"));
         return Ok(Replaced::Failed);
     }
-    if !same_name {
-        crate::fit::retire(s, docker, &offer, remove);
+    // the old one goes first, with what belongs to it: what leads to it then leads to moi's own
+    let back = crate::fit::retire(s, docker, &offer, remove);
+    let made = install_own(s, docker, &network, "moi's own Uptime Kuma replaces the one that did not fit")?;
+    if let Some(back) = &back {
+        let at = crate::proxy::To::Container { name: install::CONTAINER.to_string(), port: install::PORT };
+        crate::fit::follow(s, docker, container, made.then_some(install::CONTAINER), Some(at));
+        if !made {
+            crate::fit::not_installed(s, &offer, back);
+        }
+    }
+    if !made {
+        return Ok(Replaced::Failed);
     }
     let host = Arc::clone(s.host);
     super::edit::apply(host.as_ref(), s.paths, |text| {

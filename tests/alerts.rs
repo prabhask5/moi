@@ -394,8 +394,8 @@ fn an_address_of_kumas_that_devbox_holds_and_kuma_left_waits_with_its_command() 
 
 // ------------------------------------------------------- an Uptime Kuma of the owner's that does not fit
 
-/// A Kuma of the owner's on a Docker network with no port published. `UP` puts moi's own beside
-/// it, new and without a user.
+/// A Kuma of the owner's on a Docker network with no port published. `UP` brings moi's own, new
+/// and without a user, once the old container went.
 fn with_a_kuma_that_does_not_fit(test: &str) -> (Server, FakeKuma) {
     let theirs = || server::container("kuma", "louislam/uptime-kuma:2").exposes(3001).on("web");
     let mut build = server::named("shared");
@@ -409,7 +409,6 @@ fn with_a_kuma_that_does_not_fit(test: &str) -> (Server, FakeKuma) {
     let kuma = FakeKuma::new("2.5.13", "ada", "FAKE-kuma-pw");
     kuma.serve(&server.fixture);
     let mut after = server::named("shared");
-    after.container(theirs());
     after.container(made_container());
     let fixture = server.fixture.clone();
     let new = kuma.clone();
@@ -453,10 +452,13 @@ fn a_kuma_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_moi
     assert!(q.contains("Uptime Kuma in the container kuma, which is yours"), "{q}");
     assert!(q.contains("it publishes no port on this server and has no fixed address, so moi reaches it at its container's address, which Docker gives anew at every start"), "{q}");
     assert!(
-        q.contains("moi installs its own Uptime Kuma louislam/uptime-kuma:2.5.13 in /opt/services/uptime-kuma"),
+        q.contains("moi stops and removes the container kuma, then installs its own Uptime Kuma louislam/uptime-kuma:2.5.13 in /opt/services/uptime-kuma"),
         "{q}"
     );
-    assert!(q.contains("then stops and removes the container kuma"), "{q}");
+    assert!(
+        q.contains("The names, the cards, the monitors and the checks that lead to kuma lead to moi's own afterwards."),
+        "{q}"
+    );
     assert!(q.contains("Not moved: the history of every monitor, and the monitors, notifications, status pages and users that are yours, not moi's"), "{q}");
     assert!(q.contains("the container kuma does not come back by itself"), "{q}");
     assert!(!server.fixture.asked().iter().any(|q| q.contains("May moi make its monitors there?")), "{out}");
@@ -471,6 +473,61 @@ fn a_kuma_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_moi
     assert_eq!(config.monitors.kuma.username.as_deref(), Some("admin"));
     assert_eq!(kuma.state().users.len(), 1, "the new one's first user");
     assert!(kuma.monitor_named("Server Resources").is_some(), "{out}");
+}
+
+/// A name of moi's that leads to a container: at home or public.
+fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::routes::Entry {
+    cestmoi::routes::Entry {
+        name: name.into(),
+        public,
+        container: container.into(),
+        to: cestmoi::proxy::To::Container { name: container.into(), port },
+        app: container.into(),
+        who: cestmoi::routes::Who::Anyone,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    }
+}
+
+/// What named the owner's Uptime Kuma names moi's own after the yes: its name at home stays the
+/// name it was, the public name keeps everything but where its route leads, and the probe of the
+/// services check asks the new container instead of one that is gone.
+#[test]
+fn what_named_the_old_kuma_names_mois_own_after_it_is_replaced() {
+    let (server, _) = with_a_kuma_that_does_not_fit("alerts-replace-follow");
+    let text = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let with = format!(
+        "{text}\n[checks.services]\nenabled = true\nnetwork = \"web\"\nhttp = [\n  {{ name = \"monitoring\", target = \"kuma\", path = \"3001/\" }},\n  {{ name = \"git\", target = \"gitea\", path = \"3000/\" }},\n]\n"
+    );
+    server.host.write(Path::new("/etc/moi/moi.toml"), with.as_bytes(), 0o644).unwrap();
+    let mut book = cestmoi::routes::Book::load(&db(&server));
+    book.put(name_of("uptime.home", false, "kuma", 3001));
+    book.put(name_of("status.example.com", true, "kuma", 3001));
+    book.save(&db(&server));
+    answers(&server, &["y", "", "4", ""]);
+    run(&server, Answers { no_watchdog: true, no_status_page: true, ..Answers::default() }, false, false);
+    assert_eq!(config(&server).monitors.kuma.container.as_deref(), Some("uptime-kuma"));
+    let book = cestmoi::routes::Book::load(&db(&server));
+    let to = cestmoi::proxy::To::Container { name: "uptime-kuma".into(), port: 3001 };
+    for name in ["uptime.home", "status.example.com"] {
+        let entry = book.entry(name).unwrap_or_else(|| panic!("{name}: {:?}", book.names));
+        assert_eq!((entry.container.as_str(), &entry.to), ("uptime-kuma", &to), "{name}");
+    }
+    let toml = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(toml.contains("{ name = \"monitoring\", target = \"uptime-kuma\", path = \"3001/\" },"), "{toml}");
+    assert!(toml.contains("{ name = \"git\", target = \"gitea\", path = \"3000/\" },"), "{toml}");
+    // the old one went before moi's own was started
+    let requests = server.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "DELETE /containers/kuma?force=true"), "{requests:?}");
+    assert_eq!(ups(&server), 1);
 }
 
 /// A no is remembered: moi goes on with the one that is there, and neither `moi init` nor

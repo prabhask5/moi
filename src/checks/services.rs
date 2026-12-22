@@ -353,15 +353,26 @@ impl Services {
                 (None, None) => {}
             }
         }
+        // what moi is replacing with its own at this moment is not there to answer, and that is no
+        // failure (ARCHITECTURE.md § An app that was there)
+        let replacing = {
+            let state = crate::state::StateDir::new(std::path::PathBuf::from(&cx.config.state.dir));
+            match cx.host.exists(&state.db()).then(|| state.open_db(cx.host.as_ref())) {
+                Some(Ok(db)) => crate::fit::replacing(cx.host.as_ref(), &db),
+                _ => Vec::new(),
+            }
+        };
         // 2. does each app answer, and does it report problems
         for (check, failure) in settings.http.iter().zip(side_by_side(&settings.http, |check| http_check(cx, check))) {
-            if let Some(reason) = failure {
+            if let Some(reason) = failure
+                && !replacing.contains(&check.target)
+            {
                 bad.entry(&check.name, &reason);
             }
         }
         // 3. does each database accept connections
         for (check, ok) in settings.exec.iter().zip(side_by_side(&settings.exec, |check| exec_check(cx, check))) {
-            if !ok {
+            if !ok && !replacing.contains(&check.container) {
                 bad.entry(&check.name, "not accepting connections");
             }
         }
@@ -374,6 +385,7 @@ impl Services {
             let container = cx.config.beszel.container.as_deref().unwrap_or_default();
             // a container that does not run is named above already
             let answers = match crate::beszel::place(&cx.host, &cx.config) {
+                _ if replacing.iter().any(|name| name == container) => Ok(()),
                 Ok(found) => crate::beszel::hub::healthy(&cx.host, found.url.as_deref().unwrap_or_default()),
                 Err(_) if bad.0.iter().any(|(name, _)| name == container) => Ok(()),
                 Err(why) => Err(why),

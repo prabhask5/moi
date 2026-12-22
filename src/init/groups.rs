@@ -367,7 +367,7 @@ impl Session<'_> {
         edit::apply(self.host.as_ref(), self.paths, |text| edit::set(text, section, key, value))
     }
 
-    pub(super) fn state(&self) -> Result<(Loaded, StateDir, crate::state::db::Db), Error> {
+    pub(crate) fn state(&self) -> Result<(Loaded, StateDir, crate::state::db::Db), Error> {
         let loaded = self.loaded()?;
         let state = StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
         state.ensure(self.host.as_ref())?;

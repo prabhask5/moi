@@ -242,9 +242,10 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
             let (_, _, db) = s.state()?;
             match crate::fit::ask(s, &db, &offer, flags.beszel_own_hub) {
                 crate::fit::Said::Replace { remove } => {
-                    let Some(container) = installed(s, &docker, network.as_deref())? else { return Ok(false) };
-                    crate::fit::retire(s, &docker, &offer, remove);
-                    container
+                    match replaced(s, &docker, network.as_deref(), &offer, remove)? {
+                        Some(container) => container,
+                        None => return Ok(false),
+                    }
                 }
                 // it stays: moi works with what it has, which without the shared folder is nothing
                 crate::fit::Said::Keep | crate::fit::Said::Nobody if hub.sockets.is_some() => match used(s, &hub) {
@@ -262,7 +263,7 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
                 crate::fit::Said::Nobody => return Ok(false),
             }
         }
-        None => match installed(s, &docker, network.as_deref())? {
+        None => match installed(s, &docker, network.as_deref(), None)? {
             Some(container) => container,
             None => return Ok(false),
         },
@@ -330,6 +331,7 @@ fn offer(host: &dyn crate::host::Host, config: &crate::config::Config, hub: &ins
         },
         off: "--no-beszel",
         flag: "--beszel-own-hub",
+        also: &[install::AGENT_IMAGE],
     }
 }
 
@@ -365,7 +367,7 @@ fn replace(s: &mut Session<'_>) -> Result<(), Error> {
     let offer = offer(s.host.as_ref(), &loaded.config, &hub);
     let (_, _, db) = s.state()?;
     let crate::fit::Said::Replace { remove } = crate::fit::ask(s, &db, &offer, flagged) else { return Ok(()) };
-    let Some(container) = installed(s, &docker, network.as_deref())? else { return Ok(()) };
+    let Some(container) = replaced(s, &docker, network.as_deref(), &offer, remove)? else { return Ok(()) };
     s.set("beszel", "container", &quoted(&container))?;
     s.changed(
         Change::new(
@@ -380,19 +382,59 @@ fn replace(s: &mut Session<'_>) -> Result<(), Error> {
             hub.container
         )),
     );
-    crate::fit::retire(s, &docker, &offer, remove);
     Ok(())
 }
 
+/// moi's own hub in the place of the owner's, after a yes to the one question. The old container
+/// goes first, with what belongs to it, so that moi's own takes the name it leaves free and every
+/// name, card, monitor and probe that leads to it stays right; where moi's own has another name,
+/// they are led to it ([`crate::fit::follow`]). With the flag alone the old one stays, and moi's own
+/// is installed beside it. `None`: not installed, with the reason left open.
+fn replaced(
+    s: &mut Session<'_>,
+    docker: &Docker,
+    network: Option<&str>,
+    offer: &crate::fit::Offer,
+    remove: bool,
+) -> Result<Option<String>, Error> {
+    // what is known to stand in the way is said before anything of the owner's goes
+    if network.is_some()
+        && let Some(why) = install::in_the_way(s.host.as_ref())
+    {
+        s.tell(&why);
+        s.leave_open(format!("no Beszel yet: {why}. `moi init beszel` tries again"));
+        return Ok(None);
+    }
+    if network.is_none() {
+        return installed(s, docker, network, None);
+    }
+    let back = crate::fit::retire(s, docker, offer, remove);
+    let gone = back.is_some().then_some(offer.container.as_str());
+    let made = installed(s, docker, network, gone)?;
+    if let Some(back) = &back {
+        let at = made.as_ref().map(|name| crate::proxy::To::Container { name: name.clone(), port: install::PORT });
+        crate::fit::follow(s, docker, &offer.container, made.as_deref(), at);
+        if made.is_none() {
+            crate::fit::not_installed(s, offer, back);
+        }
+    }
+    Ok(made)
+}
+
 /// moi's own hub, installed: its container's name, or `None` with the reason left open.
-fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Result<Option<String>, Error> {
+fn installed(
+    s: &mut Session<'_>,
+    docker: &Docker,
+    network: Option<&str>,
+    gone: Option<&str>,
+) -> Result<Option<String>, Error> {
     let Some(network) = network else {
         s.leave_open(
             "no Beszel yet: moi installs its hub on the Docker network your proxy and apps share, and none is chosen. `moi init network` chooses one, then `moi init beszel`",
         );
         return Ok(None);
     };
-    let container = install::free_name(docker);
+    let container = install::free_name(docker, gone);
     let task = crate::ui::current()
         .task("installing Beszel's hub")
         .explain("its image is downloaded and its container started")
@@ -1053,6 +1095,8 @@ fn turn_off(s: &mut Session<'_>) -> Result<(), Error> {
                             .before(format!("the container {container}, with everything it recorded"))
                             .undo("none for what it recorded; `moi init beszel` installs a new, empty hub"),
                     );
+                    // a probe of what moi removed would fail from now on
+                    crate::fit::forget_probes(s, &container);
                 }
                 Err(why) => {
                     s.tell(&why);
