@@ -692,6 +692,15 @@ pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
     }
 }
 
+/// Whether systemd says moi's service is neither switched on nor running: there is nothing to switch
+/// off. A systemd that cannot be asked does not say so.
+fn off(host: &dyn Host) -> bool {
+    let no = |what: &str| {
+        host.run(&Cmd::new("systemctl").args([what, "--quiet", "moi.service"])).is_ok_and(|done| !done.success())
+    };
+    no("is-enabled") && no("is-active")
+}
+
 /// Write the unit and start the service, and record it.
 pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     let binary = binary(host)?;
@@ -811,7 +820,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
             );
         }
         let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
-    } else if host.exists(Path::new(PACKAGED_UNIT)) {
+    } else if host.exists(Path::new(PACKAGED_UNIT)) && !off(host) {
         // the unit is the package's: switched off, removed with the package
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
         changed(

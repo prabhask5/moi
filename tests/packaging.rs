@@ -68,4 +68,11 @@ fn a_packaged_unit_is_switched_on_not_written_again() {
     let done = init::uninstall(host.as_ref(), None).removed;
     assert!(done.iter().any(|d| d.contains("belongs to the package")), "{done:?}");
     assert_eq!(host.read_to_string(Path::new(init::PACKAGED_UNIT)).unwrap(), "packaged");
+    // again, with the service off as the first time left it: nothing is done, and nothing is recorded
+    host.changes().take();
+    host.add_command("systemctl is-enabled --quiet moi.service", 1, "");
+    host.add_command("systemctl is-active --quiet moi.service", 3, "");
+    let again = init::uninstall(host.as_ref(), None).removed;
+    assert!(!again.iter().any(|d| d.contains("moi.service")), "{again:?}");
+    assert!(host.changes().take().is_empty(), "nothing changed");
 }
