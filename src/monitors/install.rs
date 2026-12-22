@@ -62,7 +62,7 @@ pub fn port(host: &dyn Host, db: &crate::state::db::Db) -> u16 {
 /// reaches it and where what reports to it by address pushes (devbox's update report, whose
 /// address stands in devbox's own file), the same after every boot, which its container's address
 /// on a Docker network is not. People reach it through the name it gets on the proxy. SQLite is chosen up front, so Kuma 2 shows no page asking for a
-/// database. Docker's socket is mounted read-only, because moi's container monitors ask Docker through it.
+/// database. Docker's socket is not mounted: moi makes no docker monitors, so its Kuma asks Docker nothing.
 pub fn compose(network: &str, port: u16) -> String {
     let mark = crate::network::MARK;
     let ports = ports(port);
