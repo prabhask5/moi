@@ -1199,6 +1199,7 @@ never answered by `--yes`.
 | Where | What moi says |
 |---|---|
 | src/screen.rs `services` (the devbox line) | how the VM is, in devbox's own words where its gateway says them (a line starting `awake` or `asleep since`, else `awake`, `asleep, since when is not known`, `unknown`), then ` · ` and the devices that may reach it, or `, host shell on`; with problems `; {n} problems below` |
+| src/screen.rs `waiting` (the audit's gaps) | `{n} gaps in` `moi audit`; one gap whose line in the report names one command of moi's: `1 gap in moi audit, closed by` `{that command}` |
 | src/devbox.rs `Vm::words`, `sleeps` | `asleep, its memory saved`; `stopped (it will boot fresh)`; `running`; `Incus says the VM {name} is {}`; `Incus has no VM {name}`; `Incus could not be asked ({e})` |
 | src/cli.rs `status` | `devbox: {now}`, devbox's line for how the VM is now (`--json`: `devbox_now`); `devbox: the VM's disk {disk}`; `devbox: {problem}` for each thing devbox's gateway says is wrong |
 | src/cli.rs `host_shell_line` (`moi status`) | `devbox: the server's own shell is on: {reach}` |

@@ -822,9 +822,17 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if crate::archive::too_big(host, state, archive) {
         add(format!("{} in moi's archive, emptied with", crate::archive::size_words(archive)), "moi archive clean");
     }
-    let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
-    if gaps > 0 {
-        add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");
+    let report = read(&state.audit());
+    let gaps: Vec<&str> = report.lines().filter(|l| l.starts_with("- ✗")).collect();
+    // one gap whose line names one command of moi's: that command closes it, and is the one to name
+    let closes: Vec<&str> = match gaps.as_slice() {
+        [one] => one.split('`').skip(1).step_by(2).filter(|c| c.starts_with("moi ") && *c != "moi audit").collect(),
+        _ => Vec::new(),
+    };
+    match (gaps.len(), closes.as_slice()) {
+        (0, _) => {}
+        (1, [command]) => add("1 gap in moi audit, closed by".to_string(), command),
+        (n, _) => add(format!("{} in", draw::count(n, "gap", "gaps")), "moi audit"),
     }
     // what the daemon's last look at the shared network found, and its daily look at what is left over
     if let Some(network) =

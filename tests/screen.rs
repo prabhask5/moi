@@ -495,6 +495,18 @@ fn what_waits_for_the_owner_is_a_list_with_commands() {
     );
 }
 
+/// One gap whose line names the one command that closes it: the line that waits names that command.
+#[test]
+fn one_gap_waits_with_the_command_that_closes_it() {
+    let s = server("screen-waiting-one-gap");
+    let gap = "- ✗ container **pooler** has 3 MiB written inside the container itself (not in a volume): lost when it is recreated. `moi keep pooler` says its image makes it again and nothing of it is to keep\n";
+    s.put("/var/lib/moi/state/audit.md", gap, 0o600);
+    s.daemon().tick().unwrap();
+    let facts = screen::read(s.host.as_ref()).unwrap();
+    let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
+    assert!(waiting.contains(&("1 gap in moi audit, closed by", "moi keep pooler")), "{waiting:?}");
+}
+
 #[test]
 fn one_screen_is_written_and_one_waits_however_many_jobs_end() {
     let turns = turns::Turns::default();
