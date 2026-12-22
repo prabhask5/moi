@@ -5,7 +5,7 @@ whatever another tool or a script reads from moi, and settings that moi no longe
 
 ## 0.9.18
 
-Fixes from the eighth pass over a real server.
+Fixes from the eighth pass over a real server, on devbox-core 0.9.20.
 
 ### Breaking
 
@@ -37,6 +37,8 @@ Fixes from the eighth pass over a real server.
 - **The other containers of the old app go with it.** The question names every container of its
   Compose project (for Beszel, its agents on this server too); a yes stops and removes them, and
   the project leaves `boot.compose_up`. Data stays where it is.
+- **The block `moi devbox ssh connect` prints says `ok` when the devbox is asleep**, instead of
+  waiting on a login that would be held until it wakes (devbox-core 0.9.20).
 - **A card of yours in Homepage that shows another container than its name opens is asked about
   also where Homepage reaches no address of the app.** A yes sets the service's name where
   Homepage's `docker.yaml` asks the swarm, and otherwise takes the card's `container:` line off.
