@@ -19,7 +19,7 @@ pub(crate) struct DockerState {
     pub requests: Vec<String>,
     /// Request path (no query) → JSON body, shadowing the fixture's files.
     pub overrides: BTreeMap<String, String>,
-    /// Request line without its query (`POST /containers/gluetun/restart`) → overrides it sets once it
+    /// Request line without its query (`POST /containers/vpn/restart`) → overrides it sets once it
     /// comes: how a test has a restart change what the engine answers.
     pub after: BTreeMap<String, Vec<(String, String)>>,
     /// What was sent with a request: the body of a `POST`, and for an exec whatever was written to its

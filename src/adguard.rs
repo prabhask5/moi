@@ -2,14 +2,13 @@
 //! in, rewrites, asking its DNS server, DHCP. Spec: ARCHITECTURE.md § AdGuard Home.
 //!
 //! A building block: no command, configuration key or daemon job lives here. Whoever calls it keeps
-//! the list of moi's rewrites, writes the compose file, starts the container and asks the owner.
+//! the list of moi's rewrites, writes the compose file, starts the container and asks the user.
 //! Nothing here restarts a running AdGuard Home or touches its configuration file, and no login is
 //! ever tried twice.
 
 mod dns;
 
-/// The old name of [`query_at`], for the callers that still use it: a query to a DNS server, not a
-/// question to the owner.
+/// A query to a DNS server ([`query_at`]) and its answer, not a question to the user.
 pub use dns::{Answer, query_at};
 
 use std::fmt;
@@ -336,7 +335,7 @@ fn published(container: &Value, port: u16) -> Option<(String, u16)> {
     Some((reachable(binding["HostIp"].as_str().unwrap_or_default()), host_port))
 }
 
-/// What an AdGuard Home of the owner's lacks for moi to use it where it is
+/// What an AdGuard Home of the user's lacks for moi to use it where it is
 /// (ARCHITECTURE.md § An app that was there): DNS on a port of this server the house can reach (the host's network, or
 /// port 53 published on more than the server itself), and a version moi can talk to, where its
 /// image or its page says which it is.
@@ -474,7 +473,6 @@ services:
       - ./conf:/opt/adguardhome/conf
     labels:
       {MARK}: "true"
-      com.centurylinklabs.watchtower.enable: "false"
 "#
     )
 }
@@ -852,7 +850,7 @@ impl Client {
     }
 
     /// Remove a rewrite by what it answers with, an address or another name: for one that is not
-    /// moi's and is in the way, after the owner's yes. Whether there was one.
+    /// moi's and is in the way, after the user's yes. Whether there was one.
     ///
     /// # Errors
     /// AdGuard Home did not answer, or no longer accepts the session.

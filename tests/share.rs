@@ -439,7 +439,7 @@ fn errors_say_what_is_wrong() {
         "{err}"
     );
     assert!(err.ends_with("asks whether to set the links bucket up again: it asks for the bucket and its keys, tries them, and writes [context.share]"), "{err}");
-    // the list reads the bucket too: it never says "no active shares" when it could not (BB)
+    // the list reads the bucket too: it never says "no active shares" when it could not
     let err = s.moi(&["context", "share", "--list"]).unwrap_err();
     assert!(err.starts_with("context share: listing failed: HTTP 403"), "{err}");
 
@@ -556,7 +556,7 @@ fn setting_up_tries_the_keys_and_the_bucket_before_anything_is_stored() {
     assert!(asked[7].contains("  Now:      the keys work, but there is no bucket called typo there.\n"), "{asked:#?}");
     assert_eq!(s.fixture.asked_secret().len(), 2, "the Secret Access Key, and only it, is typed without echo");
 
-    // the owner's text stays; the keys are references
+    // the user's text stays; the keys are references
     assert_eq!(
         s.text(MOI_TOML),
         format!(
@@ -618,8 +618,8 @@ fn nothing_is_stored_when_setting_up_does_not_finish_and_nothing_is_asked_when_i
     assert!(quiet.fixture.asked().is_empty() && off.fixture.asked().is_empty());
 }
 
-/// Nobody edits moi.toml (QA pass 4): sharing switched off is asked about at a terminal, and a yes
-/// switches it on as a change whose undo is one `moi undo`; a no changes nothing.
+/// Nobody edits moi.toml: sharing switched off is asked about at a terminal, and a yes switches it on
+/// as a change whose undo is one `moi undo`; a no changes nothing.
 #[test]
 fn sharing_switched_off_is_asked_about_and_a_yes_switches_it_on() {
     let off = not_set_up("share-switch", "[context.share]\nenabled = false\n");

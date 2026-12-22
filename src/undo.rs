@@ -89,7 +89,7 @@ pub enum Action {
     ConfigRemove { section: String, key: String, item: String },
     /// `moi.toml`: `section.key` set back to how it was (as TOML; `None`: it was not there).
     ConfigSet { section: String, key: String, value: Option<String> },
-    /// A setting moi keeps in `moi.db` (what it asks again, what it remembers of the owner's answers)
+    /// A setting moi keeps in `moi.db` (what it asks again, what it remembers of the user's answers)
     /// set back to how it was (`None`: it was not there).
     Setting { key: String, value: Option<String>, means: String },
     /// What the cleanup removed after a backup held it, restored from that backup to where it was.
@@ -101,7 +101,7 @@ pub enum Action {
     ContainerBack { name: String, export: String },
     /// A virtual machine the cleanup removed, imported again from the export the backup held.
     VmBack { name: String, export: String },
-    /// What is left over and the owner's from now on (`moi keep`), or no longer.
+    /// What is left over and the user's from now on (`moi keep`), or no longer.
     Kept { ids: Vec<String>, kept: bool },
     /// Each of these, in order. (A struct variant: with the tag `do`, serde cannot write a bare list,
     /// and a list's undo had no code of its own.)
@@ -251,24 +251,6 @@ pub fn stored(db: &Db, code: &str) -> Option<(Action, Option<i64>)> {
         .and_then(|(json, done)| serde_json::from_str(&json).ok().map(|action| (action, done)))
 }
 
-/// Why the undo of `code` can no longer be run, where it is of a kind moi no longer has: giving a
-/// domain back to an application of another tool's (`dokploy-domain`, before 0.9.14).
-pub fn retired(db: &Db, code: &str) -> Option<String> {
-    let json: String = db.conn().query_row("SELECT action FROM undos WHERE code = ?1", [code], |r| r.get(0)).ok()?;
-    retired_action(&json).map(|why| format!("{code} {why}"))
-}
-
-fn retired_action(json: &str) -> Option<String> {
-    let action: serde_json::Value = serde_json::from_str(json).ok()?;
-    (action["do"] == "dokploy-domain").then(|| {
-        format!(
-            "gave the domain {} back to the application {} in Dokploy, through Dokploy's API. Since 0.9.14 moi takes nothing off another tool and gives nothing back, so it can no longer be run: the domain is given back in Dokploy's own page",
-            action["name"].as_str().unwrap_or_default(),
-            action["application"].as_str().unwrap_or_default()
-        )
-    })
-}
-
 /// Record that the action of `code` was done.
 pub fn done(db: &Db, code: &str, time: i64) {
     let _ = db.conn().execute("UPDATE undos SET done = ?2 WHERE code = ?1", rusqlite::params![code, time]);
@@ -301,9 +283,7 @@ pub fn list(db: &Db, count: usize) -> Vec<Undoable> {
             what: r.get(1)?,
             by: r.get(2)?,
             code: r.get(4)?,
-            does: serde_json::from_str::<Action>(&action).map(|a| a.describe()).unwrap_or_else(|_| {
-                retired_action(&action).map(|_| "can no longer be run".to_string()).unwrap_or_default()
-            }),
+            does: serde_json::from_str::<Action>(&action).map(|a| a.describe()).unwrap_or_default(),
             done: r.get(6)?,
         })
     });

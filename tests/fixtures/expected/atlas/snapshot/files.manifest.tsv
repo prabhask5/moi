@@ -16,8 +16,8 @@
 644	root	root	/etc/machine-id	33	6ed6653dba3d6aee8110c6e23de37f15c609b8a6e29aa164d1acace604e5cb7e
 644	root	root	/etc/moi/firewall/rules4.txt	244	908904f2ccf0a9fd044d0e61860e0a45abd3684df94d796df68782c1b69db318
 644	root	root	/etc/moi/firewall/rules6.txt	42	828c18c9df2f18e1e2b77ee70bd750950873c0e8309e76ca61bbe3203200b787
-644	root	root	/etc/moi/moi.toml	7289	24e1d63c4bb3f4ee06b787e85fde66c76bf818b0cb854497a5bdd29629f5f814
-600	root	root	/etc/moi/secrets.toml	643	06485da957caf8af688413357a5bb4bc6ecd91a564668801fa41080b9233f92d
+644	root	root	/etc/moi/moi.toml	7219	d24c1dfe42ccbf4f1f0791aad03689a2c1447dd31841bd0452cb32bb17d4597b
+600	root	root	/etc/moi/secrets.toml	600	7739e0b52d8d8e1b4543be93ada295b259b6fd50b8b7387ab83a77fdbec15530
 644	root	root	/etc/os-release	117	fed9a2e4a314d6a8f57e3df2dddcbaad4072aa6c541a111ae54cee88d32a4503
 644	root	root	/etc/passwd	344	520e7cc31786428f7d65cf7aef69740236db9805146638966806b3ddb5f8114e
 640	root	shadow	/etc/shadow	107	ed425488dbecfc299b91a223bb670f80adb35d6d5a96aabda9fc1be40917d813

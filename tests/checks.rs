@@ -90,8 +90,7 @@ fn a_recorded_run_stores_its_memory_and_result_and_a_dry_run_stores_nothing() {
     assert_eq!(Memory::load(&db, "resources").unwrap(), Memory::default());
     assert_eq!(db.conn().query_row("SELECT count(*) FROM check_results", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
 
-    // recorded: counters are kept for the next run; restart counts are the services check's (5P of
-    // QA pass 5)
+    // recorded: counters are kept for the next run; restart counts are the services check's
     checks::run(&s.host, &config, &db, &resources, Mode::Record).unwrap();
     let memory = Memory::load(&db, "resources").unwrap();
     assert_eq!(memory.values["cpu"], "9362000 8050000");
@@ -606,7 +605,7 @@ const VPN_DOWN: &str = "Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (n
 const VPN_FOUND: &str =
     "the services check found gluetun (exited), qbittorrent (no IP), sabnzbd (no IP), gluetun-portforward (no IP)";
 
-/// The owner chose to hear of every repair of the VPN stack.
+/// The user chose to hear of every repair of the VPN stack.
 fn told_every_time(s: &Server) {
     s.edit_config(|t| t.replace("name = \"vpn-stack\"\n", "name = \"vpn-stack\"\ntell = \"always\"\n"));
 }
@@ -752,7 +751,7 @@ fn moi_init_asks_at_a_terminal_how_the_owner_hears_of_each_rules_repairs_and_wri
     // nobody at a terminal: nothing asked, nothing written
     s.moi(&["init", "server"]);
     assert!(s.config().heal.iter().all(|rule| rule.tell.is_none()));
-    // the owner answers yes to each of the three rules
+    // the user answers yes to each of the three rules
     for _ in 0..3 {
         s.fixture.answer("y");
     }
@@ -802,14 +801,14 @@ fn a_container_stopped_on_purpose_is_not_failing() {
     // `docker stop` ends with 0, 130, 137 or 143: someone stopped it, so it is not news by itself
     for code in [0, 130, 137, 143] {
         let s = server(&format!("checks-services-stopped-{code}"));
-        // the last health result it had while it ran stays on a stopped container and says nothing now
-        // (4AJ of QA pass 4: Dozzle, stopped by its owner, was "exited, unhealthy")
+        // the last health result it had while it ran stays on a stopped container and says nothing now:
+        // one that was stopped is not "exited, unhealthy"
         gluetun_stopped(&s, |state| {
             state["ExitCode"] = code.into();
             state["Health"] = serde_json::json!({ "Status": "unhealthy" });
         });
         let result = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
-        // what depends on it still cannot be reached and says so (and the owner's rule for those still applies)
+        // what depends on it still cannot be reached and says so (and the user's rule for those still applies)
         assert_eq!(
             result.message,
             "Failing: qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) [vpn-stack: not healed by a manual check] ",
@@ -867,10 +866,10 @@ fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
     assert!(sick.message.contains("stencil-planner-x7k2 (unhealthy) "), "{}", sick.message);
 }
 
-/// 6D of QA pass 6: an app with a public name, which has its own monitor, and a name at home broke, and
-/// "Server Internal Services" went down with it through the name at home ("Failing: traefik-lan:… (HTTP
-/// 502) ; 6 with a monitor of their own"): two alerts for one app. A container whose public name has
-/// its monitor is that monitor's by every name, and the note is a sentence of its own.
+/// An app with a public name, which has its own monitor, and a name at home breaks: one alert for one
+/// app. A container whose public name has its monitor is that monitor's by every name, so "Server
+/// Internal Services" does not go down with it through the name at home, and the note is a sentence of
+/// its own.
 #[test]
 fn a_name_at_home_does_not_fail_the_services_check_when_its_containers_public_name_has_a_monitor() {
     let open = |test: &str, net: &str| {
@@ -1017,9 +1016,8 @@ fn services_works_without_docker_swarm_or_an_edge() {
     assert_eq!(result.message, "Failing: web (no response) ");
 }
 
-/// 4AH and 4AN of QA pass 4: while a boot settles, a check that is down says it is starting and is up
-/// for its monitor; and the run the owner asks for is what the screen shows afterwards, though it
-/// keeps no counter of the daemon's.
+/// While a boot settles, a check that is down says it is starting and is up for its monitor; and the run
+/// the user asks for is what the screen shows afterwards, though it keeps no counter of the daemon's.
 #[test]
 fn a_check_during_a_boots_settling_is_starting_and_a_manual_run_is_what_the_screen_shows() {
     let s = server("checks-settling");
@@ -1038,7 +1036,7 @@ fn a_check_during_a_boots_settling_is_starting_and_a_manual_run_is_what_the_scre
     cestmoi::restore::verify::start_settling(&db, now - 601);
     let run = checks::run(&s.host, &config, &db, &s.check("certs"), Mode::Record).unwrap();
     assert_eq!(run.status, Status::Down);
-    // the owner's `moi check certs`, now that it answers: the screen's last word is that run's
+    // the user's `moi check certs`, now that it answers: the screen's last word is that run's
     s.fixture.add_command("/usr/local/bin/check-certs", 0, "all certificates valid\n");
     let mut out = Vec::new();
     cestmoi::cli::execute(&cestmoi::cli::parse(&["check", "certs"]).unwrap(), s.host.clone(), &mut out).unwrap();

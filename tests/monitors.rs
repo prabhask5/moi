@@ -31,7 +31,7 @@ fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     // a server that has just booted: what is missing waits ten minutes before its monitor is paused (a
-    // server up for longer pauses it at the first look: P of QA pass 3, whose test says so)
+    // server up for longer pauses it at the first look, which has its own test)
     fixture.write(std::path::Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     Server { host: fixture.clone(), fixture, overlay }
 }
@@ -192,9 +192,9 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
 
 // ------------------------------------------------------------------ what moi wants
 
-/// moi 0.9.14: no container and no swarm service ever gets a monitor of its own. On atlas, with its
-/// 40-odd containers, its swarm services and every switch on, moi wants only the checks', the backup's,
-/// the snapshot's, the boot's and AdGuard Home's: what runs is "Server Internal Services"'s business.
+/// No container and no swarm service ever gets a monitor of its own. On atlas, with its 40-odd
+/// containers, its swarm services and every switch on, moi wants only the checks', the backup's, the
+/// snapshot's, the boot's and AdGuard Home's: what runs is "Server Internal Services"'s business.
 #[test]
 fn no_container_and_no_swarm_service_gets_a_monitor_of_its_own() {
     let s = server("monitors-no-docker");
@@ -224,7 +224,7 @@ fn desired_monitors_follow_the_config() {
     assert_eq!(
         brief,
         [
-            // a push monitor has no retries (5R of QA pass 5)
+            // a push monitor has no retries
             ("check:resources", "Server Resources", Kind::Push, 360, 0),
             ("check:storage", "Server Storage", Kind::Push, 360, 0),
             ("check:services", "Server Internal Services", Kind::Push, 360, 0),
@@ -283,7 +283,7 @@ fn the_names_are_mois_and_the_removed_keys_are_errors() {
     common::write_config(&fixture, "[checks.backup]\nmonitor = \"Mine\"\n", None);
     let err = config::load(fixture.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap_err().to_string();
     assert!(err.contains("unknown"), "{err}");
-    // the owner cannot give one of moi's names to a monitor of their own
+    // the user cannot give one of moi's names to a monitor of their own
     s.edit_config(|t| {
         format!("{t}\n[[checks.custom]]\nname = \"certs\"\nrun = \"/bin/true\"\nmonitor = \"Server Backup\"\n")
     });
@@ -374,9 +374,9 @@ fn a_public_names_monitor_is_called_after_its_first_part_and_the_next_part_on_a_
     assert_eq!(monitors::public_title("notes.example.com", &[]), "Notes");
 }
 
-/// M of QA pass 3: a public name behind the sign-in with no health path (`--health none`) had its
-/// monitor deleted, history and all, "because the name is switched off". It keeps a monitor, which the
-/// daemon's routes job reports to, and only the owner's removal of the name takes it away.
+/// A public name behind the sign-in with no health path (`--health none`) is not switched off: it
+/// keeps a monitor, which the daemon's routes job reports to, and only the user's removal of the name
+/// takes it away, history and all.
 #[test]
 fn a_public_name_without_a_health_path_keeps_a_monitor() {
     let s = server("monitors-no-health");
@@ -405,15 +405,14 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     let wanted = s.wanted();
     let row = wanted.rows.iter().find(|d| d.owner == "route:database.example.com").expect("a monitor is wanted");
     assert_eq!((row.name.as_str(), row.kind), ("Database", Kind::Push));
-    // what `moi route add` says of it is this push monitor, never "no monitor" (4Q of QA pass 4)
+    // what `moi route add` says of it is this push monitor, never "no monitor"
     let entry = Book::load(&s.db()).names[0].clone();
     let says = cestmoi::routes::monitor_words(&entry, None);
     assert!(says.starts_with("a push monitor in Uptime Kuma"), "{says}");
     assert!(!says.contains("no monitor"), "{says}");
 
-    // 4Q of QA pass 4: `route edit --who anyone` said "a monitor in Uptime Kuma on https://…" and left the
-    // push monitor as it was. Open to everybody, it is asked as a visitor asks it: the same monitor, an
-    // http one now, changed in place with its history
+    // after `route edit --who anyone` the name is open to everybody, and is asked as a visitor asks it:
+    // the same monitor, an http one from then on, changed in place with its history
     let mut book = Book::load(&s.db());
     book.names[0].who = Who::Anyone;
     book.save(&s.db());
@@ -423,7 +422,7 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
     assert_eq!((step.action, step.detail.as_str()), (Action::Update, "type push → http"));
 
-    // once the owner removed it, its monitor goes, and the reason says it was the owner's removal
+    // once the user removed it, its monitor goes, and the reason says it was the user's removal
     let case = Case::new(Vec::new());
     let plan = case.plan(vec![mine(9, "Database", "push", "route:database.example.com")]);
     let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
@@ -431,8 +430,8 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     assert!(step.why.starts_with("you removed the public name database.example.com"), "{}", step.why);
 }
 
-/// 4AL of QA pass 4: the owner stopped a container with a public name, and the name's monitor
-/// alerted. Its monitor is paused with the container's, never deleted, and watches again when it runs.
+/// A container with a public name that the user stopped is no alert: the name's monitor is paused
+/// while it is stopped, never deleted, and watches again when it runs.
 #[test]
 fn a_public_names_monitor_is_paused_while_its_container_is_stopped() {
     let s = server("monitors-public-stopped");
@@ -617,9 +616,9 @@ fn a_foreign_report_that_is_no_longer_the_latest_clears_by_itself() {
     assert_eq!(monitors::foreign(&db), Vec::<String>::new());
 }
 
-/// Seen on a real server: the daemon's checks, each on its own thread with its own connection, and a
-/// `moi check --push` of another process reported at the same moment, and what one of them sent was
-/// missing from the record afterwards. Every report of every thread and of the other process is in it.
+/// The daemon's checks, each on its own thread with its own connection, and a `moi check --push` of
+/// another process can report at the same moment. Every report of every thread and of the other
+/// process is in the record afterwards.
 #[test]
 fn reports_of_eight_threads_and_another_process_at_once_are_all_written_down() {
     let s = server("monitors-sent-at-once");
@@ -679,9 +678,8 @@ fn reports_of_eight_threads_and_another_process_at_once_are_all_written_down() {
     }
 }
 
-/// The boot of the finding: reports from before it are on record, then every check reports at once
-/// with what it finds now, and the daemon looks. Nothing moi sent is another's, at the first look or
-/// the second.
+/// A boot: reports from before it are on record, then every check reports at once with what it finds
+/// now, and the daemon looks. Nothing moi sent is another's, at the first look or the second.
 #[test]
 fn after_a_boot_with_every_check_reporting_at_once_the_look_finds_nothing_foreign() {
     let s = server("monitors-foreign-after-boot");
@@ -764,7 +762,7 @@ fn mine(id: i64, name: &str, kind: &str, owner: &str) -> KumaMonitor {
         tags: vec!["moi".to_string()],
         description: Some(format!("Managed by moi ({owner})")),
         docker_container: owner.strip_prefix("container:").map(str::to_string),
-        // as moi makes one: a monitor that asks no address has Kuma's empty one (T of QA pass 3)
+        // as moi makes one: a monitor that asks no address has Kuma's empty one
         url: (!matches!(kind, "http" | "keyword")).then(|| monitors::NO_ADDRESS.to_string()),
         ..kuma(id, name, kind)
     }
@@ -886,8 +884,8 @@ fn a_type_is_changed_in_place_and_a_pause_of_the_owner_stays() {
     let wrong = mine(1, "Devbox", "ping", "devbox");
     let mut paused = mine(2, "Media", "http", "route:media.example.com");
     paused.active = false;
-    // a monitor of moi's of another type is put right in place, keeping its name, history and alerts
-    // (4Q of QA pass 4); one the owner paused stays paused
+    // a monitor of moi's of another type is put right in place, keeping its name, history and alerts;
+    // one the user paused stays paused
     let plan = case.plan(vec![wrong.clone(), paused.clone()]);
     assert_eq!(brief(&plan), [(Action::Update, "Devbox", "type ping → http")]);
     assert_eq!(plan.steps[0].kuma_id, Some(1), "the same monitor");
@@ -1019,9 +1017,8 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     );
 }
 
-/// A monitor of moi's kind the owner made manual (here one moi made for a container before 0.9.14)
-/// is the owner's: it blocks nothing, and moi never touches it, nor deletes it as a kind it no longer
-/// makes.
+/// A monitor with moi's key that the user made manual (here a docker monitor for a container, a kind
+/// moi does not make) is the user's: it blocks nothing, and moi never touches or deletes it.
 #[test]
 fn a_manual_monitor_for_something_that_is_gone_blocks_nothing_and_is_never_touched() {
     let case = Case::new(vec![row("check:storage", "Server Storage", Kind::Push, 360)]);
@@ -1031,9 +1028,9 @@ fn a_manual_monitor_for_something_that_is_gone_blocks_nothing_and_is_never_touch
     assert_eq!(brief(&plan), [(Action::Create, "Server Storage", "expects word from moi every 6 minutes")]);
 }
 
-/// M of QA pass 3: a monitor is deleted, history and all, only where the owner removed what it watched
-/// (here: AdGuard Home gone for seven days); what the configuration switches off is paused, and waits
-/// for the owner's yes at a terminal.
+/// A monitor is deleted, history and all, only where the user removed what it watched (here: AdGuard
+/// Home gone for seven days); what the configuration switches off is paused, and waits for the user's
+/// yes at a terminal.
 #[test]
 fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is_deleted() {
     let mut case = Case::new(vec![row("check:resources", "Server Resources", Kind::Push, 360)]);
@@ -1067,7 +1064,7 @@ fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is
             (Action::Pause, "Devbox", "the devbox is switched off"),
         ]
     );
-    // seven days gone from the server: deleted, as the owner removed it
+    // seven days gone from the server: deleted, as the user removed it
     case.absences
         .insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600, seen: true, settled: false });
     let plan = case.plan(all.clone());
@@ -1216,7 +1213,7 @@ fn kuma_with(s: &Server, monitors: &[(&str, &str, &str)]) {
     }
 }
 
-/// moi's monitor of AdGuard Home: since 0.9.14 the only one that ends when a container is removed.
+/// moi's monitor of AdGuard Home: the only one that ends when a container is removed.
 const ADGUARD: (&str, &str, &str) = ("adguard:dns", "AdGuard DNS", "dns");
 
 /// Take AdGuard Home's container off the machine.
@@ -1312,10 +1309,9 @@ fn a_container_that_is_gone_is_paused_after_ten_minutes_and_deleted_after_seven_
     assert_eq!(look(&s), [adguard_step(Action::Delete)], "seven days");
 }
 
-/// P of QA pass 3: a container the owner removed had its monitor go down and alert for ten minutes
-/// before moi paused it. On a machine up for longer than ten minutes, Docker's list is whole, so the
-/// first look that finds it missing pauses its monitor, and `moi monitors sync` then asks whether to
-/// delete it now.
+/// On a machine up for longer than ten minutes, Docker's list is whole, so the first look that finds
+/// a container missing pauses its monitor before it can go down and alert, and `moi monitors sync`
+/// then asks whether to delete it now.
 #[test]
 fn a_container_removed_is_paused_at_the_first_look() {
     let s = server("monitors-gone-at-once");
@@ -1434,7 +1430,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
 #[test]
 fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     let s = server("monitors-list");
-    // a docker monitor moi made before 0.9.14: listed as moi's until the next sync deletes it
+    // a docker monitor that carries moi's owner key is listed as moi's
     kuma_with(&s, &[("container:jellyfin", "Jellyfin", "docker")]);
     let conn = rusqlite::Connection::open(s.overlay.join(KUMA_DB.trim_start_matches('/'))).unwrap();
     conn.execute_batch(

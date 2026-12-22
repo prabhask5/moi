@@ -171,13 +171,13 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             .find(|c| c["Id"] == id.as_str())
             .and_then(|c| c["SizeRw"].as_u64());
         let finished = unix(text(&container["State"]["FinishedAt"]));
-        // what another tool deploys is its own, finished tasks included (L of QA pass 3); what it holds
+        // what another tool deploys is its own, finished tasks included; what it holds
         // is still in use, so its images stay
         if let Some(by) = deployers.by(container) {
             never(survey, format!("the container {name}"), &by.reason());
             continue;
         }
-        // the owner's own Swarm (no deployer runs there): a task is its service's
+        // the user's own Swarm (no deployer runs there): a task is its service's
         if crate::docker::is_task(container) {
             if running {
                 never(survey, format!("the container {name}"), "a workload's: a swarm service's running task");

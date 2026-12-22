@@ -40,7 +40,7 @@ pub struct Answers {
     pub beszel_remove: Option<String>,
 }
 
-/// What the owner decided that no key of `moi.toml` holds (the `settings` table).
+/// What the user decided that no key of `moi.toml` holds (the `settings` table).
 const BESZEL: &str = "init.beszel";
 /// `declined`, or the public name.
 const OUTSIDE: &str = "init.beszel_outside";
@@ -299,7 +299,7 @@ fn used(s: &mut Session<'_>, hub: &install::Found) -> Option<String> {
     Some(hub.container.clone())
 }
 
-/// What replacing a hub of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+/// What replacing a hub of the user's with moi's own would be (ARCHITECTURE.md § An app that was there).
 fn offer(host: &dyn crate::host::Host, config: &crate::config::Config, hub: &install::Found) -> crate::fit::Offer {
     let devbox = crate::devbox::host_config(host, config).is_some();
     crate::fit::Offer {
@@ -335,7 +335,7 @@ fn offer(host: &dyn crate::host::Host, config: &crate::config::Config, hub: &ins
     }
 }
 
-/// The hub in use, where it is the owner's and does not fit.
+/// The hub in use, where it is the user's and does not fit.
 pub fn unfit(
     host: &Arc<dyn crate::host::Host>,
     config: &crate::config::Config,
@@ -348,7 +348,7 @@ pub fn unfit(
     (!hub.ours && !hub.misfits().is_empty()).then(|| offer(host.as_ref(), config, &hub))
 }
 
-/// Beszel is on with a hub of the owner's that does not fit, or the flag asks for moi's own: the one
+/// Beszel is on with a hub of the user's that does not fit, or the flag asks for moi's own: the one
 /// question, and after a yes moi's own in its place. The login and the systems follow in the steps
 /// after this one, as for any new hub.
 fn replace(s: &mut Session<'_>) -> Result<(), Error> {
@@ -369,6 +369,10 @@ fn replace(s: &mut Session<'_>) -> Result<(), Error> {
     let crate::fit::Said::Replace { remove } = crate::fit::ask(s, &db, &offer, flagged) else { return Ok(()) };
     let Some(container) = replaced(s, &docker, network.as_deref(), &offer, remove)? else { return Ok(()) };
     s.set("beszel", "container", &quoted(&container))?;
+    // moi's own took the name the old one left free: the setting says what it said
+    if container == hub.container {
+        return Ok(());
+    }
     s.changed(
         Change::new(
             Place::Server,
@@ -385,7 +389,7 @@ fn replace(s: &mut Session<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// moi's own hub in the place of the owner's, after a yes to the one question. The old container
+/// moi's own hub in the place of the user's, after a yes to the one question. The old container
 /// goes first, with what belongs to it, so that moi's own takes the name it leaves free and every
 /// name, card, monitor and probe that leads to it stays right; where moi's own has another name,
 /// they are led to it ([`crate::fit::follow`]). With the flag alone the old one stays, and moi's own
@@ -397,7 +401,7 @@ fn replaced(
     offer: &crate::fit::Offer,
     remove: bool,
 ) -> Result<Option<String>, Error> {
-    // what is known to stand in the way is said before anything of the owner's goes
+    // what is known to stand in the way is said before anything of the user's goes
     if network.is_some()
         && let Some(why) = install::in_the_way(s.host.as_ref())
     {
@@ -512,7 +516,7 @@ fn email(s: &mut Session<'_>, question: &Question) -> Option<String> {
 
 fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Result<(), Error> {
     let name = crate::secret::name_for(s.host.as_ref(), s.paths, "beszel.password", beszel::SECRET);
-    // the password is a change of its own, its value before kept in the archive (5N of QA pass 5)
+    // the password is a change of its own, its value before kept in the archive
     crate::secret::set(s.host.as_ref(), s.paths, &name, password, why)?;
     let was = crate::config::load(s.host.as_ref(), s.paths).ok().and_then(|l| beszel::email(&l.config));
     if was.as_deref() == Some(email) {
@@ -535,9 +539,9 @@ fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Re
     Ok(())
 }
 
-/// When the owner's login to the hub is not at hand: a superuser of the hub's database sets a new
+/// When the user's login to the hub is not at hand: a superuser of the hub's database sets a new
 /// password for their user on the hub's admin page (Beszel's documentation, User accounts). moi makes
-/// it itself after a yes, from the address and the password the owner types (hidden, twice); the
+/// it itself after a yes, from the address and the password the user types (hidden, twice); the
 /// password goes to the hub through Docker's API and is never shown, kept or recorded.
 fn superuser(s: &mut Session<'_>, container: &str, ending: &str) -> Result<(), Error> {
     let admin = format!("http://{container}.{ending}/_/");
@@ -640,7 +644,7 @@ fn superuser(s: &mut Session<'_>, container: &str, ending: &str) -> Result<(), E
 }
 
 /// Step two: a login. A new hub gets its first user here, through the call its own first page makes,
-/// with a password moi makes; a hub that has users is asked for the owner's. `false`: no login.
+/// with a password moi makes; a hub that has users is asked for the user's. `false`: no login.
 fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let config = &loaded.config;
@@ -659,7 +663,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                 .now(format!("the hub in the container {container} is new and has no user: until it has one, anybody at home who opens its page could make one."))
                 .yes(format!("your email address becomes the hub's first user, its admin, and your login to its page (at home: http://{container}.{ending}). moi makes the password and shows it once."))
                 .undo("none needed: the user is yours, and `moi init beszel` asks for its login again when you change it on the hub's page");
-            // a hub that replaced another: the address moi signed in to the old one with is the owner's
+            // a hub that replaced another: the address moi signed in to the old one with is the user's
             let known = beszel::email(config).filter(|_| s.flags.beszel_flags.beszel_email.is_none());
             let Some(address) = known.or_else(|| email(s, &question)) else {
                 s.leave_open("Beszel's hub has no user yet, so anybody at home who opens its page could make one: `moi init beszel` at a terminal asks for your email address (or `--beszel-email`)");
@@ -790,7 +794,7 @@ fn pools(host: &dyn crate::host::Host) -> Option<String> {
     (!kinds.is_empty()).then(|| kinds.join(" and "))
 }
 
-/// A folder of the owner's on the way to the agent's sockets that its user cannot pass through (the
+/// A folder of the user's on the way to the agent's sockets that its user cannot pass through (the
 /// folder the hub shares, made root-only): said, and changed only after a yes at a terminal, which
 /// `--yes` never gives. After a no it stays, and the screen and `moi status` say it.
 fn let_through(s: &mut Session<'_>) -> Result<(), Error> {
@@ -959,7 +963,7 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// The public name: a route of moi's like any other (ARCHITECTURE.md § Routes), for the owner alone.
+/// The public name: a route of moi's like any other (ARCHITECTURE.md § Routes), for the user alone.
 fn route(s: &mut Session<'_>, name: &str) -> Result<(), Error> {
     use crate::routes::{self, public};
     let (loaded, state, db) = s.state()?;

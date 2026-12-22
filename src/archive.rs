@@ -1,5 +1,5 @@
 //! `moi archive`: what moi keeps before it removes or replaces something, and `moi archive clean`,
-//! which empties it for good once the owner types `delete` (ARCHITECTURE.md § The archive).
+//! which empties it for good once the user types `delete` (ARCHITECTURE.md § The archive).
 //!
 //! Everything moi removes or replaces goes into the state directory's `archive/` first: a route file
 //! (`routes/`), Homepage's cards (`homepage/`), a monitor of Kuma's (`kuma/`), the rules an apply
@@ -146,7 +146,7 @@ fn entry(host: &dyn Host, db: Option<&Db>, what: &str, path: &Path, name: &str, 
 
 /// A saving of the firewall's rules (`<archive>/firewall/2026-12-14T221322Z.v6.rules`) is the way
 /// back of its apply, named by the file itself: `moi firewall restore 2026-12-14T221322Z`, whichever
-/// of its families the file is (5F of QA pass 5). Never a stored text, which could name other tools.
+/// of its families the file is. Never a stored text, which could name other tools.
 fn firewall_saving(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_string_lossy();
     let in_firewall = path.parent().and_then(Path::file_name).is_some_and(|dir| dir == "firewall");
@@ -180,7 +180,7 @@ fn needed_by(db: &Db, path: &str) -> Vec<String> {
             if undo.contains("`moi undo ") {
                 continue; // named above, by its code
             }
-            // 5AC of QA pass 5: only a whole command of moi's is an undo that stops working; a text
+            // only a whole command of moi's is an undo that stops working; a text
             // that names the file without one is no undo of moi's
             let Some(command) =
                 undo.split('`').nth(1).filter(|c| crate::undo::is_a_moi_command(&format!("`{c}`")).is_ok())

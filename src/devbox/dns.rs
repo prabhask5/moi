@@ -1,11 +1,11 @@
 //! The DNS record of devbox's SSH host, kept by moi through Cloudflare (ARCHITECTURE.md § devbox (DNS)).
 //!
-//! devbox leaves this record to the owner ("at your DNS provider: an A record … DNS only (not proxied)"). With
+//! devbox leaves this record to the user ("at your DNS provider: an A record … DNS only (not proxied)"). With
 //! a Cloudflare API token that may edit DNS, moi owns that one record instead: `moi devbox up` creates
 //! it, the daemon's `devbox:dns` job keeps it pointing at the public address, `moi devbox down` deletes
 //! it. moi edits only records that are its own (they carry [`COMMENT`], or are written down in
 //! `moi.db`); a record on the name that is somebody else's is shown and asked about, and stays as it is
-//! unless the owner says that moi may replace it. Nothing of a replaced record is remembered.
+//! unless the user says that moi may replace it. Nothing of a replaced record is remembered.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -177,7 +177,7 @@ pub fn ddns_containers(host: &Arc<dyn Host>, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// What the owner is asked about records on `name` that are not moi's: `theirs` is each in words,
+/// What the user is asked about records on `name` that are not moi's: `theirs` is each in words,
 /// `would` what moi would do to each.
 pub fn question(name: &str, theirs: &[String], would: &[String]) -> Question {
     let (it, record) = if theirs.len() == 1 { ("it", "a DNS record") } else { ("them", "DNS records") };
@@ -196,7 +196,7 @@ pub fn question(name: &str, theirs: &[String], would: &[String]) -> Question {
 
 /// What `up` would do about the record of `name`, with a token that may edit its zone
 /// ([`Api::lacks_dns`]). A record of moi's is kept right. Any other address record or CNAME on the
-/// name is put to the owner through `replace` (the question; whether the answer was yes): replaced
+/// name is put to the user through `replace` (the question; whether the answer was yes): replaced
 /// when agreed to, and otherwise nothing at Cloudflare is changed, which stops `up` only when
 /// `explicit` (`[devbox] dns = "cloudflare"`).
 pub fn plan(
@@ -237,7 +237,7 @@ pub fn plan(
     let mut theirs: Vec<&Value> =
         records.iter().filter(|r| matches!(text(&r["type"]), "A" | "AAAA" | "CNAME") && !mine(r)).collect();
     let all_theirs: Vec<String> = theirs.iter().map(|r| shown(r)).collect();
-    // moi's own first, then what would happen to the others if the owner agrees: a patch changes a
+    // moi's own first, then what would happen to the others if the user agrees: a patch changes a
     // record in place (the name never stops resolving), a delete comes before any create
     let (mut patches, mut creates, mut lines) = (Vec::new(), Vec::new(), Vec::new());
     let mut would = Vec::new();

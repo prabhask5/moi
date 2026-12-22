@@ -148,7 +148,7 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             // the names saved, asked as they are served: a wrong one is said once, and stays on the screen
             let before = crate::routes::recheck::kept(&db);
             let book = crate::routes::Book::load(&db);
-            // a public name behind the sign-in with no health path: its monitor hears from this job (M)
+            // a public name behind the sign-in with no health path: its monitor hears from this job
             for entry in
                 book.names.iter().filter(|e| e.public && e.health.is_empty() && e.who == crate::routes::Who::Me)
             {
@@ -177,7 +177,7 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             for line in &kept.problems {
                 log.error(&format!("routes: {line}"), &job);
             }
-            // what waits for the owner is said once, when it is new, and is no failure (4AO)
+            // what waits for the user is said once, when it is new, and is no failure
             let said_before: Vec<String> = db
                 .setting(crate::routes::lan::WAITING)
                 .and_then(|text| serde_json::from_str(&text).ok())
@@ -189,12 +189,7 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             if let Some(line) = &kept.homepage {
                 log.info(&format!("routes: {line}"), &job);
             }
-            // moi's own Uptime Kuma answers on a port of the server itself: one installed before it
-            // did gets it now, once
-            if let Err(why) = crate::monitors::install::publish(&core.host, &db) {
-                log.warn(&format!("routes: moi could not give its Uptime Kuma a port on this server: {why}"), &job);
-            }
-            // an app of the owner's that does not fit moi waits for its one question
+            // an app of the user's that does not fit moi waits for its one question
             crate::fit::look(&core.host, &core.config, &db);
             // the cards in Homepage follow the names this look left
             let cards = crate::homepage::cards::keep(&cx, &docker);
@@ -333,7 +328,7 @@ fn check(core: &Arc<Core>, check: &Arc<dyn checks::Check>) -> Result<(String, St
     }
     if result.monitor.is_some() {
         let mut pushed = checks::push(&core.host, &core.config, &db, &result);
-        // Uptime Kuma not up yet (after a boot it answered 502): tried again, not lost (4AH)
+        // Uptime Kuma not up yet (after a boot it answers 502): tried again, not lost
         for wait in PUSH_AGAIN {
             if !pushed.starts_with("push failed") {
                 break;
@@ -365,14 +360,8 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     if !devbox_updates.is_empty() {
         crate::devbox::records::extend_backup_paths(host.as_ref(), &core.config, &core.paths);
     }
-    // the copies `moi pull` brought, past their days (DD)
+    // the copies `moi pull` brought, past their days
     crate::bundle::prune_pulled(host.as_ref(), std::path::Path::new(&core.config.state.dir));
-    // the settings moi no longer reads, taken out of moi.toml, each a change (5C of QA pass 5)
-    if let Err(e) = crate::config::retired::remove(host.as_ref(), &core.paths, "the daily job") {
-        log.warn(&format!("cannot take the settings moi no longer reads out of moi.toml: {e}"), &[("job", "daily")]);
-    }
-    // a failure of Ubuntu's news service, left by a moi before this one that switched its timer off (J)
-    crate::screen::login::forget_news_failure(host.as_ref());
     // what the VM's sleeps wrote in the last day, which devbox warns about past what a disk should take
     if crate::devbox::enabled(host.as_ref(), &core.config) {
         crate::devbox::look_at_sleeps(host.as_ref(), &db);
@@ -389,7 +378,7 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
             .iter()
             .filter(|e| crate::host::parse_rfc3339(&e.time).is_some_and(|t| crate::host::unix_seconds(t) > since))
             .count();
-        // history older than the owner wants to keep becomes one commit
+        // history older than the user wants to keep becomes one commit
         if let Some(keep) = core.config.state.history_keep {
             let cutoff = crate::host::unix_seconds(host.now()) - i64::try_from(keep.as_secs()).unwrap_or(i64::MAX);
             match history.squash_before(host.as_ref(), &core.state, cutoff) {
@@ -653,7 +642,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                 }
             }
             // 4. stacks, in the configured order — unless what they keep their data on is missing. Only
-            // those that ran before the boot: a stack the owner stopped stays stopped (PP of QA pass 3)
+            // those that ran before the boot: a stack the user stopped stays stopped
             if missing.is_empty() {
                 let running: Vec<String> = docker
                     .containers(false)
@@ -702,8 +691,8 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
         }
     }
     // 5. containers Docker gave up on: a restart policy brings a container back when it stops, but a
-    // container whose start fails at boot (a Swarm network not there yet: "network … not found",
-    // seen on a real server) is left exited for good, with every site behind it
+    // container whose start fails at boot (a Swarm network not there yet: "network … not found")
+    // is left exited for good, with every site behind it
     if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
         let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
         if !started.is_empty() {
@@ -795,7 +784,7 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     let docker = crate::docker::Docker::new(host.clone());
     crate::remade::record(host.as_ref(), &docker.containers_inspect().unwrap_or_default(), &db);
     let items = verify::verify(host, &core.config, &core.paths, &core.state, &db)?;
-    // no boot to judge: a look again at what the last one left, taking off what is back (4B)
+    // no boot to judge: a look again at what the last one left, taking off what is back
     if verify::pending(&db).is_none() {
         let before = verify::last(&db).map(|b| b.failed.len()).unwrap_or_default();
         verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
@@ -810,7 +799,7 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     }
     let failed: Vec<&verify::Item> = items.iter().filter(|i| !i.ok).collect();
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
-    // still starting: nothing is recorded, nobody is alerted, and it is looked at again (4AH)
+    // still starting: nothing is recorded, nobody is alerted, and it is looked at again
     let settling = verify::settling(host.as_ref(), &db);
     if let Some(elapsed) = settling.filter(|_| !failed.is_empty()) {
         verify::looked(&db, &items);

@@ -1,14 +1,14 @@
-//! What moi brings up after a boot, and what it leaves as the owner left it (ARCHITECTURE.md § Daemon,
+//! What moi brings up after a boot, and what it leaves as the user left it (ARCHITECTURE.md § Daemon,
 //! "Boot").
 //!
 //! `boot.compose_up` lists the Compose projects the daemon's boot job brings up once Docker runs. A
-//! stack on that list that the owner stopped stays stopped across a reboot: the daemon records which
+//! stack on that list that the user stopped stays stopped across a reboot: the daemon records which
 //! stacks of the list run (`record`, after every snapshot and in the daily job), and the boot job
-//! brings up only those that ran before the boot. Seen on a real server: a DDNS container the owner had
-//! stopped more than once came back at every boot, because the boot job brought up every stack of the
-//! list, and `docker update --restart=no` cannot stop that (`compose up` makes the container again).
+//! brings up only those that  ran before the boot. Bringing up every stack of the list would start a
+//! container the user had stopped again at every boot, and `docker update --restart=no` cannot stop
+//! that (`compose up` makes the container again).
 //!
-//! A stack the owner stopped is said by `moi status` and asked about once by `moi doctor` at a
+//! A stack the user stopped is said by `moi status` and asked about once by `moi doctor` at a
 //! terminal: whether to take it off the list. `moi boot` lists the stacks and takes one off or puts one
 //! back, each as a change.
 
@@ -60,7 +60,7 @@ pub fn running(host: &Arc<dyn Host>) -> Option<BTreeSet<String>> {
 }
 
 /// Which stacks of the list run now, kept for the next boot. Nothing is kept when Docker does not answer
-/// (a Docker that is stopping says nothing about what the owner wants).
+/// (a Docker that is stopping says nothing about what the user wants).
 pub fn record(host: &Arc<dyn Host>, config: &Config, db: &Db) {
     let list = stacks(host.as_ref(), config);
     if list.is_empty() {
@@ -74,7 +74,7 @@ pub fn record(host: &Arc<dyn Host>, config: &Config, db: &Db) {
 }
 
 /// Whether the machine is on its way down (`systemctl is-system-running` says `stopping`): the
-/// containers that stop then are stopped by the shutdown, not by the owner.
+/// containers that stop then are stopped by the shutdown, not by the user.
 fn going_down(host: &dyn Host) -> bool {
     host.run(&crate::host::Cmd::new("systemctl").args(["is-system-running"]))
         .is_ok_and(|out| out.stdout_str().trim() == "stopping")
@@ -83,11 +83,11 @@ fn going_down(host: &dyn Host) -> bool {
 /// Renew the record from what Docker says now, and say as a change what was started outside moi since
 /// the last one. Called whenever something may have changed which stacks run: by the daemon as it
 /// starts and at every `start`, `die` and `destroy` of a Compose container (its job `stacks`), and by
-/// every snapshot, the daemon's and a command's (`snapshot::capture`). 6U of QA pass 6: the record was renewed
-/// only after the daemon's own snapshot, which waits until changes have been quiet for two minutes, and
-/// a reboot inside that wait brought up a stack the owner had just stopped.
+/// every snapshot, the daemon's and a command's (`snapshot::capture`). The daemon's own snapshot alone
+/// is too late: it waits until changes have been quiet for two minutes, and a reboot inside that wait
+/// would bring up a stack the user had just stopped.
 ///
-/// Nothing is renewed, and why is returned, while the record cannot be trusted to say what the owner
+/// Nothing is renewed, and why is returned, while the record cannot be trusted to say what the user
 /// wants: until the boot job has dealt with this boot (it reads the record of before the boot, and
 /// what has not started yet is not stopped), and while the machine goes down.
 pub fn renew(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<&'static str> {
@@ -107,7 +107,7 @@ pub fn renew(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<&'static 
 }
 
 /// The stacks of the list that were stopped when the daemon last looked, and when it looked; `None`
-/// when it never did (a server from before this record: then every stack of the list is brought up).
+/// when it never did: then every stack of the list is brought up.
 #[must_use]
 pub fn stopped_before(db: &Db) -> Option<(Vec<String>, i64)> {
     let value: Value = serde_json::from_str(&db.setting(RECORD)?).ok()?;
@@ -128,38 +128,18 @@ pub fn keep_before(db: &Db) {
 /// something else than moi, started them while the boot settled (`moi verify` names them). Decided by
 /// each container's own start time (`State.StartedAt`), read from Docker: a stack came back with the
 /// boot only when a container of it started between the boot and the end of its settling
-/// ([`crate::restore::verify::SETTLE`]). What started later is the owner's start, not the boot's (4AM
-/// of QA pass 4), and with no record of the boot to go by nothing is blamed on it (5D of QA pass 5:
-/// Dozzle, started by hand two days after a boot that froze no list, "came back with the reboot", and
-/// `moi verify` failed on it). The list frozen when the boot job was done is a cache of this answer.
+/// ([`crate::restore::verify::SETTLE`]). What started later is the user's start, not the boot's, and
+/// with no record of the boot to go by nothing is blamed on it: a container started by hand days after
+/// a boot did not come back with it, and `moi verify` does not fail on it. The list frozen when the boot
+/// job was done is a cache of this answer.
 #[must_use]
 pub fn came_back(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
     match db.setting(CAME_BACK).and_then(|v| serde_json::from_str::<Value>(&v).ok()) {
-        // frozen by this way of judging
         Some(Value::Object(frozen)) => {
-            return frozen["dirs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|d| d.as_str().map(str::to_string))
-                .collect();
+            frozen["dirs"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(str::to_string)).collect()
         }
-        // a bare list is an older release's, which judged otherwise: looked at again with today's way,
-        // once (6B of QA pass 6: such a list named a stack the owner had started by hand, for days).
-        // What no longer runs from its start with the boot is dropped
-        Some(Value::Array(old)) => {
-            let again: Vec<String> = old
-                .iter()
-                .filter_map(Value::as_str)
-                .filter(|dir| started_with_boot(host, dir))
-                .map(str::to_string)
-                .collect();
-            freeze(db, &again);
-            return again;
-        }
-        _ => {}
+        _ => came_back_now(host, db),
     }
-    came_back_now(host, db)
 }
 
 /// When the machine booted, from its uptime; `None` when it cannot be read.
@@ -195,7 +175,7 @@ pub fn boot_done(host: &Arc<dyn Host>, db: &Db) {
 }
 
 /// A stack of the list that was stopped at the daemon's last look and runs now, after the boot was
-/// done: started outside moi, which is said as a change (4AM). Called before the record is renewed.
+/// done: started outside moi, which is said as a change. Called before the record is renewed.
 pub fn started_outside(host: &Arc<dyn Host>, config: &Config, db: &Db) {
     let Some((stopped, _)) = stopped_before(db) else { return };
     let Some(up) = running(host) else { return };
@@ -242,7 +222,7 @@ pub fn stopped_by_owner(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<S
     stacks(host.as_ref(), config).into_iter().filter(|dir| stopped.contains(dir) && !up.contains(dir)).collect()
 }
 
-/// Whether the owner said no to taking `dir` off the list (asked once).
+/// Whether the user said no to taking `dir` off the list (asked once).
 #[must_use]
 pub fn kept_on_list(db: &Db, dir: &str) -> bool {
     db.setting(KEPT)
@@ -250,7 +230,7 @@ pub fn kept_on_list(db: &Db, dir: &str) -> bool {
         .is_some_and(|kept| kept.iter().any(|k| k == dir))
 }
 
-/// Remember the owner's no to taking `dir` off the list.
+/// Remember the user's no to taking `dir` off the list.
 pub fn keep_on_list(db: &Db, dir: &str) {
     let mut kept: Vec<String> = db.setting(KEPT).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
     if !kept.iter().any(|k| k == dir) {
@@ -317,8 +297,8 @@ fn stop_running(host: &Arc<dyn Host>, dir: &str) -> Result<Vec<String>, String> 
 }
 
 /// What else happens to a stack taken off the boot list: `Some` when the caller decided it, `None` to
-/// ask at a terminal (no terminal: nothing more). 4O of QA pass 4: `moi boot remove` also stopped the
-/// stack and changed its restart policy, without saying it would.
+/// ask at a terminal (no terminal: nothing more). Stopping the stack and changing its
+/// restart policy are each asked about, never done along the way.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Also {
     /// Set its containers' restart policy to `no`, so that Docker does not start them at boot either.
@@ -505,7 +485,7 @@ pub fn put_on(
     Ok(true)
 }
 
-/// The question about a stack of the list the owner stopped.
+/// The question about a stack of the list the user stopped.
 #[must_use]
 pub fn question(dir: &str) -> crate::talk::Question {
     crate::talk::Question::yes_no(
@@ -518,7 +498,7 @@ pub fn question(dir: &str) -> crate::talk::Question {
     .undo(format!("`moi boot add {dir}`"))
 }
 
-/// At a terminal (`moi doctor`): for each stack of the list the owner stopped and was not asked about,
+/// At a terminal (`moi doctor`): for each stack of the list the user stopped and was not asked about,
 /// whether to take it off the list. A no is kept: it is asked once.
 pub fn ask_about_stopped(host: &Arc<dyn Host>, config: &Config, paths: &Paths, db: &Db, out: &mut dyn std::io::Write) {
     if !host.at_terminal() {
@@ -566,7 +546,7 @@ pub fn reminders(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
 
 /// The images moi runs itself, as the configuration names them: `moi verify`'s probes of
 /// `[[boot.reach]]`, which `docker run --rm` pulls again whenever they are gone. They are moi's, so
-/// the cleanup never offers them (5AB of QA pass 5).
+/// the cleanup never offers them.
 #[must_use]
 pub fn own_images(config: &crate::config::Config) -> Vec<String> {
     let mut images: Vec<String> = config.boot.reach.iter().map(|r| r.image.clone()).collect();

@@ -80,7 +80,7 @@ impl Kuma {
         Ok(())
     }
 
-    /// A Kuma of before 2.0: what it does not do, and does wrong, moi works around (6E, 6G of QA pass 6).
+    /// A Kuma of before 2.0: what it does not do, and does wrong, moi works around.
     #[must_use]
     pub fn before_2(&self) -> bool {
         self.major() < 2

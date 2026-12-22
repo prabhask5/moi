@@ -400,8 +400,8 @@ fn old_runs_are_removed_and_too_much_backup_is_an_error() {
     assert!(dry.contains(" allowed, and the last one alone is "), "{dry}");
 }
 
-/// What `moi pull` brought is a copy of what the backups hold (seen on a real server: 374 MB of it
-/// in every night's archive). No backup takes it; the way back of a rebuild beside it stays.
+/// What `moi pull` brought is a copy of what the backups hold, and can be hundreds of megabytes. No
+/// backup takes it; the way back of a rebuild beside it stays.
 #[test]
 fn a_copy_moi_pull_brought_is_in_no_backup() {
     let s = server("backup-pulled");

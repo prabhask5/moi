@@ -357,7 +357,7 @@ fn days(seconds: i64) -> String {
     super::count(usize::try_from(seconds / 86_400).unwrap_or(0), "day", "days")
 }
 
-/// The paths that are somebody's because something that runs, or the owner, names them.
+/// The paths that are somebody's because something that runs, or the user, names them.
 fn claimed(
     host: &dyn Host,
     config: &Config,
@@ -745,7 +745,7 @@ pub(super) fn survey(
     }
 
     // ---- packages nothing needs, but for those of the programs moi runs or installs, devbox's Incus
-    // among them, which only another package brought (sweep 6 of QA pass 5)
+    // among them, which only another package brought
     let needs = needed(&system);
     let unneeded = system.manager().and_then(|m| m.unneeded(h)).map(|all| {
         let (kept, rest): (Vec<String>, Vec<String>) =
@@ -865,7 +865,7 @@ pub(super) fn survey(
         system.manager().and_then(|m| m.installed(&cx)).map(|packages| packages.into_iter().map(|p| p.name).collect());
     names.extend(installed.iter().flatten().cloned());
     let made = crate::system::made::Made::read(h, installed);
-    // moi's and devbox's own, whatever uses them now (sweep 6 of QA pass 5)
+    // moi's and devbox's own, whatever uses them now
     let stacks = crate::uninstall::own_stacks(h);
     let devbox = devbox_core::setup::Paths::from_env(&crate::devbox::DevboxHost(h));
     let devboxs = [devbox.state.to_string_lossy().into_owned(), devbox.lib.to_string_lossy().into_owned()];
@@ -962,7 +962,7 @@ fn latest_change(host: &dyn Host, dir: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// The packages of the programs moi runs or installs for the owner on this system, with the program.
+/// The packages of the programs moi runs or installs for the user on this system, with the program.
 fn needed(system: &crate::system::System) -> Vec<(String, &'static str)> {
     crate::system::names::Tool::ALL
         .iter()

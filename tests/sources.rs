@@ -117,7 +117,7 @@ const FACTS: &[Fact] = &[
     Fact {
         what: "whether the devbox integration is on (devbox::enabled)",
         pattern: ".devbox.enabled",
-        // `moi devbox up` and `down` read and write the owner's own choice, not whether it is on
+        // `moi devbox up` and `down` read and write the user's own choice, not whether it is on
         allowed: &["src/devbox.rs", "src/cli.rs"],
     },
     Fact { what: "this server's LAN address (lan::look)", pattern: "args([\"route\"])", allowed: &["src/lan.rs"] },
@@ -126,7 +126,7 @@ const FACTS: &[Fact] = &[
         pattern: "/kuma.db\"",
         allowed: &["src/monitors/inventory.rs"],
     },
-    // sweep 3 of QA pass 5: one key per container, which knows Swarm services and tasks (5X, 5E)
+    // one key per container, which knows Swarm services and tasks
     Fact {
         what: "the Swarm service a container is a task of (docker::service_of)",
         pattern: "swarm.service.name\"",
@@ -137,7 +137,7 @@ const FACTS: &[Fact] = &[
         pattern: "swarm.task.id\"",
         allowed: &["src/docker.rs"],
     },
-    // sweep 4 of QA pass 5: one list of what is made again by itself (5L, 5G, 5Y)
+    // one list of what is made again by itself
     Fact {
         what: "what a walker of the server's files leaves out (deployers::left_out)",
         pattern: "app_data_in_etc(",
@@ -183,7 +183,7 @@ fn the_token_is_found_as_a_secret_without_a_cloudflare_line_and_the_line_is_writ
     assert!(loaded.config.cloudflare.api_token.is_none());
     let token = cestmoi::cloudflare::token::stored(host.as_ref(), &loaded).expect("the secret by its usual name");
     assert_eq!(token.expose(), "FAKE-token");
-    // where moi keeps the token, the file says where it is; the owner's lines stay as they are
+    // where moi keeps the token, the file says where it is; the user's lines stay as they are
     let owners = "[server]\nname = \"atlas\"\n\n[cloudflare]\n# mine\ndomain = \"example.com\"\n";
     host.write(Path::new(CONFIG), owners.as_bytes(), 0o644).unwrap();
     cestmoi::cloudflare::token::kept(host.as_ref(), &paths()).unwrap();

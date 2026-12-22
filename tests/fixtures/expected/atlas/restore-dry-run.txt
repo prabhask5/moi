@@ -1,7 +1,7 @@
 moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-03-01 12:00 UTC)
 
 ==> phase: preflight — compare the old machine with this one; install base tools
-  Source machine : atlas  captured 2026-11-26T17:00:00Z
+  Source machine : atlas  captured 2026-11-26 17:00 UTC
   Source OS      : Ubuntu 26.04.1 LTS
   This machine   : myserver — Ubuntu 26.04.1 LTS
   Containers: 35  stacks: 14  custom units: 13
@@ -9,7 +9,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] apt-get install -y -q curl ca-certificates gnupg restic
   would change restore phase preflight: before `apt-get update -q` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old machine with this one; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
+==> phase: packages — the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm
     [dry-run] restore /usr/share/keyrings (1 file, keeping what is there)
     [dry-run] apt-get update -q
     installing 6 apt packages
@@ -17,7 +17,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] apt-get install -y -q pipx
     [dry-run] pipx install yt-dlp
     [dry-run] npm install -g @anthropic-ai/claude-code
-  would change restore phase packages: 1 file of the old server's not here; before `apt-get update -q` and 4 more commands → 1 file of the old server's put back, 5 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase packages: 1 file of the old server's not here; before `apt-get update -q` and 4 more commands → 1 file of the old server's put back, 5 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
     [dry-run] groupadd -g 1000 alex

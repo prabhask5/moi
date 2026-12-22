@@ -41,7 +41,7 @@ impl PackageManager for Zypper {
         let all = rpm::packages(cx)?;
         let auto = cx.host.read_to_string(Path::new("/var/lib/zypp/AutoInstalled")).unwrap_or_default();
         let auto: BTreeSet<&str> = auto.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
-        // the owner's: neither a dependency, as zypper has it, nor installed with the system
+        // the user's: neither a dependency, as zypper has it, nor installed with the system
         let system = rpm::with_the_system(&all);
         Some(
             all.into_iter()
@@ -93,7 +93,7 @@ impl PackageManager for Zypper {
         rpm::owned(cx, aliases, want)
     }
 
-    /// The system's own repository files stay; the owner's are added. Their keys are in the RPM
+    /// The system's own repository files stay; the user's are added. Their keys are in the RPM
     /// database, not in files: zypper asks about a key it does not know at the next refresh.
     fn repositories(&self) -> Repositories {
         Repositories { replace: &[], add: &["/etc/zypp/repos.d"], same_release: &[] }

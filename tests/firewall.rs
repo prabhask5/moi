@@ -225,7 +225,7 @@ fn status_and_diff_tell_a_changed_file_from_changed_live_rules() {
     assert!(out.starts_with("--- v4: live\n+++ v4: /etc/moi/firewall/rules4.txt\n@@"), "{out}");
     assert_eq!(s.moi(&["firewall", "apply"]).0, 0);
 
-    // the owner edits the rules file
+    // the user edits the rules file
     s.edit("/etc/moi/firewall/rules4.txt", |t| t.replace("--dport 22", "--dport 2222"));
     let (code, out) = s.moi(&["firewall", "status"]);
     assert_eq!(
@@ -310,9 +310,9 @@ fn over_ssh_the_way_back_is_arranged_before_anything_changes() {
     assert_eq!(s.moi(&["firewall", "status"]).0, 0);
 }
 
-/// CC of QA pass 3: an apply with nothing to change applied and recorded a change; one over SSH
-/// through Cloudflare's tunnel, under sudo, arranged no way back (the environment said nothing of
-/// SSH); and the undo was raw `sudo iptables-restore`.
+/// An apply with nothing to change applies nothing and records no change; one over SSH through
+/// Cloudflare's tunnel, under sudo, where the environment says nothing of SSH, still arranges the way
+/// back; and the undo is a command of moi's, never a raw `sudo iptables-restore`.
 #[test]
 fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_by_moi() {
     let s = server("firewall-cc");
@@ -464,8 +464,8 @@ fn a_firewall_moi_does_not_manage_is_left_alone() {
     assert!(!s.daemon().jobs().iter().any(|j| j.name == "firewall"));
 }
 
-/// Nobody edits moi.toml (QA pass 4): with no firewall in charge, `apply` asks whether moi's own is;
-/// a no changes nothing, and a yes switches it on, as a change with its undo, and applies.
+/// Nobody edits moi.toml: with no firewall in charge, `apply` asks whether moi's own is; a no changes
+/// nothing, and a yes switches it on, as a change with its undo, and applies.
 #[test]
 fn with_no_firewall_in_charge_apply_asks_whether_mois_own_is_and_a_yes_applies() {
     let s = server("firewall-switch");
@@ -528,9 +528,8 @@ fn the_first_start_after_a_boot_applies_the_firewall_and_starts_missing_stacks()
     assert!(boot_outcome(&mut s.daemon()).is_some());
 }
 
-/// PP of QA pass 3: a stack on the boot list that the owner stopped came back at every boot, because
-/// the boot job brought up every stack of the list. The daemon records which stacks run (after a
-/// snapshot, and daily), and a boot brings up only those that ran before it.
+/// A stack on the boot list that the user stopped stays stopped after a boot: the daemon records which
+/// stacks run (after a snapshot, and daily), and a boot brings up only those that ran before it.
 #[test]
 fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     let s = server("boot-owner-stopped");
@@ -538,7 +537,7 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     let mut daemon = s.daemon();
     let db =
         cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir)).open_db(s.host.as_ref()).unwrap();
-    // old-wiki is not running when the daemon looks: the owner stopped it
+    // old-wiki is not running when the daemon looks: the user stopped it
     cestmoi::boot::record(&s.host, &config, &db);
     assert_eq!(cestmoi::boot::stopped_before(&db).unwrap().0, ["/opt/services/old-wiki"]);
     let (status, message) = boot_outcome(&mut daemon).expect("the first start since the machine booted");
@@ -558,7 +557,7 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
                 && l.ends_with(" stopped by you: left stopped after a boot")),
         "{listed}"
     );
-    // the command under the list names a directory of the list, never "<dir>" (sweep 8 of QA pass 4)
+    // the command under the list names a directory of the list, never "<dir>"
     let first = listed.lines().next().unwrap().split_whitespace().next().unwrap().to_string();
     assert!(listed.contains(&format!("`moi boot remove {first}` takes that one off")), "{listed}");
     let (code, out) = s.moi(&["boot", "remove", "/opt/services/old-wiki"]);
@@ -574,9 +573,9 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     assert!(s.config().boot.leave.is_empty());
 }
 
-/// 4O of QA pass 4: `moi boot remove` also stopped the stack and set its restart policy to `no`,
-/// without saying it would. It changes only what moi brings up at boot, then asks about each of the
-/// two, and says what Docker still does after a no.
+/// `moi boot remove` changes only what moi brings up at boot. Then it asks about each of the two other
+/// things, stopping the stack and setting its restart policy to `no`, and says what Docker still does
+/// after a no.
 #[test]
 fn boot_remove_changes_the_boot_list_and_asks_before_stopping_or_changing_the_policy() {
     let s = server("boot-remove-asks");
@@ -611,8 +610,8 @@ fn boot_remove_changes_the_boot_list_and_asks_before_stopping_or_changing_the_po
     assert!(posts.iter().any(|p| p.starts_with("POST /containers/dozzle/stop")), "{posts:?}");
 }
 
-/// 4AM of QA pass 4: a stack the owner starts after the boot is the owner's start, not one that came
-/// back with the boot: `moi verify` does not name it, and `moi log` has the start as a change.
+/// A stack the user starts after the boot is the user's start, not one that came back with the boot: `moi
+/// verify` does not name it, and `moi log` has the start as a change.
 #[test]
 fn a_stack_started_after_the_boot_is_the_owners_start_and_a_change() {
     let s = server("boot-owner-started");
@@ -623,7 +622,7 @@ fn a_stack_started_after_the_boot_is_the_owners_start_and_a_change() {
     cestmoi::boot::record(&s.host, &config, &db);
     boot_outcome(&mut daemon).expect("the first start since the machine booted");
     assert!(cestmoi::boot::came_back(&s.host, &db).is_empty());
-    // minutes later, the owner starts it
+    // minutes later, the user starts it
     let mut list: serde_json::Value = serde_json::from_slice(
         &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
@@ -652,10 +651,9 @@ fn a_stack_started_after_the_boot_is_the_owners_start_and_a_change() {
     assert!(s.host.changes().take().is_empty());
 }
 
-/// NN of QA pass 3: a DDNS stack the owner had retired came back and fought moi over the records it
-/// keeps. moi says so in `moi status`, and asks once whether to stop it and take it off the boot list;
-/// the restart policy is set to `no` so that Docker does not bring it back either, and `moi boot add`
-/// puts everything back.
+/// A DDNS stack the user had retired, which came back, fights moi over the records it keeps. moi says so
+/// in `moi status`, and asks once whether to stop it and take it off the boot list; the restart policy is
+/// set to `no` so that Docker does not bring it back either, and `moi boot add` puts everything back.
 #[test]
 fn a_ddns_stack_that_keeps_moi_s_records_is_asked_about_and_stopped_for_good() {
     use cestmoi::cloudflare::pieces::{Pieces, Route};
@@ -954,10 +952,10 @@ fn without_input(s: &Server) {
     }
 }
 
-/// The owner's rule (QA pass 4): nobody adds INPUT to firewall.chains by hand. `moi firewall open` at a
-/// terminal asks, naming the rules INPUT has; a yes takes them into the rules files as they are, adds
-/// INPUT to firewall.chains and applies over SSH with the rollback timer first, as a change whose undo
-/// is one moi command, which puts both files and firewall.chains back.
+/// Nobody adds INPUT to firewall.chains by hand. `moi firewall open` at a terminal asks, naming the rules
+/// INPUT has; a yes takes them into the rules files as they are, adds INPUT to firewall.chains and
+/// applies over SSH with the rollback timer first, as a change whose undo is one moi command, which puts
+/// both files and firewall.chains back.
 #[test]
 fn a_port_without_input_asks_and_a_yes_takes_the_chain_with_its_rules_and_the_way_back() {
     let s = server("firewall-input-yes");
@@ -1060,11 +1058,11 @@ fn without_a_terminal_a_port_without_input_names_doctor_and_changes_nothing() {
     assert_eq!(s.read("/etc/moi/moi.toml"), config);
 }
 
-/// 5D of QA pass 5: a stack that was stopped before the boot and runs now came back with the boot only
-/// when Docker started it while the boot settled, read from its container's own start time. With no
-/// list frozen for the boot (a boot under an older moi, or a daemon stopped during the boot job), a
-/// start an hour after the boot is the owner's: no "came back", and `moi verify` has nothing to say of
-/// it. The same stack started by Docker 20 s after the boot came back.
+/// A stack that was stopped before the boot and runs now came back with the boot only when Docker started
+/// it while the boot settled, read from its container's own start time. With no list frozen for the boot
+/// (the daemon was stopped during the boot job), a start an hour after the boot is the user's: no "came
+/// back", and `moi verify` has nothing to say of it. The same stack started by Docker 20 s after the boot
+/// came back.
 #[test]
 fn came_back_is_read_from_the_containers_start_time_and_never_from_a_missing_list() {
     let s = server("boot-came-back-by-start");
@@ -1096,7 +1094,7 @@ fn came_back_is_read_from_the_containers_start_time_and_never_from_a_missing_lis
         s.fixture.set_docker("/containers/FAKEoldwiki/json", &inspected.to_string());
         s.fixture.set_docker("/containers/old-wiki/json", &inspected.to_string());
     };
-    // the owner started it an hour after the boot
+    // the user started it an hour after the boot
     started(booted + 3600);
     assert!(cestmoi::boot::came_back(&s.host, &db).is_empty(), "not the boot's");
     let (_, verified) = s.moi(&["verify"]);

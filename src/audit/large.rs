@@ -12,7 +12,7 @@ use crate::host::Host;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place, Question};
 
-/// The directories the owner said no to both questions for, one path a line.
+/// The directories the user said no to both questions for, one path a line.
 const DECLINED: &str = "audit.large.declined";
 
 /// The directories outside the backup the audit named, each with its size where that was measured:
@@ -167,7 +167,7 @@ fn absolute(path: &str) -> Result<&str, Error> {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Declared {
     pub path: String,
-    /// `fungible` (data that can be had again) or `kept` (in the backup because the owner said so).
+    /// `fungible` (data that can be had again) or `kept` (in the backup because the user said so).
     pub how: &'static str,
     pub why: String,
     pub bytes: Option<u64>,

@@ -55,7 +55,7 @@ pub struct KumaMonitor {
 pub enum Whose<'a> {
     /// moi's, for this owner key: the tag `moi` and the description say so.
     Moi(&'a str),
-    /// The owner's: tagged `manual`. moi never changes it and makes none beside it.
+    /// The user's: tagged `manual`. moi never changes it and makes none beside it.
     Manual,
     /// Somebody made it: changed or deleted only after a question.
     Other,
@@ -88,7 +88,7 @@ impl KumaMonitor {
             .and_then(|u| u.split("://").nth(1))
             .and_then(|rest| rest.split('/').next())
             .unwrap_or_default();
-        // moi's own may ping a Healthchecks the owner hosts under any name
+        // moi's own may ping a Healthchecks the user hosts under any name
         host == "hc-ping.com" || host.contains("healthchecks") || self.whose() == Whose::Moi(super::WATCHDOG)
     }
 }

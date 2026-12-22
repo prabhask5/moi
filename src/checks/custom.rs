@@ -1,4 +1,4 @@
-//! `[[checks.custom]]`: the owner's own check script. Exit 0 is up, anything else down; the first line
+//! `[[checks.custom]]`: the user's own check script. Exit 0 is up, anything else down; the first line
 //! it prints is the message.
 
 use std::time::Duration;

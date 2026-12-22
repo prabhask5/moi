@@ -327,7 +327,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     assert!(!config.backup.enabled, "backups are a proposal");
     assert!(text.contains("# [backup]\n# local_dir = \"/mnt/storage/backups\""), "backups are a proposal to uncomment");
     // the firewall is the live one, rule for rule: the chains that let containers out and the LAN in
-    // are the owner's, bridge names and all, so the first apply changes nothing
+    // are the user's, bridge names and all, so the first apply changes nothing
     assert!(config.firewall.manage);
     assert_eq!(config.firewall.chains, ["INPUT", "DOCKER-USER"]);
     assert_eq!(
@@ -405,7 +405,7 @@ fn what_init_writes_agrees_with_the_hand_written_atlas_configuration() {
         AutoOr::Auto => Vec::new(),
     };
     assert_eq!(roots(&generated), roots(&example));
-    // everything init proposes to protect or to declare replaceable, the owner dealt with one way or the other
+    // everything init proposes to protect or to declare replaceable, the user dealt with one way or the other
     let dealt_with: Vec<&String> = example.backup.paths.iter().chain(&example.data.fungible).collect();
     let covered = |path: &String| {
         dealt_with
@@ -429,7 +429,7 @@ fn what_init_writes_agrees_with_the_hand_written_atlas_configuration() {
     };
     assert_eq!(code, 0, "{out}");
     assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. Each group of it"), "{out}");
-    // nothing the machine shows is missing from the owner's file, and the file is as it was
+    // nothing the machine shows is missing from the user's file, and the file is as it was
     assert!(out.contains("  ✓ The server [server]: "), "{out}");
     assert!(!out.contains("is not checked") && !out.contains(" is off (["), "{out}");
     assert_eq!(host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), before);
@@ -460,7 +460,7 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
         assert!(flat(&out).contains(&flat(line)), "missing {line:?} in:\n{out}");
     }
     assert_eq!(out.matches("[domain]:").count(), 1, "the group is listed once:\n{out}");
-    // the configuration is the owner's and stays; the service it never had is installed for it
+    // the configuration is the user's and stays; the service it never had is installed for it
     assert!(
         flat(&out).contains("- the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot"),
         "{out}"
@@ -537,7 +537,7 @@ fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it
         "{out}"
     );
 
-    // masked: the owner's choice, never started
+    // masked: the user's choice, never started
     let s = installed("init-daemon-masked");
     s.fixture.add_command(SHOW_MOI, 0, "LoadState=masked\nActiveState=inactive\n");
     let (code, out) = s.moi(&["init"]);
@@ -684,7 +684,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
         "{out}"
     );
     assert!(!s.host.exists(Path::new("/var/lib/moi")));
-    assert!(s.host.exists(Path::new("/etc/moi/moi.toml")), "the configuration is the owner's either way");
+    assert!(s.host.exists(Path::new("/etc/moi/moi.toml")), "the configuration is the user's either way");
     // and with nothing left there is nothing to ask
     let asked = s.fixture.asked().len();
     assert_eq!(s.moi(&["uninstall"]).0, 0);
@@ -717,8 +717,8 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     common::assert_golden(&expected("atlas/init.toml"), &text);
 }
 
-/// Seen on a real server: with moi.toml there and every group set up, the dry run printed a whole
-/// new file, as if the owner's would be replaced.
+/// With moi.toml there and every group set up, the dry run shows the groups and what a run would ask:
+/// a whole new file would read as if the user's were replaced.
 #[test]
 fn a_dry_run_on_a_set_up_server_shows_the_groups_and_what_a_run_would_ask_never_a_new_file() {
     let s = fresh("init-dry-run-again");
@@ -1163,7 +1163,7 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: how the owner hears of gluetun-stack's repairs (Enter: only when one
+    // groups before Uptime Kuma's: how the user hears of gluetun-stack's repairs (Enter: only when one
     // does not fix it), the shared network (yes), the ending of names and the public domain (Enter,
     // Enter) and where backups go (none for now); the Uptime Kuma that runs publishes no port, so
     // whether moi's own replaces it comes first (no)
@@ -1226,7 +1226,7 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
 #[test]
 fn a_chain_that_holds_dockers_rules_is_left_to_docker_and_the_owners_rules_are_kept_whole() {
     let s = fresh("init-forward");
-    // the live rules, with a rule of the owner's in FORWARD next to Docker's
+    // the live rules, with a rule of the user's in FORWARD next to Docker's
     let save = std::fs::read_to_string(common::fixture_dir("atlas").join("commands/b5bc9739cc304ad9.out"))
         .unwrap()
         .replace("-A FORWARD -j DOCKER-USER\n", "-A FORWARD -j DOCKER-USER\n-A FORWARD -s 10.9.0.0/24 -j ACCEPT\n");
@@ -1269,7 +1269,7 @@ fn init_puts_this_boot_on_record_so_the_services_first_start_is_not_taken_for_a_
 
 #[test]
 fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written() {
-    // the same server, with firewalld running: the live chains are firewalld's, not the owner's
+    // the same server, with firewalld running: the live chains are firewalld's, not the user's
     let s = fresh("init-firewalld");
     s.host.create_dir_all(Path::new("/usr/bin"), 0o755).unwrap();
     s.host.write(Path::new("/usr/bin/firewall-cmd"), b"", 0o755).unwrap();
@@ -1288,7 +1288,7 @@ fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written
 }
 
 /// A group named on the command line is asked again, as if typed at the prompt; the commands moi
-/// gives out (`moi init beszel`, `moi init domain`, …) are what the owner types.
+/// gives out (`moi init beszel`, `moi init domain`, …) are what the user types.
 #[test]
 fn a_group_named_on_the_command_line_is_asked_and_an_unknown_one_is_refused() {
     let s = fresh("init-named-group");
@@ -1410,7 +1410,7 @@ fn the_token_is_asked_for_once_with_exactly_what_the_run_needs() {
 }
 
 /// Fix 4: Enter tests the stored token again (after an edit at Cloudflare its value is the same),
-/// as often as the owner likes, until it is good enough or the owner leaves it.
+/// as often as the user likes, until it is good enough or the user leaves it.
 #[test]
 fn enter_tests_the_stored_token_again_until_the_owner_leaves_it() {
     let s = lacking_two("init-token-again-2");

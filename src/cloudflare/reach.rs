@@ -1,4 +1,4 @@
-//! Whether a port of this server is reached from outside the home: a small Worker in the owner's own
+//! Whether a port of this server is reached from outside the home: a small Worker in the user's own
 //! Cloudflare account opens a TCP connection to the server's public address and says what answered
 //! (ARCHITECTURE.md § The house (The router port)). A test from inside the home proves nothing: most
 //! routers pass a connection to their own public address back in (hairpin), whatever they forward.

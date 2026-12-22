@@ -129,10 +129,10 @@ impl Default for Walk {
     }
 }
 
-/// What every collector that copies files leaves out, from one place (sweep 4 of QA pass 5): what a
-/// deployer writes again and every app's logs folder (`deployers::remade`), and the folders of `/etc`
-/// a running container mounts read-write (`deployers::app_data_in_etc`). With the walk's
-/// [`Walk::skip_logs`] and [`DATA_SUFFIXES`] that is the whole list.
+/// What every collector that copies files leaves out, from one place: what a deployer writes again
+/// and every app's logs folder (`deployers::remade`), and the folders of `/etc` a running container
+/// mounts read-write (`deployers::app_data_in_etc`). With the walk's [`Walk::skip_logs`] and
+/// [`DATA_SUFFIXES`] that is the whole list.
 pub fn left_out(cx: &Ctx) -> Vec<String> {
     let items: Vec<serde_json::Value> = cx
         .docker

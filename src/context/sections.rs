@@ -356,7 +356,7 @@ pub(super) fn routes(doc: &mut Doc<'_>) {
         let Some(content) = v.file(&file) else { continue };
         routes.extend(routes_in(&file, &content));
     }
-    // and those in an app's data in `/etc`, which the snapshot reads without keeping (5G of QA pass 5)
+    // and those in an app's data in `/etc`, which the snapshot reads without keeping
     for line in v.volatile_lines(crate::snapshot::ROUTING_HOSTS) {
         let mut parts = line.splitn(3, '\t').map(str::to_string);
         if let (Some(host), Some(target), Some(source)) = (parts.next(), parts.next(), parts.next()) {

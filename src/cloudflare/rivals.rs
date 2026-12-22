@@ -57,7 +57,7 @@ pub struct Keeper {
 }
 
 impl Keeper {
-    /// What it is, in the owner's words: `the container cloudflare-ddns`.
+    /// What it is, in the user's words: `the container cloudflare-ddns`.
     pub fn what(&self) -> String {
         match &self.kind {
             Kind::Container(name) => format!("the container {name}"),
@@ -258,7 +258,7 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
 }
 
 /// Before moi takes `name`: anything else that keeps it is asked about (at a terminal). `Ok`: moi
-/// may take it. `Err`: the reason it does not, in the owner's words.
+/// may take it. `Err`: the reason it does not, in the user's words.
 pub fn settle(host: &Arc<dyn Host>, docker: &Docker, archive: &Path, name: &str, ask: bool) -> Result<(), String> {
     for keeper in keepers(host.as_ref(), docker).iter().filter(|k| k.keeps(name)) {
         let what = keeper.what();
@@ -358,9 +358,8 @@ pub fn kept_by_moi(db: &Db) -> Vec<String> {
     names
 }
 
-/// A running DDNS container that keeps names moi keeps (NN of QA pass 3: after a reboot a DDNS stack
-/// the owner had retired came back and tried to make the catch-all an address record, which would have
-/// led every public name past the tunnel and Cloudflare Access).
+/// A running DDNS container that keeps names moi keeps. One that makes the catch-all an address
+/// record leads every public name past the tunnel and Cloudflare Access.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InTheWay {
     pub container: String,
@@ -431,7 +430,7 @@ pub fn stop_question(way: &InTheWay, dir: &str) -> Question {
     .undo(format!("`moi boot add {dir}`"))
 }
 
-/// `moi status`'s line for each DDNS container in the way that the owner was not asked about yet.
+/// `moi status`'s line for each DDNS container in the way that the user was not asked about yet.
 #[must_use]
 pub fn in_the_way_lines(docker: &Docker, db: &Db) -> Vec<String> {
     let left = left_running(db);

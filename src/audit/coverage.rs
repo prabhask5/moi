@@ -38,7 +38,6 @@ const REGENERABLE: [&str; 26] = [
     "/var/lib/man-db",
     "/var/lib/fwupd",
     // Ubuntu's own: cloud-init's record of the first boot, and the software catalogue it downloads
-    // (seen on a real server, counted as gaps)
     "/var/lib/cloud",
     "/var/lib/swcatalog",
 ];
@@ -306,7 +305,7 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
         }
     }
     if !services.is_empty() {
-        // what a deployer deploys, it deploys again: nothing here is the owner's to do
+        // what a deployer deploys, it deploys again: nothing here is the user's to do
         match deployers.tools.iter().find(|t| t.swarm).map(|t| t.name.clone()) {
             Some(name) => s.ok(format!(
                 "{} swarm services: {name} deploys them again on a rebuild, from its own data and its databases' dumps",

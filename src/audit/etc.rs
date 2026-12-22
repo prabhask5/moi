@@ -10,7 +10,7 @@ use crate::host::Host;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place, Question};
 
-/// The files the owner said no to, one path a line.
+/// The files the user said no to, one path a line.
 const DECLINED: &str = "audit.etc.declined";
 
 /// The files by the directory they are in: `/etc/docker` holds `/etc/docker/daemon.json`, and a file
@@ -32,7 +32,7 @@ fn declined(db: &Db) -> Vec<String> {
     db.setting(DECLINED).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
-/// Ask, for each group the owner has not said no to, whether its files are kept in the backup; add
+/// Ask, for each group the user has not said no to, whether its files are kept in the backup; add
 /// those to `restore.etc_paths` after a yes. Returns how many files were added.
 pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, files: &[String], in_backup: &[String]) -> Result<usize, Error> {
     let no = declined(db);

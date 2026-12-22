@@ -398,7 +398,7 @@ pub struct Acknowledged {
 
 /// Make the current values of the disks' warning counters their new baseline, and their newest failed
 /// self-test acknowledged: every disk, or the one `target` names (device path, `sda`, or serial number).
-/// A disk in standby is woken: the owner asked for its values.
+/// A disk in standby is woken: the user asked for its values.
 pub fn acknowledge(
     host: &dyn Host,
     config: &Config,

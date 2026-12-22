@@ -22,11 +22,11 @@ pub enum User {
     Fixed(&'static str),
     /// The address mail is sent from.
     Sender,
-    /// Something of the owner's account, asked for under this name.
+    /// Something of the user's account, asked for under this name.
     Asked(&'static str),
 }
 
-/// A mail service moi knows: where its SMTP server is, and what the owner has to bring from it.
+/// A mail service moi knows: where its SMTP server is, and what the user has to bring from it.
 #[derive(Debug, Clone, Copy)]
 pub struct Provider {
     /// What `--email-provider` and the question take.
@@ -255,7 +255,7 @@ pub fn save(kuma: &mut Kuma, db: &Db, own: Own, mut settings: Value) -> Result<S
         }
     };
     settings["name"] = json!(name);
-    // whether Kuma's form ticks it on new monitors is the owner's decision, made elsewhere
+    // whether Kuma's form ticks it on new monitors is the user's decision, made elsewhere
     settings["isDefault"] = json!(mine.is_some_and(|m| m.is_default));
     let id = kuma.save_notification(&settings, mine.map(|m| m.id))?;
     *slot = Some(id);

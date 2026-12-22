@@ -43,11 +43,10 @@ use serde::Serialize;
 pub use collect::{Collector, Ctx, Output, Walk, run_tool, walk_files, wildcard};
 
 /// The routes named in the routing files of an app's data in `/etc`, which the snapshot reads but does
-/// not keep (5G of QA pass 5): `host\ttarget\tsource` lines, volatile, for the context's routes.
+/// not keep: `host\ttarget\tsource` lines, volatile, for the context's routes.
 pub const ROUTING_HOSTS: &str = "routing-hosts.tsv";
 pub(crate) use docker::sh_quote;
 pub use firewall::stable_rules;
-pub(crate) use storage::of_a_running_instance;
 pub use storage::{Mount, mounts};
 pub use view::{CronJob, View, parse_crontab};
 
@@ -132,7 +131,7 @@ pub fn capture(
     masker: &crate::redact::Masker,
 ) -> Result<(Report, Option<crate::state::history::Entry>), Error> {
     // which stacks of the boot list run, for the next boot: first, so that a snapshot that fails still
-    // keeps it (6U of QA pass 6)
+    // keeps it
     crate::boot::renew(host, config, db);
     let report = run(host, config, state, db)?;
     crate::state::notes::update(host.as_ref(), state)?;

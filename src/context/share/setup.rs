@@ -43,9 +43,9 @@ pub fn has_section(host: &dyn Host, paths: &Paths) -> bool {
 
 /// Ask for the bucket and its keys, try them, and write them down. Returns the configuration with them.
 /// A server with moi's Cloudflare token gets a bucket of moi's own made for it
-/// ([`crate::cloudflare::r2::setup`]); without the token the owner names a bucket that is there.
+/// ([`crate::cloudflare::r2::setup`]); without the token the user names a bucket that is there.
 ///
-/// `repair`: the bucket refused what `[context.share]` holds and the owner said yes to setting it up
+/// `repair`: the bucket refused what `[context.share]` holds and the user said yes to setting it up
 /// again, so the section there now is replaced.
 pub fn run(
     host: &Arc<dyn Host>,

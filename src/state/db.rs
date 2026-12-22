@@ -2,7 +2,7 @@
 //!
 //! The schema version is SQLite's `user_version`. Opening applies every migration newer than it, each
 //! in its own transaction; a database written by a newer moi is refused untouched, so a downgrade can
-//! never corrupt state. Shipped migrations are never edited — a schema change is a new migration.
+//! never corrupt state. A shipped migration is never edited: a schema change is a new migration.
 
 use std::path::Path;
 use std::time::Duration;
@@ -20,12 +20,12 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-/// Every schema step moi has shipped, oldest first. Append only.
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "checks, monitors, heal and schedule state",
-        sql: "
+/// Every schema step, oldest first. Append only: the numbers need not start at 1, only their order
+/// matters.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 13,
+    name: "the schema",
+    sql: "
         -- last N results per check (§ Checks)
         CREATE TABLE check_results (
             id          INTEGER PRIMARY KEY,
@@ -56,14 +56,14 @@ pub const MIGRATIONS: &[Migration] = &[
             PRIMARY KEY (check_name, key)
         ) WITHOUT ROWID;
 
-        -- which Kuma monitor belongs to which check/container/job, and its push token (§ Monitors)
+        -- which Kuma monitor belongs to which check, name or job: Kuma says whose a monitor is, and a
+        -- binding remembers its id and push token, and whether moi paused it (§ Monitors)
         CREATE TABLE monitor_bindings (
-            owner          TEXT    PRIMARY KEY,           -- e.g. check:resources, container:jellyfin
-            monitor_name   TEXT    NOT NULL,
-            kuma_id        INTEGER,
-            push_token     TEXT,
-            created_by_moi INTEGER NOT NULL DEFAULT 0,    -- only these may ever be pruned
-            updated_at     INTEGER NOT NULL
+            owner         TEXT    PRIMARY KEY,            -- e.g. check:resources, route:photos.example.com
+            kuma_id       INTEGER,
+            push_token    TEXT,
+            updated_at    INTEGER NOT NULL,
+            paused_by_moi INTEGER NOT NULL DEFAULT 0      -- only these are resumed
         ) WITHOUT ROWID;
 
         -- when each heal rule last acted (§ Daemon)
@@ -74,16 +74,13 @@ pub const MIGRATIONS: &[Migration] = &[
 
         -- last run of each scheduled job, so missed calendar jobs are caught up after boot (§ Daemon)
         CREATE TABLE schedule_runs (
-            job         TEXT    PRIMARY KEY,
-            last_run    INTEGER NOT NULL,
-            last_status TEXT
+            job              TEXT    PRIMARY KEY,
+            last_run         INTEGER NOT NULL,
+            last_status      TEXT,
+            last_message     TEXT,                        -- what the run said, for `moi status`
+            last_duration_ms INTEGER
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 2,
-        name: "snapshot file table and capture cache",
-        sql: "
+
         -- every file in state/snapshot and state/volatile: which collector owns it, and for copies of
         -- host files the (size, mtime, inode) -> sha256 cache that lets unchanged files be skipped (§ Snapshot)
         CREATE TABLE snapshot_files (
@@ -99,12 +96,7 @@ pub const MIGRATIONS: &[Migration] = &[
             gid       INTEGER NOT NULL DEFAULT 0,
             sha256    TEXT    NOT NULL DEFAULT ''         -- '-> target' for symlinks, '-' if not hashed
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 3,
-        name: "context shares and settings",
-        sql: "
+
         -- copies of CONTEXT.md uploaded for sharing, so expired ones can be deleted and listed (§ Context)
         CREATE TABLE context_shares (
             key        TEXT    PRIMARY KEY,               -- object key in the share bucket: ctx/<random>.md
@@ -117,12 +109,7 @@ pub const MIGRATIONS: &[Migration] = &[
             key   TEXT PRIMARY KEY,
             value TEXT NOT NULL
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 4,
-        name: "backup runs",
-        sql: "
+
         -- one row per backup run: what `moi status`, the audit and the context file say about backups
         CREATE TABLE backup_runs (
             id         INTEGER PRIMARY KEY,
@@ -132,24 +119,6 @@ pub const MIGRATIONS: &[Migration] = &[
             duration_s INTEGER NOT NULL DEFAULT 0,
             message    TEXT    NOT NULL DEFAULT ''    -- the last error, or the directory
         );
-    ",
-    },
-    Migration {
-        version: 5,
-        name: "no settings of the removed migrate command",
-        sql: "
-        DELETE FROM settings WHERE key LIKE 'migrate.%';
-    ",
-    },
-    Migration {
-        version: 6,
-        name: "monitors are found by their owner key in Kuma",
-        sql: "
-        -- Kuma says whose a monitor is; a binding remembers its id and push token, and whether moi
-        -- paused it (only those are resumed)
-        ALTER TABLE monitor_bindings DROP COLUMN created_by_moi;
-        ALTER TABLE monitor_bindings DROP COLUMN monitor_name;
-        ALTER TABLE monitor_bindings ADD COLUMN paused_by_moi INTEGER NOT NULL DEFAULT 0;
 
         -- how long what a monitor is for has been seen missing (§ Monitors, What is gone)
         CREATE TABLE monitor_absences (
@@ -159,12 +128,7 @@ pub const MIGRATIONS: &[Migration] = &[
             boot       TEXT    NOT NULL,              -- the boot of the last look
             boot_total INTEGER NOT NULL DEFAULT 0     -- seconds seen missing since that boot
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 7,
-        name: "every change moi makes is kept",
-        sql: "
+
         -- what moi changed, before → after and why, by which command or job (§ How moi talks)
         CREATE TABLE changes (
             id      INTEGER PRIMARY KEY,
@@ -179,12 +143,7 @@ pub const MIGRATIONS: &[Migration] = &[
             undo    TEXT
         );
         CREATE INDEX changes_time ON changes (time);
-    ",
-    },
-    Migration {
-        version: 8,
-        name: "every undo is a moi command",
-        sql: "
+
         -- what `moi undo <code>` does, for the changes whose undo names it (§ How moi talks)
         CREATE TABLE undos (
             code   TEXT    PRIMARY KEY,           -- the action's digest, as the undo text names it
@@ -192,21 +151,7 @@ pub const MIGRATIONS: &[Migration] = &[
             time   INTEGER NOT NULL,              -- unix seconds: when the change was made
             done   INTEGER                        -- unix seconds: when `moi undo` did it
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 9,
-        name: "a job's last run keeps what it said and how long it took",
-        sql: "
-        -- `moi status` shows each job's last run across restarts: its message and duration (4D of QA pass 4)
-        ALTER TABLE schedule_runs ADD COLUMN last_message TEXT;
-        ALTER TABLE schedule_runs ADD COLUMN last_duration_ms INTEGER;
-    ",
-    },
-    Migration {
-        version: 10,
-        name: "files a container writes again when it starts",
-        sql: "
+
         -- after each boot, a file in /etc below a folder a container mounts, changed just after that
         -- container started in the boot; two boots make it one the audit names, not a gap (src/remade.rs)
         CREATE TABLE remade_files (
@@ -215,39 +160,22 @@ pub const MIGRATIONS: &[Migration] = &[
             boot_id   TEXT NOT NULL,
             PRIMARY KEY (path, boot_id)
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 11,
-        name: "files that change by themselves",
-        sql: "
+
         -- a captured file that changed in several snapshots in a row, with nothing else and no command
         -- in between: from `since` on its copy is in the volatile tree (src/snapshot/files.rs)
         CREATE TABLE self_changing (
             path   TEXT    PRIMARY KEY,           -- the file on the server
             streak INTEGER NOT NULL,              -- snapshots in a row it changed in
             last   INTEGER NOT NULL,              -- unix seconds: the last of them
-            since  INTEGER                        -- unix seconds: from when it counts as changing by itself
+            since  INTEGER,                       -- unix seconds: from when it counts as changing by itself
+            -- unix seconds, comma separated: when the file changed alone with no command in the hour
+            -- before, within the days the rule counts
+            times  TEXT    NOT NULL DEFAULT ''
         ) WITHOUT ROWID;
-    ",
-    },
-    Migration {
-        version: 12,
-        name: "files that change by themselves now and then",
-        sql: "
-        -- unix seconds, comma separated: when the file changed alone with no command in the hour
-        -- before, within the days the rule counts (src/snapshot/files.rs)
-        ALTER TABLE self_changing ADD COLUMN times TEXT NOT NULL DEFAULT '';
-    ",
-    },
-    Migration {
-        version: 13,
-        name: "what moi sent to its push monitors, a row for each report",
-        sql: "
+
         -- every report moi pushes is written down before it is sent, so that one moi did not send is
         -- told apart (src/monitors.rs). A row for each: threads and processes that report at once
-        -- each insert their own, and none writes over another's. The record of before was one value
-        -- for every monitor, in which reports were lost; it goes, with what was concluded from it.
+        -- each insert their own, and none writes over another's.
         CREATE TABLE monitor_sent (
             id      INTEGER PRIMARY KEY,
             owner   TEXT    NOT NULL,              -- e.g. check:resources
@@ -255,12 +183,8 @@ pub const MIGRATIONS: &[Migration] = &[
             at      INTEGER NOT NULL               -- unix seconds
         );
         CREATE INDEX monitor_sent_by_owner ON monitor_sent (owner, id);
-        DELETE FROM settings WHERE key IN ('monitors.sent', 'monitors.foreign');
-        -- an answer to a question moi no longer asks (the move to Uptime Kuma 2)
-        DELETE FROM settings WHERE key = 'kuma.move.no';
     ",
-    },
-];
+}];
 
 /// An open `moi.db` at the current schema.
 #[derive(Debug)]
@@ -280,11 +204,10 @@ impl Db {
 
     /// Like [`Db::open`] with an explicit migration list (tests exercise the migrator with their own).
     pub fn open_with(host: &dyn Host, path: &Path, migrations: &[Migration]) -> Result<Self, Error> {
-        if let Some(bad) = migrations.iter().enumerate().find(|(i, m)| m.version as usize != i + 1) {
+        if let Some(bad) = migrations.windows(2).find(|pair| pair[1].version != pair[0].version + 1) {
             return Err(Error::Db(format!(
-                "migrations must be numbered 1, 2, 3, … without gaps (found version {} at position {})",
-                bad.1.version,
-                bad.0 + 1
+                "migrations must be numbered one after the other, without gaps (found version {} after {})",
+                bad[1].version, bad[0].version
             )));
         }
         let real = host
@@ -359,8 +282,8 @@ impl Db {
     /// Change a setting from what it holds now (`None`: not set) to what `change` gives (`None`:
     /// unset), read and written in one transaction that takes the write lock at its start: no other
     /// thread or process writes in between, so of two that add to the same list at once, neither's
-    /// entry is lost. Seen on a real server with the record of what moi sent to its monitors, which
-    /// was read, changed and written back with two statements.
+    /// entry is lost: a list read, changed and written back with two statements loses one, as the
+    /// record of what moi sent to its monitors would.
     pub fn change_setting(&self, key: &str, change: impl FnOnce(Option<&str>) -> Option<String>) {
         // inside a transaction that is already open, this is part of it
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate).ok();

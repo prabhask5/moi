@@ -66,7 +66,7 @@ fn db_err(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
 }
 
-/// Remember which monitor is an owner's, and its push token. Whether moi paused it stays as it is.
+/// Remember which monitor is a user's, and its push token. Whether moi paused it stays as it is.
 pub fn bind(db: &Db, owner: &str, id: i64, token: Option<&str>, now: i64) -> Result<(), Error> {
     db.conn()
         .execute(
@@ -82,7 +82,7 @@ pub fn unbind(db: &Db, owner: &str) -> Result<(), Error> {
     db.conn().execute("DELETE FROM monitor_bindings WHERE owner = ?1", [owner]).map(|_| ()).map_err(db_err)
 }
 
-/// Write down that moi paused an owner's monitor, or that it no longer has.
+/// Write down that moi paused a user's monitor, or that it no longer has.
 fn paused_by_moi(db: &Db, owner: &str, paused: bool) -> Result<(), Error> {
     db.conn()
         .execute("UPDATE monitor_bindings SET paused_by_moi = ?2 WHERE owner = ?1", (owner, i64::from(paused)))
@@ -116,16 +116,15 @@ fn restarts(db: &Db, now: i64) -> std::collections::BTreeMap<String, i64> {
 }
 
 /// Before anything that makes a Kuma 1.x start a push monitor again (an edit, a pause, a resume): wait
-/// until the monitor's interval has passed since its last start. 6G of QA pass 6: "Server Storage" was
-/// renamed and given its name back within minutes; Kuma's database had one monitor, but at the next
-/// missed report two "No heartbeat" beats came 1 ms apart and an email "QA6 Storage is Down". Kuma
-/// 1.23's `Monitor.start` arms a push monitor's first look with a timer its `stop()` does not clear
-/// (it is never kept in `heartbeatInterval`), so a monitor stopped within its interval of its start
-/// lives on inside Kuma with the name it had, and alerts once when a report is late. Tried on Kuma
-/// 1.23.17: two edits 3 s apart leave the copy; a pause and a resume after each edit leave three; two
-/// edits an interval apart leave none. Kuma 2.5.13 leaves none either way, so nothing waits there. The
-/// last start is moi's own last change of the monitor, or the start of Kuma's container on this
-/// server, whichever is later.
+/// until the monitor's interval has passed since its last start. Kuma 1.23's `Monitor.start` arms a
+/// push monitor's first look with a timer its `stop()` does not clear (it is never kept in
+/// `heartbeatInterval`), so a monitor stopped within its interval of its start lives on inside Kuma
+/// with the name it had, and alerts once when a report is late: a monitor renamed twice within minutes
+/// is one monitor in Kuma's database, and yet a missed report brings two "No heartbeat" beats and an
+/// alert under the name it had in between. On Kuma 1.23.17 two edits 3 s apart leave the copy; a pause
+/// and a resume after each edit leave three; two edits an interval apart leave none. Kuma 2.5.13
+/// leaves none either way, so nothing waits there. The last start is moi's own last change of the
+/// monitor, or the start of Kuma's container on this server, whichever is later.
 fn wait_for_its_start(host: &Arc<dyn Host>, db: &Db, kuma: &Kuma, id: i64, name: &str, kind: &str, interval: i64) {
     if !kuma.before_2() || kind != "push" || interval <= 0 {
         return;
@@ -225,7 +224,7 @@ impl Context<'_> {
     }
 
     /// The push token of a new push monitor: the one moi remembers for this owner when no monitor has
-    /// it (the owner deleted the monitor: whatever pushes to it goes on pushing to the new one), else
+    /// it (the user deleted the monitor: whatever pushes to it goes on pushing to the new one), else
     /// a new one.
     fn push_token(&self, owner: &str) -> Result<String, String> {
         let remembered = super::bindings(self.db)

@@ -45,7 +45,7 @@ The Uptime Kuma login
     test]
 The AdGuard Home login
   · not stored yet: made or asked for in step 8 (adguard)
-  - the names of your apps at home (like jellyfin.home), kept as DNS rewrites in AdGuard Home
+  - the names of your apps at home (like photos.home), kept as DNS rewrites in AdGuard Home
     [adguard; also moi route]
 The Beszel login
   · not stored yet: made or asked for in step 10 (beszel)
@@ -224,7 +224,7 @@ The Uptime Kuma login
     test]
 The AdGuard Home login
   · not stored yet: made or asked for in step 5 (adguard)
-  - the names of your apps at home (like jellyfin.home), kept as DNS rewrites in AdGuard Home
+  - the names of your apps at home (like photos.home), kept as DNS rewrites in AdGuard Home
     [adguard; also moi route]
 The Beszel login
   · not used on this server

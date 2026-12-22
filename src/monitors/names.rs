@@ -1,6 +1,6 @@
-//! The names the owner gives moi's monitors (ARCHITECTURE.md § Monitors, "The owner's names"): kept
-//! in `moi.db` against each monitor's owner key, never in a file the owner edits. A name changed in
-//! Uptime Kuma is the owner's choice, not drift: moi asks at a terminal whether to keep it (Enter
+//! The names the user gives moi's monitors (ARCHITECTURE.md § Monitors, "The user's names"): kept
+//! in `moi.db` against each monitor's owner key, never in a file the user edits. A name changed in
+//! Uptime Kuma is the user's choice, not drift: moi asks at a terminal whether to keep it (Enter
 //! keeps it) and otherwise notes it once and keeps it. moi tells the two apart by the name it gave the
 //! monitor last: a monitor whose name is still that one is renamed when moi's own name for it changes.
 
@@ -12,10 +12,10 @@ use crate::talk::{Change, Place, Question};
 
 use super::Wanted;
 
-/// The owner's names, by owner key.
+/// The user's names, by owner key.
 const OWN: &str = "monitors.names";
 /// The name moi gave each monitor last, by owner key: a name in Uptime Kuma that is neither this nor
-/// the owner's was changed there by hand.
+/// the user's was changed there by hand.
 const GIVEN: &str = "monitors.given";
 
 fn read(db: &Db, key: &str) -> BTreeMap<String, String> {
@@ -48,12 +48,12 @@ fn write_changes(db: &Db, key: &str, before: &BTreeMap<String, String>, after: &
     });
 }
 
-/// The owner's names, by owner key.
+/// The user's names, by owner key.
 pub fn own(db: &Db) -> BTreeMap<String, String> {
     read(db, OWN)
 }
 
-/// Keep `name` as the owner's for the monitor of `owner`, or forget it (`None`: moi's name again).
+/// Keep `name` as the user's for the monitor of `owner`, or forget it (`None`: moi's name again).
 pub fn set(db: &Db, owner: &str, name: Option<&str>) {
     change(db, OWN, |names| {
         match name {
@@ -74,8 +74,8 @@ pub fn clash<'a>(wanted: &'a Wanted, owner: &str, name: &str) -> Option<&'a supe
     wanted.rows.iter().find(|row| row.owner != owner && same(&row.name, name))
 }
 
-/// Put the owner's names on what moi wants (moi's own stays as `default`), and take up a name the
-/// owner changed in Uptime Kuma. `record`: a look that writes down (a dry run takes it up for itself
+/// Put the user's names on what moi wants (moi's own stays as `default`), and take up a name the
+/// user changed in Uptime Kuma. `record`: a look that writes down (a dry run takes it up for itself
 /// only, and asks nothing).
 pub fn apply(
     host: &dyn Host,
@@ -90,8 +90,8 @@ pub fn apply(
     for i in 0..wanted.rows.len() {
         let owner = wanted.rows[i].owner.clone();
         let moi_s = wanted.rows[i].name.clone();
-        // the monitor that had the owner's name was deleted in Uptime Kuma: the one moi makes in its
-        // place is a new monitor, with moi's name (4Q of QA pass 4: a new one took a name from before)
+        // the monitor that had the user's name was deleted in Uptime Kuma: the one moi makes in its
+        // place is a new monitor, with moi's name, never the name its predecessor was given
         if record
             && !chosen.contains_key(owner.as_str())
             && given.contains_key(&owner)
@@ -191,9 +191,8 @@ pub fn forget(db: &Db, owner: &str) {
     }
 }
 
-/// Why the next sync changes a monitor's name, where a command of the owner's asked for it: the
-/// reason comes from what made the change, not from the sync's own (5Q of QA pass 5). Taken by the
-/// sync that does it.
+/// Why the next sync changes a monitor's name, where a command of the user's asked for it: the
+/// reason comes from what made the change, not from the sync's own. Taken by the sync that does it.
 static BECAUSE: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
 /// Say why the monitor of `owner` is renamed by the next sync.

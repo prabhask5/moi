@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::{Family, System};
 
-/// A program moi runs, or installs for the owner.
+/// A program moi runs, or installs for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tool {

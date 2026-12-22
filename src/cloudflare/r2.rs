@@ -30,7 +30,7 @@ pub const PRICING: &str = "https://developers.cloudflare.com/r2/pricing/";
 /// The page of the dashboard where R2 is switched on, and from where its S3 keys are made.
 pub const OVERVIEW: &str = "https://dash.cloudflare.com/?to=/:account/r2/overview";
 
-/// How the owner makes S3 keys for `buckets` at Cloudflare, step by step, in one wording wherever
+/// How the user makes S3 keys for `buckets` at Cloudflare, step by step, in one wording wherever
 /// moi asks for them: the page, the button, every setting, what Cloudflare then shows, and how moi
 /// tries them (Cloudflare's R2 documentation, "Authentication": developers.cloudflare.com/r2/api/tokens/).
 pub fn keys(buckets: &str) -> Steps {
@@ -57,7 +57,7 @@ pub fn key_steps(buckets: &str) -> String {
     keys(buckets).render(crate::talk::width())
 }
 
-/// How the owner switches R2 on for the account, which only they can do.
+/// How the user switches R2 on for the account, which only they can do.
 pub fn switch_on() -> Steps {
     Steps::new(
         "At Cloudflare: switch R2 on for your account",
@@ -123,7 +123,7 @@ pub struct Old {
     pub bucket: String,
     /// A whole backup went into moi's bucket and was read back.
     pub verified: bool,
-    /// The owner said at a terminal that it stays.
+    /// The user said at a terminal that it stays.
     pub kept: bool,
 }
 
@@ -453,7 +453,7 @@ fn piece(report: &mut Report, kind: &'static str, name: String, problem: Option<
 }
 
 /// moi's buckets and the free limits, for `moi cloudflare status` and the daemon's daily look.
-/// Looking only: a bucket that is gone is said, never made again behind the owner's back, because
+/// Looking only: a bucket that is gone is said, never made again behind the user's back, because
 /// what was in it is gone with it.
 pub fn status(host: &Arc<dyn Host>, config: &Config, db: &Db, api: &Api, token: &Secret, report: &mut Report) {
     let buckets = Buckets::load(db);

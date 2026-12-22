@@ -3,7 +3,7 @@
 //! Every group is two functions of one shape: [`Group::look`] says what is set and what is missing,
 //! [`Group::ask`] asks and writes what it was told with [`Session::set`]. A step that brings a new
 //! group adds an entry to [`GROUPS`] and touches no other group. The first run asks every group; a
-//! later run shows what is set and asks only the groups that miss something, or that the owner names.
+//! later run shows what is set and asks only the groups that miss something, or that the user names.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub struct Flags {
     pub ending: Option<String>,
     /// The public domain; `none` for no public names.
     pub domain: Option<String>,
-    /// Ask again whether moi's catch-all record takes the place of one the owner said stays theirs.
+    /// Ask again whether moi's catch-all record takes the place of one the user said stays theirs.
     pub ask_catch_all: bool,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
@@ -68,10 +68,10 @@ pub type Ask = fn(&mut Session<'_>) -> Result<(), Error>;
 /// One group of questions.
 #[derive(Debug, Clone, Copy)]
 pub struct Group {
-    /// The name the owner types to change it.
+    /// The name the user types to change it.
     pub key: &'static str,
     pub title: &'static str,
-    /// What it is, in a few words, for the owner who chooses which group to change.
+    /// What it is, in a few words, for the user who chooses which group to change.
     pub what: &'static str,
     /// Why it stands where it stands: what it needs of the groups before it.
     pub needs: &'static str,
@@ -134,7 +134,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "domain",
         title: "the names of your apps",
-        what: "what names at home end in (like jellyfin.home), and your public domain for names reached from outside",
+        what: "what names at home end in (like photos.home), and your public domain for names reached from outside",
         needs: "the shared network, on which the proxy reaches what gets a name",
         stage: Stage::Configuration,
         first: None,
@@ -276,7 +276,7 @@ pub struct Session<'a> {
     pub paths: &'a Paths,
     pub flags: &'a Flags,
     pub found: &'a Found,
-    /// The owner named this group to change it: ask also for what is set.
+    /// The user named this group to change it: ask also for what is set.
     pub change: bool,
     /// The first configuration was written in this run.
     pub first: bool,
@@ -332,7 +332,7 @@ impl Session<'_> {
         }
     }
 
-    /// Somebody answers: the owner at a terminal, or `--yes` with the defaults.
+    /// Somebody answers: the user at a terminal, or `--yes` with the defaults.
     pub fn answered(&self) -> bool {
         self.flags.yes || (!self.flags.json && self.host.at_terminal())
     }
@@ -469,7 +469,7 @@ fn untold(rules: &[crate::config::HealRule]) -> impl Iterator<Item = &crate::con
     rules.iter().filter(|rule| rule.tell.is_none())
 }
 
-/// Whether the owner hears of every repair a heal rule makes by itself, or only of those that do not
+/// Whether the user hears of every repair a heal rule makes by itself, or only of those that do not
 /// fix it (ARCHITECTURE.md § Daemon (Heal rules)).
 pub fn tell_question(rule: &crate::config::HealRule) -> Question {
     let when = match &rule.when {
@@ -489,7 +489,7 @@ pub fn tell_question(rule: &crate::config::HealRule) -> Question {
     .undo("`moi init server` asks again.")
 }
 
-/// The command that asks how the owner hears of a heal rule's repairs.
+/// The command that asks how the user hears of a heal rule's repairs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AskedIn {
     Init,
@@ -616,7 +616,7 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
 
 /// The word for no public domain, as an answer and as `--domain`'s value.
 const NO_DOMAIN: &str = "none";
-/// The owner said there is no public domain: not asked again (the `settings` table).
+/// The user said there is no public domain: not asked again (the `settings` table).
 const NO_DOMAIN_CHOSEN: &str = "init.no_domain";
 
 fn domain_look(s: &Session<'_>) -> Standing {
@@ -685,7 +685,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let had = loaded.config.cloudflare.domain.clone();
     let chose_none = db.setting(NO_DOMAIN_CHOSEN).is_some();
     let clean = |answer: &str| answer.trim().trim_start_matches('.').to_lowercase();
-    // the ending: asked the first time, and when the owner names the group
+    // the ending: asked the first time, and when the user names the group
     let typed = match &s.flags.ending {
         Some(flag) => Some(clean(flag)),
         None if s.first || s.change => {
@@ -695,7 +695,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 format!("they end in .{ending}"),
             )
             .now(format!(
-                "every app with a web page gets a name that works on your home network only, like jellyfin.{ending}. Today they end in .{ending}."
+                "every app with a web page gets a name that works on your home network only, like photos.{ending}. Today they end in .{ending}."
             ))
             .yes(format!(
                 "they end in what you type: {HOME}, lan, internal or a word of yours (letters and digits, not an ending of the public internet like com). moi gives every app the new name within a few minutes; the old names stop working, so bookmarks need the new one."
@@ -723,11 +723,11 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 why,
             )
             .before(format!(".{ending}"))
-            .after(format!(".{typed}: like jellyfin.{typed}"))
+            .after(format!(".{typed}: like photos.{typed}"))
             .undo(format!("`moi init domain` and type {ending}")),
         );
     }
-    // the domain: asked the first time, when the owner names the group, and while it was never answered
+    // the domain: asked the first time, when the user names the group, and while it was never answered
     let typed = match &s.flags.domain {
         Some(flag) => Some(clean(flag)),
         None if s.first || s.change || (had.is_none() && !chose_none) => {
@@ -742,11 +742,11 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             .now(match &had {
                 Some(d) => format!("public names are made in {d}."),
                 None => format!(
-                    "there is no public domain: your apps have names at home only (like jellyfin.{ending})."
+                    "there is no public domain: your apps have names at home only (like photos.{ending})."
                 ),
             })
             .yes(format!(
-                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add`, which asks which app and who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
+                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like photos.example.com) only when you give it one with `moi route add`, which asks which app and who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
             ))
             .undo("`moi init domain` and type another domain, or `none`.");
             match s.answer(&question) {
@@ -919,7 +919,7 @@ fn network_look(s: &Session<'_>) -> Standing {
     standing
 }
 
-/// A candidate's containers, for the owner: the proxy first, then what is on it.
+/// A candidate's containers, for the user: the proxy first, then what is on it.
 fn listed(c: &network::Candidate) -> String {
     let mut on: Vec<String> = c.pages.clone();
     on.extend(c.others.iter().cloned());
@@ -939,7 +939,7 @@ fn network_first(s: &mut Session<'_>) -> Result<(), Error> {
     network_choose(s).map(|_| ())
 }
 
-/// The containers the owner said no to connecting to the shared network: kept in moi's database
+/// The containers the user said no to connecting to the shared network: kept in moi's database
 /// (the `settings` table), asked about again only when the group `network` is named. This is the one
 /// place it is kept, and the one function that reads it (docs/sources.md).
 pub fn not_connected(db: &crate::state::db::Db) -> Vec<String> {
@@ -954,7 +954,7 @@ fn keep_not_connected(db: &crate::state::db::Db, names: &[String]) {
     }
 }
 
-/// The containers the owner said no to connecting (the `settings` table of moi.db).
+/// The containers the user said no to connecting (the `settings` table of moi.db).
 const NOT_CONNECTED: &str = "init.not_connected";
 
 fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
@@ -992,7 +992,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
     }
     if shared.is_none() {
         let chosen: Option<(String, bool)> = if let Some(name) = &s.flags.network {
-            // the owner named it: used where it is there, made where it is not
+            // the user named it: used where it is there, made where it is not
             Some((name.clone(), !survey.networks.contains_key(name)))
         } else {
             match survey.proposal() {
@@ -1032,7 +1032,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
                     .yes("the network you choose is the shared one: the reverse proxy reaches every app on it by name, and what moi installs later joins it. Nothing on any network changes now.")
                     .undo("`moi init network` chooses again.");
                     match s.answer(&question) {
-                        // with nobody to choose, none is taken: the owner decides between them
+                        // with nobody to choose, none is taken: the user decides between them
                         Reply::Default | Reply::Nobody => None,
                         Reply::Said(answer) => {
                             let by_number =
@@ -1101,7 +1101,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
     // the containers with a web page that are not on it
     let survey = network::survey(s.host, &docker);
     let connect = &loaded.config.network.connect;
-    // a container the owner said no to is asked about again only when the group is named
+    // a container the user said no to is asked about again only when the group is named
     let declined = not_connected(&db);
     let off: Vec<&network::Member> = survey
         .off(&shared)
@@ -1195,7 +1195,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
             }
         }
         Some(false) => {
-            // remembered: not asked again until the owner names the group
+            // remembered: not asked again until the user names the group
             let mut kept = declined.clone();
             kept.extend(listed.iter().filter(|n| !declined.contains(n)).cloned());
             if kept != declined {
@@ -1398,7 +1398,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
 
 // -------------------------------------------------------------------------------------------- login
 
-/// The owner said no to moi's screen at login: not asked again (the `settings` table).
+/// The user said no to moi's screen at login: not asked again (the `settings` table).
 const LOGIN_DECLINED: &str = "init.login_declined";
 
 fn login_look(s: &Session<'_>) -> Standing {
@@ -1430,7 +1430,7 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let wanted = if s.flags.login_screen {
         Some(true)
     } else if s.flags.yes || s.flags.json {
-        // what the owner sees at every login changes only after their own yes
+        // what the user sees at every login changes only after their own yes
         None
     } else {
         let question = login_question(host.as_ref());
@@ -1549,12 +1549,12 @@ pub fn standings(session: &Session<'_>) -> Vec<(&'static Group, Standing)> {
     GROUPS.iter().filter_map(|group| Some((group, (group.look?)(session)))).collect()
 }
 
-/// The groups the owner may name.
+/// The groups the user may name.
 pub fn askable() -> Vec<&'static str> {
     GROUPS.iter().filter(|g| g.ask.is_some()).map(|g| g.key).collect()
 }
 
-/// The groups the owner may name, each with what it is: the body of the question at the start of a
+/// The groups the user may name, each with what it is: the body of the question at the start of a
 /// later run.
 pub fn menu() -> String {
     GROUPS.iter().filter(|g| g.ask.is_some()).map(|g| format!("{}: {}", g.key, g.what)).collect::<Vec<_>>().join("\n")
@@ -1571,7 +1571,7 @@ pub struct Planned {
 
 /// The groups this run asks, in their order, decided before the first is asked. Groups named on the
 /// command line (`named`): those and nothing else, with what one of them needs of another first. Else
-/// on a first run every one, later those that miss something and those the owner named at the start.
+/// on a first run every one, later those that miss something and those the user named at the start.
 pub fn planned(session: &Session<'_>, chosen: &[String], named: bool) -> Vec<Planned> {
     let wanted = |g: &Group| chosen.iter().any(|c| c == g.key);
     let mut plan = Vec::new();

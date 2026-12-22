@@ -1,11 +1,11 @@
-//! How moi talks to the owner: devbox's `talk` (`devbox_core::talk`), which was moi's and moved into
+//! How moi talks to the user: devbox's `talk` (`devbox_core::talk`), which was moi's and moved into
 //! devbox-core so that both programs talk alike, re-exported whole. One shape for every question
-//! ([`Question`]), one for every step the owner takes outside the server ([`Steps`]), and one record
+//! ([`Question`]), one for every step the user takes outside the server ([`Steps`]), and one record
 //! of every change ([`Change`], kept by the [`Record`] of the `Host`, which is a [`Terminal`]).
 //!
 //! Spec: ARCHITECTURE.md § How moi talks. Whoever reads this text runs their own server and knows what
 //! it is for, but not moi's words for its parts; often they are on a phone. So every question says what
-//! is there now, what a yes changes and what a no keeps, in the names of the owner's own things, and how
+//! is there now, what a yes changes and what a no keeps, in the names of the user's own things, and how
 //! to undo it; every change is shown as it happens, before → after and why, again at the end of the run,
 //! and later in `moi log`.
 //!

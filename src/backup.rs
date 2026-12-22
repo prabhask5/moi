@@ -38,9 +38,9 @@ pub const HOST_SYSTEM_PATHS: [&str; 18] = [
     "/etc/ssl",
 ];
 
-/// Whether `path` is in the backup by the owner's own setting: under `backup.paths`, and not left out
+/// Whether `path` is in the backup by the user's own setting: under `backup.paths`, and not left out
 /// by `backup.exclude` (a pattern with `*` as the backup reads it). The restore's `data` phase puts
-/// exactly that back, so the audit counts it as restored (5G of QA pass 5).
+/// exactly that back, so the audit counts it as restored.
 #[must_use]
 pub fn in_paths(backup: &crate::config::Backup, path: &str) -> bool {
     backup.paths.iter().any(|p| under(path, p))
@@ -74,7 +74,7 @@ pub struct Database {
 pub enum Coverage {
     /// In the backup, and why.
     Covered(String),
-    /// Declared fungible (with the owner's reason, if given): never backed up, never a gap.
+    /// Declared fungible (with the user's reason, if given): never backed up, never a gap.
     Fungible(String),
     /// Raw data of a database that is dumped instead.
     Dumped(String),
@@ -100,7 +100,7 @@ fn text(v: &Value) -> &str {
 /// Postgres or MySQL/MariaDB, recognised by the environment their images define or by the image's own
 /// name (`postgres`, `pgvector`, `supabase/postgres` — but not `postgrest` or `postgres-meta`).
 /// `POSTGRES_PASSWORD`, `POSTGRES_USER` and `POSTGRES_DB` alone do not make a database: apps carry
-/// them to connect to one (Supabase's studio and pooler, most web apps). Postgres images set `PGDATA`.
+/// them to connect to one (a database's admin page and its pooler, most web apps). Postgres images set `PGDATA`.
 pub(crate) fn database_engine(image: &str, env: &Value) -> Option<&'static str> {
     let has = |key: &str| env.as_array().into_iter().flatten().filter_map(|e| e.as_str()).any(|e| e.starts_with(key));
     let lower = image.to_lowercase();
@@ -139,7 +139,7 @@ pub(crate) fn ready_script(engine: &str, user: &str) -> String {
     }
 }
 
-/// How long a database may take to set itself up (Supabase runs all its migrations first).
+/// How long a database may take to set itself up (an image may run all its migrations first).
 pub(crate) const DATABASE_STARTUP: u64 = 300;
 
 pub(crate) fn database_dir(destination: &str) -> bool {
@@ -162,7 +162,7 @@ impl Identity {
         // what a deployer writes again on a redeploy, and every app's logs (`deployers::remade`)
         let mut fungible = fungible;
         let items: Vec<Value> = view.containers().into_iter().chain(view.services()).collect();
-        // (not what the owner left out already: said once, by the owner's own setting)
+        // (not what the user left out already: said once, by the user's own setting)
         let excluded = |path: &str| backup.exclude.iter().any(|x| !x.contains('*') && under(path, x));
         for (path, why) in crate::deployers::remade(view.host(), &items) {
             if !fungible.iter().any(|(f, _)| under(&path, f)) && !excluded(&path) {

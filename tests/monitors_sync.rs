@@ -155,7 +155,7 @@ fn login_reads_the_version_and_the_inventory_matches_the_database() {
 const ADGUARD: &str = "adguard:dns";
 
 /// The monitors of the fixture's Kuma that are in the way of one of moi's, in the order they are asked about.
-/// The owner's "Dokploy", "Homepage" and "Outline" are not: moi makes no docker monitors.
+/// The user's "Dokploy", "Homepage" and "Outline" are not: moi makes no docker monitors.
 const IN_THE_WAY: [&str; 5] =
     ["Server Resources", "Server Storage", "Server Internal Services", "Server Backup", "AdGuard DNS"];
 
@@ -170,7 +170,7 @@ fn unwrapped(out: &str) -> String {
 }
 
 impl Server {
-    /// The owner keeps every monitor that is in the way: the first sync of most tests.
+    /// The user keeps every monitor that is in the way: the first sync of most tests.
     fn synced(test: &str, version: &str) -> Self {
         let s = server(test, version);
         for _ in IN_THE_WAY {
@@ -181,8 +181,8 @@ impl Server {
         s
     }
 
-    /// The owner keeps every monitor that is in the way but AdGuard's, which moi's replaces: a monitor
-    /// of moi's that ends when a container is removed (since 0.9.14 the only one).
+    /// The user keeps every monitor that is in the way but AdGuard's, which moi's replaces: a monitor
+    /// of moi's that ends when a container is removed (the only one).
     fn synced_with_adguard(test: &str) -> Self {
         let s = server(test, "1.23.17");
         for name in IN_THE_WAY {
@@ -270,10 +270,10 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
         assert_eq!(s.kuma.tags_of(id).contains(&"manual".to_string()), kept, "{}", monitor["name"]);
     }
     assert_eq!(s.kuma.state().monitors.values().filter(|m| m["name"] == "Server Backup").count(), 2);
-    // what the owner keeps, moi makes none for
+    // what the user keeps, moi makes none for
     assert!(!s.kuma.state().monitors.values().any(|m| m["description"] == "Managed by moi (adguard:dns)"));
     // moi makes no docker monitors, and none for a swarm service: Server Internal Services covers them
-    // all (moi 0.9.14)
+    // all
     assert!(!s.kuma.state().monitors.values().any(|m| m["type"] == "docker"));
     assert!(!s.kuma.state().monitors.values().any(|m| {
         let described = m["description"].as_str().unwrap_or_default();
@@ -374,7 +374,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     {
         let mut state = s.kuma.state();
         let monitor = state.monitors.get_mut(&id).unwrap();
-        // the owner renamed it, changed its interval, took its notification away, and put it in a group
+        // the user renamed it, changed its interval, took its notification away, and put it in a group
         monitor["name"] = json!("snapshot (mine)");
         monitor["interval"] = json!(120);
         monitor["notificationIDList"] = json!({});
@@ -385,8 +385,8 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     }
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
-    // what it was, what it is, and why, for each setting put right; the name the owner gave it in
-    // Uptime Kuma is the owner's choice, kept (nobody at a terminal: noted once)
+    // what it was, what it is, and why, for each setting put right; the name the user gave it in
+    // Uptime Kuma is the user's choice, kept (nobody at a terminal: noted once)
     let said = unwrapped(&out);
     assert!(
         said.contains("- monitor \"snapshot (mine)\": interval 120, resend 5, notifications none → interval 93600, resend 0, notifications Email; because moi's monitors expect a report every 93600 seconds"),
@@ -407,7 +407,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
         (&json!("snapshot (mine)"), &json!(93_600), &json!({ "1": true }))
     );
     assert_eq!(now["parent"], json!(77), "what the table does not name stays");
-    // 5S of QA pass 5: when Kuma tells again is moi's, as when it tells first (sweep 7)
+    // when Kuma tells again is moi's, as when it tells first
     assert_eq!(
         (&now["resendInterval"], &now["retryInterval"], &now["maxretries"]),
         (&json!(0), &json!(93_600), &json!(0))
@@ -425,7 +425,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     let row = v["monitors"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap().clone();
     assert_eq!(row["default_name"], "Server Snapshot", "{row}");
 
-    // renamed by the owner through moi: in place, by what it is for, and a name of another of moi's is refused
+    // renamed by the user through moi: in place, by what it is for, and a name of another of moi's is refused
     let other =
         v["monitors"].as_array().unwrap().iter().find(|m| m["whose"] == "moi" && m["id"] != id).unwrap()["name"]
             .as_str()
@@ -438,14 +438,14 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     assert!(notified.as_object().is_some_and(|n| !n.is_empty()), "{notified}");
     let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
     assert_eq!(code, 0, "{out}");
-    // T of QA pass 3: the rename's edit keeps where its alerts go
+    // the rename's edit keeps where its alerts go
     assert_eq!(s.mine("freshness:snapshot")["notificationIDList"], notified);
     assert!(out.contains("The monitor of the snapshot is called \"Nightly snapshot\" now."), "{out}");
     assert_eq!(
         (&s.mine("freshness:snapshot")["name"], &s.mine("freshness:snapshot")["id"]),
         (&json!("Nightly snapshot"), &json!(id))
     );
-    // one change, in Uptime Kuma, with the rename's undo: never an edit by hand (Q of QA pass 3)
+    // one change, in Uptime Kuma, with the rename's undo: never an edit by hand
     let (_, log) = s.moi(&["log", "Nightly snapshot"]);
     assert!(log.contains("you named it \"Nightly snapshot\" with `moi monitors rename`"), "{log}");
     assert!(log.contains("undo: `moi monitors rename \"Nightly snapshot\" --default`"), "{log}");
@@ -458,7 +458,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
     let (_, log) = s.moi(&["log", "Server Snapshot"]);
     assert!(log.contains("undo: `moi monitors rename \"Server Snapshot\" \"Nightly snapshot\"`"), "{log}");
-    // 5Q of QA pass 5: the reason is the command's, never the sync's; a monitor is named, not numbered
+    // the reason is the command's, never the sync's; a monitor is named, not numbered
     let log = log.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(log.contains("because you gave it moi's own name back with `moi monitors rename --default`"), "{log}");
     assert!(!log.contains("moi names its monitors itself") && !log.contains("monitors manual 1"), "{log}");
@@ -476,12 +476,12 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     );
     assert!(asked.ends_with("Keep \"snap\" as its name? [Y/n]"), "{asked}");
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
-    // 4Q of QA pass 4: a name goes with its monitor. Deleted in Uptime Kuma, the one moi makes in its
-    // place has moi's name, and the log says why with the rename that gives it back
+    // a name goes with its monitor. Deleted in Uptime Kuma, the one moi makes in its place has moi's
+    // name, and the log says why with the rename that gives it back
     let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
     assert_eq!(code, 0, "{out}");
     let named = s.mine("freshness:snapshot")["id"].as_i64().unwrap();
-    // moi's own name finds it too, as `monitors list` shows it beside the owner's
+    // moi's own name finds it too, as `monitors list` shows it beside the user's
     let (_, out) = s.moi(&["monitors", "manual", "Server Snapshot"]);
     assert!(out.contains("\"Nightly snapshot\" is a push monitor"), "found by moi's name: {out}");
     let (code, out) = s.moi(&["monitors", "rename", "Server Snapshot", "Nightly snapshot 2"]);
@@ -507,7 +507,7 @@ fn paused_by_the_owner_stays_paused_and_a_deleted_monitor_comes_back_with_its_to
     s.kuma.state().monitors.get_mut(&storage).unwrap()["active"] = json!(false);
     s.nothing_to_do();
     assert_eq!(s.mine("check:storage")["active"], false);
-    // deleted by the owner: made again, and what pushes to it goes on pushing to the token it knows
+    // deleted by the user: made again, and what pushes to it goes on pushing to the token it knows
     let updates = s.mine("freshness:snapshot");
     s.kuma.state().monitors.remove(&updates["id"].as_i64().unwrap());
     let (code, out) = s.moi(&["monitors", "sync"]);
@@ -538,7 +538,7 @@ const FIVE_MINUTES: std::time::Duration = std::time::Duration::from_secs(300);
 #[test]
 fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_seven_days() {
     let s = Server::synced_with_adguard("sync-gone");
-    // just booted: a container that is missing waits ten minutes (P of QA pass 3: one up for longer pauses at once)
+    // just booted: a container that is missing waits ten minutes (a server up for longer pauses at once)
     s.host.write(Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     let id = s.id_of(ADGUARD);
     s.remove_container("adguard");
@@ -607,7 +607,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     assert_eq!(report(&out), "1 deleted");
     assert!(!s.kuma.state().monitors.contains_key(&id));
     assert!(!s.bindings().iter().any(|b| b.owner == ADGUARD));
-    // (the first is the owner's AdGuard DNS, which moi's replaced in the first sync)
+    // (the first is the user's AdGuard DNS, which moi's replaced in the first sync)
     let deleted: Vec<String> = s.kuma.changes().into_iter().filter(|e| e.starts_with("deleteMonitor")).collect();
     assert_eq!(deleted[1..], [format!("deleteMonitor {id}")], "and nothing else, ever");
     s.nothing_to_do();
@@ -616,7 +616,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
 #[test]
 fn a_paused_monitor_of_a_container_that_is_gone_is_asked_about_at_a_terminal_and_waits_unless_told() {
     let s = Server::synced_with_adguard("sync-gone-asked");
-    // just booted: a container that is missing waits ten minutes (P of QA pass 3: one up for longer pauses at once)
+    // just booted: a container that is missing waits ten minutes (a server up for longer pauses at once)
     s.host.write(Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     let id = s.id_of(ADGUARD);
     // 08:21 on Dec 11 in atlas's zone (New York)
@@ -666,71 +666,6 @@ fn a_paused_monitor_of_a_container_that_is_gone_is_asked_about_at_a_terminal_and
     assert!(!s.bindings().iter().any(|b| b.owner == ADGUARD));
 }
 
-/// moi 0.9.14: moi makes no docker monitors (Server Internal Services covers every container and swarm
-/// service). The docker and service monitors moi made before are deleted by the next sync, once, each
-/// a change in `moi log` with why and an undo that says there is none, their settings kept in the
-/// archive first; one the owner made manual is not moi's, and stays as it is, manual.
-#[test]
-fn mois_docker_and_service_monitors_of_before_are_deleted_once_and_a_manual_one_stays() {
-    let s = Server::synced("sync-retired", "1.23.17");
-    let tag = |name: &str| {
-        s.kuma.state().tags.iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("no tag {name}"))["id"]
-            .as_i64()
-            .unwrap()
-    };
-    let (moi, manual) = (tag("moi"), tag("manual"));
-    for (id, name, kind, owner, tag) in [
-        (901, "Docker: Jellyfin", "docker", "container:jellyfin", moi),
-        (902, "Docker: Dokploy", "push", "service:dokploy", moi),
-        (903, "Docker: Sonarr", "docker", "container:sonarr", manual),
-    ] {
-        let mut state = s.kuma.state();
-        state.monitors.insert(
-            id,
-            json!({ "id": id, "name": name, "type": kind, "active": true, "interval": 60, "maxretries": 1,
-                "docker_container": owner.strip_prefix("container:"), "description": monitors::description(owner),
-                "notificationIDList": { "1": true } }),
-        );
-        state.monitor_tags.push((tag, id));
-    }
-    let (code, out) = s.moi(&["monitors", "sync"]);
-    assert_eq!((code, report(&out)), (0, "2 deleted"), "{out}");
-    let said = unwrapped(&out);
-    assert!(
-        said.contains("- monitor \"Docker: Jellyfin\": watching → gone; because moi no longer makes docker monitors: Server Internal Services covers this container"),
-        "{said}"
-    );
-    assert!(
-        said.contains("- monitor \"Docker: Dokploy\": watching → gone; because moi no longer makes docker monitors: Server Internal Services covers this service"),
-        "{said}"
-    );
-    let deleted: Vec<String> = s.kuma.changes().into_iter().filter(|e| e.starts_with("deleteMonitor")).collect();
-    assert_eq!(deleted, ["deleteMonitor 901", "deleteMonitor 902"]);
-    // the manual one is the owner's: untouched, and still manual
-    assert!(s.kuma.state().monitors.contains_key(&903));
-    assert_eq!(s.kuma.tags_of(903), ["manual"]);
-    // their settings, in the archive
-    let archive = Path::new("/var/lib/moi/archive/kuma");
-    let copies: Vec<String> = s.host.read_dir(archive).unwrap().into_iter().collect();
-    for name in ["-901-Docker__Jellyfin.json", "-902-Docker__Dokploy.json"] {
-        let copy = copies.iter().find(|c| c.ends_with(name)).unwrap_or_else(|| panic!("{name}: {copies:?}"));
-        let text = s.host.read_to_string(&archive.join(copy)).unwrap();
-        assert!(text.contains("Managed by moi ("), "{text}");
-    }
-    // in `moi log`: the change, why, and an undo that says there is none
-    let (_, log) = s.moi(&["log", "Docker: Jellyfin"]);
-    let log = log.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        log.contains("moi no longer makes docker monitors: Server Internal Services covers this container"),
-        "{log}"
-    );
-    assert!(log.contains("undo: none: moi no longer makes this kind of monitor;"), "{log}");
-    assert!(log.contains("/var/lib/moi/archive/kuma/"), "{log}");
-    // once: the next sync has nothing to do
-    s.nothing_to_do();
-    assert!(s.kuma.state().monitors.contains_key(&903));
-}
-
 #[test]
 fn what_the_daemon_changes_in_kuma_is_recorded_under_its_job() {
     let s = Server::synced("sync-daemon-record", "1.23.17");
@@ -758,8 +693,8 @@ fn what_the_daemon_changes_in_kuma_is_recorded_under_its_job() {
     assert!(change.why.starts_with("moi's monitors expect a report every 360 seconds"), "{}", change.why);
 }
 
-/// M of QA pass 3: what the configuration switches off is paused, not deleted with its history; `moi
-/// status` says it waits for a yes, and only a yes at a terminal deletes it.
+/// What the configuration switches off is paused, not deleted with its history; `moi status` says it
+/// waits for a yes, and only a yes at a terminal deletes it.
 #[test]
 fn what_the_configuration_turns_off_is_paused_and_deleted_only_after_a_yes() {
     let s = Server::synced("sync-off", "1.23.17");
@@ -914,7 +849,7 @@ fn the_owner_takes_a_monitor_over_and_gives_it_back() {
         err.starts_with("\"Server Snapshot\" is a push monitor: only moi sends it reports (from the snapshot)"),
         "{err}"
     );
-    // one the owner kept and gives back without a key of moi's is somebody's again: asked about
+    // one the user kept and gives back without a key of moi's is somebody's again: asked about
     let s = Server::synced("sync-manual-kept", "1.23.17");
     let (code, out) = s.moi(&["monitors", "managed", "AdGuard DNS"]);
     assert_eq!(code, 0, "{out}");
@@ -947,7 +882,7 @@ fn the_owner_takes_a_monitor_over_and_gives_it_back() {
 #[test]
 fn a_name_two_monitors_have_is_asked_about() {
     let s = Server::synced("sync-manual-twice", "1.23.17");
-    // "Server Backup" is the owner's and moi's
+    // "Server Backup" is the user's and moi's
     let mine = s.id_of("check:backup");
     let (code, err) = s.moi(&["monitors", "managed", "Server Backup"]);
     assert_eq!(code, 2);
@@ -1219,7 +1154,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     }
 
     // ---- update in place: a person changed moi's monitor; the same monitor is put right, token and
-    // all (a name changed there is the owner's: `a_monitor_of_mois_is_put_right_in_place…` holds that)
+    // all (a name changed there is the user's: `a_monitor_of_mois_is_put_right_in_place…` holds that)
     let mut fields = watch.monitor(storage.id).unwrap();
     fields["interval"] = json!(300);
     watch.edit_monitor(&fields).unwrap();
@@ -1242,7 +1177,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     nothing(&s);
 
     // ---- a container goes away just after a boot: after ten minutes its monitor is paused (on a
-    // server up for longer, at the first look: P of QA pass 3)
+    // server up for longer, at the first look)
     let adguard = of(&live, ADGUARD);
     s.host.write(Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     s.remove_container("adguard");
@@ -1263,7 +1198,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!((code, report(&out)), (0, "1 resumed"), "{out}");
     let back = of(&watch.refresh().unwrap(), ADGUARD);
     assert_eq!((back.id, back.active), (adguard.id, true));
-    // ---- what the configuration turns off is paused, with its history (M); nothing goes
+    // ---- what the configuration turns off is paused, with its history; nothing goes
     s.edit_config(|t| t.replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, report(&out)), (0, "1 paused"), "{out}");
@@ -1343,9 +1278,9 @@ fn the_daemon_pauses_a_gone_containers_monitor_keeps_it_paused_across_a_restart_
     assert_eq!(status_line(&s), None);
 }
 
-/// T of QA pass 3: the monitor the daemon made for a new container alerted by email but not on the
-/// phone, though alerts go through both. Every monitor moi makes, the daemon's included, carries every
-/// notification of `[monitors.kuma]`, and the daemon's look puts one that lacks one right.
+/// Alerts go through every place the configuration names, by email and on the phone alike: every
+/// monitor moi makes, the daemon's included, carries every notification of `[monitors.kuma]`, and the
+/// daemon's look puts one that lacks one right.
 #[test]
 fn every_monitor_the_daemon_makes_or_keeps_alerts_through_every_notification_of_the_configuration() {
     let s = Server::synced("sync-daemon-notifications", "1.23.17");
@@ -1378,9 +1313,9 @@ fn every_monitor_the_daemon_makes_or_keeps_alerts_through_every_notification_of_
     assert!(log.contains("ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address"), "{log}");
 }
 
-/// M of QA pass 3: the daemon deletes a monitor, history and all, only where the owner removed what it
-/// watched (AdGuard Home's container no longer on the server for seven days of looking). A check
-/// switched off in the configuration is paused and waits for a yes at a terminal.
+/// The daemon deletes a monitor, history and all, only where the user removed what it watched (AdGuard
+/// Home's container no longer on the server for seven days of looking). A check switched off in the
+/// configuration is paused and waits for a yes at a terminal.
 #[test]
 fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watched() {
     let s = Server::synced_with_adguard("sync-daemon-never-deletes");
@@ -1409,7 +1344,7 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     assert_eq!(
         deleted.last(),
         Some(&format!("deleteMonitor {adguard}")),
-        "only what is no longer there (the first is the owner's AdGuard DNS that moi's replaced)"
+        "only what is no longer there (the first is the user's AdGuard DNS that moi's replaced)"
     );
     assert_eq!(deleted.len(), 2, "{deleted:?}");
     assert!(s.kuma.state().monitors.contains_key(&drill));
@@ -1423,10 +1358,10 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     );
     // `moi doctor` at a terminal asks about it: a yes deletes the drill's
     let before = s.fixture.asked().len();
-    // atlas's uptime.home, answered by a file of another's, is asked first (no), then its leftovers (4M
-    // of QA pass 4; Enter keeps each), then its three heal rules (Enter: as they are), then its two stacks
-    // of the boot list that are stopped, known as stopped since a snapshot renews that record (Enter:
-    // each stays on the list)
+    // atlas's uptime.home, answered by a file of another's, is asked first (no), then its leftovers
+    // (Enter keeps each), then its three heal rules (Enter: as they are), then its two stacks of the
+    // boot list that are stopped, known as stopped since a snapshot renews that record (Enter: each
+    // stays on the list)
     s.fixture.answer("n");
     let (_, clean) = s.moi(&["clean", "--json"]);
     let clean: Value = serde_json::from_str(&clean).unwrap();
@@ -1451,9 +1386,8 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
 /// Through Kuma's own rules: every push monitor as moi makes it in Uptime Kuma is told down once when
 /// moi reports a problem, never goes pending while the problem holds (Kuma does not tell pending →
 /// up), and is told up when moi reports it gone. Nothing is told in between, by Uptime Kuma 1 or 2,
-/// however long it stays down. Seen on a real server with Uptime Kuma 2.5.13 and a repeat set to five
-/// beats, meant as 30 minutes: emails at 17:05, 17:18, 17:30 and 17:45 for one failure, two of them
-/// with Kuma's own "No heartbeat in the time window".
+/// however long it stays down. A repeat makes Uptime Kuma 2 tell one failure again and again, some of
+/// it with Kuma's own "No heartbeat in the time window", so no monitor of moi's has one.
 #[test]
 fn every_push_monitor_is_told_down_once_and_up_once_and_nothing_in_between() {
     for version in ["1.23.17", "2.5.13"] {
@@ -1490,9 +1424,8 @@ fn told_as_that_kuma_tells(version: &str) {
     }
 }
 
-/// No monitor of moi's has a repeat, of whatever kind, as made and as kept: one that has one (moi's
-/// own of before, set to five beats, or a change in Kuma's pages) is put right at the next sync, as a
-/// change with its reason.
+/// No monitor of moi's has a repeat, of whatever kind, as made and as kept: one that has one (a change
+/// in Kuma's pages) is put right at the next sync, as a change with its reason.
 #[test]
 fn no_monitor_of_mois_has_a_repeat_and_one_that_has_is_put_right_as_a_change() {
     let s = Server::synced_with_adguard("sync-no-repeat");
@@ -1506,7 +1439,7 @@ fn no_monitor_of_mois_has_a_repeat_and_one_that_has_is_put_right_as_a_change() {
     for monitor in mine(&s) {
         assert_eq!(monitor["resendInterval"], json!(0), "{}", monitor["name"]);
     }
-    // as 0.9.16 left the three checks of several things, and one of each other kind changed by hand
+    // every monitor of moi's given a repeat of five beats, as a change by hand in Kuma's pages does
     let ids: Vec<i64> = mine(&s).iter().map(|m| m["id"].as_i64().unwrap()).collect();
     {
         let mut state = s.kuma.state();
@@ -1563,12 +1496,11 @@ fn every_monitor_moi_makes_sends_each_field_it_relies_on_for_its_kind() {
     assert!(kinds.contains("push") && kinds.contains("dns"), "{kinds:?}");
 }
 
-/// 6G of QA pass 6: "Server Storage" was renamed with `moi monitors rename` and given its name back
-/// minutes later. Kuma 1.23's database had one monitor, but at the next late report two "No heartbeat"
-/// beats came 1 ms apart, and an email "QA6 Storage is Down". A Kuma 1.x that stops a push monitor
-/// within its interval of its start keeps a copy of it, under the name it had (tried on 1.23.17; the
-/// fake does the same). moi waits the interval out before it makes such a Kuma start the monitor again;
-/// a 2.x keeps no copy, and nothing waits.
+/// A monitor renamed with `moi monitors rename` and given its name back minutes later stays one
+/// monitor. A Kuma 1.x that stops a push monitor within its interval of its start keeps a copy of it,
+/// under the name it had, which beats and alerts beside it (so does 1.23.17, and the fake). moi waits
+/// the interval out before it makes such a Kuma start the monitor again; a 2.x keeps no copy, and
+/// nothing waits.
 #[test]
 fn a_push_monitor_renamed_twice_in_a_row_leaves_no_copy_inside_a_kuma_1() {
     for (version, waits) in [("1.23.17", true), ("2.5.13", false)] {

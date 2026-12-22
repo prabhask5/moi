@@ -25,11 +25,6 @@ http = [{ name = "x" }]
 exec = [{ name = "x" }]
 "#;
 
-/// Keys a configuration of before may name, which load with a warning that they are no longer used.
-fn retired() -> Vec<String> {
-    cestmoi::config::retired::RETIRED.iter().map(|r| format!("{}.{}", r.section, r.key)).collect()
-}
-
 #[test]
 fn every_key_of_moi_toml_has_a_place_it_comes_from() {
     let host = FixtureHost::open(&common::fixture_dir("minimal")).unwrap();
@@ -41,15 +36,13 @@ fn every_key_of_moi_toml_has_a_place_it_comes_from() {
         unseen.is_empty(),
         "lists of tables without an entry in EVERY_LIST, so that their keys go unseen here: {unseen:#?}\nall keys: {asked:#?}"
     );
-    // tables are not settings: what is listed are the keys that hold a value; nor are the keys moi no
-    // longer reads, which a file of before may still name and is told so (moi 0.9.14)
+    // tables are not settings: what is listed are the keys that hold a value
     let settings: BTreeSet<&str> = asked
         .iter()
         .map(String::as_str)
         .filter(|key| {
             !asked.iter().any(|other| other.starts_with(&format!("{key}.")) || other.starts_with(&format!("{key}[].")))
         })
-        .filter(|key| !retired().iter().any(|r| r == key))
         .collect();
     let listed: BTreeSet<&str> = keys::KEYS.iter().map(|k| k.key).collect();
     let missing: Vec<&&str> = settings.difference(&listed).collect();
@@ -227,7 +220,7 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     assert!(out.contains("/etc/moi/moi.toml is there. Each group of it"), "{out}");
     assert!(out.contains("  ✓ The shared network [network]: web: "), "{out}");
     assert_eq!(toml(&server), first);
-    // again, at a terminal: the owner names the network group, and only its key changes
+    // again, at a terminal: the user names the network group, and only its key changes
     server.fixture.set_docker(
         "/networks",
         &serde_json::json!([
@@ -265,9 +258,9 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
         keep.contains("Now: web is the Docker network your apps share") && keep.contains("Keep web? [Y/n]"),
         "{keep}"
     );
-    assert_eq!(toml(&server), first, "the owner said no, and nothing else was asked");
-    // R of QA pass 3: a run that names its group shows that group and the keys it uses, not the whole
-    // table of parts, every group and every password first
+    assert_eq!(toml(&server), first, "the user said no, and nothing else was asked");
+    // a run that names its group shows that group and the keys it uses, not the whole table of parts,
+    // every group and every password first
     server.fixture.answer("n");
     let (code, out) = moi(&server, &["init", "network"]);
     assert_eq!(code, 0, "{out}");

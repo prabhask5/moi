@@ -227,13 +227,11 @@ fn storage_placement_follows_the_disk_audit_script() {
         "single-file mounts are configuration"
     );
     // what another tool deploys (here a swarm service) is left to it: its placement is not moi's to judge
-    // (L of QA pass 3)
     assert!(!report.contains("| stencil-planner-x7k2 |"), "{report}");
 }
 
-/// moi 0.9.14, B3: the reboot section has no note of a tool's own: the boot settle (4AH) brings every
-/// app up in order, whatever deploys it. On atlas, where dokploy and its database are swarm services,
-/// nothing is said of either.
+/// The reboot section has no note of a tool's own: the boot settle brings every app up in order, whatever
+/// deploys it. On atlas, where dokploy and its database are swarm services, nothing is said of either.
 #[test]
 fn the_reboot_section_names_no_tool() {
     let s = server("audit-reboot-no-tool");
@@ -315,7 +313,7 @@ fn a_container_without_restart_policy_is_a_gap_unless_something_starts_its_stack
         "container **dozzle** has no restart policy, but its stack `/opt/services/dozzle` is started at boot by moi"
     ));
 
-    // without moi's boot tasks, the owner's units still do it: yams.service for /opt/yams, homelab-up.sh for /opt/services/*
+    // without moi's boot tasks, the user's units still do it: yams.service for /opt/yams, homelab-up.sh for /opt/services/*
     s.config(|t| t.replace("compose_up = [\"/opt/services/**\", \"/opt/yams\"]\n", ""));
     let audit = s.audit();
     assert!(
@@ -635,7 +633,7 @@ fn an_app_moi_installed_is_backed_up_as_its_compose_stack_even_outside_backup_pa
     );
 }
 
-/// `moi audit` as the owner runs it, with what they answer.
+/// `moi audit` as the user runs it, with what they answer.
 fn audit_at_terminal(s: &Server, answers: &[&str], args: &[&str]) -> String {
     for answer in answers {
         s.fixture.answer(answer);
@@ -648,10 +646,10 @@ fn audit_at_terminal(s: &Server, answers: &[&str], args: &[&str]) -> String {
 #[test]
 fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     let s = server("audit-etc-offer");
-    // a file of the owner's that nothing reads that moi can see (the fixture's scripts read /etc/docker)
+    // a file of the user's that nothing reads that moi can see (the fixture's scripts read /etc/docker)
     s.host.create_dir_all(Path::new("/etc/homelab"), 0o755).unwrap();
     s.host.write(Path::new("/etc/homelab/tuning.conf"), b"fans = quiet\n", 0o644).unwrap();
-    // moi's own files: made again by moi, never offered as the owner's
+    // moi's own files: made again by moi, never offered as the user's
     for file in ["/etc/profile.d/moi.sh", "/etc/ssh/moi-access-ca.pub", "/etc/ssh/sshd_config.d/00-moi-access.conf"] {
         s.host.create_dir_all(Path::new(file).parent().unwrap(), 0o755).unwrap();
         s.host.write(Path::new(file), b"# Written by moi\n", 0o644).unwrap();
@@ -716,7 +714,7 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
 #[test]
 fn a_directory_outside_the_backup_is_asked_about_once_and_each_answer_has_its_way_back() {
     let s = server("audit-large-offer");
-    // a few kilobytes of somebody's, far under what the audit used to ask about
+    // a few kilobytes of somebody's: a directory is asked about whatever its size
     s.host.create_dir_all(Path::new("/opt/serverstate"), 0o755).unwrap();
     s.host.write(Path::new("/opt/serverstate/state.json"), b"{\"runs\": 12}\n", 0o644).unwrap();
     // no to the custom file in /etc; then the three directories outside the backup: the first is
@@ -851,8 +849,8 @@ fn every_line_the_audit_prints_names_the_command_that_closes_it_and_the_screen_c
     );
 }
 
-/// 5H of QA pass 5: the dnsmasq incus starts for one of its bridges is incus's, made again with the
-/// network: known, never one to review. Another dnsmasq still is.
+/// The dnsmasq incus starts for one of its bridges is incus's, made again with the network: known, never
+/// one to review. Another dnsmasq still is.
 #[test]
 fn incus_s_own_dnsmasq_is_known_and_another_is_reviewed() {
     let s = server("audit-incus-dnsmasq");

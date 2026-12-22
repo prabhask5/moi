@@ -1,13 +1,13 @@
 # shellcheck shell=bash
 # What the scripts of the whole run share (tests/e2e/whole.sh pushes it next to them): the services
-# moi talks to outside the server, faked on the machine itself, and the owner's own apps.
+# moi talks to outside the server, faked on the machine itself, and the user's own apps.
 #
 #   fake Cloudflare  127.0.0.1:8787 (tests/e2e/fake-cloudflare.py): one zone, moi-e2e.test, and the
 #                    edge the connector connects to
 #   the connector    tests/e2e/stand-in-cloudflared.py in cloudflared's place: moi downloads it from
 #                    the fake and checks it as it checks cloudflared (MOI_PINNED_CLOUDFLARED), and it
 #                    reports the connections the fake's edge says it has. The real cloudflared against
-#                    the real edge is not tested here: that is the QA pass's, with a real account.
+#                    the real edge is not tested here: that takes a real account (scripts/try-cloudflare.sh).
 #   Mailpit          on the shared network as `mailpit`, its API on 127.0.0.1:8025
 #   ntfy             on the shared network as `ntfy`, on 127.0.0.1:8090
 #
@@ -77,14 +77,14 @@ screen_at() {
   script -qec "stty cols $1 rows 60; moi" /dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'
 }
 
-# The owner's own record at Cloudflare, made before moi came.
+# The user's own record at Cloudflare, made before moi came.
 owners_record() {
   curl -fsS -X POST -H 'Authorization: Bearer FAKEowner' -H 'Content-Type: application/json' \
     -d '{"type": "A", "name": "www.moi-e2e.test", "content": "192.0.2.80", "proxied": false, "ttl": 1}' \
     "$MOI_CF_API_URL/zones/zone1/dns_records" > /dev/null
 }
 
-# What the owner's apps are, to compare before and after moi goes.
+# What the user's apps are, to compare before and after moi goes.
 owners() {
   docker ps --format '{{.Names}} {{.Image}}' | grep -E '^(traefik|notes|mailpit|ntfy) ' | sort
   sha256sum /opt/services/owner/compose.yaml

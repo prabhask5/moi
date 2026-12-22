@@ -4,9 +4,9 @@
 #   - `moi doctor` knows it and calls it tested;
 #   - every package of the names table installs with the exact commands moi would run, and brings the
 #     program moi looks for;
-#   - a snapshot records the packages the owner chose and the ones held as the package manager itself
+#   - a snapshot records the packages the user chose and the ones held as the package manager itself
 #     lists them, and changes nothing in /etc, /usr or /var outside moi's state directory;
-#   - the audit finds the file the owner wrote and the configuration file they changed, and calls no
+#   - the audit finds the file the user wrote and the configuration file they changed, and calls no
 #     file custom that the package manager says a package owns.
 #
 #   tests/e2e/systems-test.sh <static moi binary> <system>...
@@ -37,7 +37,7 @@ hold() {
     zypper) echo 'zypper --non-interactive --quiet addlock bash >/dev/null' ;;
   esac
 }
-chosen() {  # the packages the owner chose, as the package manager lists them
+chosen() {  # the packages the user chose, as the package manager lists them
   case $1 in
     apt) echo 'apt-mark showmanual' ;;
     dnf) echo "dnf -q repoquery --userinstalled --qf '%{name}\n'" ;;
@@ -45,7 +45,7 @@ chosen() {  # the packages the owner chose, as the package manager lists them
     zypper) echo "zypper --non-interactive --quiet packages --userinstalled | awk -F'|' 'NR>2 {gsub(/ /, \"\", \$3); print \$3}'" ;;
   esac
 }
-base() {  # the system's base install, which moi leaves out of what the owner chose (src/system/apt.rs, rpm.rs)
+base() {  # the system's base install, which moi leaves out of what the user chose (src/system/apt.rs, rpm.rs)
   case $1 in
     apt) echo "dpkg-query -W -f='\${Package}|\${Essential}|\${Priority}\n' | awk -F'|' '\$2==\"yes\" || \$3==\"required\" || \$3==\"important\" {print \$1}'; [ -f /var/log/installer/initial-status.gz ] && zcat /var/log/installer/initial-status.gz | sed -n 's/^Package: //p'; true" ;;
     dnf|zypper) echo "rpm -qa --qf '%{INSTALLTID} %{NAME}\n' | awk '\$1 != 0 {print}' | sort -n | awk 'NR==1 {first=\$1} \$1==first {print \$2}'" ;;
@@ -101,9 +101,9 @@ assert not missing, f"installed, and the program is not there: {missing}"' "$wor
   in_box "$(hold "$manager")"
   conf=$(in_box "$(config_of "$manager")")
   [[ -n $conf ]] || fail "smartmontools ships no configuration file here"
-  in_box "echo '# changed by the owner' >> $conf && echo 'mine = true' > /etc/moi-systems-test.conf && mkdir -p /etc/moi && : > /etc/moi/moi.toml"
+  in_box "echo '# changed by the user' >> $conf && echo 'mine = true' > /etc/moi-systems-test.conf && mkdir -p /etc/moi && : > /etc/moi/moi.toml"
 
-  # ---- a snapshot: what the owner chose, what is held, and no trace
+  # ---- a snapshot: what the user chose, what is held, and no trace
   in_box 'touch /tmp/stamp && sleep 1 && moi snapshot --quiet >/dev/null 2>&1'
   # nothing of the system's changed: not the package manager's databases, caches, logs or locks (moi's
   # own state directory is new, and so /var/lib lists one more entry)
@@ -112,8 +112,8 @@ assert not missing, f"installed, and the program is not there: {missing}"' "$wor
   in_box "cat /var/lib/moi/state/snapshot/packages/*-manual.txt" | sort -u > "$work/mine"
   in_box "$(base "$manager")" | sed '/^$/d' | sort -u > "$work/base"
   in_box "$(chosen "$manager")" | sed '/^$/d' | sort -u | comm -23 - "$work/base" > "$work/theirs"
-  diff "$work/theirs" "$work/mine" > "$work/diff" || { cat "$work/diff"; fail "the packages the owner chose are not the ones $manager lists, without the base install (< $manager, > moi)"; }
-  echo "  chosen by the owner: $(wc -l < "$work/mine") packages, as $manager lists them"
+  diff "$work/theirs" "$work/mine" > "$work/diff" || { cat "$work/diff"; fail "the packages the user chose are not the ones $manager lists, without the base install (< $manager, > moi)"; }
+  echo "  chosen by the user: $(wc -l < "$work/mine") packages, as $manager lists them"
   [[ $(in_box "cat /var/lib/moi/state/snapshot/packages/*-hold.txt") == bash ]] || fail "the held package is not recorded"
 
   # ---- the audit: who owns what (on a server that was not installed today: the audit takes files as
@@ -121,7 +121,7 @@ assert not missing, f"installed, and the program is not there: {missing}"' "$wor
   in_box 'touch -d 2026-01-01 /etc/machine-id'
   in_box 'moi audit --quiet >/dev/null; cat /var/lib/moi/state/audit.md' > "$work/audit.md"
   grep -q 'ownership is unknown' "$work/audit.md" && fail "ownership is not known"
-  grep -qx '/etc/moi-systems-test.conf' "$work/audit.md" || fail "the owner's file is not called custom"
+  grep -qx '/etc/moi-systems-test.conf' "$work/audit.md" || fail "the user's file is not called custom"
   grep -qF "\`$conf\` differs from the version its package ships" "$work/audit.md" || fail "the changed $conf was not found"
   # every file moi calls custom: the package manager must agree that no package owns it
   awk '/custom file\(s\) in \/etc that no package owns/ {found = 1; next} found && /^```$/ {if (++fences == 2) exit; next} found && fences == 1' "$work/audit.md" > "$work/custom"

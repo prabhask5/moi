@@ -7,7 +7,7 @@ This machine runs Fedora Linux 45 (Server Edition); the old server ran Ubuntu 26
   Kept for reading, never applied: the old machine's network configuration.
 
 ==> phase: preflight — compare the old machine with this one; install base tools
-  Source machine : atlas  captured 2026-11-26T17:00:00Z
+  Source machine : atlas  captured 2026-11-26 17:00 UTC
   Source OS      : Ubuntu 26.04.1 LTS
   This machine   : myserver — Fedora Linux 45 (Server Edition)
 WARN: the operating system differs: package names and repositories may not match exactly; review the packages phase
@@ -15,12 +15,12 @@ WARN: the operating system differs: package names and repositories may not match
     [dry-run] dnf install -y -q curl restic
   would change restore phase preflight: before `dnf install -y -q curl restic` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old machine with this one; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
+==> phase: packages — the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm
 WARN: the old server used apt and this machine has dnf: packages have other names there, so none is installed from the old list. It is in the bundle under snapshot/packages/apt-manual.txt
     [dry-run] dnf install -y -q pipx
     [dry-run] pipx install yt-dlp
     [dry-run] npm install -g @anthropic-ai/claude-code
-  would change restore phase packages: before `dnf install -y -q pipx` and 2 more commands → 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase packages: before `dnf install -y -q pipx` and 2 more commands → 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
     [dry-run] groupadd -g 1000 alex

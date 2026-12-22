@@ -26,7 +26,7 @@ use crate::talk::{self, Change, Place, Question};
 /// The phases, in order, with what each does.
 pub const PHASES: [(&str, &str); 21] = [
     ("preflight", "compare the old machine with this one; install base tools"),
-    ("packages", "the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm"),
+    ("packages", "the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm"),
     ("users", "groups and users with the same ids, password hashes, group memberships"),
     ("home", "home directories as captured: dotfiles, ~/.ssh, tool configuration"),
     ("storage", "map the old mounts to this machine's disks; fstab"),
@@ -94,11 +94,11 @@ pub struct Run<'a> {
     commands: Vec<String>,
     /// What the running phase would do, in a rehearsal, that is neither a command nor a file put back
     /// (`step`): how this machine is before it, what it does, and its undo where that is not the
-    /// phase's own (6H of QA pass 6).
+    /// phase's own.
     steps: Vec<(String, String)>,
     step_undo: Option<String>,
     /// The running phase: its way back is written as it goes, so a restore killed halfway can still
-    /// be undone up to where it stopped (sweep 5 of QA pass 4).
+    /// be undone up to where it stopped.
     phase: String,
     /// The way back from the running phase, for `moi restore --undo <phase>`: each file it wrote, with
     /// the `.pre-moi` copy of what was there (none: it was not there), and what else it did.
@@ -106,7 +106,7 @@ pub struct Run<'a> {
 }
 
 /// The way back from one phase of a rebuild: kept in [`WAY_BACK`]`/<phase>.json` once the phase is
-/// done, and done by `moi restore --undo <phase>` (EE of QA pass 3).
+/// done, and done by `moi restore --undo <phase>`.
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WayBack {
     /// Each file the phase wrote, and the copy of what was there before.
@@ -116,8 +116,8 @@ pub struct WayBack {
 }
 
 /// What a phase finds on this machine, in words, from its way back: the files of this machine's it
-/// replaces, named, those it adds, and the commands it runs (4T of QA pass 4: every phase's before was
-/// "as this machine was"). A dry run names the same, from what is there now.
+/// replaces, named, those it adds, and the commands it runs. A dry run names the same, from what is
+/// there now.
 fn phase_before(way_back: &WayBack, written: usize, commands: &[String]) -> String {
     let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let replaced: Vec<&str> =
@@ -556,9 +556,9 @@ impl<'a> Run<'a> {
 
     /// In a rehearsal: something the phase would do that is neither a command (`act`) nor a file put
     /// back (`restore_path`), said as its `[dry-run]` line and kept for the phase's change line. `before`
-    /// is how this machine is, as read; `undo` where it is not the phase's own `moi restore --undo`. 6H
-    /// of QA pass 6: the phases that did their work this way (data's restic, dirs, metrics, firewall,
-    /// moi, ssh, devbox) showed no change line in the rehearsal.
+    /// is how this machine is, as read; `undo` where it is not the phase's own `moi restore --undo`.
+    /// The phases that do their work this way (data's restic, dirs, metrics, firewall, moi, ssh,
+    /// devbox) have their change line in the rehearsal from it.
     pub(crate) fn step(&mut self, before: impl Into<String>, what: impl Into<String>, undo: Option<&str>) {
         if !self.dry() {
             return;
@@ -599,8 +599,7 @@ impl<'a> Run<'a> {
         if acted > 0 {
             after.push(format!("{} run", count(acted, "command", "commands")));
         }
-        // why: what the phase puts back, to make this server the old one again (EE of QA pass 3: the
-        // "because" was the command)
+        // why: what the phase puts back, to make this server the old one again, never the command
         let puts_back = PHASES.iter().find(|(name, _)| *name == phase).map_or("", |(_, what)| *what);
         let mut change = Change::new(
             Place::Server,
@@ -646,7 +645,7 @@ impl<'a> Run<'a> {
 
     /// Install a tool under the name its package has on this system, with what its repository needs
     /// first. A tool this system's repositories do not have is a warning that names `phase`, the one
-    /// to run again once the owner has installed it.
+    /// to run again once the user has installed it.
     pub fn install_tool(&mut self, tool: Tool, phase: &str) -> bool {
         let Some(cell) = names::cell(&self.system, tool) else {
             let sentence = names::not_installed(&self.system, tool);

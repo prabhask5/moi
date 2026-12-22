@@ -1,4 +1,4 @@
-//! systemd: which units are enabled, the owner's own unit files, and what triggers running services.
+//! systemd: which units are enabled, the user's own unit files, and what triggers running services.
 //!
 //! Read with `systemctl` (feature-detected, read-only verbs): no D-Bus dependency.
 
@@ -45,8 +45,8 @@ impl Collector for Systemd {
             out.stable("systemd/unit-file-states.txt", lines(rows));
         }
 
-        // The owner's units: regular files in /etc/systemd/system and its drop-in directories. Units that
-        // packages enable are symlinks there, and snapd's generated units are not the owner's.
+        // The user's units: regular files in /etc/systemd/system and its drop-in directories. Units that
+        // packages enable are symlinks there, and snapd's generated units are not the user's.
         let root = Path::new("/etc/systemd/system");
         let mut custom = Vec::new();
         let scan = |dir: &Path, custom: &mut Vec<String>| {

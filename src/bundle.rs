@@ -164,9 +164,8 @@ pub fn push_if_due(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: 
 pub const PULLED_DAYS: i64 = 14;
 
 /// Take away the copies `moi pull` brought that are older than [`PULLED_DAYS`], the newest aside,
-/// each as a change. They are moi's own copies of what is still in the backups (DD of QA pass 3: a
-/// pulled copy stayed in `/var/lib/moi/restore` with nothing that said so or when it went). Returns
-/// how many went.
+/// each as a change. They are moi's own copies of what is still in the backups, so none stays in
+/// `/var/lib/moi/restore` for good, and each says when it goes. Returns how many went.
 pub fn prune_pulled(host: &dyn Host, root: &Path) -> usize {
     let dir = root.join("restore");
     let Ok(mut names) = host.read_dir(&dir) else { return 0 };
@@ -300,10 +299,10 @@ pub fn card_secrets(host: &dyn Host, config: &Config, config_path: &Path) -> Vec
     out
 }
 
-/// The owner's word that the card's secrets are kept off this server: when, and which (moi.db).
+/// The user's word that the card's secrets are kept off this server: when, and which (moi.db).
 const KEPT_OFF: &str = "recovery.kept_off";
 
-/// When the owner said the values of these secrets are kept off this server, and which they were.
+/// When the user said the values of these secrets are kept off this server, and which they were.
 pub fn kept_off(db: &crate::state::db::Db) -> Option<(i64, Vec<String>)> {
     let text = db.setting(KEPT_OFF)?;
     let mut lines = text.lines();
@@ -317,9 +316,9 @@ pub fn keep_off(host: &dyn Host, db: &crate::state::db::Db, names: &[String]) {
     db.set_setting(KEPT_OFF, &format!("{at}\n{}", names.join("\n")));
 }
 
-/// The card's secrets whose values the owner has not said are kept off this server: what `moi
+/// The card's secrets whose values the user has not said are kept off this server: what `moi
 /// status` reminds of.
-/// The reminder of the recovery card's secrets, for `moi status` and the screen: `None` once the owner
+/// The reminder of the recovery card's secrets, for `moi status` and the screen: `None` once the user
 /// said their values are kept off this server.
 pub fn reminder(host: &dyn Host, config: &Config, config_path: &Path, db: &crate::state::db::Db) -> Option<String> {
     let missing = not_kept_off(host, config, config_path, db);
@@ -334,7 +333,7 @@ pub fn not_kept_off(host: &dyn Host, config: &Config, config_path: &Path, db: &c
     card_secrets(host, config, config_path).into_iter().map(|(_, name)| name).filter(|n| !kept.contains(n)).collect()
 }
 
-/// What the owner must keep somewhere that is not this server. Names of secrets, never their values.
+/// What the user must keep somewhere that is not this server. Names of secrets, never their values.
 pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> String {
     let secrets = card_secrets(host, config, config_path);
     let named = |label: &str| {

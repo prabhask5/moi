@@ -63,10 +63,7 @@ impl Config {
             boot: Boot::read(root.table(cx, "boot"), cx, &mut used),
             firewall: Firewall::read(root.table(cx, "firewall"), cx),
             network: Network::read(root.table(cx, "network"), cx),
-            archive: {
-                read_clean(root.table(cx, "clean"), cx);
-                Archive::read(root.table(cx, "archive"), cx)
-            },
+            archive: Archive::read(root.table(cx, "archive"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
@@ -465,7 +462,6 @@ impl ResourcesCheck {
             sustain_runs: t.u32_or(cx, "sustain_runs", 2, 1),
             oom_window: t.dur_or(cx, "oom_window", Dur::from_secs(360)),
         };
-        warn_retired(&mut t, cx, "checks.resources");
         t.finish(cx);
         this
     }
@@ -756,7 +752,7 @@ pub struct CustomCheck {
     pub run: String,
     #[serde(flatten)]
     pub common: CheckCommon,
-    /// The Uptime Kuma push monitor it reports to, by the name the owner gives it.
+    /// The Uptime Kuma push monitor it reports to, by the name the user gives it.
     pub monitor: Option<String>,
 }
 
@@ -778,12 +774,12 @@ pub struct HealRule {
     pub report_failed: Option<String>,
     /// Use the action's stdout as the report.
     pub report_stdout: bool,
-    /// When the owner is told of a repair by this rule; `None` until `moi init` asked, which works as
+    /// When the user is told of a repair by this rule; `None` until `moi init` asked, which works as
     /// [`Tell::Unfixed`].
     pub tell: Option<Tell>,
 }
 
-/// When the owner's phone hears of a repair a heal rule made by itself (ARCHITECTURE.md § Daemon
+/// When the user's phone hears of a repair a heal rule made by itself (ARCHITECTURE.md § Daemon
 /// (Heal rules)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -807,7 +803,7 @@ impl Tell {
 }
 
 impl HealRule {
-    /// When the owner is told of this rule's repairs: what they chose, else only when it does not fix it.
+    /// When the user is told of this rule's repairs: what they chose, else only when it does not fix it.
     pub fn tells(&self) -> Tell {
         self.tell.unwrap_or(Tell::Unfixed)
     }
@@ -1067,7 +1063,7 @@ impl Firewall {
 pub struct Network {
     /// Its name; `moi init` asks. Without one moi connects nothing.
     pub shared: Option<String>,
-    /// The containers the owner said belong on it: connected again after they are recreated.
+    /// The containers the user said belong on it: connected again after they are recreated.
     pub connect: Vec<String>,
 }
 
@@ -1110,12 +1106,6 @@ impl Archive {
     }
 }
 
-/// `[clean]`, whose settings moi no longer reads: the cleanup runs with the daily job.
-fn read_clean(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) {
-    warn_retired(&mut t, cx, "clean");
-    t.finish(cx);
-}
-
 // -------------------------------------------------------------------------------------------- backup
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1144,7 +1134,7 @@ pub struct Backup {
     pub offsite: Offsite,
 }
 
-/// The restore drill runs weekly unless the owner says otherwise.
+/// The restore drill runs weekly unless the user says otherwise.
 pub const BACKUP_DRILL: &str = "Sun 05:30";
 
 impl Backup {
@@ -1263,16 +1253,6 @@ pub struct R2Guard {
 impl R2Guard {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        // the guard had a token of its own once: a file that still names it loads, and is told
-        for key in ["account_id", "api_token"] {
-            if t.has(key) {
-                cx.warn(
-                    &t.span_of(key),
-                    &t.key(key),
-                    "is not used any more: the guard asks with [cloudflare] api_token (`moi cloudflare r2` takes this line out)",
-                );
-            }
-        }
         let this = Self {
             enabled,
             max_class_a: t.int_or(cx, "max_class_a", 500_000, 0, u64::MAX),
@@ -1320,7 +1300,7 @@ impl Previous {
 pub struct Restore {
     /// Added to the built-in list of `/etc` paths put back on a rebuild.
     pub etc_paths: Vec<String>,
-    /// Put back package config files the owner changed (diff shown).
+    /// Put back package config files the user changed (diff shown).
     pub restore_modified_conffiles: bool,
 }
 
@@ -1352,7 +1332,7 @@ pub enum DevboxDns {
     Auto,
     /// moi, through Cloudflare: without a token or the zone, `moi devbox up` stops.
     Cloudflare,
-    /// The owner (or their DDNS tool), as devbox leaves it.
+    /// The user (or their DDNS tool), as devbox leaves it.
     Off,
 }
 
@@ -1384,7 +1364,7 @@ pub struct Beszel {
     /// The hub's container: moi asks Docker for its address each time, and for the folder it shares
     /// with this server.
     pub container: Option<String>,
-    /// The login moi works through the hub's API with. Not a secret: it is the owner's address.
+    /// The login moi works through the hub's API with. Not a secret: it is the user's address.
     pub email: Option<String>,
     pub password: Option<Secret>,
 }
@@ -1426,14 +1406,6 @@ fn host_name(s: &str) -> Result<(), String> {
 
 impl Cloudflare {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        // the connector's port was a setting once: a file that still names it loads, and is told
-        if t.has("metrics") {
-            cx.warn(
-                &t.span_of("metrics"),
-                &t.key("metrics"),
-                "is not used any more: moi picks a free port for its tunnel connector by itself (this line can go)",
-            );
-        }
         let this = Self { domain: t.checked(cx, "domain", host_name), api_token: t.secret(cx, "api_token", true) };
         t.finish(cx);
         this
@@ -1460,7 +1432,7 @@ impl Adguard {
 /// command that needs the login of Nginx Proxy Manager.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Routes {
-    /// What names on the LAN end in: `home` gives `jellyfin.home`.
+    /// What names on the LAN end in: `home` gives `photos.home`.
     pub ending: String,
     /// The user of Nginx Proxy Manager moi writes its routes as, where that is the proxy.
     pub npm_user: Option<String>,
@@ -1493,26 +1465,8 @@ pub fn lan_ending(s: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A file that still names a setting moi no longer reads loads, and is told; `moi doctor --fix` and
-/// the daily job take it out ([`super::retired`]).
-fn warn_retired(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, section: &str) {
-    for retired in super::retired::of(section) {
-        if t.has(retired.key) {
-            cx.warn(
-                &t.span_of(retired.key),
-                &t.key(retired.key),
-                format!(
-                    "is no longer used: {}; `moi doctor --fix` takes it out, and the daemon does once a day",
-                    retired.why
-                ),
-            );
-        }
-    }
-}
-
 impl Routes {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        warn_retired(&mut t, cx, "routes");
         let this = Self {
             ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
             npm_user: t.string_opt(cx, "npm_user"),
@@ -1526,7 +1480,7 @@ impl Routes {
 /// Homepage, the page that shows the apps (ARCHITECTURE.md § Homepage cards): `moi init` asks.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Homepage {
-    /// The owner's answer: `true`, moi keeps a card for every name on the LAN in the Homepage that
+    /// The user's answer: `true`, moi keeps a card for every name on the LAN in the Homepage that
     /// runs here; `false` (also before the question was asked), moi reads and touches none.
     pub enabled: bool,
 }
@@ -1605,7 +1559,7 @@ pub struct Kuma {
     /// The Kuma container: moi asks Docker for its address on the shared network each time, because
     /// Docker may give it another one whenever the container is made again.
     pub container: Option<String>,
-    /// Not a secret: it is often the owner's name, which is in paths and domains too.
+    /// Not a secret: it is often the user's name, which is in paths and domains too.
     pub username: Option<String>,
     pub password: Option<Secret>,
     /// The notifications on every monitor of moi's, by name; empty: as they are in Kuma.
@@ -1633,7 +1587,6 @@ impl Kuma {
         if enabled && !t.has("url") && !t.has("container") {
             t.missing(cx, "url");
         }
-        warn_retired(&mut t, cx, "monitors.kuma");
         let this = Self {
             enabled,
             url: t.checked(cx, "url", http_url),

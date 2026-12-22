@@ -39,7 +39,7 @@ pub struct Logger {
 impl Logger {
     /// A logger tagged `identifier` (`SYSLOG_IDENTIFIER`). It writes to the journal when systemd started
     /// the process (`JOURNAL_STREAM` is set, as for `moi.service`) and while a command draws its steps
-    /// on a terminal (the steps and the changes are what the owner reads there; a line beside them
+    /// on a terminal (the steps and the changes are what the user reads there; a line beside them
     /// would say each step twice), to stderr otherwise: piped, or with `--quiet`.
     pub fn new(host: Arc<dyn Host>, identifier: &str) -> Self {
         let target = if host.env("JOURNAL_STREAM").is_some() || crate::ui::current().live() {

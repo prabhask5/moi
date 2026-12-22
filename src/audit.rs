@@ -31,7 +31,7 @@ use crate::snapshot::View;
 use crate::state::StateDir;
 use crate::system::packages::{Aliases, Owned, Read};
 
-/// What a finding means for the owner.
+/// What a finding means for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
@@ -39,7 +39,7 @@ pub enum Level {
     /// only level `moi audit` prints and the screen counts: whatever nobody can act on is `Ok` or
     /// `Info`, in the report file alone.
     Gap,
-    /// Checked and fine — shown so the owner sees why.
+    /// Checked and fine — shown so the user sees why.
     Ok,
     /// Declared fungible: never backed up, never a gap.
     Fungible,
@@ -253,11 +253,11 @@ pub(crate) struct Live {
     /// Container → where most of what it wrote inside itself is (`docker diff`), for those that wrote
     /// much.
     pub written: BTreeMap<String, Vec<String>>,
-    /// The containers whose own writes the owner said their image makes again (`moi keep <container>`).
+    /// The containers whose own writes the user said their image makes again (`moi keep <container>`).
     pub rebuilt: BTreeSet<String>,
 }
 
-/// The containers whose writes inside themselves the owner said are made again by their image.
+/// The containers whose writes inside themselves the user said are made again by their image.
 const REBUILT: &str = "audit.rebuilt";
 
 /// Those containers, as `moi keep <container>` recorded them.

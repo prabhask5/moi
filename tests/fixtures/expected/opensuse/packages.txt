@@ -1,5 +1,5 @@
 family: suse
-chosen by the owner:
+chosen by the user:
 tree
 held:
 bash

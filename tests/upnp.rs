@@ -231,7 +231,7 @@ fn a_router_that_takes_the_rule_and_forwards_nothing_loses_mois_rule_and_the_own
     // the Worker was asked for the router's public address, with moi's key
     assert_eq!(api.state().workers.len(), 1);
     assert!(api.state().workers[0].1.contains("cloudflare:sockets"), "the Worker's script was uploaded");
-    // moi's rule is gone, and it is not opened again: the forwarding is the owner's to make
+    // moi's rule is gone, and it is not opened again: the forwarding is the user's to make
     assert!(igd.state().mappings.is_empty());
     let record = router::kept(&db);
     assert_eq!((record.made, record.agreed), (None, Some(false)));
@@ -281,7 +281,7 @@ fn a_forward_of_the_owners_that_nothing_answers_on_is_a_problem_and_is_never_rem
     let proved = router::prove(&host, &loaded.config, &loaded.paths, &db, GATEWAY_PORT, 1_000).unwrap();
     assert!(matches!(proved, Proved::Unreached(_)), "{proved:?}");
     assert!(proved.line().contains("a forwarding of yours, which is the one to keep"), "{}", proved.line());
-    assert_eq!(igd.state().mappings.len(), 1, "the owner's forward stays");
+    assert_eq!(igd.state().mappings.len(), 1, "the user's forward stays");
     assert_eq!(igd.asked("DeletePortMapping"), 0);
     assert!(router::kept(&db).problem.is_some());
 }

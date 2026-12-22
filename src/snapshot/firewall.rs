@@ -1,5 +1,5 @@
 //! Firewall rules and who manages them. The stable copy drops what changes on its own: packet counters,
-//! Docker's generated chains (never `DOCKER-USER`, which is the owner's), bridge-specific rules,
+//! Docker's generated chains (never `DOCKER-USER`, which is the user's), bridge-specific rules,
 //! Docker's rules in the `raw` and `nat` tables, and fail2ban's ban entries; a table other than `filter`
 //! with no rules left is left out. The raw rules go to `volatile/`.
 
@@ -60,7 +60,7 @@ pub fn stable_rules(raw: &str) -> String {
             _ => line,
         };
         let docker_generated = line.contains("DOCKER") && !line.contains("DOCKER-USER");
-        // Docker's bridge rules live in its own chains and FORWARD; the owner's chains keep theirs
+        // Docker's bridge rules live in its own chains and FORWARD; the user's chains keep theirs
         let owners = matches!(line.split_whitespace().nth(1), Some("INPUT" | "OUTPUT" | "DOCKER-USER"));
         let bridge = !owners && (line.contains("docker0") || line.contains("docker_gwbridge") || has_bridge_id(line));
         let ban = line.starts_with("-A f2b-") && line.split_whitespace().nth(2) == Some("-s");

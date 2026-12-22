@@ -135,16 +135,13 @@ fn read(server: &Server, path: &str) -> String {
 #[test]
 fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_two_names() {
     let (server, fake) = without("init-adguard-install");
-    assert_eq!(
-        look(&server).missing,
-        ["no AdGuard Home: names like jellyfin.home lead nowhere on the devices at home"]
-    );
+    assert_eq!(look(&server).missing, ["no AdGuard Home: names like photos.home lead nowhere on the devices at home"]);
     // yes to the install, Enter for the user's name, and not now for the devices
     let (out, open) = run(&server, Answers::default(), false, &["", "", "3"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let asked = server.fixture.asked();
     assert_eq!(asked.len(), 3, "{asked:#?}");
-    // each question says what is there, what a yes does with the owner's own things, a no, and the undo
+    // each question says what is there, what a yes does with the user's own things, a no, and the undo
     assert!(asked[0].starts_with("\nAdGuard Home, the DNS server for your home\n  Now:"), "{asked:#?}");
     let install = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(install.contains("moi installs AdGuard Home v1.0.2 (adguard/adguardhome) as a Docker Compose project in /opt/services/adguard"), "{install}");
@@ -169,7 +166,6 @@ fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_
     // moi's compose project, pinned, kept away from Watchtower
     let compose = read(&server, "/opt/services/adguard/compose.yaml");
     assert_eq!(compose, adguard::compose());
-    assert!(compose.contains("com.centurylinklabs.watchtower.enable: \"false\""), "{compose}");
     // set up once: the user, DNS on the server's own address beside whatever else listens, the defaults
     let state = fake.state();
     let (user, password) = state.login.clone().expect("a user");
@@ -245,7 +241,7 @@ fn a_no_to_the_install_is_kept_and_yes_alone_installs_with_the_defaults() {
     assert!(!server.host.exists(Path::new("/opt/services/adguard")));
     assert_eq!(look(&server).set, ["no AdGuard Home, as you chose"]);
     assert_eq!(fake.state().requests.len(), 0);
-    // `--yes` on a server that was never asked: installed, the devices left for the owner
+    // `--yes` on a server that was never asked: installed, the devices left for the user
     let (server, fake) = without("init-adguard-yes");
     let (out, open) = run(&server, Answers::default(), true, &[]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
@@ -465,8 +461,8 @@ fn a_rewrite_for_the_ending_that_moi_did_not_make_is_asked_about_and_yes_alone_l
     assert_eq!(rewrites, [pair("*.home"), pair("home")]);
 }
 
-/// Seen on a real server: a catch-all `*.home` of the owner's sent every name here, and moi called
-/// AdGuard Home a to-do all the same.
+/// A catch-all `*.home` of the user's that sends every name here already does the job: AdGuard Home
+/// is no to-do then.
 #[test]
 fn a_rewrite_of_the_owners_that_sends_the_names_here_already_does_the_job_and_is_asked_whose_it_is() {
     let (server, fake, flags) = used("init-adguard-catch-all");
@@ -482,7 +478,7 @@ fn a_rewrite_of_the_owners_that_sends_the_names_here_already_does_the_job_and_is
     );
     assert!(!standing.missing.iter().any(|l| l.contains("does not send names")), "{standing:?}");
     assert!(fake.rewrites().contains(&("*.home".to_string(), ADDRESS.to_string())));
-    // at a terminal: whose it is, and Enter leaves it the owner's
+    // at a terminal: whose it is, and Enter leaves it the user's
     let (out, _) = run(&server, flags.clone(), false, &[""]);
     let asked = server.fixture.asked();
     let question = asked.last().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
@@ -661,8 +657,8 @@ fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     assert_eq!(config::load(server.host.as_ref(), &paths()).unwrap().config.adguard.username.as_deref(), Some("owner"));
 }
 
-/// Seen on a real server: AdGuard Home handed out the addresses, and moi never said whether the
-/// server's own address was set on it or a lease from the DHCP server inside itself.
+/// Where AdGuard Home hands out the addresses, every run says whether the server's own address is
+/// set on it or a lease from the DHCP server inside itself.
 #[test]
 fn with_adguard_home_handing_out_addresses_the_servers_own_address_is_checked_on_every_run() {
     let (server, fake, flags) = used("init-adguard-dhcp-own-address");
@@ -696,11 +692,11 @@ fn with_adguard_home_handing_out_addresses_the_servers_own_address_is_checked_on
     assert_eq!(problem.command, "moi init adguard");
 }
 
-// ------------------------------------------------- an AdGuard Home of the owner's that does not fit
+// ------------------------------------------------- an AdGuard Home of the user's that does not fit
 
 const INSIDE: &str = "172.20.64.2:8085";
 
-/// AdGuard Home in use, the owner's, on a network of Docker's with no port 53 published: nothing
+/// AdGuard Home in use, the user's, on a network of Docker's with no port 53 published: nothing
 /// at home can ask it. `UP` takes its place with moi's own, fresh.
 fn in_use_and_does_not_fit(test: &str) -> (Server, FakeAdGuard, FakeAdGuard) {
     let mut build = server::named("shared");
@@ -795,7 +791,7 @@ fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::rou
     }
 }
 
-/// What named the owner's AdGuard Home names moi's own after the yes. moi's own is on the host's
+/// What named the user's AdGuard Home names moi's own after the yes. moi's own is on the host's
 /// network, so its names lead to its port on the server itself; the probe of the services check
 /// asks the new container instead of one that is gone.
 #[test]

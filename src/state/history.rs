@@ -153,11 +153,6 @@ impl History {
             Some(parent) => {
                 let old = parent.tree_id().map_err(git)?.detach();
                 let changes = self.changes_between(Some(old), tree)?;
-                // a lock or a log an earlier moi recorded, leaving: no change of the server, so no
-                // entry by itself. It goes with the next one, whose list of files says so
-                if changes.iter().any(left) && changes.iter().all(|c| left(c) || c.path == MANIFEST) {
-                    return Ok(None);
-                }
                 format!("changed: {}\n\n{}", subject(&changes), body(&changes))
             }
         };
@@ -436,20 +431,20 @@ fn files_of(repo: &gix::Repository, tree: gix::ObjectId, prefix: &str, out: &mut
 }
 
 /// `2026-11-26T17:00:00Z` → `2026-11-26 17:00`, UTC without saying so: only where a time cannot be
-/// read, and kept to this file (sweep 8 of QA pass 5: a person reads local time, with its zone).
+/// read, and kept to this file, because a person reads local time, with its zone.
 fn display_time(rfc3339: &str) -> String {
     rfc3339.get(..16).map_or_else(|| rfc3339.to_string(), |s| s.replace('T', " "))
 }
 
 /// `2026-11-26T17:00:00Z` as the server's clock shows it, with its zone's name: `2026-11-26 12:00 EST`
-/// (G of QA pass 3, 4D of QA pass 4: a person reads local time, with the zone said).
+/// (a person reads local time, with the zone said).
 pub fn display_time_in(zone: &crate::daemon::zone::Zone, rfc3339: &str) -> String {
     let Some(at) = crate::host::parse_rfc3339(rfc3339) else { return display_time(rfc3339) };
     zone.stamp(crate::host::unix_seconds(at))
 }
 
 /// An RFC 3339 time as a person on this server reads it near now: `21:05 EST`, `yesterday 18:15 EST`,
-/// `tomorrow 03:30 EST`, else the date (4D of QA pass 4).
+/// `tomorrow 03:30 EST`, else the date.
 pub fn near(host: &dyn crate::host::Host, rfc3339: &str) -> String {
     let Some(at) = crate::host::parse_rfc3339(rfc3339) else { return display_time(rfc3339) };
     crate::daemon::zone::load(host).near(crate::host::unix_seconds(at), crate::host::unix_seconds(host.now()))
@@ -467,20 +462,11 @@ pub fn host_path(path: &str) -> Option<&str> {
     path.strip_prefix("snapshot/files").filter(|p| p.starts_with('/'))
 }
 
-/// A file of the server that the snapshot no longer records by its name (a lock, a log:
-/// [`crate::deployers::is_lock`], [`crate::deployers::is_log`]) and that leaves the history.
-fn left(change: &Change) -> bool {
-    change.new.is_none()
-        && host_path(&change.path)
-            .and_then(|path| path.rsplit('/').next())
-            .is_some_and(|name| crate::deployers::is_lock(name) || crate::deployers::is_log(name))
-}
-
-/// `<areas>, <up to 4 file paths> +N files`. A file that only leaves ([`left`]) is not named.
+/// `<areas>, <up to 4 file paths> +N files`.
 fn subject(changes: &[Change]) -> String {
     let mut areas = std::collections::BTreeSet::new();
     let mut files = Vec::new();
-    for c in changes.iter().filter(|c| c.path != MANIFEST && !left(c)) {
+    for c in changes.iter().filter(|c| c.path != MANIFEST) {
         if let Some(file) = host_path(&c.path) {
             files.push(file);
         } else if let Some(area) = c.path.strip_prefix("snapshot/") {

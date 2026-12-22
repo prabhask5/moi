@@ -101,7 +101,7 @@ impl Ports for Ufw {
             .map(|(port, _)| port)
             .collect();
         // a rule that is there already, whoever wrote it, is in force: adding it again would put
-        // moi's comment on a rule of the owner's, and closing it later would close theirs
+        // moi's comment on a rule of the user's, and closing it later would close theirs
         let missing: Vec<&Port> = wanted.iter().filter(|port| !added.iter().any(|(open, _)| open == *port)).collect();
         let summary = match (wanted.is_empty(), stale.len()) {
             (true, _) => format!("no rules of {owner}'s in ufw"),

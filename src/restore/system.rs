@@ -27,7 +27,10 @@ pub(super) fn preflight(run: &mut Run<'_>) {
     let (old_name, new_name) = (os_field(&old_os, "PRETTY_NAME"), os_field(&new_os, "PRETTY_NAME"));
     let old_host = run.snapshot_file("meta/hostname").trim().to_string();
     let here = crate::host::short_hostname(run.host.as_ref());
-    run.say(&format!("  Source machine : {old_host}  captured {}", run.captured_at()));
+    run.say(&format!(
+        "  Source machine : {old_host}  captured {}",
+        crate::state::history::local(run.host.as_ref(), &run.captured_at())
+    ));
     run.say(&format!("  Source OS      : {old_name}"));
     run.say(&format!("  This machine   : {here} — {new_name}"));
     if old_name != new_name {
@@ -92,7 +95,7 @@ pub(super) fn preflight(run: &mut Run<'_>) {
     }
 }
 
-/// The repositories, the packages the owner chose and the holds, where the old server and this machine
+/// The repositories, the packages the user chose and the holds, where the old server and this machine
 /// have the same package manager.
 fn from_the_list(run: &mut Run<'_>, manager: &dyn PackageManager) {
     let name = manager.family().manager();
@@ -322,7 +325,7 @@ pub(super) fn users(run: &mut Run<'_>) {
         if uid == "0" || name.is_empty() {
             continue;
         }
-        // moi's own second name for the owner's account: `moi ssh up` makes it again with the sign-in
+        // moi's own second name for the user's account: `moi ssh up` makes it again with the sign-in
         if crate::ssh::is_access_alias(&gecos) {
             run.info(&format!("{name}: moi's second name for the account whose home is {home}, for Cloudflare Access's sign-in: not restored, `moi ssh up` makes it again"));
             continue;
@@ -399,8 +402,8 @@ pub(super) fn users(run: &mut Run<'_>) {
 }
 
 pub(super) fn home(run: &mut Run<'_>) {
-    // each home once: accounts that share one are named together (EE of QA pass 3), and moi's own
-    // second name for an account is none of them
+    // each home once: accounts that share one are named together, and moi's own second name for an
+    // account is none of them
     let mut homes: Vec<(String, Vec<String>)> = Vec::new();
     for line in run.snapshot_lines("users/users.passwd") {
         let cells: Vec<&str> = line.split(':').collect();
@@ -597,7 +600,7 @@ fn stays(path: &str, other_family: bool) -> Option<&'static str> {
 }
 
 pub(super) fn config(run: &mut Run<'_>) {
-    // Everything under /etc the snapshot kept is there because it is the server's own: files the owner
+    // Everything under /etc the snapshot kept is there because it is the server's own: files the user
     // wrote, package configuration they changed, what units and scripts read. All of it comes back,
     // except what has a phase of its own.
     let etc = run.files.join("etc");
@@ -605,9 +608,9 @@ pub(super) fn config(run: &mut Run<'_>) {
     names.sort();
     let paths: Vec<String> = names.into_iter().map(|n| format!("/etc/{n}")).collect();
     let mut restored = 0;
-    // of /etc, what is the owner's comes back: files no package owns, and package configuration files
-    // the owner changed. A package's file as the package has it stays as this system's package has it,
-    // and on another system than the old server's every file a package owns stays (5AA of QA pass 5)
+    // of /etc, what is the user's comes back: files no package owns, and package configuration files
+    // the user changed. A package's file as the package has it stays as this system's package has it,
+    // and on another system than the old server's every file a package owns stays
     let read = crate::system::packages::Read { host: run.host.as_ref(), scratch: None };
     let aliases = crate::system::packages::Aliases::read(run.host.as_ref());
     let owned = run.system.manager().and_then(|m| m.owned(&read, aliases, &|path| path.starts_with("/etc/")));

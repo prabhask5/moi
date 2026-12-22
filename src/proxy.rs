@@ -222,7 +222,7 @@ pub trait Proxy: std::fmt::Debug {
     /// Take moi's route for a name away. Nothing changes when there was none.
     fn remove(&self, host: &str) -> Result<Applied>;
 
-    /// [`Proxy::put`] for a name somebody else's route answers, after the owner said that moi's shall
+    /// [`Proxy::put`] for a name somebody else's route answers, after the user said that moi's shall
     /// answer instead. Where the proxy holds one entry per name, the other entry is deleted and what it
     /// was is written into `keep` first; where two routes can stand on one name, moi's is given the
     /// precedence and the other is left where it is, unanswered. Never called without that yes.
@@ -350,7 +350,7 @@ struct Entry {
     route: Route,
     /// A container's name or an address of the host; empty for a redirect.
     at: String,
-    /// The owner let it answer in place of somebody else's route for the name ([`Proxy::put_over`]).
+    /// The user let it answer in place of somebody else's route for the name ([`Proxy::put_over`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     over: bool,
 }
@@ -367,7 +367,7 @@ impl Entry {
     }
 
     /// The path that answers [`PROBE_STATUS`] while exactly this version of the route is in force: its
-    /// last part is a hash of the record, so an older version of the route does not answer on it.
+    /// last part is a hash of the record, so the route as it was before a change does not answer on it.
     fn probe(&self) -> String {
         let digest = Sha256::digest(self.line().as_bytes());
         let mut path = String::from("/.well-known/moi-");

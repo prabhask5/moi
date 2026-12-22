@@ -294,7 +294,7 @@ impl super::Proxy for Npm {
         else {
             return Ok(());
         };
-        // what it is served with moves to a certificate of the owner's for the same name, where there
+        // what it is served with moves to a certificate of the user's for the same name, where there
         // is one; a name that has no other keeps this one, and is said
         let mut used: Vec<String> = Vec::new();
         for entry in self.rows("/nginx/proxy-hosts")?.iter().filter(|h| h["certificate_id"] == mine["id"]) {

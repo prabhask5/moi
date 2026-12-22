@@ -44,10 +44,6 @@ impl Wrong {
         format!("{}: {}", self.name, self.why)
     }
 
-    /// The fix as `moi route edit` takes it: its arguments after `route edit <name>`.
-    pub fn args(&self) -> Option<Vec<String>> {
-        self.fix.as_ref().map(|(flag, value)| vec![flag.clone(), value.clone()])
-    }
 }
 
 /// What the daemon's last look found: nothing is asked again.

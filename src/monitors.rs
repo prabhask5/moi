@@ -29,7 +29,7 @@ use crate::state::db::Db;
 
 /// The tag on every monitor of moi's. With the description it is what makes a monitor moi's.
 pub const TAG: &str = "moi";
-/// The tag on a monitor the owner keeps: moi never changes it and makes none for what it checks.
+/// The tag on a monitor the user keeps: moi never changes it and makes none for what it checks.
 pub const MANUAL_TAG: &str = "manual";
 
 /// The owner of the push monitor `devbox update` reports to.
@@ -61,7 +61,7 @@ pub fn check_monitors(config: &Config) -> Vec<(String, Option<String>)> {
     out
 }
 
-/// The names moi gives: fixed, and not the owner's to set.
+/// The names moi gives: fixed, and not the user's to set.
 const NAMES: [(&str, &str); 12] = [
     ("check:resources", "Server Resources"),
     ("check:storage", "Server Storage"),
@@ -89,7 +89,7 @@ pub fn fixed_name(owner: &str) -> Option<&'static str> {
     NAMES.iter().find(|(key, _)| *key == owner).map(|(_, name)| *name)
 }
 
-/// Whether a name is one of moi's own: the owner cannot give it to a monitor of theirs.
+/// Whether a name is one of moi's own: the user cannot give it to a monitor of theirs.
 pub fn is_fixed_name(name: &str) -> bool {
     NAMES.iter().any(|(_, fixed)| *fixed == name)
 }
@@ -176,7 +176,7 @@ pub struct Desired {
     /// What it is for: `check:resources`, `route:media.example.com`. It stands in the monitor's description.
     pub owner: String,
     pub name: String,
-    /// moi's own name for it, where the owner gave it another (`name`).
+    /// moi's own name for it, where the user gave it another (`name`).
     #[serde(skip)]
     pub default: Option<String>,
     pub kind: Kind,
@@ -184,8 +184,8 @@ pub struct Desired {
     pub interval: u64,
     pub retries: u64,
     /// Seconds Kuma waits for the next look or report while the monitor is in trouble. Set for every
-    /// kind, never left to Kuma's form (5R of QA pass 5: a push monitor took the form's 60 s, went
-    /// pending a minute after every down moi reported, and Kuma tells no one of pending → up).
+    /// kind, never left to Kuma's form: with the form's 60 s a push monitor goes pending a minute after
+    /// every down moi reports, and Kuma tells no one of pending → up.
     pub retry_interval: u64,
     /// For http monitors: what Kuma asks.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -247,8 +247,8 @@ impl Desired {
     }
 
     /// A push monitor: Kuma calls it down when no report came within `interval`, at once, and waits
-    /// the same `interval` for the next report while it is down (5R of QA pass 5). moi already waits for
-    /// a problem to hold before it reports one (`sustain_runs`), so there is no retry.
+    /// the same `interval` for the next report while it is down. moi already waits for a problem to
+    /// hold before it reports one (`sustain_runs`), so there is no retry.
     fn push(owner: &str, name: &str, interval: u64) -> Self {
         Self::new(owner, name, Kind::Push, interval, 0)
     }
@@ -263,8 +263,8 @@ pub struct Wanted {
     /// Monitors of such keys are left exactly as they are in this run: an error is not "gone".
     pub unjudged: Vec<&'static str>,
     /// The public names whose container is there and stopped: their monitors are paused with it, never
-    /// deleted, and watch again when it runs (4AL of QA pass 4: a stop of the owner's alerted for its
-    /// public name).
+    /// deleted, and watch again when it runs, so that a stop of the user's does not alert for its
+    /// public name.
     pub stopped: BTreeSet<String>,
 }
 
@@ -283,13 +283,6 @@ impl Wanted {
 /// removed), as opposed to being turned off by a command or the configuration.
 fn ends_by_itself(owner: &str) -> bool {
     owner == ADGUARD
-}
-
-/// The owner keys of the kinds of monitor moi made before 0.9.14 and makes no more: a container's
-/// docker monitor and a swarm service's. Server Internal Services covers them all (the owner's
-/// decision, 2026-12-17); the next sync deletes moi's own, once.
-pub(crate) fn retired(owner: &str) -> bool {
-    owner.starts_with("container:") || owner.starts_with("service:")
 }
 
 /// What an owner key (what a monitor of moi's is for, kept in its description) stands for, in words.
@@ -312,7 +305,7 @@ pub fn what(owner: &str) -> String {
     }
 }
 
-/// Why moi wants a monitor of this kind, in the owner's words: the reason a new one is made.
+/// Why moi wants a monitor of this kind, in the user's words: the reason a new one is made.
 fn wanted_for(want: &Desired) -> String {
     let owner = want.owner.as_str();
     match owner.split_once(':') {
@@ -349,14 +342,14 @@ fn wanted_for(want: &Desired) -> String {
 
 /// The names a monitor of moi's asks by itself, from outside: moi's public names and the devbox's
 /// health address. The services check leaves them out of its edge section, so that one problem is
-/// one alert (5T of QA pass 5). None while moi makes no monitors.
+/// one alert. None while moi makes no monitors.
 #[must_use]
 pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
     if !config.monitors.kuma.enabled {
         return Vec::new();
     }
     // a container whose public name has its monitor is that monitor's, by every name it has: its name
-    // at home fails with it, and one broken app is one alert (6D of QA pass 6)
+    // at home fails with it, and one broken app is one alert
     let book = crate::routes::Book::load(db).names;
     let watched: Vec<&str> =
         book.iter().filter(|e| e.public && !e.container.is_empty()).map(|e| e.container.as_str()).collect();
@@ -375,13 +368,13 @@ pub fn own_hosts(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
 }
 
 /// `resendInterval` of every monitor of moi's: Uptime Kuma tells once when a monitor goes down and
-/// once when it is back, and never again in between (the owner's decision). What else fails
-/// meanwhile is on the screen and in `moi status`. *Why not a repeat:* Uptime Kuma 2 writes a down
-/// beat of its own, "No heartbeat in the time window", every interval while a push monitor's last
-/// beat is not up (2.5.13, `server/model/monitor.js`), and counts those with moi's reports towards
-/// the repeat (`server/routers/api-router.js`): a repeat set to 30 minutes came every 13, often with
-/// Kuma's text in place of what fails. Uptime Kuma 1 never repeated what moi reports. With none, both
-/// behave the same for moi.
+/// once when it is back, and never again in between. What else fails meanwhile is on the screen and
+/// in `moi status`. *Why not a repeat:* Uptime Kuma 2 writes a down beat of its own, "No heartbeat in
+/// the time window", every interval while a push monitor's last beat is not up (2.5.13,
+/// `server/model/monitor.js`), and counts those with moi's reports towards the repeat
+/// (`server/routers/api-router.js`): a repeat set to 30 minutes comes every 13, often with Kuma's text
+/// in place of what fails. Uptime Kuma 1 never repeats what moi reports. With none, both behave the
+/// same for moi.
 pub const RESEND: u64 = 0;
 
 /// What the Uptime Kuma in front of moi does with moi's monitors, after its version: `moi doctor`'s line.
@@ -425,7 +418,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         // devbox's health endpoint: asleep is healthy there, so a sleeping VM never alerts
         match crate::devbox::health_url(host, config) {
             Some(url) => out.push(Desired { url: Some(url), ..Desired::new("devbox", "Devbox", Kind::Http, 60, 2) }),
-            // devbox.toml is there and cannot be read or understood: that is no decision of the owner's,
+            // devbox.toml is there and cannot be read or understood: that is no decision of the user's,
             // so the monitor stays as it is (`moi devbox down` removes the file, and then it goes)
             None if host.exists(std::path::Path::new(crate::devbox::CONFIG)) => {
                 wanted.unjudged.push("devbox");
@@ -445,7 +438,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         }
     }
     if let Some(ping) = &config.monitors.healthchecks.ping_url {
-        // Kuma pings every minute; when the pings stop, healthchecks.io tells the owner
+        // Kuma pings every minute; when the pings stop, healthchecks.io tells the user
         out.push(Desired {
             url: Some(ping.expose().to_string()),
             ..Desired::new(WATCHDOG, "Server Watchdog: Healthchecks.io", Kind::Http, 60, 2)
@@ -456,7 +449,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
         // behind the sign-in without a health path, a visitor's look would see only the sign-in page:
-        // the daemon's routes job, which asks the name through the proxy, reports here instead (M)
+        // the daemon's routes job, which asks the name through the proxy, reports here instead
         if entry.health.is_empty() && entry.who == crate::routes::Who::Me {
             let title = public_title(&entry.name, out);
             let every = crate::routes::EVERY.as_secs() * 2;
@@ -490,7 +483,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
             return wanted;
         }
     };
-    // a public name whose container the owner stopped: its monitor is paused with the container's
+    // a public name whose container the user stopped: its monitor is paused with the container's
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
         let behind: Vec<&serde_json::Value> =
             containers.iter().filter(|c| crate::routes::lan::is_container(&entry.container, c)).collect();
@@ -555,10 +548,10 @@ pub enum Action {
     /// It is back, and moi had paused the monitor.
     Resume,
     Delete,
-    /// The owner said so: moi makes its own, and the monitor somebody made is copied to the archive
+    /// The user said so: moi makes its own, and the monitor somebody made is copied to the archive
     /// and deleted.
     Replace,
-    /// The owner said so: the monitor somebody made is tagged `manual` and stays.
+    /// The user said so: the monitor somebody made is tagged `manual` and stays.
     Manual,
 }
 
@@ -591,7 +584,7 @@ pub struct Step {
     /// What to create, or to put right.
     #[serde(skip)]
     pub desired: Option<Desired>,
-    /// Why, in the owner's words.
+    /// Why, in the user's words.
     pub why: String,
     /// How the monitor is before the step (`None`: it is not there yet).
     #[serde(skip)]
@@ -637,7 +630,7 @@ impl Step {
     }
 }
 
-/// A monitor moi did not make stands where moi wants to make one: only the owner decides.
+/// A monitor moi did not make stands where moi wants to make one: only the user decides.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
     /// The monitor somebody made.
@@ -653,14 +646,14 @@ pub struct Question {
 }
 
 /// Put a [`Question`] to whoever is at the terminal: replace the monitor with moi's, or keep it as
-/// the owner's (Enter); `None` when nobody is there, and then nothing happens to it.
+/// the user's (Enter); `None` when nobody is there, and then nothing happens to it.
 pub fn put(host: &dyn Host, question: &Question) -> Option<Answer> {
     let options = ["Keep it as yours", "Replace it with moi's"];
     crate::talk::ask_choice(host, &question.question(), &options, 0)
         .map(|chosen| if chosen == 1 { Answer::Replace } else { Answer::Keep })
 }
 
-/// What the owner does when the Uptime Kuma login is not at hand: the password reset that Uptime
+/// What the user does when the Uptime Kuma login is not at hand: the password reset that Uptime
 /// Kuma's own documentation gives, and a user without two-factor sign-in.
 pub fn login_steps(url: &str, container: &str) -> crate::talk::Steps {
     crate::talk::Steps::new(
@@ -719,7 +712,7 @@ pub fn sign_in(
     None
 }
 
-/// What the owner said to a [`Question`].
+/// What the user said to a [`Question`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     Replace,
@@ -772,22 +765,22 @@ impl Question {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Plan {
     pub steps: Vec<Step>,
-    /// What only the owner can decide; nothing happens to these monitors until they did.
+    /// What only the user can decide; nothing happens to these monitors until they did.
     pub questions: Vec<Question>,
     /// What is left alone, and why.
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
-    /// The monitors among the notes and warnings that only the owner can put right, for the screen.
+    /// The monitors among the notes and warnings that only the user can put right, for the screen.
     #[serde(skip)]
     pub left: Vec<String>,
     /// The paused monitors of containers that are gone, which wait for their seven days: at a terminal
-    /// the owner may say the container is gone for good ([`Plan::forget`]).
+    /// the user may say the container is gone for good ([`Plan::forget`]).
     #[serde(skip)]
     pub gone: Vec<Gone>,
 }
 
 /// A monitor moi paused and does not delete by itself, or not yet: only a yes at a terminal deletes it
-/// before its day, or at all where it has none (M of QA pass 3).
+/// before its day, or at all where it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gone {
     pub owner: String,
@@ -803,12 +796,12 @@ pub struct Gone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Held {
     /// Its container is no longer on the server: deleted after seven days of moi looking, as one the
-    /// owner removed.
+    /// user removed.
     Gone,
-    /// Its container is there, stopped and not set to start again: a stop of the owner's, which moi
+    /// Its container is there, stopped and not set to start again: a stop of the user's, which moi
     /// never takes for a removal.
     Stopped,
-    /// What it watched is switched off (the words say how); only the owner's yes deletes it.
+    /// What it watched is switched off (the words say how); only the user's yes deletes it.
     Off(String),
 }
 
@@ -937,7 +930,7 @@ fn in_the_way(m: &KumaMonitor, want: &Desired) -> Option<String> {
 }
 
 /// One setting of a monitor that is not what moi wants: the setting, how it is, how moi wants it, and
-/// why, in the owner's words.
+/// why, in the user's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Differs {
     what: String,
@@ -1197,7 +1190,7 @@ pub fn plan(
                     Some(join(&|d| format!("{} {}", d.what, d.have))),
                     Some(join(&|d| format!("{} {}", d.what, d.want))),
                 );
-                // the undo is a command of moi's, never an edit by hand in Uptime Kuma (Q of QA pass 3)
+                // the undo is a command of moi's, never an edit by hand in Uptime Kuma
                 let undo = match differs.iter().find(|d| d.what == "name") {
                     Some(_) if want.default.is_some() => format!("`moi monitors rename \"{}\" --default`", want.name),
                     Some(d) if differs.len() == 1 => format!("`moi monitors rename \"{}\" \"{}\"`", want.name, d.have),
@@ -1211,7 +1204,7 @@ pub fn plan(
                 };
                 plan.steps.push(made.undone(&undo));
             }
-            // paused by the owner stays paused: moi resumes only what it paused itself
+            // paused by the user stays paused: moi resumes only what it paused itself
             if !m.active && bindings.iter().any(|b| b.owner == want.owner && b.paused_by_moi) {
                 let it = what(&want.owner);
                 plan.steps.push(
@@ -1268,7 +1261,7 @@ pub fn plan(
             .collect();
         let kept = others.iter().any(|(m, _)| m.whose() == Whose::Manual);
         let mut asked = others.iter().filter(|(m, _)| m.whose() == Whose::Other).peekable();
-        // only moi can feed a push monitor: one the owner keeps does not stand in for it
+        // only moi can feed a push monitor: one the user keeps does not stand in for it
         if asked.peek().is_none() && (!kept || want.kind == Kind::Push) {
             plan.steps.push(create(creation(want), None));
         }
@@ -1283,28 +1276,10 @@ pub fn plan(
             });
         }
     }
-    // moi's docker and service monitors, a kind moi no longer makes: deleted once, a copy of each with
-    // its settings in the archive first (the owner's decision, 2026-12-17; pillar 2: moi made them). One
-    // the owner made manual is not moi's, and stays.
-    for (owner, m) in chosen.iter().filter(|(owner, _)| retired(owner)) {
-        let it = if owner.starts_with("service:") { "service" } else { "container" };
-        plan.steps.push(
-            step(Action::Delete, m, owner, format!("moi no longer makes {} monitors", m.kind), None)
-                .said(
-                    format!("moi no longer makes docker monitors: Server Internal Services covers this {it}"),
-                    Some(if m.active { "watching" } else { "paused" }.to_string()),
-                    None,
-                )
-                .undone(format!(
-                    "none: moi no longer makes this kind of monitor; Server Internal Services names {} when it is not running, and its settings are in the archive",
-                    what(owner)
-                )),
-        );
-    }
-    // moi's monitors for what moi no longer wants. Deleted (with their history) only where the owner
+    // moi's monitors for what moi no longer wants. Deleted (with their history) only where the user
     // removed what they watched; anything else is paused, and `moi monitors sync` or `moi doctor` at a
-    // terminal asks (M of QA pass 3).
-    for (owner, m) in chosen.iter().filter(|(owner, _)| !retired(owner) && !wanted.has(owner) && wanted.judged(owner)) {
+    // terminal asks.
+    for (owner, m) in chosen.iter().filter(|(owner, _)| !wanted.has(owner) && wanted.judged(owner)) {
         let off = !ends_by_itself(owner);
         let it = what(owner);
         let state = Some(if m.active { "watching" } else { "paused" }.to_string());
@@ -1448,7 +1423,7 @@ impl Plan {
                     None => break,
                 }
             }
-            // the ones the owner keeps are tagged at once, and never asked about again
+            // the ones the user keeps are tagged at once, and never asked about again
             for (question, _) in group.iter().zip(&answers).filter(|(_, a)| **a == Answer::Keep) {
                 self.steps.push(Step {
                     action: Action::Manual,
@@ -1589,7 +1564,7 @@ pub struct Standing {
     /// What moi may not decide, one text each that reads on into `moi monitors sync`.
     pub undecided: Vec<String>,
     /// Where the alerts of moi's monitors go (`email`, `phone`, or a notification's name); empty:
-    /// nobody is told. `None` in what a moi before this wrote: not looked at yet.
+    /// nobody is told. `None`: not looked at yet.
     pub alerts: Option<Vec<String>>,
     /// An active watchdog monitor is there.
     pub watchdog: bool,
@@ -1775,11 +1750,11 @@ pub fn url(host: &std::sync::Arc<dyn Host>, config: &Config) -> Option<String> {
         .or_else(|| settings.url.clone())
 }
 
-/// The monitors moi paused and that wait for the owner (stopped or switched off), as the last look
+/// The monitors moi paused and that wait for the user (stopped or switched off), as the last look
 /// found them: owner key → why, in words.
 const HELD: &str = "monitors.held";
 
-/// Write down which paused monitors wait for the owner's yes and why, for `moi status` and the screen.
+/// Write down which paused monitors wait for the user's yes and why, for `moi status` and the screen.
 fn note_held(db: &Db, plan: &Plan) {
     let held: BTreeMap<&str, String> = plan
         .gone
@@ -1800,7 +1775,7 @@ pub struct Paused {
     pub it: String,
     /// The local day moi deletes it, for one whose container is gone.
     pub on: Option<String>,
-    /// Paused while …, for one that waits for the owner.
+    /// Paused while …, for one that waits for the user.
     pub while_: String,
 }
 
@@ -2202,7 +2177,7 @@ pub fn push(
 pub struct Kept {
     /// What was changed, when something was.
     pub report: Option<apply::Report>,
-    /// What waits for the owner: questions nobody was there to answer, copies, warnings.
+    /// What waits for the user: questions nobody was there to answer, copies, warnings.
     pub waiting: Vec<String>,
     /// Why nothing was looked at, or done.
     pub idle: Option<String>,
@@ -2242,7 +2217,7 @@ pub fn keep_in_sync(
     if settings.username.is_none() || settings.password.is_none() {
         return idle("no Uptime Kuma login yet: `moi monitors sync` asks for it");
     }
-    // Only once the owner has synced by hand: the daemon keeps a set of monitors current, it does not
+    // Only once the user has synced by hand: the daemon keeps a set of monitors current, it does not
     // introduce one.
     if bindings(db)?.is_empty() {
         return idle("waiting for the first `moi monitors sync`");

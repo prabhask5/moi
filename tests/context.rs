@@ -263,7 +263,7 @@ fn notes_appear_next_to_what_they_describe_and_leftovers_at_the_end() {
         owner.contains("### Overview\nHome server in the closet.\nServes the family; reached at `*.example.com`."),
         "{owner}"
     );
-    assert!(owner.contains("### Power\nUPS on the left, 20 minutes."), "the owner's own headings are general notes");
+    assert!(owner.contains("### Power\nUPS on the left, 20 minutes."), "the user's own headings are general notes");
     assert!(!owner.contains("Gotchas"), "sections still holding their placeholder are not shown");
 
     let yams = section(&doc, "#### Stack `yams`");
@@ -391,7 +391,7 @@ fn copies_belong_to_the_owner_of_their_directory_and_claude_code_gets_a_pointer(
             .contains("read `/var/lib/moi/state/CONTEXT.md`")
     );
 
-    // the owner's own instructions around the block are never touched, and the block is updated in place
+    // the user's own instructions around the block are never touched, and the block is updated in place
     let own = format!(
         "# My rules\nAlways answer in French.\n\n{}\n## More\nUse tabs.\n",
         text.replace("SERVER_CONTEXT.md", "OLD.md")

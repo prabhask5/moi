@@ -84,7 +84,7 @@ fn an_overlay_is_not_proposed_however_many_apps_are_on_it() {
 #[test]
 fn a_database_and_a_private_container_are_never_connected() {
     let mut build = server::named("shared");
-    // no published port, and on its own project's network only: kept apart unless the owner says so
+    // no published port, and on its own project's network only: kept apart unless the user says so
     build.network(server::network("vault_default", "bridge"));
     build.container(
         server::container("vault", "vaultwarden/server:1").exposes(80).compose("vault", "vault").on("vault_default"),

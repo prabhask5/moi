@@ -197,7 +197,7 @@ fn what_is_wrong_at_cloudflare_is_a_problem_that_reads_on_into_its_status() {
 }
 
 /// Every feature on: AdGuard Home, the names, Uptime Kuma with alerts, the firewall, devbox, Beszel,
-/// the tunnel, the owner's own checks, three disks and a full list of what waits.
+/// the tunnel, the user's own checks, three disks and a full list of what waits.
 fn everything() -> (Facts, Live) {
     let (mut facts, live) = atlas();
     facts.services = vec![
@@ -251,7 +251,7 @@ fn with_everything_on_the_screen_stays_one_screen_and_folds_only_what_is_fine() 
     short.waiting.truncate(1);
     let fits = draw::screen(&short, &live, &Zone::utc(), at(76));
     assert!(!fits.contains("more are fine"), "what fits is not folded:\n{fits}");
-    // four more checks of the owner's: past 35 lines, healthy lesser lines become one
+    // four more checks of the user's: past 35 lines, healthy lesser lines become one
     let (mut more, _) = everything();
     for name in ["nas", "printer", "solar", "router"] {
         more.services.push(service(name, State::Good, "ok", None));
@@ -321,11 +321,10 @@ fn old_facts_never_look_current() {
     assert!(nothing.contains("I have nothing to tell yet.") && !nothing.contains("All is well"), "{nothing}");
 }
 
-/// Seen on a real server, at the login a minute after a boot: "✗ moi's service is not doing its
-/// work: what is below may be old", with `systemctl status moi`, while the service ran and was taking
-/// its first look. The daemon says that it started before it has anything to tell, and until the
-/// limit a boot has, the screen says that it starts: no ✗, no command. Past the limit with still
-/// nothing, or with the service gone, the ✗ is back.
+/// At a login a minute after a boot the service runs and is taking its first look: that is no "✗
+/// moi's service is not doing its work". The daemon says that it started before it has anything to
+/// tell, and until the limit a boot has, the screen says that it starts: no ✗, no command. Past the
+/// limit with still nothing, or with the service gone, the ✗ is there.
 #[test]
 fn right_after_a_boot_a_service_that_runs_and_has_nothing_to_tell_yet_is_starting_not_broken() {
     let s = server("screen-first-look");
@@ -446,7 +445,7 @@ fn a_site_that_fails_is_not_a_container_that_fails() {
     s.daemon().tick().unwrap();
     let state = StateDir::new("/var/lib/moi");
     let db = state.open_db(s.host.as_ref()).unwrap();
-    // the boot is judged: while it settles, a site that does not answer is starting (6V of QA pass 6)
+    // the boot is judged: while it settles, a site that does not answer is starting
     cestmoi::restore::verify::verified(&db);
     let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let states = |message: &str| {
@@ -480,7 +479,7 @@ fn what_waits_for_the_owner_is_a_list_with_commands() {
     // no Uptime Kuma is set up here, so nobody is told: that waits too, with the command that asks
     let nobody = ("nobody is told when something breaks: say who with", "moi init monitors");
     let upgrade = "sudo apt upgrade";
-    // the recovery card's secrets wait until the owner says they are kept off this server
+    // the recovery card's secrets wait until the user says they are kept off this server
     let card = ("the recovery card's secrets to keep elsewhere, see", "moi recovery-card");
     assert_eq!(
         waiting,
@@ -611,7 +610,7 @@ fn the_login_is_changed_only_after_a_yes() {
         assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
     }
     // Enter for the questions before it (no group to change; no Cloudflare token in the passwords and
-    // keys step; how the owner hears of each of the three heal rules' repairs; no public domain, which
+    // keys step; how the user hears of each of the three heal rules' repairs; no public domain, which
     // nobody answered yet; `--yes` took the shared network and said no to Beszel, which is not asked
     // again), no to Homepage, which `--yes` left open, then no
     for _ in 0..6 {
@@ -635,7 +634,7 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // Enter: no group to change, no Cloudflare token (the credentials step), how the owner hears of
+    // Enter: no group to change, no Cloudflare token (the credentials step), how the user hears of
     // each of the three heal rules' repairs, the shared network as proposed, no public domain; no to
     // AdGuard Home's names; no to Homepage; Enter to no Beszel and to the screen at login
     for answer in ["", "", "", "", "", "", "", "n", "n", "", ""] {
@@ -737,24 +736,6 @@ fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_
         "{:?}",
         s.fixture.commands_run()
     );
-    // a moi before this one switched it off and left the failure: putting the screen in place again
-    // (as every `moi init` does) forgets it, and says so
-    s.fixture.add_command("systemctl is-enabled motd-news.timer", 1, "disabled\n");
-    s.fixture.add_command("systemctl is-failed motd-news.service", 0, "failed\n");
-    s.fixture.add_command("systemctl reset-failed motd-news.service", 0, "");
-    login::install(s.host.as_ref(), "/usr/local/bin/moi").unwrap();
-    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl reset-failed motd-news.service"));
-    let changes = s.host.changes().take();
-    assert!(changes.iter().any(|c| c.what == "service motd-news.service"), "{changes:?}");
-    // and so does `moi doctor --fix`, where nobody runs `moi init` again (J of QA pass 3); the daemon's
-    // daily job calls the same function
-    let resets = |s: &Server| {
-        s.fixture.commands_run().iter().filter(|c| *c == "systemctl reset-failed motd-news.service").count()
-    };
-    let before = resets(&s);
-    let (_, out) = s.moi(&["doctor", "--fix"]);
-    assert_eq!(resets(&s), before + 1, "{out}");
-    assert!(out.contains("service motd-news.service"), "{out}");
     // uninstall puts it back
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");

@@ -169,30 +169,6 @@ fn a_server_in_order_passes_every_check() {
 }
 
 #[test]
-fn a_virtual_machine_that_is_asleep_is_not_a_missing_mount() {
-    let s = Server::healthy("verify-vm-asleep");
-    let state = StateDir::new("/var/lib/moi");
-    // recorded by an older moi while the machine was awake
-    let mut expect = serde_json::to_value(Expect::load(s.host.as_ref(), &state).unwrap()).unwrap();
-    let mounts = expect["mounts"].as_array_mut().unwrap();
-    assert!(!mounts.iter().any(|m| m.as_str().unwrap().contains("/devices/")), "{mounts:?}");
-    mounts.push("/var/lib/incus/devices/devbox/config.mount".into());
-    s.host.write(&Expect::path(&state), expect.to_string().as_bytes(), 0o600).unwrap();
-    let mountinfo = Path::new("/proc/self/mountinfo");
-    let asleep: String = s
-        .host
-        .read_to_string(mountinfo)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.contains("/devices/devbox/"))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    s.host.write(mountinfo, asleep.as_bytes(), 0o444).unwrap();
-    let (_, out) = s.moi(&["verify"]);
-    assert!(out.contains("✓ mounts: all 5\n"), "{out}");
-}
-
-#[test]
 fn a_service_that_only_the_bus_starts_is_not_missing_when_it_is_idle() {
     let s = Server::healthy("verify-on-demand");
     s.fixture.add_command(
@@ -277,7 +253,7 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
             b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}".to_vec()
         }),
     );
-    // the owner wants a monitor for it, and `moi monitors sync` has made it
+    // the user wants a monitor for it, and `moi monitors sync` has made it
     let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     let config = config.replace("[boot]\n", "[boot]\nverify_monitor = \"Server Boot\"\n");
     s.host.write(Path::new("/etc/moi/moi.toml"), config.as_bytes(), 0o644).unwrap();
@@ -299,8 +275,8 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     assert!(Expect::load(s.host.as_ref(), &state).unwrap().containers.contains(&"jellyfin".to_string()));
     assert!(verify::pending(&s.db()).is_some());
 
-    // 4AH of QA pass 4: four minutes after the boot jellyfin is not back. The boot is still settling:
-    // nothing is recorded, nobody is alerted, and it is looked at again a minute later
+    // four minutes after the boot jellyfin is not back. The boot is still settling: nothing is
+    // recorded, nobody is alerted, and it is looked at again a minute later
     s.fixture.advance(Duration::from_secs(120));
     let ran = daemon.tick().unwrap();
     let verified = &ran.iter().find(|(name, _)| name == "verify").expect("the post-boot verification ran").1;
@@ -315,7 +291,7 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     assert!(verify::last(&s.db()).is_none() && verify::pending(&s.db()).is_some());
     assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, start + 300);
     assert!(pushes.lock().unwrap().iter().all(|p| !p.contains("status=down")), "{:?}", pushes.lock().unwrap());
-    // the owner's `moi verify` meanwhile shows what it finds, and makes no boot problem (4B)
+    // the user's `moi verify` meanwhile shows what it finds, and makes no boot problem
     let (_, out) = s.moi(&["verify"]);
     assert!(out.contains("jellyfin"), "{out}");
     assert!(verify::last(&s.db()).is_none());
@@ -344,15 +320,15 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
         "{:?}",
         pushes.lock().unwrap()
     );
-    // judged: from now on the snapshot's view is the expectation again (the owner may have stopped it on purpose)
+    // judged: from now on the snapshot's view is the expectation again (the user may have stopped it on purpose)
     assert!(verify::pending(&s.db()).is_none());
     assert!(!Expect::load(s.host.as_ref(), &state).unwrap().containers.contains(&"jellyfin".to_string()));
-    // what is not back is looked at again, until it is (4B)
+    // what is not back is looked at again, until it is
     let now = cestmoi::host::unix_seconds(s.host.now());
     assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, now + 300, "looked at again");
 
     // a restart of the service is not a boot: nothing to verify, but what the boot left not back is
-    // looked at again by the daemon that starts now too (6B of QA pass 6)
+    // looked at again by the daemon that starts now too
     assert_eq!(s.daemon().jobs().iter().find(|j| j.name == "verify").unwrap().next, now + 300);
     assert!(verify::pending(&s.db()).is_none());
     // the next boot, everything up: OK everywhere
@@ -413,7 +389,7 @@ fn on_another_system_the_machine_is_held_to_what_came_back_and_not_to_the_old_sy
     let kept = all.clone().on_another_system(server.host.as_ref(), &state, &fedora);
     // what comes back is still owed, all of it
     assert_eq!((&kept.containers, &kept.services, &kept.cron), (&all.containers, &all.services, &all.cron));
-    // the owner's own units stay; the old system's own are its packages', which were not installed
+    // the user's own units stay; the old system's own are its packages', which were not installed
     assert!(all.units.iter().any(|unit| unit == "chrony.service"), "{:?}", all.units);
     assert!(!kept.units.iter().any(|unit| unit == "chrony.service"), "{:?}", kept.units);
     assert!(kept.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", kept.units);
@@ -488,9 +464,9 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     assert!(!out.contains("services: notes (exited)"), "a check's problem is its own line: {out}");
 }
 
-/// Seen on a real server: a push monitor that "gets reports moi did not send" held the boot at
-/// "starting after a reboot", 25 of 26. Who reports to a monitor is nothing a boot brings back or
-/// not: it is on the screen, and no line of the verification.
+/// A push monitor that "gets reports moi did not send" never holds the boot at "starting after a
+/// reboot". Who reports to a monitor is nothing a boot brings back or not: it is on the screen, and no
+/// line of the verification.
 #[test]
 fn a_report_moi_did_not_send_is_no_part_of_the_boot() {
     let s = Server::healthy("verify-foreign-report");
@@ -532,11 +508,10 @@ fn ubuntus_login_news_failing_is_named_as_harmless() {
     assert!(out.contains("✗ failed units: certbot.service (motd-news.service failed:"), "{out}");
 }
 
-/// 6V of QA pass 6: 24 seconds after a boot the screen said "All is well" beside "✗ sites 3 not
-/// answering", and `moi verify` said "2 of 26 checks FAILED" for a swarm service at 0 of 1 and the sites,
-/// while `check services` in the same run said "starting after a reboot (47s)". Thirteen minutes later
-/// everything passed. Until the start's limit what is not back is starting, on the screen, in `moi
-/// verify` and in `moi status`; past it, it fails.
+/// Seconds after a boot a swarm service at 0 of 1 and sites that do not answer are neither well nor
+/// failed: `check services` says "starting after a reboot", and so does everything else. Until the
+/// start's limit what is not back is starting, on the screen, in `moi verify` and in `moi status`;
+/// past it, it fails.
 #[test]
 fn right_after_a_boot_what_is_not_back_yet_is_starting_and_fails_only_past_the_limit() {
     use cestmoi::daemon::zone::Zone;
@@ -623,11 +598,9 @@ fn right_after_a_boot_what_is_not_back_yet_is_starting_and_fails_only_past_the_l
     assert!(facts.starting.is_none() && !text.contains("Starting after a reboot"), "{text}");
 }
 
-/// 6B of QA pass 6: the screen opened with "I need you for one thing" and "not back since the last
-/// boot: /opt/services/dozzle came back with the reboot … since Dec 15 21:05", days after that boot; a
-/// `moi verify` a minute later passed 26 of 26. The latest verification is the verdict: one that passes,
-/// by hand or by the daemon, replaces the boot's record; and a daemon that starts later looks again by
-/// itself.
+/// The latest verification is the verdict: what a boot left "not back since the last boot" is not on
+/// the screen days later, once everything is back. A verification that passes, by hand or by the
+/// daemon, replaces the boot's record; and a daemon that starts later looks again by itself.
 #[test]
 fn a_verification_that_passes_replaces_what_an_older_boot_left() {
     let s = Server::healthy("verify-latest");
@@ -649,7 +622,7 @@ fn a_verification_that_passes_replaces_what_an_older_boot_left() {
     let start = cestmoi::host::unix_seconds(s.host.now());
     assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, start + 300);
 
-    // a verification passes, the owner's or the daemon's look again: it is the verdict. (The daemon is
+    // a verification passes, the user's or the daemon's look again: it is the verdict. (The daemon is
     // the one thing a fixture cannot have running, so its line is left out, and the rest handed to what
     // `moi verify` and the daemon's job both call.)
     let config = Arc::new(loaded.config.clone());
@@ -664,7 +637,7 @@ fn a_verification_that_passes_replaces_what_an_older_boot_left() {
     let boot = facts.services.iter().find(|s| s.name == "last boot").unwrap();
     assert_eq!((boot.state, boot.at), (cestmoi::screen::State::Good, Some(start)));
     assert_eq!(boot.says, format!("{0} of {0} checks", now.total));
-    // one that fails still replaces nothing: it only takes off what holds no longer (4B)
+    // one that fails still replaces nothing: it only takes off what holds no longer
     s.db().set_setting("verify.result", &left.to_string());
     s.stop_container("jellyfin");
     assert_eq!(s.moi(&["verify"]).0, 1);

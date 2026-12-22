@@ -1,19 +1,19 @@
 moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09 12:00 UTC)
 
 ==> phase: preflight — compare the old machine with this one; install base tools
-  Source machine : arch  captured 2026-12-09T12:00:00Z
+  Source machine : arch  captured 2026-12-09 12:00 UTC
   Source OS      : Arch Linux
   This machine   : arch — Arch Linux
   Containers: 0  stacks: 0  custom units: 0
     [dry-run] pacman -S --noconfirm --needed curl restic
   would change restore phase preflight: before `pacman -S --noconfirm --needed curl restic` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old machine with this one; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
+==> phase: packages — the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm
     [dry-run] restore /etc/pacman.conf (1 file)
     installing 1 pacman packages
     [dry-run] pacman -S --noconfirm --needed base
     held on the old server: bash (pacman holds a package through its configuration file, which the repositories' files brought back)
-  would change restore phase packages: this machine's own file (/etc/pacman.conf), which the old server's replaces; before `pacman -S --noconfirm --needed base` → 1 file of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase packages: this machine's own file (/etc/pacman.conf), which the old server's replaces; before `pacman -S --noconfirm --needed base` → 1 file of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
   restore phase users: nothing to change

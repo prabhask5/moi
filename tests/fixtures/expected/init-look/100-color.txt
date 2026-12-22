@@ -45,7 +45,7 @@ http://172.19.0.33:3001.
     test]
 [bold]The AdGuard Home login[/]
   · not stored yet: made or asked for in step 8 (adguard)
-  - the names of your apps at home (like jellyfin.home), kept as DNS rewrites in AdGuard Home
+  - the names of your apps at home (like photos.home), kept as DNS rewrites in AdGuard Home
     [adguard; also moi route]
 [bold]The Beszel login[/]
   · not stored yet: made or asked for in step 10 (beszel)
@@ -224,7 +224,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
     test]
 [bold]The AdGuard Home login[/]
   · not stored yet: made or asked for in step 5 (adguard)
-  - the names of your apps at home (like jellyfin.home), kept as DNS rewrites in AdGuard Home
+  - the names of your apps at home (like photos.home), kept as DNS rewrites in AdGuard Home
     [adguard; also moi route]
 [bold]The Beszel login[/]
   · not used on this server

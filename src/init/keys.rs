@@ -19,7 +19,7 @@ pub enum Source {
     Command(&'static str),
     /// A default that is right on any server.
     Default,
-    /// Nothing by default, which is right on any server: an entry is an idea of the owner's own that
+    /// Nothing by default, which is right on any server: an entry is an idea of the user's own that
     /// moi cannot have, and there is no question for it yet.
     Extra,
 }
@@ -43,10 +43,7 @@ const PROBE: &str = "the probes of what runs here";
 const RULE: &str = "the rules init writes: a stack in a container's network, a network card that hangs";
 const OWN_RULE: &str = "a rule of another kind";
 const R2: &str = "the off-site repository";
-/// The guard asks with the one Cloudflare token (ARCHITECTURE.md § Buckets).
-const GUARD_LOST: &str =
-    "not used any more, and read only so that a file that has it still loads: the command takes the line out";
-const OWN_CHECK: &str = "a check of the owner's own";
+const OWN_CHECK: &str = "a check of the user's own";
 const REACH: &str = "a probe from inside a network";
 const KEPT: &str = "asked for, tried and kept as a secret";
 
@@ -85,8 +82,6 @@ pub const KEYS: &[Key] = &[
         "what the section said while it named a bucket moi did not make, kept until that bucket is decided about",
     ),
     key("backup.offsite.prune_on", Default, ""),
-    key("backup.offsite.r2_guard.account_id", Command("moi cloudflare r2"), GUARD_LOST),
-    key("backup.offsite.r2_guard.api_token", Command("moi cloudflare r2"), GUARD_LOST),
     key("backup.offsite.r2_guard.enabled", Asked("r2"), R2),
     key("backup.offsite.r2_guard.max_class_a", Default, ""),
     key("backup.offsite.r2_guard.max_class_b", Default, ""),
@@ -110,7 +105,7 @@ pub const KEYS: &[Key] = &[
     key("boot.reach[].network", Extra, REACH),
     key("boot.reach[].port", Extra, REACH),
     key("boot.verify_after", Default, ""),
-    key("boot.verify_monitor", Extra, "a monitor of the owner's own for the check after a boot"),
+    key("boot.verify_monitor", Extra, "a monitor of the user's own for the check after a boot"),
     key("boot.wait_for_mounts", Found("server"), "the mounts those projects bind from"),
     key("capture.compose_search", Default, ""),
     key("capture.data_roots", Found("server"), ""),
@@ -183,7 +178,6 @@ pub const KEYS: &[Key] = &[
     key("checks.storage.writable", Found("server"), "the removable disks"),
     key("cloudflare.api_token", Command("moi ssh up`, `moi devbox up"), KEPT),
     key("cloudflare.domain", Asked("domain"), "the domain public names are made in; `moi ssh up` sets it too"),
-    key("cloudflare.metrics", Default, "no longer read: moi takes a free port for its connector"),
     key("context.claude_pointer", Default, ""),
     key("context.copies", Extra, "a copy of CONTEXT.md another user can read"),
     key("context.share.access_key_id", Command("moi context share"), KEPT),
@@ -199,7 +193,7 @@ pub const KEYS: &[Key] = &[
     key("data.fungible_reason", Found("server"), "devbox's VM"),
     key("devbox.dns", Default, ""),
     key("devbox.enabled", Found("server"), "`auto`: on where devbox is set up, which `moi devbox up` does"),
-    key("firewall.chains", Found("server"), "the chains that hold rules of the owner's"),
+    key("firewall.chains", Found("server"), "the chains that hold rules of the user's"),
     key("firewall.manage", Found("server"), "on where they do"),
     key("firewall.rules_v4", Default, ""),
     key("firewall.rules_v6", Default, ""),
@@ -250,7 +244,7 @@ pub const KEYS: &[Key] = &[
     key("monitors.kuma.push_base", Default, "Kuma's own address"),
     key("monitors.kuma.url", Found("monitors"), "a Kuma whose address stays (a published port, another machine)"),
     key("monitors.kuma.username", Asked("monitors"), "tried with the password"),
-    key("network.connect", Asked("network"), "the containers with a web page the owner said belong on it"),
+    key("network.connect", Asked("network"), "the containers with a web page the user said belong on it"),
     key("network.shared", Asked("network"), "proposed: the bridge network the proxy and most web pages share"),
     key("restore.etc_paths", Command("moi audit"), "a file in `/etc` to put back that moi would not"),
     key("restore.restore_modified_conffiles", Default, ""),

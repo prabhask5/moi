@@ -1,5 +1,5 @@
 //! `resources`: CPU, memory, swap, CPU temperature, OOM kills. Containers that restart are the
-//! services check's (5P of QA pass 5).
+//! services check's.
 //! The message is a contract (`tests/check-cases/resources/`).
 
 use std::path::Path;

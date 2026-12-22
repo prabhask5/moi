@@ -37,7 +37,7 @@ const CATCH_ALL: &str = "http_status:404";
 type Edit<'a> = &'a dyn Fn(&[Value]) -> (Vec<Value>, bool);
 
 thread_local! {
-    /// Why the pieces are being changed on this thread: the owner's answer, the command, the job.
+    /// Why the pieces are being changed on this thread: the user's answer, the command, the job.
     static BECAUSE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -148,10 +148,10 @@ pub struct Wildcard {
     pub zone: String,
     /// moi's record.
     pub record: Option<String>,
-    /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
+    /// A wildcard record somebody else made stands there, and the user did not have it replaced.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub theirs: bool,
-    /// When the owner said, at a terminal, that it stays theirs (Unix seconds): not asked again until
+    /// When the user said, at a terminal, that it stays theirs (Unix seconds): not asked again until
     /// `moi init domain --ask-catch-all`. `None`: nobody was there to answer, so it is asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<i64>,
@@ -165,7 +165,7 @@ pub struct Wildcard {
 pub struct Pieces {
     pub account: String,
     pub tunnel: Option<String>,
-    /// The owner's address, which "Only me" lets in.
+    /// The user's address, which "Only me" lets in.
     pub email: Option<String>,
     pub only_me: Option<String>,
     /// The one-time PIN, when moi switched it on.
@@ -187,7 +187,7 @@ impl Pieces {
         crate::state::record::load(db, KEY, |pieces: &Self| &pieces.base)
     }
 
-    /// The daemon's look at Cloudflare and the owner's commands both save it: what another saved
+    /// The daemon's look at Cloudflare and the user's commands both save it: what another saved
     /// since this one was loaded stays (`state::record::save`).
     pub fn save(&self, db: &Db) {
         crate::state::record::save(db, KEY, self, &self.base);
@@ -536,7 +536,7 @@ impl Account<'_> {
             .map(str::to_string))
     }
 
-    /// The reusable policy "Only me": allow the owner's address, for a month.
+    /// The reusable policy "Only me": allow the user's address, for a month.
     pub fn ensure_only_me(&self, pieces: &mut Pieces, act: bool) -> Result<Was, String> {
         let email = pieces.email.clone().unwrap_or_default();
         let want = json!({ "name": ONLY_ME, "decision": "allow", "include": [{ "email": { "email": email } }], "session_duration": SESSION });

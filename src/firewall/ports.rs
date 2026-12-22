@@ -202,7 +202,7 @@ pub trait Ports: std::fmt::Debug + Send + Sync {
     }
 }
 
-/// Why a part of moi has ports let in, in the owner's words: the `why` of the change.
+/// Why a part of moi has ports let in, in the user's words: the `why` of the change.
 pub fn reason(owner: &str) -> String {
     match owner {
         super::file::DEVBOX => {
@@ -286,7 +286,7 @@ pub enum Charge {
     Ufw,
     /// moi's own rules file (`firewall.manage`).
     Moi,
-    /// None that moi knows: whatever rules are in the kernel are the owner's.
+    /// None that moi knows: whatever rules are in the kernel are the user's.
     Nobody,
 }
 

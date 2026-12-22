@@ -12,8 +12,8 @@ secret, and answers `/ready` on the metrics address with the connections the edg
 cloudflared does: "connected" is what the fake says, for a reason the test controls. Where the edge
 does not answer, or the tunnel is gone, it reports none and tries again.
 
-The real cloudflared against the real edge is not tested here: that is the QA pass's job, on a
-server with a real Cloudflare account.
+The real cloudflared against the real edge is not tested here: that takes a server with a real
+Cloudflare account (scripts/try-cloudflare.sh).
 """
 import base64
 import json

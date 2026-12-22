@@ -150,7 +150,7 @@ impl Expect {
     /// not owed here: its services, its ports and its own mounts belong to its packages, which are
     /// listed and not installed. What is held to: the containers and swarm services, the ports that
     /// Docker and sshd listened on, the mounts that are not the system's own, the units and timers
-    /// whose files the owner wrote (and Docker, moi, and cron and sshd under their names here), and
+    /// whose files the user wrote (and Docker, moi, and cron and sshd under their names here), and
     /// the cron jobs.
     #[must_use]
     pub fn on_another_system(mut self, host: &dyn Host, state: &StateDir, system: &crate::system::System) -> Self {
@@ -209,8 +209,8 @@ pub fn verified(db: &Db) {
 }
 
 /// When this boot's settling began: from the daemon's first start after the boot until the boot is
-/// verified or [`SETTLE`] has passed (4AH of QA pass 4: checks run a minute after a boot pushed "down"
-/// while everything was still starting).
+/// verified or [`SETTLE`] has passed. Checks that run a minute after a boot would push "down" while
+/// everything is still starting.
 const SETTLING: &str = "boot.settling";
 
 /// How long a boot may take to bring back what ran before it, at most.
@@ -225,8 +225,8 @@ pub fn start_settling(db: &Db, now: i64) {
 /// What the last look at a boot that still settles found: how much is back, and what is not yet.
 const LOOK: &str = "verify.starting";
 
-/// A look while the boot settles (6V of QA pass 6): what moi's screen and `moi status` say with
-/// "starting after a reboot".
+/// A look while the boot settles: what moi's screen and `moi status` say with "starting after a
+/// reboot".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
     pub back: usize,
@@ -300,12 +300,12 @@ pub struct Verified {
     pub failed: Vec<String>,
 }
 
-/// A verification with no boot to judge (the owner's `moi verify`, the daemon's look again). One
-/// that fails does not replace the boot's record (4B of QA pass 4: `moi verify` a minute after a
-/// boot made "not back since the last boot" with what was still starting): only what the record
-/// lists and holds no longer is taken off it. One that passes is the verdict, and replaces the
-/// record whole, with its time and its count (6B of QA pass 6: "25 of 26 checks" of a boot days ago
-/// stood beside a `moi verify` that passed 26 of 26). Nothing recorded, nothing is made.
+/// A verification with no boot to judge (the user's `moi verify`, the daemon's look again). One
+/// that fails does not replace the boot's record (a `moi verify` a minute after a boot would make
+/// "not back since the last boot" of what is still starting): only what the record lists and holds no
+/// longer is taken off it. One that passes is the verdict, and replaces the record whole, with its
+/// time and its count, so that a boot's count of days ago never stands beside a `moi verify` that
+/// passed. Nothing recorded, nothing is made.
 pub fn clear_what_holds_no_longer(host: &dyn Host, db: &Db, items: &[Item]) {
     let Some(mut boot) = last(db) else { return };
     if items.iter().all(|i| i.ok) {
@@ -368,8 +368,8 @@ pub struct Item {
     pub what: String,
     /// What to do about it, when it is not ok.
     pub hint: String,
-    /// Not there, while the boot still settles: it may be starting, and is no failure yet (6V of QA
-    /// pass 6). Said only then.
+    /// Not there, while the boot still settles: it may be starting, and is no failure yet. Said only
+    /// then.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub starting: bool,
 }
@@ -493,8 +493,8 @@ pub fn verify(
             ));
         }
     }
-    // ---- stacks stopped before the boot that came back with it (NN of QA pass 3): moi does not bring
-    // them up, but a restart policy of `always` does
+    // ---- stacks stopped before the boot that came back with it: moi does not bring them up, but a
+    // restart policy of `always` does
     for dir in crate::boot::came_back(host, db) {
         items.push(bad(
             format!("{dir} came back with the reboot: it was stopped before"),
@@ -522,13 +522,10 @@ pub fn verify(
     }
     // ---- mounts
     let mounted = crate::snapshot::mounts(h);
-    // an expect.json from an older moi may name mounts of a virtual machine that was awake then
-    let expected: Vec<&String> = expect.mounts.iter().filter(|m| !crate::snapshot::of_a_running_instance(m)).collect();
-    let missing =
-        expected.iter().filter(|m| !mounted.iter().any(|now| now.target == ***m)).map(|m| (*m).clone()).collect();
+    let missing = expect.mounts.iter().filter(|m| !mounted.iter().any(|now| now.target == **m)).cloned().collect();
     items.extend(all_present(
         "mounts",
-        expected.len(),
+        expect.mounts.len(),
         missing,
         "on this server: sudo mount <name>; if it says the device is not there, the disk is not attached or /etc/fstab names another",
     ));
@@ -810,8 +807,8 @@ pub fn verify(
     }
     items.extend(pieces(h));
     // until the start's limit, what is not there may still be starting: the screen, the checks and
-    // this list say the same (6V of QA pass 6: `check services` said "starting after a reboot (47s)"
-    // and this list, in the same run, "2 of 26 checks FAILED")
+    // this list say the same: never "starting after a reboot" from `check services` and a count of
+    // failed checks here in the same run
     if let Some(elapsed) = settling(h, db) {
         for item in items.iter_mut().filter(|item| !item.ok) {
             item.starting = true;
@@ -873,7 +870,7 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
 }
 
 /// The command that lets a port moi opened in again: the one that opened it (an `init` group,
-/// `moi devbox up`), or `moi firewall open` for a port the owner opened through moi.
+/// `moi devbox up`), or `moi firewall open` for a port the user opened through moi.
 pub(crate) fn again(opened: &crate::firewall::ports::Opened) -> String {
     let port = &opened.port;
     match opened.owner.as_str() {

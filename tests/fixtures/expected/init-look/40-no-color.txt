@@ -74,7 +74,7 @@ The AdGuard Home login
   · not stored yet: made or asked for
     in step 8 (adguard)
   - the names of your apps at home
-    (like jellyfin.home), kept as DNS
+    (like photos.home), kept as DNS
     rewrites in AdGuard Home [adguard;
     also moi route]
 The Beszel login
@@ -388,7 +388,7 @@ The AdGuard Home login
   · not stored yet: made or asked for
     in step 5 (adguard)
   - the names of your apps at home
-    (like jellyfin.home), kept as DNS
+    (like photos.home), kept as DNS
     rewrites in AdGuard Home [adguard;
     also moi route]
 The Beszel login

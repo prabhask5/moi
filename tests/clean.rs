@@ -166,7 +166,7 @@ fn the_archive_is_written_before_anything_is_removed() {
 }
 
 /// One question for each thing that is nobody's and still works, the first time it is found: a yes
-/// archives and removes it as a change with its undo, a no keeps it as the owner's, and neither is
+/// archives and removes it as a change with its undo, a no keeps it as the user's, and neither is
 /// asked again. What goes by itself is never asked about.
 #[test]
 fn what_still_works_is_asked_about_once_and_both_answers_are_remembered() {
@@ -208,7 +208,7 @@ fn what_still_works_is_asked_about_once_and_both_answers_are_remembered() {
     assert!(again.removed.is_empty());
     assert_eq!(server.fixture.asked().len(), 1, "nothing more was asked");
 
-    // a no: it is the owner's, never asked about again, and the daily cleanup leaves it
+    // a no: it is the user's, never asked about again, and the daily cleanup leaves it
     let server = open("clean-offer-each-no");
     let (state, db) = self::state(&server);
     server.fixture.answer("n");
@@ -254,8 +254,8 @@ fn init_asks_only_about_what_still_works() {
     assert!(said.contains("you said yes to removing it in `moi init`"), "{text}");
 }
 
-/// 4S of QA pass 4: one image already gone (removed between the list and the yes) made the whole
-/// cleanup remove nothing. Now it is said to be gone already, and the rest goes.
+/// One image already gone (removed between the list and the yes) is said to be gone already, and the rest
+/// goes.
 #[test]
 fn an_item_gone_before_the_yes_is_said_so_and_the_rest_is_removed() {
     let server = server::named("zero").open("clean-gone-already");
@@ -388,7 +388,7 @@ fn the_daily_cleanup_leaves_the_images_an_app_could_go_back_to() {
     assert!(daily.problems.is_empty(), "{daily:?}");
     let requests = server.fixture.docker_requests();
     let deleted: Vec<&String> = requests.iter().filter(|r| r.starts_with("DELETE")).collect();
-    // no deployer runs in this Swarm: it is the owner's own, and a finished task of it goes (moi 0.9.14)
+    // no deployer runs in this Swarm: it is the user's own, and a finished task of it goes
     assert!(deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
     assert!(deleted.iter().any(|r| r.contains(&server::id("<none>:<none>"))), "{deleted:?}");
     for kept in ["shop-x1:v41", "shop-x1:v40", "shop-x1:latest", "traefik:v3.3"] {
@@ -402,9 +402,9 @@ fn the_daily_cleanup_leaves_the_images_an_app_could_go_back_to() {
     assert_eq!(image.undo.as_deref(), Some("none needed: a pull or a build makes it again"), "{image:#?}");
 }
 
-/// moi 0.9.14, rule A: where a deployer runs in the Swarm (a task that mounts the Docker socket and a
-/// folder of its own), a stopped task of another service is that deployer's, and moi never removes it
-/// (L of QA pass 3); without one, the same task is the owner's and the weekly cleanup takes it.
+/// Where a deployer runs in the Swarm (a task that mounts the Docker socket and a folder of its own), a
+/// stopped task of another service is that deployer's, and moi never removes it; without one, the same
+/// task is the user's and the weekly cleanup takes it.
 #[test]
 fn a_finished_task_is_left_to_a_deployer_that_runs_in_the_swarm() {
     let mut build = server::named("rollback");
@@ -493,7 +493,7 @@ fn the_screen_says_what_the_daily_cleanup_removed_or_why_it_did_not_run() {
     );
 }
 
-/// The server's own shell through devbox's gateway (`moi devbox up --host-shell`) leaves the owner's
+/// The server's own shell through devbox's gateway (`moi devbox up --host-shell`) leaves the user's
 /// Rex server running for them and a marked block in their `authorized_keys`: devbox's, so moi's, and
 /// never offered.
 #[test]
@@ -527,8 +527,8 @@ fn the_owners_rex_server_and_devboxs_key_block_are_never_offered() {
     }
 }
 
-/// 5AB of QA pass 5: the image `moi verify` runs its `[[boot.reach]]` probes with is moi's: `docker run
-/// --rm` pulls it again at every boot, so the cleanup never offers it, by its default name or another.
+/// The image `moi verify` runs its `[[boot.reach]]` probes with is moi's: `docker run --rm` pulls it
+/// again at every boot, so the cleanup never offers it, by its default name or another.
 #[test]
 fn the_image_moi_verify_probes_with_is_never_left_over() {
     let mut build = server::named("zero");
@@ -557,10 +557,10 @@ fn the_image_moi_verify_probes_with_is_never_left_over() {
     assert!(found.items.iter().any(|i| i.what == "alpine:3.20"), "an image nothing uses is offered: {:?}", found.items);
 }
 
-/// 5J of QA pass 5: directories no package's file list names, but which the system made, are never
-/// offered: one a package's install script makes for a package called like it, one systemd keeps for
-/// its DynamicUser= services, one a unit's StateDirectory= or a tmpfiles.d rule names, and a
-/// program's own default. A directory nothing explains is still offered.
+/// Directories no package's file list names, but which the system made, are never offered: one a
+/// package's install script makes for a package called like it, one systemd keeps for its DynamicUser=
+/// services, one a unit's StateDirectory= or a tmpfiles.d rule names, and a program's own default. A
+/// directory nothing explains is still offered.
 #[test]
 fn directories_the_system_made_are_never_offered() {
     let mut build = server::named("zero");
@@ -607,8 +607,8 @@ fn directories_the_system_made_are_never_offered() {
     }
 }
 
-/// 5I of QA pass 5: the screen's "to free with moi clean" is what the last look found, and the audit's
-/// look is one: after it, the screen and the audit's line say the same, however old the daily look was.
+/// The screen's "to free with moi clean" is what the last look found, and the audit's look is one: after
+/// it, the screen and the audit's line say the same, however old the daily look was.
 #[test]
 fn the_screen_and_the_audit_count_the_same_cleanup() {
     let mut build = server::named("recreated");
@@ -623,7 +623,7 @@ fn the_screen_and_the_audit_count_the_same_cleanup() {
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     cestmoi::snapshot::capture(&server.host, &config, &state, &db, &loaded.masker).unwrap();
     let audit = cestmoi::audit::run(&server.host, &config, &state, &loaded.masker).unwrap();
-    // nothing of it is the owner's to do: the audit has no gap for it
+    // nothing of it is the user's to do: the audit has no gap for it
     let said = audit
         .findings(cestmoi::audit::Level::Gap)
         .into_iter()
@@ -984,7 +984,7 @@ fn kinds() -> Vec<Kind> {
         Kind {
             kind: "replaced",
             made: [
-                N("what moi replaces is the owner's, and is offered as that: moi does its job now"),
+                N("what moi replaces is the user's, and is offered as that: moi does its job now"),
                 N("devbox's containers are none on this host"),
                 N("the system's containers are none"),
             ],
@@ -1025,11 +1025,10 @@ fn kinds_in_source() -> std::collections::BTreeSet<String> {
     out
 }
 
-/// Sweep 6 of QA pass 5: nothing moi, devbox or the system made is ever left over. Every kind of thing
-/// `moi clean` can offer, which `moi doctor` and `moi init` ask about from the same look, has its cases
-/// in [`kinds`]: each thing moi, devbox or the system makes of it is never offered, and a thing of it
-/// that is nobody's is, so that the case is known to be looked at. A kind the code makes and the table
-/// does not name fails here.
+/// Nothing moi, devbox or the system made is ever left over. Every kind of thing `moi clean` can offer,
+/// which `moi doctor` and `moi init` ask about from the same look, has its cases in [`kinds`]: each thing
+/// moi, devbox or the system makes of it is never offered, and a thing of it that is nobody's is, so that
+/// the case is known to be looked at. A kind the code makes and the table does not name fails here.
 #[test]
 fn nothing_moi_devbox_or_the_system_made_is_ever_offered() {
     let table = kinds();
@@ -1070,7 +1069,7 @@ fn nothing_moi_devbox_or_the_system_made_is_ever_offered() {
 /// Every kind of thing the cleanup removes by itself, through the daily job: what moi, devbox or the
 /// system made of that kind is never taken, and what is nobody's goes only the way its kind goes: at
 /// once into the archive, never without a backup that holds it where it is data, and never without
-/// the owner's answer where it still works.
+/// the user's answer where it still works.
 #[test]
 fn the_daily_cleanup_never_takes_a_used_thing_of_any_kind() {
     let mut faults = Vec::new();
@@ -1127,7 +1126,7 @@ fn the_daily_cleanup_never_takes_a_used_thing_of_any_kind() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
-/// `moi keep` makes something left over the owner's, `moi keep --list` shows it, and its undo takes
+/// `moi keep` makes something left over the user's, `moi keep --list` shows it, and its undo takes
 /// that back; what is not left over cannot be kept, and the answer says what lists what is.
 #[test]
 fn moi_keep_keeps_a_leftover_as_the_owners_and_its_undo_takes_that_back() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # After the reboot of the rebuilt machine (tests/e2e/whole.sh): every piece came back by itself and
 # Cloudflare has no second of anything; then `moi uninstall` with every question answered "remove",
-# and nothing of moi's is left while everything of the owner's is as it was. Runs as root inside the
+# and nothing of moi's is left while everything of the user's is as it was. Runs as root inside the
 # throwaway VM.
 set -euxo pipefail
 . /root/lib.sh
@@ -84,7 +84,7 @@ assert not apps, f"Access applications left: {apps}"
 for _ in $(seq 10); do ss -lnu | grep -q '127.0.0.53%lo:53\|127.0.0.53:53' && break; sleep 2; done
 ss -lnu | grep -q '127.0.0.53'
 
-# … and everything of the owner's as it was
+# … and everything of the user's as it was
 rm -rf /etc/systemd/system/moi.service.d
 owners > /root/owners-after.txt
 diff /root/owners-before.txt /root/owners-after.txt

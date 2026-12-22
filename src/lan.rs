@@ -162,7 +162,7 @@ pub fn fix_address_steps(host: &dyn Host, lan: &Lan) -> crate::talk::Steps {
     }
 }
 
-/// Where the owner changes the router's settings, for a sentence that starts "On": its page at the
+/// Where the user changes the router's settings, for a sentence that starts "On": its page at the
 /// router's address, opened in a browser on a device at home. The sign-in is the router's own.
 pub fn router_page(host: &dyn Host) -> String {
     match look(host).and_then(|lan| lan.gateway) {

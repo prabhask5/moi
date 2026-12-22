@@ -40,7 +40,7 @@ const LATELY: usize = 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Who {
-    /// Only the owner, after the sign-in of Cloudflare Access.
+    /// Only you, after the sign-in of Cloudflare Access.
     Me,
     /// Everybody: nothing stands in front of the app but itself.
     Anyone,
@@ -56,7 +56,7 @@ impl Who {
 }
 
 /// One name of moi's, as `moi.db` remembers it. The proxy's own record of the route and the marks at
-/// Cloudflare say what exists; this says what the owner asked for.
+/// Cloudflare say what exists; this says what the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// The whole host name.
@@ -84,7 +84,7 @@ pub struct Entry {
     /// What the answer at `health` holds.
     #[serde(default)]
     pub keyword: Option<String>,
-    /// It answers in place of somebody else's route in the proxy, after the owner said so.
+    /// It answers in place of somebody else's route in the proxy, after the user said so.
     #[serde(default)]
     pub over: bool,
     /// Why it does not work, as the last look found it.
@@ -106,11 +106,11 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// The one `moi route add` that makes this public name again as it is (5U of QA pass 5): its
-    /// container, the whole name, and every setting a flag says (the port, who may open it, the health
-    /// path, the paths open, refused or alone let through, the keyword, how it is reached at home, the
-    /// key the monitor sends, video), so that it comes back with the same sign-in, record and monitor.
-    /// `route remove`, its DNS record's change and `moi uninstall` name it.
+    /// The one `moi route add` that makes this public name again as it is: its container, the whole
+    /// name, and every setting a flag says (the port, who may open it, the health path, the paths open,
+    /// refused or alone let through, the keyword, how it is reached at home, the key the monitor sends,
+    /// video), so that it comes back with the same sign-in, record and monitor. `route remove`, its DNS
+    /// record's change and `moi uninstall` name it.
     #[must_use]
     pub fn add_command(&self) -> String {
         let mut words = vec!["moi route add".to_string()];
@@ -202,7 +202,7 @@ impl Entry {
     }
 }
 
-/// What the owner's settings of a public name were and are, as one change: a setting a command saves
+/// What the user's settings of a public name were and are, as one change: a setting a command saves
 /// is a change of its own (ARCHITECTURE.md § How moi talks). `None` when they are the same.
 pub fn settings_changed(old: &Entry, new: &Entry, why: &str) -> Option<Change> {
     let paths = |p: &[String]| if p.is_empty() { "none".to_string() } else { p.join(" ") };
@@ -272,16 +272,16 @@ pub struct Missing {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book {
     pub names: Vec<Entry>,
-    /// Containers whose name on the LAN the owner switched off.
+    /// Containers whose name on the LAN the user switched off.
     #[serde(default)]
     pub off: Vec<String>,
-    /// Containers that publish nothing, which the owner gave a name all the same.
+    /// Containers that publish nothing, which the user gave a name all the same.
     #[serde(default)]
     pub on: Vec<String>,
-    /// The first part of a container's LAN name, where the owner chose it.
+    /// The first part of a container's LAN name, where the user chose it.
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
-    /// The port of a container's page, where the owner said it.
+    /// The port of a container's page, where the user said it.
     #[serde(default)]
     pub ports: BTreeMap<String, u16>,
     /// What a look found on a container's ports, by the container's id and start: asked once.
@@ -291,7 +291,7 @@ pub struct Book {
     pub missing: BTreeMap<String, Missing>,
     #[serde(default)]
     pub lately: Vec<Event>,
-    /// The containers (and `devbox`, for its editor) the owner wants no card in Homepage for
+    /// The containers (and `devbox`, for its editor) the user wants no card in Homepage for
     /// (ARCHITECTURE.md § Homepage cards).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_card: Vec<String>,
@@ -311,7 +311,7 @@ impl Book {
         crate::state::record::load(db, KEY, |book: &Self| &book.base)
     }
 
-    /// The daemon's look and the owner's commands both save the book: what another saved since this
+    /// The daemon's look and the user's commands both save the book: what another saved since this
     /// one was loaded stays (`state::record::save`).
     pub fn save(&self, db: &Db) {
         crate::state::record::save(db, KEY, self, &self.base);
@@ -439,8 +439,8 @@ pub fn health_answers(
 }
 
 /// A path that answers as any made-up path under the same parent does, so that a monitor there could
-/// not tell whether the app works (seen on a real server: Uptime Kuma answers 200 with its page for
-/// anything under `/assets`). `Some(the parent)` when it does.
+/// not tell whether the app works (Uptime Kuma answers 200 with its page for anything under
+/// `/assets`). `Some(the parent)` when it does.
 #[allow(clippy::too_many_arguments)]
 pub fn like_any_path(
     host: &std::sync::Arc<dyn Host>,
@@ -555,7 +555,7 @@ pub struct Offer {
 /// only) and what counts as up; or why it has none.
 pub fn monitor_words(entry: &Entry, header: Option<&str>) -> String {
     // the monitor moi makes for it (`monitors::desired`): a push monitor the daemon's look at the name
-    // reports to (4Q of QA pass 4: this said "no monitor", and there was one)
+    // reports to, which is a monitor and is said as one
     if entry.health.is_empty() && entry.who == Who::Me {
         return format!(
             "a push monitor in Uptime Kuma, which the daemon reports to after asking {} through the proxy here every {} minutes: behind Cloudflare's sign-in, a monitor from outside would see only the sign-in page, up whether {} works or not",
@@ -674,7 +674,7 @@ fn stored_login(host: &dyn Host, loaded: &crate::config::Loaded) -> Option<Login
     Some(Login { email: routes.npm_user.clone()?, password: password.expose().to_string() })
 }
 
-/// What the owner does in Nginx Proxy Manager so that moi has a login of its own there.
+/// What the user does in Nginx Proxy Manager so that moi has a login of its own there.
 fn npm_steps(api: &str) -> Steps {
     Steps::new(
         "In Nginx Proxy Manager: a user of its own for moi",
@@ -795,7 +795,7 @@ pub fn open(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Result<Opened, String> {
 }
 
 /// `[routes]` in `moi.toml` with these keys: the section is added when there is none, and a key
-/// that is there keeps its value (it is the owner's).
+/// that is there keeps its value (it is the user's).
 pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) -> Result<(), String> {
     let path = &paths.config;
     let before = host.read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -892,15 +892,15 @@ pub struct Listing {
     /// Why no name can be written at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
-    /// What only the owner can do for a container to get its name.
+    /// What only the user can do for a container to get its name.
     #[serde(skip)]
     pub steps: Vec<Steps>,
     /// When the daemon last looked at the names (unix seconds), 0 for never.
     pub looked: i64,
-    /// Names moi routes that another route answers too (V).
+    /// Names moi routes that another route answers too.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub doubles: Vec<doubles::Double>,
-    /// The same, as the owner reads it: `Dec 12 21:38`.
+    /// The same, as the user reads it: `Dec 12 21:38`.
     #[serde(skip)]
     pub looked_at: String,
 }
@@ -967,7 +967,7 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
         listing.rows.push(Row {
             name: one.name.clone().unwrap_or_default(),
             kind: if named { "home" } else { "none" },
-            // a swarm task by its service, whose name outlives the task (5E of QA pass 5)
+            // a swarm task by its service, whose name outlives the task
             container: one.owner().to_string(),
             port: one.to.as_ref().and_then(port),
             who: "lan",

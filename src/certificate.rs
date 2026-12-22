@@ -38,7 +38,7 @@ const SERVER: &str = "https://acme-v02.api.letsencrypt.org/directory";
 const ISSUER: &str = "letsencrypt.org";
 const SETTING: &str = "certificate";
 const DAY: i64 = 86_400;
-/// From how many days before it runs out a certificate that was not renewed waits for the owner,
+/// From how many days before it runs out a certificate that was not renewed waits for the user,
 /// and from how many it is a problem.
 pub const WAITING_DAYS: i64 = 20;
 pub const PROBLEM_DAYS: i64 = 7;
@@ -410,7 +410,7 @@ pub fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: Option<i64
     Ok(Certificate { names: covered, chain, key, not_after })
 }
 
-/// The address Let's Encrypt knows the account by: the owner's, as "Only me" at Cloudflare has it.
+/// The address Let's Encrypt knows the account by: the user's, as "Only me" at Cloudflare has it.
 fn account_email(cx: &Cx<'_>) -> Option<String> {
     crate::cloudflare::pieces::Pieces::load(cx.db).email.filter(|email| email.contains('@'))
 }
@@ -432,7 +432,7 @@ pub enum Outcome {
 /// when it is due, removed with the last name. `force`: now, whatever the dates say.
 ///
 /// # Errors
-/// What stands in the way, in words for the owner; written down for the screen. A certificate that
+/// What stands in the way, in words for the user; written down for the screen. A certificate that
 /// is in place stays in place.
 pub fn ensure(cx: &Cx<'_>, docker: &Docker, wanted: &[String], force: bool) -> Result<Outcome, String> {
     let now = crate::routes::unix(cx.host.as_ref());
@@ -601,7 +601,7 @@ pub fn status(db: &Db, now: i64) -> Vec<String> {
     let record = kept(db);
     let mut lines = Vec::new();
     match record.days_left(now) {
-        // a public name of this server's, written out: never one to fill in (sweep 8 of QA pass 4)
+        // a public name of this server's, written out: never one to fill in
         None => lines.push(match crate::routes::Book::load(db).names.iter().find(|e| e.public) {
             Some(entry) => format!(
                 "no certificate: no name is answered at home with this server's own address (`moi route edit {} --at-home direct` makes {} one that is)",

@@ -583,8 +583,8 @@ fn the_editors_name_at_home_sends_the_browser_to_its_public_name_and_goes_again(
     assert_eq!(s.with(house::code_remove), Vec::<String>::new());
 }
 
-/// Seen on a real server: a `devbox.yml` made by hand before moi routed the editor stayed in Traefik's
-/// folder, leading the editor's names to its gateway beside moi's route, and nothing said so.
+/// A `devbox.yml` made by hand in Traefik's folder leads the editor's names to its gateway beside moi's
+/// route: it is offered to go into the archive, and a no is remembered.
 #[test]
 fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_and_a_no_is_remembered() {
     let s = Server::open("house-code-hand-made");
@@ -638,12 +638,12 @@ fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_a
     assert!(offer(false).is_empty());
 }
 
-/// V of QA pass 3: devbox's old `devbox.yml` still answers the editor's name beside moi's route. The
-/// routes job and `moi route list` say so, naming the file and who made it; `moi doctor` at a terminal
-/// asks which one stays: a yes moves the file into the archive (`moi undo` puts it back), a no keeps
-/// both and is not asked again. On a server where no container that deploys apps mounts the proxy's
-/// directory: where one does (Dokploy mounts /etc/dokploy on atlas), every file in it is that tool's
-/// route, which moi leaves alone (moi 0.9.14, `deployers`).
+/// A `devbox.yml` of devbox's own answers the editor's name beside moi's route. The routes job and `moi
+/// route list` say so, naming the file and who made it; `moi doctor` at a terminal asks which one stays:
+/// a yes moves the file into the archive (`moi undo` puts it back), a no keeps both and is not asked
+/// again. On a server where no container that deploys apps mounts the proxy's directory: where one does
+/// (Dokploy mounts /etc/dokploy on atlas), every file in it is that tool's route, which moi leaves alone
+/// (`deployers`).
 #[test]
 fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about() {
     let s = Server::open("house-code-double");
@@ -655,11 +655,11 @@ fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about()
     let found = s.with(|cx, docker| routes::doubles::look(cx, &routes::open(cx, docker, false).unwrap()));
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].host.as_str(), found[0].source.as_str()), ("code.home", file.as_str()));
-    assert_eq!(found[0].by, "devbox's own route file, from before moi routed devbox's editor");
+    assert_eq!(found[0].by, "devbox's own route file, which devbox wrote for its editor");
     let line = found[0].line();
     assert!(line.ends_with("`moi doctor` at a terminal asks which one stays"), "{line}");
-    // the routes job and `moi route list` say it: as what waits for the owner's answer, never as a failure
-    // of the job (4AO of QA pass 4)
+    // the routes job and `moi route list` say it: as what waits for the user's answer, never as a failure
+    // of the job
     let kept = s.with(|cx, docker| routes::lan::keep(cx, docker, false));
     assert!(kept.waiting.contains(&line) && !kept.problems.contains(&line), "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
@@ -727,7 +727,7 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
     let restarts =
         |s: &Server| s.fixture.commands_run().iter().filter(|c| c.contains("restart systemd-resolved")).count();
     assert_eq!(restarts(&s), 1);
-    // the listener is in AdGuard Home's way, and the owner said yes
+    // the listener is in AdGuard Home's way, and the user said yes
     house::own_dns(s.host.as_ref(), &s.db(), true).unwrap();
     assert!(s.read(house::RESOLVED_FILE).contains("DNSStubListener=no\n"));
     assert!(house::kept(&s.db()).resolved.is_some_and(|r| r.stub_off));
@@ -744,8 +744,8 @@ fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Sweep 8 of QA pass 4: `moi certificate status` without one said "`moi route edit <name> --at-home
-/// direct`". It names a public name of this server's, or says there is none yet.
+/// `moi certificate status` without one names a public name of this server's in the command it gives,
+/// never `<name>`, or says there is none yet.
 #[test]
 fn without_a_certificate_status_names_a_public_name_of_this_servers() {
     let s = Server::open("house-cert-status");

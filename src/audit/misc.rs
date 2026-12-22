@@ -161,7 +161,7 @@ pub(super) fn listeners(view: &View<'_>) -> Section {
             if !seen.insert(format!("{proto} {address} {program}")) {
                 continue;
             }
-            // 5H of QA pass 5: incus's own dnsmasq, serving the VMs of one of its bridges
+            // incus's own dnsmasq, serving the VMs of one of its bridges
             if let Some(bridge) = incus_bridge(program, address) {
                 s.ok(format!(
                     "{proto} {address} — {program}: incus's, for the network {bridge}, which incus makes with it again (for devbox's VM, `moi devbox up`)"

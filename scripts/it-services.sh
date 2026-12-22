@@ -163,7 +163,7 @@ up() {
   docker run -d --name moi-it-homepage-file -p 3004:3000 -e HOMEPAGE_ALLOWED_HOSTS=localhost:3004 \
     -v "$homepage/services.yaml:/app/config/services.yaml" \
     "$(sed -n 's/^ *image: \(.*\/homepage:.*\)$/\1/p' "$homepage/first/compose.yaml")" >/dev/null
-  # A Homepage of an owner's that was there before moi: its own cards, its own name for Docker in
+  # A Homepage of a user's that was there before moi: its own cards, its own name for Docker in
   # docker.yaml, and the socket itself. moi's cards go into it, and nothing else of it may change.
   mkdir -p "$homepage/owner"
   cp "$root/tests/fixtures/homepage/docs-groups.yaml" "$homepage/owner/services.yaml"
@@ -184,7 +184,7 @@ up() {
   wait_for "the S3 server" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://localhost:8000 | grep -qE "^[1-5]"'
   wait_for "Homepage" curl -fsS -o /dev/null http://localhost:3005/api/services
   wait_for "Homepage with one file" curl -fsS -o /dev/null http://localhost:3004/api/services
-  wait_for "Homepage of an owner's" curl -fsS -o /dev/null http://localhost:3006/api/services
+  wait_for "Homepage of a user's" curl -fsS -o /dev/null http://localhost:3006/api/services
   wait_for "AdGuard Home $adguard_old" curl -fsS -o /dev/null http://127.0.0.1:3003/control/install/get_addresses
   # its first-time setup, as its own page does it
   curl -fsS -o /dev/null -X POST -H 'Content-Type: application/json' http://127.0.0.1:3003/control/install/configure \

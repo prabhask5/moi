@@ -124,7 +124,7 @@ pub(crate) struct Store<'a> {
     next: BTreeMap<String, Row>,
     changed: BTreeSet<String>,
     files_read: usize,
-    /// No command of the owner's or of moi's made a change since the snapshot before this one.
+    /// No command of the user's or of moi's made a change since the snapshot before this one.
     quiet: bool,
     /// Nothing of moi's made a change since then, the daemon's jobs neither: what a file holds now is
     /// not what moi wrote.
@@ -247,9 +247,9 @@ impl<'a> Store<'a> {
 
     /// Count what the history holds of the last [`TIMES_DAYS`] days: the entries in which a file
     /// changed alone, with nothing of moi's since the entry before and none in the hour before. A
-    /// moi that counts only from its own first snapshot leaves a file an app rewrites once a day in
-    /// the history for days more (seen on a real server, the day after the release that began to
-    /// count). Once: from then on every snapshot counts for itself ([`Store::settle`]).
+    /// count that starts only at this database's first snapshot would leave a file an app rewrites
+    /// once a day in the history for days more. Once: from then on every snapshot counts for itself
+    /// ([`Store::settle`]).
     fn learn(&mut self, state: &StateDir) {
         if !self.host.exists(&state.state().join(".git")) {
             return;

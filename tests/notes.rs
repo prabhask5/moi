@@ -102,7 +102,7 @@ fn owner_text_survives_a_hundred_regenerations_byte_for_byte() {
     assert_eq!(read[0].0, "Overview");
     assert!(read[0].1.starts_with("Home server in the closet.") && read[0].1.ends_with("do not stop it"));
     assert!(read.iter().any(|(h, body)| h == "My own heading" && body == "free text\twith a tab"));
-    assert_eq!(read.len(), 3, "Overview, the owner's heading, and the owner's own yams section: {read:#?}");
+    assert_eq!(read.len(), 3, "Overview, the user's heading, and the user's own yams section: {read:#?}");
 }
 
 #[test]

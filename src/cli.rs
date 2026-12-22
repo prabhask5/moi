@@ -86,7 +86,7 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<ContextCommand>,
     },
-    /// Edit the owner's notes merged into CONTEXT.md
+    /// Edit your notes merged into CONTEXT.md
     Notes,
     /// Find what is not backed up, not restorable, lost on reboot, or on the wrong disk
     Audit {
@@ -611,7 +611,7 @@ pub struct RouteSettings {
     /// nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere
     #[arg(long, value_name = "HOW", value_parser = ["direct", "cloudflare"])]
     pub at_home: Option<String>,
-    /// Whether the monitor sends the key the app publishes to every browser (Supabase's anon key),
+    /// Whether the monitor sends the key the app publishes to every browser (an anon or publishable key),
     /// read from the app each time and never kept by moi. `publishable`: it does, at the app's health
     /// path for that key; `none`: it sends no key. A secret key is never sent
     #[arg(long, value_name = "KEY", value_parser = ["publishable", "none"])]
@@ -630,7 +630,7 @@ pub struct RouteAddArgs {
     pub container: Option<String>,
     #[command(flatten)]
     pub settings: RouteSettings,
-    /// For an app that serves video (Jellyfin, Plex, …), which Cloudflare's terms do not let through
+    /// For an app that serves video (a media server), which Cloudflare's terms do not let through
     /// its network on the free plan: `public` makes the name all the same, `home` keeps the app at home
     /// only. Default: home
     #[arg(long, value_enum)]
@@ -1113,7 +1113,7 @@ fn install_terminal(cli: &Cli) -> &'static crate::ui::Ui {
 }
 
 impl Command {
-    /// The command as the owner types it, for the record of what it changed: `moi init`, `moi
+    /// The command as the user types it, for the record of what it changed: `moi init`, `moi
     /// monitors sync`.
     pub fn label(&self) -> String {
         let debug = format!("{self:?}");
@@ -1169,7 +1169,7 @@ impl Command {
                 "Sending a test alert",
                 Some("Uptime Kuma sends one through every place moi's alerts go, and waits for each to be taken"),
             ),
-            // a list reads what is there: it shows no spinner (S of QA pass 3)
+            // a list reads what is there: it shows no spinner
             Command::Monitors(MonitorsCommand::List) => return None,
             Command::Monitors(MonitorsCommand::Rename { .. }) => {
                 ("Renaming the monitor", Some("Changing its name in Uptime Kuma, in place: its history stays"))
@@ -1394,9 +1394,6 @@ fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut
         return Ok(());
     };
     let Some((action, done)) = undo::stored(&db, code) else {
-        if let Some(why) = undo::retired(&db, code) {
-            return Err(Error::Usage(why));
-        }
         return Err(Error::Usage(format!(
             "no change of moi's has the undo code {code}: `moi undo` lists those that have one"
         )));
@@ -1494,7 +1491,7 @@ fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
 }
 
 /// `moi devbox up` as another command runs it as one of its steps (`moi init`, turning Beszel on):
-/// the same command the owner would type, with the same questions.
+/// the same command the user would type, with the same questions.
 ///
 /// # Errors
 /// As `moi devbox up`.
@@ -1754,7 +1751,7 @@ fn config(cli: &Cli, cmd: &ConfigCommand, host: Arc<dyn Host>, out: &mut dyn Wri
 }
 
 /// `moi boot`: the stacks moi brings up after a boot, how each stands, and whether it ran before the
-/// last look; `remove` and `add` change the list as changes (PP of QA pass 3).
+/// last look; `remove` and `add` change the list as changes.
 fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let paths = cli.paths();
     let loaded = crate::config::load(host.as_ref(), &paths)?;
@@ -1813,7 +1810,7 @@ fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut 
             for dir in &stacks {
                 let _ = writeln!(out, "{dir:width$}  {}", state(dir));
             }
-            // a directory of this server's, written out: never one to fill in (sweep 8 of QA pass 4)
+            // a directory of this server's, written out: never one to fill in
             let _ = writeln!(
                 out,
                 "`moi boot remove {}` takes that one off, and so on for each; a stack you stop stays stopped after a boot",
@@ -1865,7 +1862,7 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
             } else {
                 format!("you ran `moi secret unset`; {} can no longer be read until it is set again", used.join(", "))
             };
-            // its value is kept in moi's archive, so that the undo can be run (5N of QA pass 5)
+            // its value is kept in moi's archive, so that the undo can be run
             let removed = secret::unset(host.as_ref(), &paths, name, &why)?.is_some();
             if cli.json {
                 print_json(out, &json!({ "ok": true, "name": name, "removed": removed }));
@@ -1984,7 +1981,24 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
             ))
         })
         .collect();
-    devbox_changes.sort_by(|a, b| b.time.cmp(&a.time));
+    // a change is shown once: one that both records hold (moi made it inside a devbox command) is
+    // moi's, and one a record holds twice is its first
+    let seconds = |time: &str| crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds);
+    let same = |a: &crate::talk::Kept, b: &crate::talk::Kept| {
+        a.change.what == b.change.what
+            && a.change.before == b.change.before
+            && a.change.after == b.change.after
+            && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
+    };
+    let mut once: Vec<crate::talk::Kept> = Vec::new();
+    for kept in changes {
+        if !once.iter().any(|shown| same(shown, &kept)) {
+            once.push(kept);
+        }
+    }
+    let changes = once;
+    devbox_changes.retain(|kept| !changes.iter().any(|shown| same(shown, kept)));
+    devbox_changes.sort_by_key(|kept| std::cmp::Reverse(seconds(&kept.time)));
     devbox_changes.truncate(count);
     if cli.json {
         print_json(
@@ -2006,15 +2020,15 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
     // newest first, the two kinds by their time, as the server's clock shows it, with its zone
     let zone = crate::daemon::zone::load(host.as_ref());
     let shown = |time: &str| history::display_time_in(&zone, time);
-    let mut lines: Vec<(String, String)> =
-        commits.iter().map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", shown(&c.time), c.subject))).collect();
+    let mut lines: Vec<(i64, String)> =
+        commits.iter().map(|c| (seconds(&c.time), format!("{}  snapshot: {}\n", shown(&c.time), c.subject))).collect();
     let devbox_file = crate::devbox::kept_file(host.as_ref());
     let theirs = devbox_changes.iter().map(|kept| (kept, true));
     for (kept, devbox_s) in changes.iter().map(|kept| (kept, false)).chain(theirs) {
         let c = &kept.change;
         let when = shown(&kept.time);
         let pad = " ".repeat(when.chars().count() + 2);
-        // an update reads as one (G of QA pass 3): what was updated, from which release to which
+        // an update reads as one: what was updated, from which release to which
         let updated = match (c.what.as_str(), &c.before, &c.after) {
             (devbox_core::kept::RELEASE, Some(from), Some(to)) if !from.is_empty() => {
                 Some(format!("{when}  devbox updated from {from} to {to} ({})\n", devbox_core::kept::notes(to)))
@@ -2045,9 +2059,10 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         if devbox_s {
             text.push_str(&format!("{pad}kept by devbox, in {}\n", devbox_file.display()));
         }
-        lines.push((kept.time.clone(), text));
+        lines.push((seconds(&kept.time), text));
     }
-    lines.sort_by(|a, b| b.0.cmp(&a.0));
+    // by the moment itself, not by how each record writes it
+    lines.sort_by_key(|line| std::cmp::Reverse(line.0));
     for (_, text) in lines.iter().take(count) {
         let _ = write!(out, "{text}");
     }
@@ -2353,7 +2368,7 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
 }
 
 /// `moi clean`: what is left over, and at a terminal the same step `moi init` ends with.
-/// `moi keep`: something left over is the owner's from now on; `--list` shows what is.
+/// `moi keep`: something left over is the user's from now on; `--list` shows what is.
 /// The audit once more after an answer that closes one of its gaps, so that its report and the
 /// screen's count are right at once. Only where an audit was made before; one that fails says
 /// nothing here (`moi audit` does).
@@ -2615,7 +2630,7 @@ fn context_share(
     }
     let shared = match share::share(&host, &config, &state, &db, &loaded.masker, ttl) {
         Ok(shared) => shared,
-        // the bucket refuses its keys: at a terminal, the owner is asked whether to set it up again
+        // the bucket refuses its keys: at a terminal, the user is asked whether to set it up again
         Err(e) if share::Bucket::refused(&e) && !cli.json && host.at_terminal() => {
             let _ = writeln!(out, "{e}");
             let question = share_again(&config.context.share.bucket)
@@ -2700,7 +2715,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
     for c in &selected {
         // a manual run looks without recording, so the daemon's deltas and counters stay as they are
         let mut result = checks::run(&host, &config, &db, c, checks::Mode::Dry)?;
-        // the screen shows what the owner just saw, not the daemon's older word (4AN)
+        // the screen shows what the user just saw, not the daemon's older word
         checks::remember(host.as_ref(), &db, &result)?;
         if args.push {
             result.pushed = Some(checks::push(&host, &config, &db, &result));
@@ -2775,9 +2790,8 @@ fn acknowledge(
     if unread > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
-/// The monitor of moi's a word means: its name or id in Uptime Kuma, what it is for (`jellyfin`,
-/// `books.example.com`), or moi's own name for it, which `moi monitors list` shows beside the owner's
-/// (4Q of QA pass 4: "Docker: Qa Web" was "no monitor").
+/// The monitor of moi's a word means: its name or id in Uptime Kuma, what it is for (`photos`,
+/// `books.example.com`), or moi's own name for it, which `moi monitors list` shows beside the user's.
 fn pick_mine<'a>(
     host: &dyn Host,
     config: &crate::config::Config,
@@ -2980,7 +2994,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
             let plan = monitors::plan_for(config, &db, &look, &inventory)?;
             let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);
-            // moi's own name, where the owner gave the monitor another
+            // moi's own name, where the user gave the monitor another
             let defaults: std::collections::BTreeMap<&str, &str> =
                 look.wanted.rows.iter().filter_map(|row| Some((row.owner.as_str(), row.default.as_deref()?))).collect();
             let rows: Vec<serde_json::Value> = inventory
@@ -3074,8 +3088,8 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 return Ok(());
             }
             let it = monitors::what(&owner);
-            // one change, Uptime Kuma's, with the rename's undo (Q of QA pass 3: a rename was two changes,
-            // and the second's undo was an edit by hand)
+            // one change, Uptime Kuma's, with the rename's undo: never two changes, the
+            // second with an edit by hand as its undo
             monitors::names::set(&db, &owner, (!*default).then_some(new.as_str()));
             if *default {
                 monitors::names::because(
@@ -3197,7 +3211,7 @@ fn screen(cli: &Cli, host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> 
     Ok(())
 }
 
-/// What the owner has still to do that is no fault: the recovery card's secrets, until the owner
+/// What the user has still to do that is no fault: the recovery card's secrets, until the user
 /// says their values are kept off this server.
 fn reminders(host: &Arc<dyn Host>, cli: &Cli, config: Option<&crate::config::Config>) -> Vec<String> {
     let shared = Arc::clone(host);
@@ -3225,8 +3239,8 @@ fn devbox_now(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> O
     crate::devbox::now_kept(host, config, &state.open_db(host.as_ref()).ok()?)
 }
 
-/// The problem of a daemon that runs another release than the `moi` installed (H of QA pass 3: the
-/// installer replaced the binary, and the old daemon went on, with none of the new release's fixes).
+/// The problem of a daemon that runs another release than the `moi` installed: an installer
+/// replaces the binary, and the daemon that runs goes on without anything of the new release.
 fn daemon_outdated(status: &serde_json::Value) -> Option<String> {
     let runs = status["version"].as_str()?;
     let installed = env!("CARGO_PKG_VERSION");
@@ -3248,7 +3262,7 @@ fn started_by(job: &str) -> &'static str {
     }
 }
 
-/// A job's lines on `moi status` (4D of QA pass 4): its last run, local with the zone (`ok at 03:32 EST,
+/// A job's lines on `moi status`: its last run, local with the zone (`ok at 03:32 EST,
 /// took 1m 38s: …`), kept across the daemon's restarts, and when it runs next.
 fn job_lines(host: &dyn Host, job: &serde_json::Value) -> String {
     let name = job["name"].as_str().unwrap_or_default();
@@ -3377,7 +3391,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     let devbox = config.as_ref().and_then(|config| crate::devbox::problems(&host, config));
     let devbox_now = devbox_now(&host, config.as_ref());
     let told = told(&host, config.as_ref());
-    // a boot that still settles: what is not back yet is starting, here as on the screen (6V)
+    // a boot that still settles: what is not back yet is starting, here as on the screen
     let starting: Option<String> = with_db(&host, config.as_ref(), |db| {
         crate::restore::verify::starting_line(host.as_ref(), db).into_iter().collect()
     })
@@ -3459,7 +3473,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if down > 0 || !fights.is_empty() { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
-/// `moi status`'s line for moi's archive: its size, and the commands that list and empty it (4N).
+/// `moi status`'s line for moi's archive: its size, and the commands that list and empty it.
 fn archive_line(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<String> {
     let config = config?;
     let state = StateDir::new(PathBuf::from(&config.state.dir));
@@ -3572,7 +3586,7 @@ fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<S
 }
 
 /// `moi doctor`: what this system is, and for each part of moi whether it works here. It needs no
-/// configuration (it can be run before `moi init`), and changes nothing but what the owner says yes to.
+/// configuration (it can be run before `moi init`), and changes nothing but what the user says yes to.
 fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::system::parts;
     let system = crate::system::detect(host.as_ref());
@@ -3667,16 +3681,6 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
-        // the settings moi no longer reads: moi's own, doing nothing, so taken out without a question (5C)
-        if fix {
-            match crate::config::retired::remove(host.as_ref(), &paths, "`moi doctor --fix`") {
-                Ok(0) => {}
-                Ok(_) => fixed = true,
-                Err(e) => {
-                    let _ = writeln!(out, "The settings moi no longer reads stay in {}: {e}", paths.config.display());
-                }
-            }
-        }
         // moi's tunnel connector: said first, as nothing that leads a name to this server works without it
         if let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(&host) {
             let _ = writeln!(
@@ -3707,17 +3711,6 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             doubled_names(&host, &paths, out);
             names_to_take_over(&host, &paths, out);
         }
-        // one-time work of QA pass 4 (4G): the sign-in's second name an older moi made without its mark
-        if let Some(config) = &config
-            && let Some(settings) = crate::ssh::settings_of(host.as_ref(), config)
-        {
-            let state = StateDir::new(PathBuf::from(&config.state.dir));
-            if host.exists(&state.db())
-                && let Ok(db) = state.open_db(host.as_ref())
-            {
-                crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
-            }
-        }
         // what is nobody's and still works: asked about once, at a terminal; the rest goes by itself
         if let Some(config) = &config
             && host.at_terminal()
@@ -3728,7 +3721,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 crate::clean::offer_each(&host, config, &state, &db, "moi doctor", out);
             }
         }
-        // moi's archive past what is worth a look: said once, with the command that empties it (4N)
+        // moi's archive past what is worth a look: said once, with the command that empties it
         if let Some(config) = &config {
             let state = StateDir::new(PathBuf::from(&config.state.dir));
             let entries = crate::archive::entries(host.as_ref(), &state, None);
@@ -3742,7 +3735,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 );
             }
         }
-        // a daemon of another release than the one installed: started again with `--fix` (H)
+        // a daemon of another release than the one installed: started again with `--fix`
         if let Some(status) = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }))
             && let Some(line) = daemon_outdated(&status)
         {
@@ -3771,7 +3764,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 let _ = writeln!(out, "{line}");
             }
         }
-        // each use of the R2 keys is tried, not only claimed (BB of QA pass 3): the links bucket here
+        // each use of the R2 keys is tried, not only claimed: the links bucket here
         if let (Some(config), Some(tried)) = (config.as_ref(), &share_tried) {
             match tried {
                 Ok(()) => {
@@ -3786,8 +3779,8 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                         Error::Share(why) => writeln!(out, "context share: does not work: {why}"),
                         other => writeln!(out, "context share: does not work: {other}"),
                     };
-                    // 4I of QA pass 4: doctor --fix asks the question itself, as `moi context share` does,
-                    // instead of sending the owner there
+                    // doctor --fix asks the question itself, as `moi context share` does,
+                    // instead of sending the user there
                     if fix && *refused && host.at_terminal() && !cli.json {
                         let question = share_again(&config.context.share.bucket).yes(
                             "moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]",
@@ -3844,8 +3837,8 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
         }
-        // how the owner hears of the repairs of a heal rule they have not chosen for yet: asked here too,
-        // where the owner looks when something was off; last, after what doctor itself puts right
+        // how the user hears of the repairs of a heal rule they have not chosen for yet: asked here too,
+        // where the user looks when something was off; last, after what doctor itself puts right
         if let Some(config) = &config
             && host.at_terminal()
             && config.heal.iter().any(|rule| rule.tell.is_none())
@@ -3853,25 +3846,25 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             let _ = writeln!(out);
             crate::init::groups::ask_tell(&host, &paths, &config.heal, false, crate::init::groups::AskedIn::Doctor)?;
         }
-        // a stack of the boot list the owner stopped: whether to take it off, asked once (PP)
+        // a stack of the boot list the user stopped: whether to take it off, asked once
         if let Some(config) = &config
             && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())
         {
-            // an app of the owner's that does not fit moi: whether moi's own replaces it, asked once
+            // an app of the user's that does not fit moi: whether moi's own replaces it, asked once
             if fix && !cli.json {
                 crate::fit::ask_in_doctor(&host, &paths, config, &db, out)?;
             }
             crate::cloudflare::rivals::ask_in_the_way(&host, config, &paths, &db, out);
             crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
-            // the monitors moi paused: whether to delete each now, asked of somebody at a terminal (P)
+            // the monitors moi paused: whether to delete each now, asked of somebody at a terminal
             if config.monitors.kuma.enabled
                 && host.at_terminal()
                 && !crate::monitors::paused(host.as_ref(), &db).is_empty()
             {
                 ask_about_paused_monitors(&host, config, &paths, &db, out);
             }
-            // a card of the owner's in Homepage that opens one of moi's names and shows another
-            // container: asked once, here too (6F of QA pass 6: doctor never looked at the cards)
+            // a card of the user's in Homepage that opens one of moi's names and shows another
+            // container: asked once, here too
             if fix
                 && host.at_terminal()
                 && !cli.json
@@ -3900,7 +3893,7 @@ struct Switch {
     off: &'static str,
     /// What switching it on does.
     on: &'static str,
-    /// The command that asks, typed as the owner types it.
+    /// The command that asks, typed as the user types it.
     command: &'static str,
 }
 
@@ -3981,9 +3974,6 @@ fn ask_about_paused_monitors(
     }
 }
 
-/// `moi doctor`'s look for a name moi would give that a route moi did not make answers (4C of QA pass
-/// 4: an app's name at home, taken over once and lost again): at a terminal, asked once for each name, the
-/// answer kept; otherwise said, with where it is asked.
 /// The question `moi context share` and `moi doctor --fix` ask when the links bucket refuses its keys;
 /// each says its own yes.
 fn share_again(bucket: &str) -> crate::talk::Question {
@@ -4039,7 +4029,7 @@ fn names_to_take_over(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) 
 /// The setting that keeps the answer to `moi doctor`'s question about a name, so it is asked once.
 const TAKE_OVER_ASKED: &str = "route-take-over-asked:";
 
-/// `moi doctor`'s look for a name moi routes that another route answers too (V): at a terminal, which
+/// `moi doctor`'s look for a name moi routes that another route answers too: at a terminal, which
 /// one stays; otherwise each is said, with what it leads to.
 fn doubled_names(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
@@ -4089,7 +4079,7 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
         }
         let undo = match (flag.as_str(), value.as_str()) {
             ("--health-key", "publishable") => format!("`moi route edit {} --health-key none`", one.name),
-            // the value it has now, written out (sweep 8 of QA pass 4: "<the old value>")
+            // the value it has now, written out, never "<the old value>"
             (flag, _) => {
                 let entry = book.entry(&one.name);
                 let old = match flag {
@@ -4156,8 +4146,7 @@ fn fix_what_loses_nothing(
 ) -> bool {
     let secrets = paths.secrets.as_path();
     let configured = config.is_some();
-    // the failure of a service whose timer moi switched off, left by an older moi (J of QA pass 3)
-    let mut changed = crate::screen::login::forget_news_failure(host);
+    let mut changed = false;
     // moi's own rules are not applied where another firewall is in charge: the setting that says
     // otherwise only misleads, and turning it off loses nothing
     if let Some(config) = config.filter(|c| c.firewall.manage)
@@ -4269,7 +4258,7 @@ fn fix_what_loses_nothing(
     changed
 }
 
-/// The owner's own ports, opened with `moi firewall open`.
+/// The user's own ports, opened with `moi firewall open`.
 const BY_HAND: &str = "owner";
 
 fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -4439,7 +4428,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             for family in Family::ALL {
                 firewall::rules(host.as_ref(), config, family)?;
             }
-            // nothing to change: nothing is applied, and nothing is recorded (CC of QA pass 3)
+            // nothing to change: nothing is applied, and nothing is recorded
             let mut differs = String::new();
             for family in Family::ALL {
                 differs.push_str(&firewall::diff(host.as_ref(), config, &db, family)?);
@@ -4532,8 +4521,8 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         let config = crate::config::load(host.as_ref(), &paths).ok().filter(|_| exists).map(|loaded| loaded.config);
         let findings = parts::survey(host.as_ref(), &system, config.as_ref());
         let server = crate::host::short_hostname(host.as_ref());
-        // `moi init <group>` is about that group: the whole table is plain `moi init`'s (R of QA pass 3,
-        // where four named runs printed about 80 lines each before their own question)
+        // `moi init <group>` is about that group: the whole table is plain `moi init`'s, about 80
+        // lines that a named run does not print before its own question
         if args.groups.is_empty() || config.is_none() {
             let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
         }
@@ -4734,7 +4723,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         open: Vec::new(),
         cleanup: None,
     };
-    // a later run: what is set, what is missing, and the groups the owner wants to change
+    // a later run: what is set, what is missing, and the groups the user wants to change
     let askable = groups::askable();
     if let Some(unknown) = args.groups.iter().find(|g| !askable.contains(&g.as_str())) {
         return Err(Error::Usage(format!(
@@ -4862,7 +4851,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
     }
     // init ends with the daemon running: one stopped before an upgrade (or by hand) is started again,
-    // unless the owner masked it or said --no-start
+    // unless the user masked it or said --no-start
     if service.is_none() {
         init::start_daemon(&mut session, args.no_start);
     }
@@ -5457,7 +5446,7 @@ fn pull_with(
     let root = loaded.map_or_else(|| PathBuf::from("/var/lib/moi"), |l| PathBuf::from(&l.config.state.dir));
     host.create_dir_all(&root, 0o700).map_err(|e| Error::host(format!("cannot create {}", root.display()), e))?;
     let pulled = crate::bundle::pull(host, &restic, &root)?;
-    // the copy is a change like any: what it is, how big, and when moi takes it away (DD of QA pass 3)
+    // the copy is a change like any: what it is, how big, and when moi takes it away
     let size = crate::backup::run::tree_size(host.as_ref(), Path::new(&pulled.dir));
     crate::talk::changed(
         host.as_ref(),
@@ -5583,8 +5572,8 @@ fn devbox_monitors(
     if !config.monitors.kuma.enabled {
         return;
     }
-    // Kuma's own file, else Kuma itself (4Q of QA pass 4: where the file could not be read, the monitor
-    // was left as it was and nothing said so)
+    // Kuma's own file, else Kuma itself: a file that cannot be read never leaves the monitor as
+    // it is with nothing said
     let inventory = monitors::local_inventory(host.as_ref(), config, &docker).or_else(|_| {
         // with the login moi keeps: never a question only to look
         crate::secret::kuma_login(host, config, paths, false)
@@ -5665,7 +5654,7 @@ fn devbox_updates_url(
     monitors::bound_push_url(host, config, &db, DEVBOX_UPDATES)
 }
 
-/// The editor's public name, a route of moi's like any other: only the owner, and devbox's own health
+/// The editor's public name, a route of moi's like any other: only the user, and devbox's own health
 /// address, where asleep counts as well. Made once; afterwards `moi route edit` and `remove` are how
 /// it changes. A failure is said and is not `up`'s: devbox stands, and `up` again tries again.
 fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool, out: &mut dyn Write) {
@@ -5736,7 +5725,7 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
         let Some(code) = code else { return };
         // only where the name is a route of moi's: without one, nothing answers for it here
         let Some(mut entry) = book.entry(&code).filter(|e| e.public).cloned() else { return };
-        // a file of the owner's that leads to the editor as moi's route does now: offered to go
+        // a file of the user's that leads to the editor as moi's route does now: offered to go
         let home = format!("code.{}", routes::ending(&loaded.config));
         if let (Some(port), Ok(opened)) =
             (found.as_ref().and_then(crate::devbox::gateway_port), routes::open(&cx, &docker, false))
@@ -6431,7 +6420,7 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
             public::Planned::Stop(why, false) => return Err(Error::Usage(why)),
         };
         let name = plan.entry.name.clone();
-        // the flags of an edit are the owner's word already: the plan is shown, and done
+        // the flags of an edit are the user's word already: the plan is shown, and done
         if asked.answers_itself() {
             for line in &plan.lines {
                 say(out, &format!("  {line}"));
@@ -6655,7 +6644,7 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                     "nothing was said to change, so nothing was changed: give `--name`, `--port`, `--on`, `--off` or `--homepage yes|no` (a name at home has no sign-in or health path of its own)".to_string(),
                 ));
             }
-            // the card first: it is found by the name the owner typed, which a change may replace
+            // the card first: it is found by the name the user typed, which a change may replace
             if let Some(show) = card {
                 say(out, &lan::card(&cx, &args.route, show).map_err(Error::Usage)?);
             }
@@ -6673,7 +6662,7 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                 say(out, &summary);
             }
             // a container put on the shared network stays the daemon's to put back there after it
-            // is made again: it joins the ones the owner named (§ The shared network)
+            // is made again: it joins the ones the user named (§ The shared network)
             let network = &loaded.config.network;
             for (container, on) in &kept.connected {
                 if network.shared.as_ref() == Some(on) && !network.connect.contains(container) {

@@ -156,8 +156,8 @@ fn nothing_closes_a_port_that_moi_did_not_open() {
     assert_eq!(code, 0);
     let (code, said) = moi(&host, &["firewall", "close", "2022/tcp"]);
     assert_eq!(code, 0, "{said}");
-    assert_eq!(firewall_cmd(&host), Vec::<String>::new(), "moi touched a port of the owner's");
-    // one that is kept for the next start and not in force (the owner has not reloaded yet) is put
+    assert_eq!(firewall_cmd(&host), Vec::<String>::new(), "moi touched a port of the user's");
+    // one that is kept for the next start and not in force (the user has not reloaded yet) is put
     // in force, and still not moi's to close
     firewalld_has(&host, "public", "port=2023/tcp", true, false);
     moi(&host, &["firewall", "open", "2023/tcp"]);
@@ -165,7 +165,7 @@ fn nothing_closes_a_port_that_moi_did_not_open() {
     moi(&host, &["firewall", "close", "2023/tcp"]);
     assert_eq!(firewall_cmd(&host), ["firewall-cmd --zone=public --add-port=2023/tcp"]);
 
-    // ufw: a rule of the owner's is neither given moi's comment nor deleted
+    // ufw: a rule of the user's is neither given moi's comment nor deleted
     let host = machine("ports-ufw-theirs", "minimal", &["ufw"]);
     host.add_command(
         "ufw show added",
@@ -320,7 +320,7 @@ fn only_a_directory_moi_made_is_labelled_for_containers() {
     let made = [PathBuf::from("/opt/moi-apps/adguard")];
     assert_eq!(selinux::label_volume(host.as_ref(), Path::new("/opt/moi-apps/adguard/conf"), &made), Ok(true));
     assert!(host.commands_run().contains(&"chcon -R -t container_file_t /opt/moi-apps/adguard/conf".to_string()));
-    // a directory of the owner's is never relabelled, whatever the caller says it made
+    // a directory of the user's is never relabelled, whatever the caller says it made
     let before = host.commands_run().len();
     let theirs = selinux::label_volume(host.as_ref(), Path::new("/srv/media"), &made).unwrap_err();
     assert!(theirs.contains("not a directory moi made"), "{theirs}");

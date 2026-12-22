@@ -19,7 +19,7 @@ use cestmoi::state::StateDir;
 use common::server::{self, Build, Server};
 use serde_json::json;
 
-/// A file of an owner's: two groups, a card with a widget and its key, a comment.
+/// A file of a user's: two groups, a card with a widget and its key, a comment.
 /// Text as it reads, whatever the width it was wrapped to.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -86,7 +86,7 @@ fn a_card_with_the_containers_line_is_moi_s_wherever_it_stands_and_only_its_addr
     // found, not written by moi
     assert_eq!(plan.kept, [kept("jellyfin", "jellyfin.home", false)]);
 
-    // an address that is the name already, with a path of the owner's behind it, is right
+    // an address that is the name already, with a path of the user's behind it, is right
     let with_path = OWNERS.replace("https://films.example.com/", "http://jellyfin.home/web/");
     let plan = cards::plan(&with_path, &[container("jellyfin", "jellyfin.home")], &[], None).unwrap();
     assert_eq!(plan.text, with_path);
@@ -104,7 +104,7 @@ fn a_card_with_the_containers_line_is_moi_s_wherever_it_stands_and_only_its_addr
 fn a_card_that_was_moved_stays_where_it_is_and_one_that_was_deleted_comes_back_under_services() {
     let want = [container("sonarr", "sonarr.home")];
     let first = cards::plan(OWNERS, &want, &[], None).unwrap();
-    // the owner moves the card into a group of theirs, renames it, gives it another icon, and deletes moi's group
+    // the user moves the card into a group of theirs, renames it, gives it another icon, and deletes moi's group
     let moved = format!(
         "{OWNERS}    - TV shows:\n        icon: mdi-television\n        href: http://sonarr.home\n        container: sonarr\n"
     );
@@ -126,11 +126,11 @@ fn a_card_goes_with_its_name_and_the_group_moi_made_with_its_last_card() {
     let one = cards::plan(&both.text, &wants[..1], &both.kept, None).unwrap();
     assert_eq!(one.removed, ["sonarr.home"]);
     assert!(one.text.contains("container: radarr") && !one.text.contains("sonarr"), "{}", one.text);
-    // the last one: the file is the owner's again, byte for byte
+    // the last one: the file is the user's again, byte for byte
     let none = cards::plan(&one.text, &[], &one.kept, None).unwrap();
     assert_eq!((none.text.as_str(), none.kept.len()), (OWNERS, 0));
 
-    // a card the owner wrote for a container counts as moi's while the container has a name, and goes with it
+    // a card the user wrote for a container counts as moi's while the container has a name, and goes with it
     let plan = cards::plan(OWNERS, &[], &[kept("jellyfin", "jellyfin.home", false)], None).unwrap();
     assert_eq!(plan.removed, ["jellyfin.home"]);
     assert_eq!(plan.text, "# my page\n- Media: []\n\n- Links:\n    - Wiki:\n        href: http://wiki.example.com/\n");
@@ -161,7 +161,7 @@ fn what_is_not_a_container_is_known_by_its_address() {
     );
     assert_eq!(plan.kept, [kept("", "code.home", true)]);
 
-    // a card with that address is the one, whatever else the owner made of it
+    // a card with that address is the one, whatever else the user made of it
     let theirs = format!("{OWNERS}    - Editor:\n        href: http://code.home/\n");
     let plan = cards::plan(&theirs, std::slice::from_ref(&editor), &[], None).unwrap();
     assert_eq!((plan.text.as_str(), plan.added.len()), (theirs.as_str(), 0));
@@ -169,8 +169,8 @@ fn what_is_not_a_container_is_known_by_its_address() {
     let gone = cards::plan(&theirs, &[], &plan.kept, None).unwrap();
     assert_eq!(gone.text, OWNERS);
 
-    // a card of the owner's that opens the address is the editor's card too, whatever container it
-    // names: moi adds none beside it (N of QA pass 3)
+    // a card of the user's that opens the address is the editor's card too, whatever container it names:
+    // moi adds none beside it
     let other = format!("{OWNERS}    - Mine:\n        href: http://code.home\n        container: something\n");
     let plan = cards::plan(&other, &[editor], &[], None).unwrap();
     assert!(plan.added.is_empty(), "{:?}", plan.added);
@@ -220,7 +220,7 @@ fn owners_homepage() -> server::Container {
     server::container("dash", "ghcr.io/gethomepage/homepage:v1.5.0").exposes(3000).bind(DIR, "/app/config").on("web")
 }
 
-/// A server with a proxy, three apps on the shared network, and a Homepage of the owner's.
+/// A server with a proxy, three apps on the shared network, and a Homepage of the user's.
 fn build() -> Build {
     let mut b = Build::debian();
     b.network(server::network("web", "bridge"));
@@ -315,7 +315,7 @@ fn the_look_keeps_a_card_for_every_name_at_home_in_a_homepage_that_was_there() {
     run.names(the_three());
     let synced = run.keep().unwrap();
     assert_eq!((synced.problem.as_ref(), synced.homepage.as_deref()), (None, Some("dash")));
-    // the owner's card for Jellyfin's container is the card; the address is put right, nothing added for it
+    // the user's card for Jellyfin's container is the card; the address is put right, nothing added for it
     assert_eq!(synced.addressed, ["jellyfin.home"]);
     assert_eq!(synced.added, ["notes.home", "sonarr.home"]);
     // name and icon from the table of apps, else the container's name; the Docker server of this
@@ -352,7 +352,7 @@ fn the_look_keeps_a_card_for_every_name_at_home_in_a_homepage_that_was_there() {
     assert!(archived.starts_with("/var/lib/moi/archive/homepage"), "{}", archived.display());
     assert_eq!(server.host.read_to_string(&archived).unwrap(), before);
     assert_eq!(server.host.metadata(&archived).unwrap().mode & 0o777, 0o600, "widget keys stand in it");
-    // and it does not come back while the owner's word stands
+    // and it does not come back while the user's word stands
     assert_eq!(run.keep().unwrap().summary(), None);
 }
 
@@ -475,12 +475,12 @@ fn a_file_moi_does_not_understand_is_left_as_it_is_and_is_a_problem_on_the_scree
     let problem = problems.iter().find(|p| p.what.starts_with("Homepage: ")).expect("a problem on the screen");
     assert_eq!(problem.what, format!("Homepage: moi cannot write its cards: {why}"));
     assert_eq!(problem.command, "moi init homepage");
-    // the key of the owner's widget is in no message
+    // the key of the user's widget is in no message
     assert!(!problem.what.contains("FAKE-key"));
     // no line of its own among the services: it is a container like any other
     assert!(!facts(&run).services.iter().any(|line| line.name.to_lowercase().contains("homepage")));
 
-    // the owner puts the file right: the cards come, and the problem is gone
+    // the user puts the file right: the cards come, and the problem is gone
     server.host.write(&path, OWNERS.as_bytes(), 0o644).unwrap();
     assert_eq!(run.keep().unwrap().problem, None);
     assert!(!facts(&run).problems.iter().any(|p| p.what.starts_with("Homepage: moi cannot write its cards")));
@@ -554,7 +554,7 @@ fn standing(server: &Server, answers: Answers) -> cestmoi::init::groups::Standin
     group::look(&session)
 }
 
-/// The owner's answer so far.
+/// The user's answer so far.
 fn enabled(server: &Server) -> Option<bool> {
     let run = Run::new(server);
     group::answer(&run.loaded.config, &run.db)
@@ -597,7 +597,7 @@ fn the_question_is_asked_and_yes_without_a_word_about_it_leaves_it_open() {
         standing(&server, Answers::default()).missing,
         ["whether you want Homepage, a page that shows your apps"]
     );
-    // `--yes` does not answer: with a Homepage that is there, a yes means writing into a file of the owner's
+    // `--yes` does not answer: with a Homepage that is there, a yes means writing into a file of the user's
     let (_, open) = init(&server, Answers::default(), true, false);
     assert_eq!(
         open,
@@ -660,7 +660,6 @@ fn where_none_runs_moi_s_own_is_installed_pinned_on_the_shared_network_with_weat
     ] {
         assert!(compose.contains(line), "{line} in {compose}");
     }
-    assert_eq!(compose.matches("com.centurylinklabs.watchtower.enable: \"false\"").count(), 2);
     assert!(!compose.contains("ports:") && !compose.contains("latest"), "{compose}");
     assert!(read("config/settings.yaml").contains("title: \"myserver\""));
     assert!(
@@ -740,7 +739,7 @@ fn turning_it_off_asks_about_the_cards_moi_wrote_and_leaves_the_owner_s() {
     run.names(the_three());
     run.keep().unwrap();
     let with_cards = file(&server);
-    // the owner says no to Homepage, yes to removing moi's cards
+    // the user says no to Homepage, yes to removing moi's cards
     for answer in ["n", "y"] {
         server.fixture.answer(answer);
     }
@@ -759,14 +758,14 @@ fn turning_it_off_asks_about_the_cards_moi_wrote_and_leaves_the_owner_s() {
         assert!(removed.copy.as_deref().is_some_and(|c| c.starts_with("/var/lib/moi/archive/homepage")), "{removed:?}");
     }
     assert!(!flat(&out).contains("card notes.home"), "a change is recorded, not said again: {out}");
-    // the card the owner wrote stays, with the address moi gave it; moi's group went with its last card
+    // the card the user wrote stays, with the address moi gave it; moi's group went with its last card
     assert_eq!(file(&server), OWNERS.replace("https://films.example.com/", "http://jellyfin.home"));
     assert_eq!((enabled(&server), Record::load(&run.db)), (Some(false), Record::default()));
     // this Homepage is not moi's: nothing asked about removing it, nothing run
     assert_eq!(server.fixture.asked().len(), 2);
     assert!(server.fixture.commands_run().iter().all(|c| !c.starts_with("docker compose")));
 
-    // keeping them: they are the owner's from then on
+    // keeping them: they are the user's from then on
     let other = open("cards-init-off-keep", true, Some(true));
     let run = Run::new(&other);
     run.names(the_three());
@@ -858,7 +857,7 @@ fn moi_keeps_the_names_its_own_homepage_answers_to_and_never_touches_another_s()
     homepage::install::allow(server.host.as_ref(), &names).unwrap();
     assert_eq!(compose(), before);
     assert_eq!(restarts(), 2);
-    // a line the owner took out stays out
+    // a line the user took out stays out
     let without: String =
         before.lines().filter(|l| !l.contains("HOMEPAGE_ALLOWED_HOSTS")).map(|l| format!("{l}\n")).collect();
     server.host.write(Path::new("/opt/services/homepage/compose.yaml"), without.as_bytes(), 0o644).unwrap();
@@ -875,10 +874,10 @@ fn moi_keeps_the_names_its_own_homepage_answers_to_and_never_touches_another_s()
     assert!(theirs.fixture.commands_run().iter().all(|c| !c.starts_with("docker compose")));
 }
 
-/// N of QA pass 3: the owner's card "Supabase" names the database container and opens
-/// `http://supabase.home`; moi added a second "Supabase" for the gateway. A card of the owner's that
-/// opens the same name, or names another container of the same app, is the app's card: moi adds none,
-/// takes out the one it added, and changes nothing of the owner's.
+/// The user's card "Supabase" names the database container and opens `http://supabase.home`: moi adds no
+/// second "Supabase" for the gateway. A card of the user's that opens the same name, or names another
+/// container of the same app, is the app's card: moi adds none, takes out the one it added, and changes
+/// nothing of the user's.
 #[test]
 fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_card() {
     let owners =
@@ -888,7 +887,7 @@ fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_ca
     // nothing is added beside it
     let plan = cards::plan(owners, std::slice::from_ref(&gateway), &[], Some("my-docker")).unwrap();
     assert_eq!((plan.text.as_str(), plan.added.len()), (owners, 0));
-    // the one moi added before goes, and the owner's stays as it was
+    // the one moi added before goes, and the user's stays as it was
     let doubled = format!(
         "{owners}\n- Services: # {MARK}\n    - Supabase:\n        href: http://supabase.home\n        server: my-docker\n        container: supabase-envoy\n"
     );
@@ -897,11 +896,11 @@ fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_ca
             .unwrap();
     assert!(plan.text.starts_with(owners) && !plan.text.contains("supabase-envoy"), "{}", plan.text);
     assert_eq!(plan.doubled, ["supabase.home"]);
-    // by the name alone too: a card of the owner's that opens it, naming no container
+    // by the name alone too: a card of the user's that opens it, naming no container
     let links = "- Links:\n    - Database:\n        href: http://supabase.home/project/default\n";
     let plan = cards::plan(links, &[container("supabase-envoy", "supabase.home")], &[], None).unwrap();
     assert_eq!(plan.text, links);
-    // the cards moi adds for apps of one Compose project are not the owner's: each gets its own, at
+    // the cards moi adds for apps of one Compose project are not the user's: each gets its own, at
     // once and on every later look
     let mut sonarr = container("sonarr", "sonarr.home");
     sonarr.siblings = vec!["prowlarr".into()];
@@ -914,10 +913,10 @@ fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_ca
     assert_eq!((again.text.as_str(), again.added.len(), again.doubled.len()), (first.text.as_str(), 0, 0));
 }
 
-/// 5O of QA pass 5: a card of the owner's that moi counts as one of its names' but whose `container:`
-/// is another one's (its status dot shows the proxy, not the app) is asked about once, at a terminal.
-/// A yes sets that one line, with the file kept and an undo that puts it back; nobody at a terminal
-/// leaves it, and once asked it is not asked again.
+/// A card of the user's that moi counts as one of its names' but whose `container:` is another one's (its
+/// status dot shows the proxy, not the app) is asked about once, at a terminal. A yes sets that one line,
+/// with the file kept and an undo that puts it back; nobody at a terminal leaves it, and once asked it is
+/// not asked again.
 #[test]
 fn a_card_of_the_owners_that_names_another_container_is_asked_about_once() {
     let mut b = build();
@@ -952,10 +951,9 @@ fn a_card_of_the_owners_that_names_another_container_is_asked_about_once() {
     assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
 }
 
-/// 6F of QA pass 6: the owner's card for `dokploy.home` said `container: dokploy-traefik`, and neither
-/// `moi doctor --fix` nor `moi init homepage` at a terminal ever asked about it. Dokploy is a swarm
-/// task, whose want names no container (its name changes with every update), and only a want with a
-/// container was compared with the owner's card. Asked once; a yes makes the card ask where the proxy
+/// The user's card for `dokploy.home` says `container: dokploy-traefik`. Dokploy is a swarm task, whose
+/// want names no container (its name changes with every update), and a want without a container is
+/// compared with the user's card too. Asked once at a terminal; a yes makes the card ask where the proxy
 /// reaches the task, as moi's own card for a task does.
 #[test]
 fn a_card_of_the_owners_for_a_swarm_tasks_name_that_shows_another_container_is_asked_about_once() {
@@ -992,9 +990,9 @@ fn a_card_of_the_owners_for_a_swarm_tasks_name_that_shows_another_container_is_a
     assert!(now.contains("        siteMonitor: http://") && now.contains(":3000/api/trpc/settings.health\n"), "{now}");
     assert!(
         now.contains("    - Dokploy:\n        href: http://dokploy.home\n"),
-        "the rest of the card is the owner's: {now}"
+        "the rest of the card is the user's: {now}"
     );
-    // never asked again, and no second card beside the owner's
+    // never asked again, and no second card beside the user's
     server.fixture.answer("n");
     run.keep().unwrap();
     assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
@@ -1022,7 +1020,7 @@ fn tries(server: &Server) -> usize {
         .count()
 }
 
-/// Dokploy as it runs on a real server: a swarm service whose route leads to it by the service's name.
+/// Dokploy as a swarm service whose route leads to it by the service's name.
 fn dokploy_by_its_service() -> Entry {
     Entry {
         to: To::Container { name: "dokploy".into(), port: 3000 },
@@ -1032,11 +1030,10 @@ fn dokploy_by_its_service() -> Entry {
     }
 }
 
-/// Seen on a real server, a pass after the test above: the same card, still never asked about.
-/// There the route leads to the swarm service by its name (`dokploy:3000`), not to a port of the
-/// server, and only a task reached on a port of the server had an address for Homepage to ask. A
-/// task reached by its service's name is asked there too, at an address moi has tried from inside
-/// Homepage's own container; then the card is asked about, once, and a yes sets it right.
+/// The same card where the route leads to the swarm service by its name (`dokploy:3000`), not to a port
+/// of the server. A task reached by its service's name has an address for Homepage to ask too, one moi
+/// has tried from inside Homepage's own container; then the card is asked about, once, and a yes sets it
+/// right.
 #[test]
 fn a_card_of_the_owners_for_a_swarm_service_routed_by_its_name_is_asked_about_once_and_set_right() {
     let test = "cards-wrong-container-service-by-name";
@@ -1067,9 +1064,9 @@ fn a_card_of_the_owners_for_a_swarm_service_routed_by_its_name_is_asked_about_on
     assert_eq!(
         file(&server),
         "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n        siteMonitor: http://dokploy:3000/api/trpc/settings.health\n",
-        "one line of the owner's card changed, and no other"
+        "one line of the user's card changed, and no other"
     );
-    // never asked again, no second card beside the owner's, and the address is not tried at every look
+    // never asked again, no second card beside the user's, and the address is not tried at every look
     let tried = tries(&server);
     assert_eq!(tried, 1, "{:?}", server.fixture.docker_requests());
     server.fixture.answer("n");
@@ -1081,7 +1078,7 @@ fn a_card_of_the_owners_for_a_swarm_service_routed_by_its_name_is_asked_about_on
 
 /// Where Homepage's container is not on the service's network, the name at home is what it can
 /// ask: moi offers no address it has not seen answer from there, and what did not answer is tried
-/// again after an hour. A card of the owner's that shows another container is asked about all the
+/// again after an hour. A card of the user's that shows another container is asked about all the
 /// same ([`a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches`]); a no
 /// here leaves it, and an address that answers later is not a second question.
 #[test]
@@ -1105,7 +1102,7 @@ fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_a
     assert_eq!(tries(&server), 2, "the service by its name, then the name at home");
     run.keep().unwrap();
     assert_eq!(tries(&server), 2, "not again within the hour");
-    // an hour later the name at home answers from there: a wrong card of the owner's is offered
+    // an hour later the name at home answers from there: a wrong card of the user's is offered
     // that address
     let wrong = "- Apps:\n    - Dokploy:\n        href: http://dokploy.home\n        container: dokploy-traefik\n";
     server.host.write(&Path::new(DIR).join("services.yaml"), wrong.as_bytes(), 0o644).unwrap();
@@ -1122,12 +1119,12 @@ fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_a
     );
 }
 
-/// Seen on a real server: Homepage's container was on another network than the service, so no
-/// address of the service answered from inside it, and the card that opened `dokploy.home` and
-/// said `container: dokploy-traefik` was never asked about. The question is which container the
-/// card shows, whatever Homepage reaches: asked once at a terminal, and a yes sets the card to
-/// what this Homepage can show. With `swarm: true` in its `docker.yaml` that is the service's
-/// name; without it nothing is, and the line that shows another container goes.
+/// Homepage's container is on another network than the service, so no address of the service answers from
+/// inside it. The card that opens `dokploy.home` and says `container: dokploy-traefik` is asked about all
+/// the same: the question is which container the card shows, whatever Homepage reaches. Asked once at a
+/// terminal, and a yes sets the card to what this Homepage can show. With `swarm: true` in its
+/// `docker.yaml` that is the service's name; without it nothing is, and the line that shows another
+/// container goes.
 #[test]
 fn a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches() {
     let wrong = "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n        container: dokploy-traefik\n";
@@ -1158,9 +1155,9 @@ fn a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches(
     assert_eq!(
         file(&server),
         "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n",
-        "one line of the owner's card went, and no other"
+        "one line of the user's card went, and no other"
     );
-    // asked once, and no second card beside the owner's
+    // asked once, and no second card beside the user's
     server.fixture.answer("n");
     run.keep().unwrap();
     assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
@@ -1191,8 +1188,8 @@ fn a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches(
     assert_eq!(file(&server), wrong);
 }
 
-/// 6F: `moi doctor --fix` at a terminal asks about such a card too; without a terminal it asks
-/// nothing and marks nothing.
+/// `moi doctor --fix` at a terminal asks about such a card too; without a terminal it asks nothing and
+/// marks nothing.
 #[test]
 fn doctor_fix_asks_about_a_card_of_the_owners_that_shows_another_container() {
     let mut b = build();
@@ -1220,9 +1217,9 @@ fn doctor_fix_asks_about_a_card_of_the_owners_that_shows_another_container() {
     assert_eq!(file(&server), wrong.replace("container: traefik", "container: sonarr"), "{asked}");
 }
 
-// --------------------------------------------------------- a Homepage of the owner's that does not fit
+// --------------------------------------------------------- a Homepage of the user's that does not fit
 
-/// Homepage on, with one of the owner's whose configuration is inside its container. `UP` brings
+/// Homepage on, with one of the user's whose configuration is inside its container. `UP` brings
 /// moi's own, once the old container went.
 fn on_with_a_homepage_that_does_not_fit(test: &str) -> Server {
     let theirs = || server::container("dash", "ghcr.io/gethomepage/homepage:v1.5.0").exposes(3000).on("web");
@@ -1298,7 +1295,7 @@ fn a_homepage_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts
     }
 }
 
-/// What named the owner's Homepage names moi's own after the yes: the name at home it had stays
+/// What named the user's Homepage names moi's own after the yes: the name at home it had stays
 /// (`dash.home`, not a new one after the new container), the public name keeps everything but
 /// where its route leads, and the probe of the services check asks the new container.
 #[test]

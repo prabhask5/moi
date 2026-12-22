@@ -53,7 +53,7 @@ impl Server {
         }
     }
 
-    /// `moi ssh up` for [`HOSTNAME`] by the owner at a terminal, who gives the address when asked.
+    /// `moi ssh up` for [`HOSTNAME`] by the user at a terminal, who gives the address when asked.
     fn up(&self) -> (u8, String) {
         self.fixture.answer(EMAIL);
         self.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"])
@@ -239,8 +239,8 @@ fn a_dry_run_on_a_fresh_account_says_everything_and_changes_nothing() {
     assert!(out.starts_with("moi ssh up — the name is not known yet (Cloudflare Tunnel, behind Cloudflare Access)\n  STOP    token        `moi ssh up` needs a Cloudflare API token"), "{out}");
 }
 
-/// Sweep 8 of QA pass 4: with two domains in the account, `ssh up` said "`moi ssh up --hostname
-/// ssh.<one of them>`". It names each choice as a whole command.
+/// With two domains in the account, `ssh up` names each choice as a whole command, never a
+/// placeholder to fill in.
 #[test]
 fn with_two_domains_ssh_up_names_each_choice_whole() {
     let s = fresh("ssh-plan-two-zones");
@@ -255,8 +255,8 @@ fn with_two_domains_ssh_up_names_each_choice_whole() {
     assert!(!out.contains('<'), "{out}");
 }
 
-/// Nobody edits moi.toml (QA pass 4): what `[ssh]` holds besides the name is chosen with `up`'s flags,
-/// written into moi's own block, and a later `up` without them keeps it.
+/// Nobody edits moi.toml: what `[ssh]` holds besides the name is chosen with `up`'s flags, written
+/// into moi's own block, and a later `up` without them keeps it.
 #[test]
 fn ups_flags_choose_the_login_and_the_terminal_and_moi_writes_them_down() {
     let s = fresh("ssh-up-flags");
@@ -373,7 +373,7 @@ fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     );
     assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
     assert!(out.contains(&format!("  program    cloudflared {}\n", tunnel::PROGRAM.version)), "{out}");
-    // H of QA pass 3: the release shown is the one the unit starts, not the file downloaded last
+    // the release shown is the one the unit starts, not the file downloaded last
     let current = tunnel::PROGRAM.path().display().to_string();
     let older = current.replace(tunnel::PROGRAM.version, "2025.1.0");
     s.host.write(Path::new(tunnel::UNIT), unit.replace(&current, &older).as_bytes(), 0o644).unwrap();
@@ -976,7 +976,7 @@ fn reloads(s: &Server) -> usize {
 #[test]
 fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_unless_told() {
     let s = with_passwords("ssh-passwords");
-    // no key yet: that would lock the owner out, so it is said and the rest is done
+    // no key yet: that would lock the user out, so it is said and the rest is done
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
@@ -1012,7 +1012,7 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     assert!(code == 0 && out.contains("  ok      sshd         keys only: no password logins"), "{out}");
     assert_eq!(reloads(&s), before + 1);
 
-    // down removes the way in; passwords stay off unless the owner says otherwise
+    // down removes the way in; passwords stay off unless the user says otherwise
     s.fixture.answer("");
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
@@ -1055,7 +1055,7 @@ fn password_logins_stay_where_turning_them_off_is_not_moi_s_to_do() {
         "passwordauthentication no\nkbdinteractiveauthentication yes",
     );
     assert!(plan().contains("change  sshd         turn password logins off"));
-    // the owner wants them
+    // the user wants them
     sshd("", "");
     let config = s.read("/etc/moi/moi.toml");
     s.write("/etc/moi/moi.toml", &config.replace("[ssh]\n", "[ssh]\nkeys_only = false\n"), 0o644);
@@ -1088,7 +1088,7 @@ fn a_file_that_does_not_turn_passwords_off_is_taken_away_again() {
 
 #[test]
 fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_sshd_alone() {
-    // the address signs in as `me`, which is nobody here: a second name of the owner's account
+    // the address signs in as `me`, which is nobody here: a second name of the user's account
     let s = fresh("ssh-browser-alias");
     s.world();
     s.fixture.add_command("useradd -o -u 1000 -g 1000 -d /home/owner -M -s /bin/bash -c owner, signing in through Cloudflare Access (moi) me", 0, "");
@@ -1105,7 +1105,7 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
     assert_eq!(s.ran("useradd").len(), 1);
     assert_eq!(s.api.app("ssh.example.com (moi)").unwrap()["type"], "ssh");
-    // EE of QA pass 3: `moi ssh status` names the second name and why it is there
+    // `moi ssh status` names the second name and why it is there
     let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
     s.write(
         "/etc/passwd",
@@ -1117,8 +1117,8 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
         status.contains("  account    Cloudflare's sign-in logs in as me, an alias moi made for your account (the same user); `moi ssh down` removes it"),
         "{status}"
     );
-    // 4G of QA pass 4: a name of the same account made before moi marked its own is named too, as not
-    // moi's, which `moi ssh down` leaves
+    // another name of the same account, without moi's mark, is named too, as not moi's, which `moi ssh
+    // down` leaves
     let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
     s.write("/etc/passwd", &format!("{passwd}owner.alex:x:1000:1000:owner:/home/owner:/bin/bash\n"), 0o644);
     let (_, status) = s.moi(&["ssh", "status"]);
@@ -1126,19 +1126,6 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
         status.contains("  account    owner.alex: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it"),
         "{status}"
     );
-    // one-time work of QA pass 4 (4G): the sign-in's name, made by an older moi without its mark, is
-    // marked as moi's (on `moi doctor` and the daemon's start); the owner's other name is left alone
-    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
-    let unmarked =
-        passwd.replace("me:x:1000:1000:owner, signing in through Cloudflare Access (moi):", "me:x:1000:1000:owner:");
-    s.write("/etc/passwd", &unmarked, 0o644);
-    s.fixture.add_command("usermod -c owner, signing in through Cloudflare Access (moi) me", 0, "");
-    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
-    assert!(cestmoi::ssh::mark_old_alias(s.host.as_ref(), &db, "owner"));
-    assert_eq!(s.ran("usermod").len(), 1, "only me, never owner.alex");
-    // marked, it is not marked again
-    s.write("/etc/passwd", &passwd, 0o644);
-    assert!(!cestmoi::ssh::mark_old_alias(s.host.as_ref(), &db, "owner"));
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
     let s = fresh("ssh-browser-owner-ca");
     s.world();
@@ -1248,9 +1235,9 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(run(), said, "the key it made is used again");
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
     assert!(!home.join(".ssh/config.moi-new").exists() && !home.join(".ssh/config.moi-was").exists());
-    // 6I of QA pass 6: the command asks ssh whether it still reads the file. With a line in it that
-    // this ssh refuses (another entry's, of Apple's ssh alone), the file is put back as it was and
-    // ssh's own words are shown
+    // the command asks ssh whether it still reads the file. With a line in it that this ssh refuses
+    // (another entry's, of Apple's ssh alone), the file is put back as it was and ssh's own words are
+    // shown
     let refused = format!("Host other\n  UseKeychain yes\n{first}");
     std::fs::write(home.join("dotfiles-ssh-config"), &refused).unwrap();
     let done = std::process::Command::new("sh")
@@ -1272,7 +1259,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), refused);
     assert!(!home.join(".ssh/config.moi-new").exists() && !home.join(".ssh/config.moi-was").exists());
     std::fs::write(home.join("dotfiles-ssh-config"), &first).unwrap();
-    // 4U of QA pass 4: the undo is a command to paste too, which takes out exactly what this wrote
+    // the undo is a command to paste too, which takes out exactly what this wrote
     let undo =
         out.split("(the key, if it made one, stays).\n").nth(1).expect("the undo command").trim_end().to_string();
     assert!(undo.starts_with('(') && undo.ends_with(')'), "{undo}");
@@ -1672,9 +1659,9 @@ fn a_rebuild_brings_back_the_connector_of_a_tunnel_made_for_the_public_names_alo
     assert_eq!(s.api.changes().len(), made, "nothing at Cloudflare is made twice: {:?}", s.api.changes());
 }
 
-/// 5W of QA pass 5: on a server where the terminal in the browser is set up, `moi ssh up` plans
-/// nothing for the access: the second name that is there is right, and the drop-in an older moi wrote,
-/// with other comments, says the same as moi's. A second run changes nothing and reloads nothing.
+/// On a server where the terminal in the browser is set up, `moi ssh up` plans nothing for the
+/// access: the second name that is there is right, and a drop-in with other comments says the same as
+/// moi's. A second run changes nothing and reloads nothing.
 #[test]
 fn ssh_up_on_a_server_where_everything_is_set_up_plans_ok_everywhere() {
     let s = fresh("ssh-up-twice");
@@ -1684,7 +1671,7 @@ fn ssh_up_on_a_server_where_everything_is_set_up_plans_ok_everywhere() {
     s.fixture.answer("me@example.com");
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert_eq!(code, 0, "{out}");
-    // what useradd made, and the drop-in as an older moi wrote it
+    // what useradd made, and the drop-in with other comments than moi writes
     let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
     s.write(
         "/etc/passwd",

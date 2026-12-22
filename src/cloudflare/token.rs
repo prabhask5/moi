@@ -162,14 +162,10 @@ pub const WORKERS: Permission = permission(
 );
 pub const PERMISSIONS: [&Permission; 8] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG, &R2, &ANALYTICS, &WORKERS];
 
-/// Cloudflare's "create token" page with every permission filled in (its documented template
-/// link: developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). A key
-/// the page does not know is left out by it without a word, so the steps list them all.
-pub fn link(server: &str) -> String {
-    link_for(server, &[Scope::All])
-}
-
-/// The same page with only what `scopes` need filled in, and the token named after them.
+/// Cloudflare's "create token" page with what `scopes` need filled in, and the token named after
+/// them (its documented template link:
+/// developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). A key the page
+/// does not know is left out by it without a word, so the steps list them all.
 pub fn link_for(server: &str, scopes: &[Scope]) -> String {
     let keys: Vec<String> =
         needed(scopes).iter().map(|p| format!("{{\"key\":\"{}\",\"type\":\"{}\"}}", p.key, p.kind)).collect();
@@ -180,7 +176,7 @@ pub fn link_for(server: &str, scopes: &[Scope]) -> String {
     )
 }
 
-/// The page where the owner's API tokens are listed: short enough to type on a phone.
+/// The page where the user's API tokens are listed: short enough to type on a phone.
 pub const TOKENS_PAGE: &str = "https://dash.cloudflare.com/profile/api-tokens";
 
 /// The permissions, one a line, with what each is for.
@@ -279,7 +275,7 @@ pub fn identity(api: &Api) -> Result<Identity, ApiError> {
     Ok(Identity { name, status: super::text(&verified["status"]).to_string() })
 }
 
-/// How the owner finds the token on Cloudflare's list: by its name when Cloudflare told it, else by
+/// How the user finds the token on Cloudflare's list: by its name when Cloudflare told it, else by
 /// the name moi's link gives and by what it may do.
 pub fn recognise(identity: &Identity, trial: &Trial, server: &str) -> String {
     match &identity.name {
@@ -298,12 +294,7 @@ pub fn recognise(identity: &Identity, trial: &Trial, server: &str) -> String {
 }
 
 /// The steps to give the token moi has what it lacks, keeping its value: the simplest way, so it
-/// comes first; a new token is the other way.
-pub fn add_permissions(server: &str, which: &str, lacks: &[&'static str], domain: Option<&str>) -> Steps {
-    add_permissions_for(server, which, lacks, domain, &[Scope::All])
-}
-
-/// Like [`add_permissions`], with a new token for `scopes` as the other way.
+/// comes first; a new token for `scopes` is the other way.
 pub fn add_permissions_for(
     server: &str,
     which: &str,
@@ -526,14 +517,14 @@ pub fn secret_name(host: &dyn Host, paths: &Paths) -> String {
     crate::secret::name_for(host, paths, "cloudflare.api_token", SECRET)
 }
 
-/// What the owner types to leave the token as it is for now.
+/// What the user types to leave the token as it is for now.
 pub const SKIP: &str = "skip";
 
 /// Ask for the token until one may do what `scopes` need, and store it. The stored token is tested
 /// first, every time: good enough, it is returned without a question. Not good enough, the steps
 /// first give that token what it lacks, which keeps its value, and Enter tests it again, as often
-/// as the owner likes; a new token from a link with only what `scopes` need is the other way.
-/// `why` says what the token is needed for. `None`: no terminal, nobody answered, or the owner left
+/// as the user likes; a new token from a link with only what `scopes` need is the other way.
+/// `why` says what the token is needed for. `None`: no terminal, nobody answered, or the user left
 /// it (Enter with no token stored, or `skip`).
 pub fn request_for(
     host: &Arc<dyn Host>,
@@ -666,7 +657,7 @@ fn stored_question(
 }
 
 /// `[cloudflare]` in `moi.toml`: the domain and the reference to the token. A section that is there
-/// is the owner's and keeps what it holds; it gains only the lines it lacks (`domain` where one is
+/// is the user's and keeps what it holds; it gains only the lines it lacks (`domain` where one is
 /// given, `api_token = "secret:cloudflare_api_token"`), so that the file says where the token is
 /// (docs/sources.md). Called wherever moi stores the token, and by what makes a domain moi's.
 pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Result<(), String> {

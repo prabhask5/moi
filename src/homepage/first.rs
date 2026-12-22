@@ -1,6 +1,6 @@
 //! The files of a new Homepage: its compose file and a first configuration. Every name and path in
-//! them comes from the caller, who read it off the machine or asked the owner; the pictures are drawn
-//! here. Nothing in them makes a browser or Homepage itself ask a server the owner did not choose.
+//! them comes from the caller, who read it off the machine or asked the user; the pictures are drawn
+//! here. Nothing in them makes a browser or Homepage itself ask a server the user did not choose.
 //!
 //! Spec: ARCHITECTURE.md § Homepage (The first configuration).
 
@@ -27,7 +27,7 @@ pub struct Drive {
     pub size: String,
 }
 
-/// A place the owner named for the weather on the page. Homepage asks Open-Meteo for it, with these
+/// A place the user named for the weather on the page. Homepage asks Open-Meteo for it, with these
 /// coordinates and no key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weather {
@@ -92,12 +92,9 @@ pub(super) fn quoted(text: &str) -> String {
 }
 
 fn compose(from: &First) -> String {
-    // the first label says whose the container is; the second keeps Watchtower from replacing a
-    // pinned image
+    // the label says whose the container is
     let mark = crate::network::MARK;
-    let keep = |what: &str| {
-        format!("    labels:\n      {mark}: \"{what}\"\n      com.centurylinklabs.watchtower.enable: \"false\"\n")
-    };
+    let keep = |what: &str| format!("    labels:\n      {mark}: \"{what}\"\n");
     let mut out = String::from(COMPOSE_BY_MOI);
     let _ = write!(
         out,

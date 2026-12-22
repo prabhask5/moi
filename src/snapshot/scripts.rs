@@ -1,4 +1,4 @@
-//! The owner's scripts: everything in `capture.script_dirs`, plus every file that cron jobs and systemd
+//! The user's scripts: everything in `capture.script_dirs`, plus every file that cron jobs and systemd
 //! units refer to — and, two levels deep, what those files refer to. A backup script in an odd place
 //! is found because a timer runs it, not because someone remembered to list its directory.
 
@@ -12,7 +12,7 @@ use crate::system::packages::{Aliases, Read};
 
 pub(crate) struct Scripts;
 
-/// Places a referenced path is never one of the owner's scripts.
+/// Places a referenced path is never one of the user's scripts.
 const SKIP_PREFIX: [&str; 21] = [
     "/usr/bin/",
     "/bin/",

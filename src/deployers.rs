@@ -1,5 +1,5 @@
 //! Apps another tool deploys: one general rule, judged by the signs any orchestrator leaves, never by
-//! a tool's name (the owner's decisions, 2026-12-17).
+//! a tool's name.
 //! ARCHITECTURE.md § Routes (Deployed by another tool).
 //!
 //! - A deployer is a running container, or a Swarm task, that mounts the Docker socket and folders of
@@ -8,11 +8,11 @@
 //! - A Compose project whose working directory is inside one of a deployer's folders is that
 //!   deployer's (it starts containers, and keeps their files there).
 //! - Every other Swarm service, and its tasks, is a deployer's only when that deployer runs in the
-//!   Swarm itself. Where none does, a Swarm service is the owner's (`docker stack deploy` by hand), and
+//!   Swarm itself. Where none does, a Swarm service is the user's (`docker stack deploy` by hand), and
 //!   treated like any container.
 //!
 //! moi leaves what a deployer deploys to it: no name at home, no card, no network, no question, no
-//! cleanup, no storage placement. A name the owner asked for himself (`moi route add`, `moi route
+//! cleanup, no storage placement. A name the user asked for himself (`moi route add`, `moi route
 //! edit`) is his choice and stays. Backups still dump its databases: data is never left to a tool.
 
 use serde_json::Value;
@@ -129,7 +129,7 @@ fn sources(c: &Value) -> Vec<String> {
     mounts(c).filter_map(source_of).collect()
 }
 
-/// The sources it mounts read-write: only what it can write in can it deploy into (5B of QA pass 5).
+/// The sources it mounts read-write: only what it can write in can it deploy into.
 fn writable(c: &Value) -> Vec<String> {
     mounts(c).filter(|m| !read_only(m)).filter_map(source_of).collect()
 }
@@ -197,9 +197,9 @@ impl Deployers {
     }
 
     /// [`Deployers::of`] on `host`: a folder that is a filesystem's mount point (from
-    /// `/proc/self/mountinfo`) is too wide to make a container a deployer, as `/opt` is (5B of QA
-    /// pass 5: Homepage mounts the socket and the whole data disk for its disk widget, which would have
-    /// made every Compose project on that disk "deployed by homepage").
+    /// `/proc/self/mountinfo`) is too wide to make a container a deployer, as `/opt` is: Homepage
+    /// mounts the socket and the whole data disk for its disk widget, which must not make every Compose
+    /// project on that disk "deployed by homepage".
     pub fn on(host: &dyn crate::host::Host, items: &[Value]) -> Self {
         let points: Vec<String> =
             crate::snapshot::mounts(host).into_iter().map(|m| m.target).filter(|t| t != "/").collect();
@@ -237,7 +237,7 @@ impl Deployers {
     }
 
     /// Who deploys a container, a task or a Swarm service (Docker's description of it, or the
-    /// snapshot's), if not the owner by hand. A deployer itself is nobody's.
+    /// snapshot's), if not the user by hand. A deployer itself is nobody's.
     pub fn by(&self, c: &Value) -> Option<By> {
         let it = Item::of(c);
         if self.tools.iter().any(|t| t.name == it.own()) {
@@ -271,16 +271,16 @@ impl Deployers {
 pub const LOGS: [&str; 2] = ["logs", "log"];
 
 /// Whether a file's name is a log's: `app.log`, and the rotated ones (`app.log.2026-12-10`,
-/// `app.log-20261210`, `app.log.1.gz`, `.app-log`). 5L of QA pass 5: rotated logs did not end in
-/// `.log`, and changed every snapshot.
+/// `app.log-20261210`, `app.log.1.gz`, `.app-log`). The rotated ones do not end in `.log`, and
+/// change at every snapshot like the log itself.
 #[must_use]
 pub fn is_log(name: &str) -> bool {
     name.ends_with(".log") || name.contains(".log.") || name.contains(".log-") || name.ends_with("-log")
 }
 
 /// Whether a file's name is a lock's: it says that a program runs, not how the server is set up
-/// (seen on a real server: an app's `lockfile` in its configuration folder, among a snapshot's
-/// changes). A file that pins versions (`flake.lock`, `Cargo.lock`) is none.
+/// (an app's `lockfile` in its configuration folder would be among every snapshot's changes). A file
+/// that pins versions (`flake.lock`, `Cargo.lock`) is none.
 #[must_use]
 pub fn is_lock(name: &str) -> bool {
     matches!(name, "lockfile" | "lock" | ".lock" | "LOCK") || name.ends_with(".lck") || name.ends_with(".lockfile")
@@ -288,7 +288,7 @@ pub fn is_lock(name: &str) -> bool {
 
 /// What a walker of the server's files that records its configuration (the snapshot's collectors,
 /// the watcher, the audit's custom files) leaves out: [`remade`] and [`app_data_in_etc`], with why.
-/// The one list (sweep 4 of QA pass 5): no walker composes its own. The backup takes [`remade`]
+/// The one list: no walker composes its own. The backup takes [`remade`]
 /// alone, for an app's data in `/etc` is backed up.
 #[must_use]
 pub fn left_out(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
@@ -298,7 +298,7 @@ pub fn left_out(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, S
 /// The folders under `/etc` that a running container mounts read-write: that app's data, which it
 /// writes as it runs, and not the system's configuration. The snapshot's `/etc` leaves them out, and
 /// the audit does not count them as custom files of `/etc`; the backup keeps them through
-/// `backup.paths` (5G of QA pass 5). Decided by the mount alone, never by an app's name. A folder
+/// `backup.paths`. Decided by the mount alone, never by an app's name. A folder
 /// mounted read-only stays configuration.
 #[must_use]
 pub fn app_data_in_etc(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
@@ -361,7 +361,7 @@ pub fn remade(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, Str
             }
             // a Swarm service's working directory is only what its own spec says: the folders it mounts
             // in the deployer's, or a working-dir label the deployer sets. Never a folder that only
-            // shares its name (5Y of QA pass 5: the deployer's monitoring numbers for the service)
+            // shares its name (the deployer's monitoring numbers for the service, for one)
             Some(By::Swarm { name }) => {
                 let Some(tool) = deployers.tools.iter().find(|t| t.name == name) else { continue };
                 if !it.workdir.is_empty() {

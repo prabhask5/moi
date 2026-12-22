@@ -440,8 +440,8 @@ pub fn repair(host: &dyn Host, file: &Path, keep: &Path) -> Result<bool> {
 /// file, by the container or service its server URL names. A file whose URL names no container here
 /// (the app is stopped) is the tool's when it lies in a directory the tool mounts and names a bare
 /// Docker name; one that leads to an address or a host with dots goes outside Docker, so a person
-/// wrote it, wherever it lies (seen on a real server: the proxy's folder inside a tool's, and a file
-/// written by hand there for another machine). The proxy is never the tool of its own folder.
+/// wrote it, wherever it lies (the proxy's folder may lie inside a tool's, with a file written by
+/// hand there for another machine). The proxy is never the tool of its own folder.
 fn owner(router: &Router, proxy: &str, containers: &[Value]) -> Owner {
     use crate::deployers::{By, Deployers, name_of};
     let deployers = Deployers::of(containers);
@@ -717,7 +717,7 @@ impl super::Proxy for Traefik {
 }
 
 impl Traefik {
-    /// `over`: the owner said that this route answers in place of somebody else's. A route that was
+    /// `over`: the user said that this route answers in place of somebody else's. A route that was
     /// put so stays so.
     fn put_with(&self, route: &Route, over: bool) -> Result<Applied> {
         route.check()?;

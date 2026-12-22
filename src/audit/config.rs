@@ -79,7 +79,7 @@ const GENERATED: [&str; 30] = [
 ];
 
 /// Files moi writes in `/etc` for a part of its own: moi makes them again on a new server when that part
-/// is set up there, so they are never offered to the owner as theirs.
+/// is set up there, so they are never offered to the user as theirs.
 fn moi_s_own(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
     [crate::ssh::SSHD_DROP_IN, crate::ssh::ACCESS_CA, crate::ssh::ACCESS_DROP_IN, crate::screen::login::SCRIPT]
@@ -190,7 +190,7 @@ pub(crate) fn stale_copies(
     out
 }
 
-/// `/etc` files and directories that the owner's units, cron jobs and scripts read: restore puts these
+/// `/etc` files and directories that the user's units, cron jobs and scripts read: restore puts these
 /// back with them. A file in its own directory (`/etc/host-firewall/rules4.txt`) means the directory.
 pub(crate) fn referenced_etc(view: &View<'_>) -> Vec<String> {
     let mut sources: Vec<String> = view.custom_units();
@@ -233,7 +233,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         HANDLED.iter().any(|h| under(path, h))
             || config.restore.etc_paths.iter().any(|p| under(path, p))
             || referenced.iter().any(|r| under(path, r))
-            // the backup holds it, and the restore's `data` phase puts it back (5G of QA pass 5)
+            // the backup holds it, and the restore's `data` phase puts it back
             || crate::backup::in_paths(&config.backup, path)
     };
     if !referenced.is_empty() {
@@ -334,7 +334,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         }
     }
 
-    // package config files the owner changed
+    // package config files the user changed
     let mut modified = Vec::new();
     for conffile in live.owned.iter().flat_map(|owned| &owned.conffiles) {
         let path = &conffile.path;

@@ -165,7 +165,7 @@ pub(super) fn data(run: &mut Run<'_>) {
                     run.info(&format!(
                         "latest `{tag}` snapshot: {} from {}",
                         text(&latest["short_id"]),
-                        // restic's time, as this server's clock reads it (5Z of QA pass 5)
+                        // restic's time, as this server's clock reads it
                         crate::state::history::local(run.host.as_ref(), text(&latest["time"]))
                     ));
                     text(&latest["id"]).to_string()
@@ -242,7 +242,7 @@ pub(super) fn data(run: &mut Run<'_>) {
 }
 
 /// A live SQLite database is not uploaded as it lies but as its consistent copy, which the backup
-/// stages under `<state>/staging/sqlite/<its path>` with the owner and mode of the original
+/// stages under `<state>/staging/sqlite/<its path>` with the user and mode of the original
 /// (`backup::archive`). The repository brings the copies back there; each goes to its own path, in
 /// place of whatever lies there with its write-ahead files, before any application starts: the
 /// apps' and moi's own `moi.db`, whose state directory the backup takes without its being among the
@@ -1288,7 +1288,7 @@ fn login(run: &mut Run<'_>) {
     }
 }
 
-/// What only the owner can do, at the router, for this machine (ARCHITECTURE.md § The whole
+/// What only the user can do, at the router, for this machine (ARCHITECTURE.md § The whole
 /// (Restore)): said again at every rebuild, because the router still knows the old server's address.
 fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
     let Some(address) = crate::lan::look(run.host.as_ref()).map(|lan| lan.address) else { return };
@@ -1315,7 +1315,7 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
 }
 
 /// The restored configuration of this machine, once the moi phase has put it in place.
-/// The ports the old server's own rules let in, opened in the firewall in charge here once the owner
+/// The ports the old server's own rules let in, opened in the firewall in charge here once the user
 /// says so (never by `--yes`: no port is opened that nobody asked for), as `moi firewall open` would;
 /// without an answer each one's command, written out.
 /// The undo of what the firewall phase opens in a firewall that is in charge.

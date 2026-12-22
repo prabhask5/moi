@@ -30,7 +30,7 @@ open_now() {  # <port> <tcp|udp>: does the running firewall let it in?
 }
 
 if [ "$kind" = ufw ]; then
-  # the owner's own firewall, with rules of their own: one of them for a port moi is asked for too
+  # the user's own firewall, with rules of their own: one of them for a port moi is asked for too
   native ufw
   iptables -F INPUT
   sed -i 's/^manage = true/manage = false/' /etc/moi/moi.toml

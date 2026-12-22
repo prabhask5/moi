@@ -61,7 +61,7 @@ pub fn decide(host: &dyn Host, cli: &Cli, exe: &Path, args: &[String], env: &[St
         .iter()
         .map(String::as_str)
         .filter(|name| {
-            // SSH's: `moi firewall apply` arranges its way back when the owner is connected over SSH
+            // SSH's: `moi firewall apply` arranges its way back when the user is connected over SSH
             matches!(*name, "MOI_CONFIG" | "MOI_SECRETS" | "MOI_PLAIN" | "SSH_CONNECTION" | "SSH_CLIENT" | "SSH_TTY")
                 || name.starts_with("MOI_SECRET_")
                 || crate::ui::VARIABLES.contains(name)

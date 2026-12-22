@@ -1,6 +1,6 @@
-//! `moi archive` and `moi archive clean` (ARCHITECTURE.md § The archive; 4N of QA pass 4): what
-//! moi kept, grouped, with its date, size and the undo that needs it; a dry run; a removal limited
-//! by age; `delete` typed for the whole of it; and an undo whose copy is gone saying why.
+//! `moi archive` and `moi archive clean` (ARCHITECTURE.md § The archive): what moi kept, grouped, with
+//! its date, size and the undo that needs it; a dry run; a removal limited by age; `delete` typed for the
+//! whole of it; and an undo whose copy is gone saying why.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -128,9 +128,9 @@ fn a_server_without_moi_s_state_has_an_empty_archive() {
     assert!(done.is_ok() && out.contains("\"entries\""), "{done:?} {out}");
 }
 
-/// 5F and 5AC of QA pass 5: a saving of the firewall's rules is needed by the one command that puts it
-/// back, built from its own file, both families' files naming their saving; never a stored text with
-/// another tool in it. A file a change names without an undo of moi's is needed by no undo of moi's.
+/// A saving of the firewall's rules is needed by the one command that puts it back, built from its own
+/// file, both families' files naming their saving; never a stored text with another tool in it. A file a
+/// change names without an undo of moi's is needed by no undo of moi's.
 #[test]
 fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
     let fixture = Arc::new(

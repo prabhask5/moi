@@ -44,7 +44,7 @@ pub enum Fired {
 pub struct Heal {
     pub fired: Fired,
     pub report: Option<String>,
-    /// What it did, in words: "restarted gluetun with qbittorrent and sabnzbd".
+    /// What it did, in words: "restarted vpn with downloader and indexer".
     pub did: String,
 }
 
@@ -59,10 +59,6 @@ pub struct Healer {
 }
 
 impl Healer {
-    /// A rule's trigger fired. Returns what to add to the services message, if anything.
-    pub fn fire(&self, rule: &HealRule, why: &str) -> Option<String> {
-        self.heal(rule, why, &subject(rule)).report
-    }
 
     /// A rule's trigger fired because `failed` failed (the names of the services check, a container,
     /// a network card): act, record what changed with why, and keep the repair ([`Repair`]) so that the
@@ -438,7 +434,7 @@ pub enum Settled {
     NeedsLook,
 }
 
-/// A repair a heal rule made by itself, kept until the owner was told of it as the rule says: when
+/// A repair a heal rule made by itself, kept until the user was told of it as the rule says: when
 /// it failed, the "down" that went out with it and the "up" that says what fixed it; when it fixed
 /// it at once, the screen's lately list and `moi status` until `moi log` showed it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -446,9 +442,9 @@ pub struct Repair {
     pub rule: String,
     /// When it ran, Unix seconds.
     pub at: i64,
-    /// What was failing: "gluetun".
+    /// What was failing: "vpn".
     pub failed: String,
-    /// What moi did: "restarted gluetun with qbittorrent and sabnzbd".
+    /// What moi did: "restarted vpn with downloader and indexer".
     pub did: String,
     /// A "down" went out with it: its "up" says what fixed it.
     pub told: bool,
@@ -461,8 +457,8 @@ pub struct Repair {
 }
 
 impl Repair {
-    /// What the "up" after a "down" says: "gluetun healthy again, 1 min after moi restarted gluetun
-    /// with qbittorrent and sabnzbd at 02:02 (07:02 UTC)"; after a repair that did not fix it, that it
+    /// What the "up" after a "down" says: "vpn healthy again, 1 min after moi restarted vpn
+    /// with downloader and indexer at 02:02 (07:02 UTC)"; after a repair that did not fix it, that it
     /// did not.
     pub fn healthy_again(&self, zone: &Zone, now: i64) -> String {
         let at = crate::monitors::clock(zone, self.at);
@@ -473,7 +469,7 @@ impl Repair {
         }
     }
 
-    /// "gluetun at 02:02 (07:02 UTC): moi restarted gluetun with qbittorrent and sabnzbd".
+    /// "vpn at 02:02 (07:02 UTC): moi restarted vpn with downloader and indexer".
     pub fn repaired(&self, zone: &Zone) -> String {
         format!("{} at {}: moi {}", self.failed, crate::monitors::clock(zone, self.at), self.did)
     }
@@ -517,7 +513,7 @@ pub fn needing_a_look(db: &crate::state::db::Db) -> Vec<Repair> {
     repairs(db).into_iter().filter(|r| r.needs_look && r.fixed.is_none()).collect()
 }
 
-/// What an action does, in words, with moi as the subject: "restarted gluetun with qbittorrent and sabnzbd".
+/// What an action does, in words, with moi as the subject: "restarted vpn with downloader and indexer".
 pub fn did(action: &Action) -> String {
     match action {
         Action::Restart { restart, then_restart, .. } if then_restart.is_empty() => {
@@ -535,7 +531,7 @@ pub fn did(action: &Action) -> String {
     }
 }
 
-/// What a rule does, for the reason a change gives: "restarts gluetun, then qbittorrent and sabnzbd".
+/// What a rule does, for the reason a change gives: "restarts vpn, then downloader and indexer".
 fn what_it_does(action: &Action) -> String {
     match action {
         Action::Restart { restart, then_restart, .. } if then_restart.is_empty() => {

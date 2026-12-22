@@ -102,13 +102,13 @@ fn a_snapshot_records_what_the_owner_chose_and_holds_and_leaves_no_trace() {
         let (code, out) = moi(&host, &["snapshot", "--quiet"]);
         assert_eq!(code, 0, "{out}");
         let recorded = format!(
-            "family: {}chosen by the owner:\n{}held:\n{}",
+            "family: {}chosen by the user:\n{}held:\n{}",
             snapshot_file(&host, "packages/family"),
             snapshot_file(&host, &format!("packages/{manager}-manual.txt")),
             snapshot_file(&host, &format!("packages/{manager}-hold.txt")),
         );
         golden(name, "packages.txt", &recorded);
-        // the package the owner held, and the one they installed themselves (nothing is installed on
+        // the package the user held, and the one they installed themselves (nothing is installed on
         // Arch without upgrading the system, so there the choice is the image's own)
         assert_eq!(snapshot_file(&host, &format!("packages/{manager}-hold.txt")), "bash\n");
         let chosen = snapshot_file(&host, &format!("packages/{manager}-manual.txt"));
@@ -145,16 +145,16 @@ fn the_audit_knows_which_files_no_package_owns_and_which_the_owner_changed() {
     for (name, _) in SYSTEMS {
         let host = server(name, "systems-audit", &[]);
         let (code, out) = moi(&host, &["audit"]);
-        assert_eq!(code, 1, "the owner's file is a gap: {out}");
+        assert_eq!(code, 1, "the user's file is a gap: {out}");
         let audit = host.read_to_string(Path::new("/var/lib/moi/state/audit.md")).unwrap();
         golden(name, "audit.md", &audit);
         assert!(!audit.contains("ownership is unknown"), "{audit}");
-        // the one file the owner wrote, and nothing of the system's
+        // the one file the user wrote, and nothing of the system's
         assert!(
             audit.contains("1 custom file(s) in /etc that no package owns") && audit.contains("\n/etc/myapp.conf\n"),
             "{audit}"
         );
-        // the configuration file the owner changed, found by its checksum
+        // the configuration file the user changed, found by its checksum
         let changed = match name {
             "arch" => "/etc/makepkg.conf",
             "opensuse" => "/etc/zypp/needreboot",
@@ -219,7 +219,7 @@ fn updates(name: &str) -> (&'static str, i32, &'static str, usize) {
             "\ncurl.x86_64                           8.12.1-9.el10_3                     baseos\nvim-data.noarch                       2:9.1.083-26.el10_3                 baseos\nObsoleting Packages\ngrub2-tools.x86_64                    1:2.12-30.el10                      baseos\n    grub2-tools.x86_64                1:2.12-29.el10                      @baseos\n",
             2,
         ),
-        // the package the owner holds back is not waiting
+        // the package the user holds back is not waiting
         "arch" => (
             "pacman -Qu",
             0,
@@ -333,7 +333,7 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
     assert_eq!(script.matches("# mask /etc/motd.d/welcome /dev/null\n").count(), 1, "{script}");
     login::remove(host.as_ref()).unwrap();
     assert!(host.symlink_metadata(off).is_err() && !login::installed(host.as_ref()));
-    // a file the owner put there since is the owner's: it stays
+    // a file the user put there since is the user's: it stays
     login::install(host.as_ref(), "/usr/bin/moi").unwrap();
     host.remove_file(off).unwrap();
     put(&host, "/etc/motd.d/welcome", "mine\n");

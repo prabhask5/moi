@@ -1,5 +1,5 @@
 //! The status page moi makes in Uptime Kuma: once, when there is none with its slug, and never
-//! touched again (ARCHITECTURE.md § Alerts (The status page)). From then on it is the owner's page.
+//! touched again (ARCHITECTURE.md § Alerts (The status page)). From then on it is the user's page.
 
 use serde_json::{Value, json};
 
@@ -12,7 +12,7 @@ pub const SLUG: &str = "moi";
 /// The setting in `moi.db` that says moi made the page with [`SLUG`]: how `moi uninstall` knows its own.
 pub const MADE: &str = "monitors.page";
 
-/// What the owner said the page should say.
+/// What the user said the page should say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     pub title: String,

@@ -45,19 +45,19 @@ const CODE_KEY: &str = "home:code";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
-    /// The owner said that moi uses the AdGuard Home that runs here (or moi installed it).
+    /// The user said that moi uses the AdGuard Home that runs here (or moi installed it).
     pub in_use: bool,
-    /// The owner said no to installing one: not asked again until the group is named.
+    /// The user said no to installing one: not asked again until the group is named.
     pub declined: bool,
     /// AdGuard Home refused the login moi has: it is not tried again, because wrong logins lock the
     /// server's address out. `moi init` asks for the new one.
     pub login_refused: bool,
     /// The rewrites moi made: name and address.
     pub rewrites: Vec<(String, String)>,
-    /// Names with a rewrite of somebody else's that the owner keeps.
+    /// Names with a rewrite of somebody else's that the user keeps.
     pub theirs: Vec<String>,
     /// Names with a rewrite moi did not make that answers with this server already (a catch-all of
-    /// the owner's, `*.home`): it does the job, and nobody has said yet whether it is moi's to keep.
+    /// the user's, `*.home`): it does the job, and nobody has said yet whether it is moi's to keep.
     pub alike: Vec<String>,
     /// How devices come to use AdGuard Home: `router`, `dhcp` or `none`.
     pub devices: Option<String>,
@@ -101,7 +101,7 @@ pub fn kept(db: &Db) -> Kept {
     crate::state::record::load(db, SETTING, |kept: &Kept| &kept.base)
 }
 
-/// The daemon's look at the house and the owner's commands both keep it: what another kept since
+/// The daemon's look at the house and the user's commands both keep it: what another kept since
 /// this one was read stays (`state::record::save`).
 pub fn keep(db: &Db, kept: &Kept) {
     crate::state::record::save(db, SETTING, kept, &kept.base);
@@ -111,7 +111,7 @@ pub fn keep(db: &Db, kept: &Kept) {
 
 /// Whether the people at home are sent to this server for `name` (a name that ends in `ending`): yes
 /// where moi does not use an AdGuard Home (nothing of it to wait for), else when a rewrite for the
-/// name, or the ending's catch-all, answers with this server (moi's, or one alike of the owner's).
+/// name, or the ending's catch-all, answers with this server (moi's, or one alike of the user's).
 pub fn answers_at_home(db: &Db, ending: &str, name: &str) -> bool {
     let kept = kept(db);
     if !kept.in_use {
@@ -140,7 +140,7 @@ pub fn login(host: &dyn Host, loaded: &Loaded) -> Option<Login> {
 /// down and not sent again by anything but `moi init`.
 ///
 /// # Errors
-/// Why there is no session, in words for the owner.
+/// Why there is no session, in words for the user.
 pub fn session(cx: &Cx<'_>, docker: &Docker) -> Result<(Found, Client), String> {
     let mut record = kept(cx.db);
     let Some(found) = adguard(cx.host, docker) else {
@@ -172,7 +172,7 @@ pub fn session(cx: &Cx<'_>, docker: &Docker) -> Result<(Found, Client), String> 
     }
 }
 
-/// The public names AdGuard Home answers with the server's own address: those the owner said stay
+/// The public names AdGuard Home answers with the server's own address: those the user said stay
 /// in the house on the way (`moi route … --at-home direct`; the editor's, made by `moi devbox up`).
 pub fn home_names(db: &Db) -> Vec<String> {
     let mut names: Vec<String> =
@@ -192,7 +192,7 @@ pub struct Synced {
     pub open: Vec<String>,
 }
 
-/// Asks the owner about a rewrite that is not moi's: `Some(true)` replace it, `Some(false)` keep
+/// Asks the user about a rewrite that is not moi's: `Some(true)` replace it, `Some(false)` keep
 /// it, `None` nobody answered. Where it answers with this server already (`to` is `address` alone),
 /// `Some(true)` is moi keeping it as its own, as it is.
 pub type AskRewrite<'a> = &'a mut dyn FnMut(&str, &[String], &str) -> Option<bool>;
@@ -267,7 +267,10 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
             continue;
         }
         match to.parse().map(|to| client.remove_rewrite(&name, to)) {
-            Ok(Ok(_)) if wanted.contains(&name) => {
+            // one that was gone already is no change
+            Ok(Ok(false)) if wanted.contains(&name) => moved.push((name.clone(), to.clone())),
+            Ok(Ok(false)) => {}
+            Ok(Ok(true)) if wanted.contains(&name) => {
                 moved.push((name.clone(), to.clone()));
                 crate::talk::changed(
                     cx.host.as_ref(),
@@ -280,7 +283,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                     .undo("none needed: moi makes it again when a name needs it"),
                 );
             }
-            Ok(Ok(_)) => crate::talk::changed(
+            Ok(Ok(true)) => crate::talk::changed(
                 cx.host.as_ref(),
                 Change::new(
                     Place::AdGuard,

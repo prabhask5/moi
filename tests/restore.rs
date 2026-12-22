@@ -1,4 +1,4 @@
-//! `moi restore`: the phases, the dry run, and the questions that are never answered for the owner
+//! `moi restore`: the phases, the dry run, and the questions that are never answered for the user
 //! (ARCHITECTURE.md § Restore and verify (Restore)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -158,7 +158,7 @@ fn a_directory_that_is_not_a_bundle_is_refused() {
 #[test]
 fn a_bundle_whose_configuration_this_moi_cannot_read_stops_the_restore_before_anything_is_changed() {
     let host = new_machine("restore-old-config");
-    // the bundle of a 0.3.10 server: a key this moi does not have
+    // the bundle of a server whose moi had a key this moi does not have
     let settings = Path::new(BUNDLE).join("etc/moi/moi.toml");
     let text = host.read_to_string(&settings).unwrap();
     let line = text.lines().count() + 2;
@@ -189,8 +189,8 @@ fn full_dry_run_on_a_new_machine_changes_nothing() {
     let announced: Vec<&str> =
         out.lines().filter_map(|l| l.strip_prefix("==> phase: ")).map(|l| l.split(' ').next().unwrap()).collect();
     assert_eq!(announced.len(), 21);
-    // 6H of QA pass 6: every phase ends with one line of what it would change (before → after, why and
-    // its undo), or says that it would change nothing. data, dirs, metrics, firewall and monitors had none
+    // every phase ends with one line of what it would change (before → after, why and its undo), or
+    // says that it would change nothing
     let mut phases: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in out.lines() {
         if let Some(phase) = line.strip_prefix("==> phase: ") {
@@ -318,8 +318,8 @@ fn restored_files_keep_what_they_replace() {
     let name = existing.first().expect("the atlas snapshot keeps an sshd drop-in");
     let target = Path::new("/etc/ssh/sshd_config.d").join(name);
     host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
-    // sweep 5 of QA pass 4: the way back is on disk while the phase runs, so a restore killed halfway
-    // is undone up to where it stopped. Read when the phase sets the hostname, after its files
+    // the way back is on disk while the phase runs, so a restore killed halfway is undone up to where
+    // it stopped. Read when the phase sets the hostname, after its files
     let midway = Arc::new(std::sync::Mutex::new(None::<String>));
     {
         let (host, midway) = (host.clone(), Arc::clone(&midway));
@@ -371,7 +371,7 @@ fn the_data_comes_back_from_the_latest_snapshot_of_the_old_servers_repository() 
     host.add_command("mkdir -p /var/lib/incus", 0, "");
     let (warnings, out) = run(&host, &only(&["data"]));
     assert_eq!(warnings, 0, "{out}");
-    // 5Z of QA pass 5: restic's time as this server's clock reads it, with the zone
+    // restic's time as this server's clock reads it, with the zone
     assert!(out.contains("latest `nightly` snapshot: 2222 from 2026-11-25 03:31 UTC"), "{out}");
     assert!(
         out.contains("not in the backup: /mnt/storage/media — media library — temporary, re-downloadable"),
@@ -536,7 +536,7 @@ fn a_firewall_that_is_not_confirmed_over_ssh_is_rolled_back() {
         out.contains("WARN: the firewall was not applied: not confirmed within 60 seconds: the firewall rules there were before are back in place"),
         "{out}"
     );
-    // the ending names the phase that warned, as the command that runs it again (sweep 8 of QA pass 4)
+    // the ending names the phase that warned, as the command that runs it again
     assert!(out.contains("`moi restore --only firewall` runs that phase again"), "{out}");
     let commands = firewall_commands(&host);
     let position = |needle: &str| {
@@ -705,7 +705,7 @@ fn on_another_family_packages_are_listed_the_systems_own_files_stay_and_the_netw
     assert!(out.contains("members of sudo (may become root there) go into wheel, its name here"), "{out}");
     assert!(ran.contains(&"usermod -aG wheel alex".to_string()), "{ran:?}");
     assert!(!ran.iter().any(|c| c.contains("-aG sudo")), "{ran:?}");
-    // the owner's own files are back; what is this system's machinery stays as it is here
+    // the user's own files are back; what is this system's machinery stays as it is here
     assert!(host.exists(Path::new("/etc/host-firewall")));
     assert_eq!(host.read_to_string(Path::new("/etc/nsswitch.conf")).unwrap(), "passwd: files sss systemd\n");
     assert!(!host.exists(Path::new("/etc/alternatives/editor")));
@@ -737,7 +737,7 @@ fn another_release_of_the_same_distribution_is_another_system_and_the_same_one_i
     let (_, out) = run(&host, &Options { dry_run: true, only: vec!["packages".into()], ..Options::default() });
     assert!(!out.contains("the old server ran"), "{out}");
     assert!(
-        // bash is Essential: the system's own, never the owner's choice (EE of QA pass 3)
+        // bash is Essential: the system's own, never the user's choice
         out.contains("apt-get install -y -q chrony docker-compose-v2 docker.io incus restic smartmontools"),
         "{out}"
     );
@@ -948,8 +948,8 @@ fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
     assert!(!h.exists(Path::new(staged)));
 }
 
-/// EE of QA pass 3: the home phase listed one home twice, once for moi's own second name for the
-/// owner's account (Cloudflare Access's sign-in), which restore took for a user of its own.
+/// moi's own second name for the user's account (Cloudflare Access's sign-in) is no user of its own:
+/// restore does not make it, and the home phase lists the home it shares once.
 #[test]
 fn moi_s_access_name_is_not_restored_and_a_shared_home_is_put_back_once() {
     let host = new_machine("restore-access-alias");
@@ -979,8 +979,8 @@ fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
         host.read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d")).unwrap();
     let target = Path::new("/etc/ssh/sshd_config.d").join(existing.first().unwrap());
     host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
-    // sweep 5 of QA pass 4: the way back is on disk while the phase runs, so a restore killed halfway
-    // is undone up to where it stopped. Read when the phase sets the hostname, after its files
+    // the way back is on disk while the phase runs, so a restore killed halfway is undone up to where
+    // it stopped. Read when the phase sets the hostname, after its files
     let midway = Arc::new(std::sync::Mutex::new(None::<String>));
     {
         let (host, midway) = (host.clone(), Arc::clone(&midway));
@@ -1021,10 +1021,10 @@ fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
     assert!(refused.unwrap_err().to_string().contains("nothing to undo"));
 }
 
-/// moi 0.9.14, B4: the services that ran images built on the old server are to be deployed again from
-/// the deployer that deployed them there, found in the old server's snapshot by the rule (never by a
-/// tool's name): atlas's dokploy, the same Swarm with other names, and, with no deployer in the Swarm,
-/// from where they were built.
+/// The services that ran images built on the old server are to be deployed again from the deployer
+/// that deployed them there, found in the old server's snapshot by the rule (never by a tool's name):
+/// atlas's dokploy, the same Swarm with other names, and, with no deployer in the Swarm, from where
+/// they were built.
 #[test]
 fn images_built_on_the_old_server_name_the_deployer_its_snapshot_shows() {
     let services = format!("{BUNDLE}/var/lib/moi/state/snapshot/docker/services.json");
@@ -1060,10 +1060,10 @@ fn images_built_on_the_old_server_name_the_deployer_its_snapshot_shows() {
     }
 }
 
-/// 5AA of QA pass 5: of /etc the rebuild puts back what is the owner's: a file no package owns, and a
-/// package's configuration file the owner changed. A package's file as it shipped stays as this
-/// system's package has it, and so do what package updates leave beside a file, the alternatives and
-/// what says which release this is. The dry run counts what stays, by why.
+/// Of /etc the rebuild puts back what is the user's: a file no package owns, and a package's
+/// configuration file the user changed. A package's file as it shipped stays as this system's package
+/// has it, and so do what package updates leave beside a file, the alternatives and what says which
+/// release this is. The dry run counts what stays, by why.
 #[test]
 fn the_rebuild_puts_back_only_the_owners_files_of_etc() {
     use md5::Digest as _;
@@ -1093,7 +1093,7 @@ fn the_rebuild_puts_back_only_the_owners_files_of_etc() {
     old("fake/changed.conf", "setting = 2\n");
     old("fake/same.conf", shipped);
     old("fake/plain", "as shipped\n");
-    old("mine.conf", "the owner's\n");
+    old("mine.conf", "the user's\n");
     old("alternatives/editor", "/usr/bin/vim.basic\n");
     old("debian_version", "trixie/sid\n");
     old("fake/changed.conf.dpkg-old", "setting = 0\n");
@@ -1108,11 +1108,11 @@ fn the_rebuild_puts_back_only_the_owners_files_of_etc() {
     ] {
         assert!(flat.contains(&format!("1 file of /etc stays as Ubuntu 26.04.1 LTS has it: {why}")), "{why}\n{out}");
     }
-    // put back for real: the changed configuration file and the owner's own, nothing else of these
+    // put back for real: the changed configuration file and the user's own, nothing else of these
     let (_, out) = run(&host, &only(&["config"]));
     let read = |path: &str| host.read_to_string(Path::new(path)).ok();
     assert_eq!(read("/etc/fake/changed.conf").as_deref(), Some("setting = 2\n"), "{out}");
-    assert_eq!(read("/etc/mine.conf").as_deref(), Some("the owner's\n"), "{out}");
+    assert_eq!(read("/etc/mine.conf").as_deref(), Some("the user's\n"), "{out}");
     for (stays, old) in [
         ("/etc/fake/same.conf", shipped),
         ("/etc/fake/plain", "as shipped\n"),

@@ -2,7 +2,7 @@
 //! installed where none runs, its login, where alerts go, the watchdog, the first sync and the status
 //! page. Every question has a flag in [`Answers`].
 //!
-//! Uptime Kuma drops a session that is silent for half a minute, and the owner takes longer than that
+//! Uptime Kuma drops a session that is silent for half a minute, and the user takes longer than that
 //! over a question: every step signs in for itself.
 
 use std::path::PathBuf;
@@ -91,7 +91,7 @@ pub struct Answers {
     pub kuma_own: bool,
 }
 
-/// What the owner decided that no key of `moi.toml` holds (the `settings` table): `declined`, or what
+/// What the user decided that no key of `moi.toml` holds (the `settings` table): `declined`, or what
 /// was done.
 const KUMA: &str = "init.kuma";
 const WATCHDOG: &str = "init.watchdog";
@@ -228,7 +228,7 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
 }
 
 /// How long a session with Kuma may sit unused and still be used again. Kuma drops one that was
-/// silent for about 45 seconds; a question to the owner takes longer than this, a `--yes` run less.
+/// silent for about 45 seconds; a question to the user takes longer than this, a `--yes` run less.
 const SESSION_KEEPS: Duration = Duration::from_secs(15);
 
 thread_local! {
@@ -295,7 +295,7 @@ fn connect(s: &Session<'_>) -> Result<Kept, String> {
     Ok(Kept { whose, kuma: Some(kuma) })
 }
 
-/// What a yes to Uptime Kuma means for the owner's server: the monitors moi makes there.
+/// What a yes to Uptime Kuma means for the user's server: the monitors moi makes there.
 const MONITORS_MADE: &str = "a monitor for each of moi's checks (resources, storage, services), for the backups, for each container that is set to keep running, and for each public name; each carries the tag `moi`, and moi keeps them right from then on";
 
 /// Step one: an Uptime Kuma to use. One that is configured or runs here is used where it is; where
@@ -306,7 +306,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
     let docker = Docker::new(Arc::clone(s.host));
     let there = if s.found.docker { install::existing(&docker) } else { None };
     if kuma.enabled {
-        // the one in use, where it is the owner's and does not fit (or the flag asks for moi's own)
+        // the one in use, where it is the user's and does not fit (or the flag asks for moi's own)
         let mine = install::installed(s.host.as_ref());
         let theirs = match (&kuma.container, &there) {
             (Some(container), _) if !(mine && container == install::CONTAINER) => Some(container.clone()),
@@ -323,7 +323,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
     let own = install::installed(s.host.as_ref())
         && there.as_ref().is_none_or(|(container, _)| container == install::CONTAINER);
     if let Some((container, false)) = there.as_ref().filter(|_| !own) {
-        // one that is there is used, never installed a second time: stopped, it is the owner's to start
+        // one that is there is used, never installed a second time: stopped, it is the user's to start
         s.say(&format!(
             "Uptime Kuma is installed here (the container {container}) but is not running. moi uses the one you have and installs no second one."
         ));
@@ -332,7 +332,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         ));
         return Ok(false);
     }
-    // one of the owner's that runs and does not fit: the one question first
+    // one of the user's that runs and does not fit: the one question first
     if let Some((container, true)) = there.as_ref().filter(|_| !own) {
         match replace(s, &docker, container)? {
             Replaced::Yes => return Ok(true),
@@ -503,7 +503,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker, network: &str, why: &str) -
     Ok(true)
 }
 
-/// What replacing an Uptime Kuma of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+/// What replacing an Uptime Kuma of the user's with moi's own would be (ARCHITECTURE.md § An app that was there).
 fn offer(docker: &Docker, container: &str) -> crate::fit::Offer {
     crate::fit::Offer {
         group: "monitors",
@@ -526,7 +526,7 @@ fn offer(docker: &Docker, container: &str) -> crate::fit::Offer {
     }
 }
 
-/// The Uptime Kuma in use, where it is the owner's and does not fit.
+/// The Uptime Kuma in use, where it is the user's and does not fit.
 pub fn unfit(
     host: &Arc<dyn crate::host::Host>,
     config: &crate::config::Config,
@@ -538,7 +538,7 @@ pub fn unfit(
     (!own && !install::misfits(docker, container).is_empty()).then(|| offer(docker, container))
 }
 
-/// How the question about an Uptime Kuma of the owner's ended.
+/// How the question about an Uptime Kuma of the user's ended.
 enum Replaced {
     /// moi's own is installed and named in the configuration.
     Yes,
@@ -548,8 +548,8 @@ enum Replaced {
     Failed,
 }
 
-/// An Uptime Kuma of the owner's that does not fit, or the flag: the one question, and after a yes
-/// moi's own in its place. moi's container is called `uptime-kuma`: where the owner's has that name
+/// An Uptime Kuma of the user's that does not fit, or the flag: the one question, and after a yes
+/// moi's own in its place. moi's container is called `uptime-kuma`: where the user's has that name
 /// it goes first, which only a yes at a terminal allows. What moi knew of the old one (where alerts
 /// go, the status page, the watchdog) is forgotten, so the steps after this one ask as for a new one.
 fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Replaced, Error> {
@@ -576,7 +576,7 @@ fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Repl
         ));
         return Ok(Replaced::Failed);
     }
-    // what is known to stand in the way is said before anything of the owner's goes
+    // what is known to stand in the way is said before anything of the user's goes
     if let Some(why) = install::in_the_way(s.host.as_ref()) {
         s.tell(&why);
         s.leave_open(format!("moi's own Uptime Kuma is not installed: {why}"));
@@ -610,7 +610,7 @@ fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Repl
 }
 
 /// Step two: a login. A new Kuma gets its first user here, with a password moi makes; one that has
-/// users is asked for the owner's. `false`: no login, so nothing more can be done.
+/// users is asked for the user's. `false`: no login, so nothing more can be done.
 fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let config = &loaded.config;
@@ -720,7 +720,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     }
 }
 
-/// What the owner chose in the first question.
+/// What the user chose in the first question.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Choice {
     email: bool,
@@ -768,7 +768,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                 existing: flags.notification.clone(),
             })
         } else if s.flags.yes {
-            // who is told is the owner's to say: no default is right on any server
+            // who is told is the user's to say: no default is right on any server
             None
         } else {
             // what moi's monitors alert through now and still works is kept by Enter
@@ -1692,7 +1692,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         }
         stored
     } else {
-        // a ping address is a secret of the owner's making: no default
+        // a ping address is a secret of the user's making: no default
         s.leave_open("no watchdog: `moi init monitors` at a terminal asks for its ping address from healthchecks.io");
         return Ok(false);
     };
@@ -1739,9 +1739,9 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// A monitor of the owner's pings healthchecks.io already: asked whether moi takes it over in place,
+/// A monitor of the user's pings healthchecks.io already: asked whether moi takes it over in place,
 /// with its history (moi reads the address from it, keeps it as the secret, sets `ping_url` and marks
-/// the monitor as moi's), or leaves it the owner's. The default is to take it over.
+/// the monitor as moi's), or leaves it the user's. The default is to take it over.
 fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> Result<bool, Error> {
     let name = monitors::fixed_name(monitors::WATCHDOG).unwrap_or_default();
     let question = Question::yes_no(
@@ -1961,7 +1961,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
         Ok(made_now) => {
             decide(s, STATUS_PAGE, "made");
             if made_now {
-                // the page is the owner's to change, and moi's to take away again at `moi uninstall`
+                // the page is the user's to change, and moi's to take away again at `moi uninstall`
                 decide(s, page::MADE, page::SLUG);
                 s.changed(
                     Change::new(

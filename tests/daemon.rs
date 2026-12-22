@@ -171,14 +171,14 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
     assert_eq!(names(&daemon.tick().unwrap()), ["check:resources", "check:storage", "check:services", "monitors"]);
     // a run that starts late does not push the schedule back: still on the five-minute grid
     s.fixture.advance(Duration::from_secs(317));
-    // (and the boot's verification, which found the fixture's daemon not running: while the boot
-    // settles it looks again each minute, up to ten minutes after it — 4AH of QA pass 4)
+    // (and the boot's verification, which found the fixture's daemon not running: while the boot settles
+    // it looks again each minute, up to ten minutes after it)
     let ran = daemon.tick().unwrap();
     assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "monitors", "verify"]);
     assert_eq!(daemon.jobs()[0].next, start + 900);
     // ticks that passed while nothing could run are skipped, not made up for
     s.fixture.advance(Duration::from_secs(3 * 3600));
-    // (the verification looks again at what is still not back since the boot, once, as 4B wants)
+    // (the verification looks again at what is still not back since the boot, once)
     let ran = daemon.tick().unwrap();
     assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "monitors", "verify"]);
     assert_eq!(daemon.tick().unwrap(), []);
@@ -470,7 +470,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     s.daemon().tick().unwrap();
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 1);
-    // the last run, local with the zone's name, with what it said: kept for the next daemon too (4D)
+    // the last run, local with the zone's name, with what it said: kept for the next daemon too
     assert!(out.contains("  check:resources    up at 12:00 EST"), "{out}");
     assert!(out.contains(": OK: RAM 38%, swap 2%, CPU 48C\n"), "{out}");
     assert!(!out.contains("UTC"), "{out}");
@@ -504,7 +504,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], format!("daemon: running since 12:00 EST (moi {})", env!("CARGO_PKG_VERSION")));
-    // the daemon's first start since the boot: until its limit, what is not back is starting (6V)
+    // the daemon's first start since the boot: until its limit, what is not back is starting
     assert_eq!(lines[1], "starting after a reboot (0s)");
     assert!(lines[2].starts_with("  check:resources    up at 12:00 EST"), "{out}");
     assert!(lines[2].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
@@ -608,7 +608,7 @@ fn the_daemon_snapshots_once_after_a_burst_and_keeps_up_with_continuous_change()
     let snapshot = &ran.iter().find(|(name, _)| name == "snapshot").expect("one snapshot").1;
     assert_eq!(
         (snapshot.status.as_str(), snapshot.message.as_str()),
-        // Traefik's files in /etc/dokploy are Dokploy's data since 5G of QA pass 5
+        // Traefik's files in /etc/dokploy are Dokploy's data
         ("ok", "154 files changed: initial snapshot of atlas; state bundle pushed")
     );
     assert_eq!(next(&daemon, "snapshot"), i64::MAX);
@@ -697,8 +697,8 @@ fn the_right_directories_are_watched() {
         assert!(has(dir), "{dir} should be watched: {dirs:?}");
     }
     assert!(!has("/var/lib/moi") && !has("/var/lib/moi/state"), "never moi's own state");
-    // what a deployer writes again and an app's logs change on their own (`deployers::remade`, moi
-    // 0.9.14): not watched, also with nothing in `capture.etc_exclude` to say so
+    // what a deployer writes again and an app's logs change on their own (`deployers::remade`): not
+    // watched, also with nothing in `capture.etc_exclude` to say so
     let mut bare = config.clone();
     bare.capture.etc_exclude.clear();
     let watched = watch::dirs(s.host.as_ref(), &bare, &cestmoi::docker::Docker::new(s.host.clone()));
@@ -740,7 +740,7 @@ fn posts(s: &Server) -> Vec<String> {
 #[test]
 fn the_proxy_is_put_back_on_its_network_when_docker_restarts_it() {
     let s = server("daemon-heal-event");
-    // the owner hears of every repair of the proxy's network: its reports are what the services message says
+    // the user hears of every repair of the proxy's network: its reports are what the services message says
     s.edit_config(|t| t.replace("name = \"traefik-homelab\"\n", "name = \"traefik-homelab\"\ntell = \"always\"\n"));
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let mut daemon = s.daemon();
@@ -798,7 +798,7 @@ fn the_proxy_is_put_back_on_its_network_when_docker_restarts_it() {
 #[test]
 fn a_changed_file_runs_its_rule_and_what_the_rule_says_joins_the_services_message() {
     let s = server("daemon-heal-path");
-    // the owner hears of every repair of this rule: what it says is the services message
+    // the user hears of every repair of this rule: what it says is the services message
     s.edit_config(|t| {
         t.replace("name = \"traefik-config-guard\"\n", "name = \"traefik-config-guard\"\ntell = \"always\"\n")
     });
@@ -850,7 +850,7 @@ fn a_compose_up_rule_brings_its_stack_up() {
 }
 
 const KERNEL_LOG: &str = "journalctl -k --since -1min --no-pager -q";
-/// What the kernel of a real server said while its card hung, every two seconds, until the cable was pulled.
+/// A recorded kernel message of a network card that hangs, said every two seconds while it does.
 const HANG: &str =
     "Dec 08 21:40:11 atlas kernel: e1000e 0000:00:1f.6 eno1: Detected Hardware Unit Hang:\n  TDH <0>\n  TDT <5>\n";
 
@@ -908,7 +908,7 @@ fn a_network_card_that_hangs_is_reset_and_moi_status_says_so() {
     let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
     assert!(logged.iter().any(|m| m == "heal eno1-hang: eno1 hangs: nothing sent for 30 s"), "{logged:?}");
 
-    // it sends again: left alone; the repair worked, so the monitor hears no "down" (the owner chose
+    // it sends again: left alone; the repair worked, so the monitor hears no "down" (the user chose
     // nothing: only a repair that does not fix it is told), and `moi status` says so until `moi log`
     for packets in 1002..1005 {
         sent(s.host.as_ref(), packets);
@@ -979,7 +979,7 @@ fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
     daemon.tick().unwrap();
     let start = at(START);
     s.fixture.advance(Duration::from_secs(100));
-    // the owner switches the storage check off and adds a check of their own
+    // the user switches the storage check off and adds a check of their own
     s.edit_config(|t| {
         format!(
             "{}\n[[checks.custom]]\nname = \"certs\"\nrun = \"/usr/local/bin/check-certs\"\ninterval = \"1h\"\n",
@@ -1078,8 +1078,8 @@ fn the_daemon_makes_mois_monitors_once_the_owner_has_synced() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    // the owner has never synced: the daemon does not start creating monitors on its own. (A container
-    // removed brings the look forward, 4Q of QA pass 4: it looks, and makes nothing)
+    // the user has never synced: the daemon does not start creating monitors on its own. (A container
+    // removed brings the look forward: it looks, and makes nothing)
     let said = change(&mut daemon);
     assert!(!said.contains("created"), "{said}");
     assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
@@ -1094,8 +1094,8 @@ fn the_daemon_makes_mois_monitors_once_the_owner_has_synced() {
     };
     assert_eq!(screen(), (cestmoi::screen::State::Unknown, "none yet".to_string(), vec![]));
 
-    // after a sync by hand, the owner deletes a monitor of moi's in Uptime Kuma: the daemon makes it
-    // again, nothing else (moi 0.9.14: no container gets a monitor of its own)
+    // after a sync by hand, the user deletes a monitor of moi's in Uptime Kuma: the daemon makes it
+    // again, nothing else (no container gets a monitor of its own)
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
     let snapshot = kuma.monitor_named("Server Snapshot").unwrap()["id"].as_i64().unwrap();
     kuma.state().monitors.remove(&snapshot);
@@ -1110,7 +1110,7 @@ fn the_daemon_makes_mois_monitors_once_the_owner_has_synced() {
     assert!(kuma.monitor_named("Server Snapshot").is_some());
     assert!(!kuma.state().monitors.values().any(|m| m["type"] == "docker"));
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
-    // each monitor that only the owner decides about waits on the screen, with the command that asks
+    // each monitor that only the user decides about waits on the screen, with the command that asks
     let (state, says, waiting) = screen();
     assert_eq!(state, cestmoi::screen::State::Good, "{says}");
     assert!(says.ends_with(" kept"), "{says}");
@@ -1136,11 +1136,11 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
     for (id, owner, name, kind, interval) in rows {
         let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
-        // as moi wants them (5R of QA pass 5): a push monitor has no retries and waits its own interval
-        // (this Kuma's database has no resend column, which moi then leaves alone)
+        // as moi wants them: a push monitor has no retries and waits its own interval (this Kuma's
+        // database has no resend column, which moi then leaves alone)
         let retries = i64::from(*kind != "push");
         conn.execute(
-            // a monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
+            // a monitor of moi's has the address ntfy's alerts need
             "INSERT INTO monitor (id, name, type, active, interval, maxretries, retry_interval, push_token, description, url) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9)",
             (
                 id,
@@ -1161,21 +1161,20 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     (s, conn)
 }
 
-/// AdGuard Home's container goes: since moi 0.9.14 its DNS monitor is the only one of moi's that ends
-/// with a container.
+/// AdGuard Home's container goes: its DNS monitor is the only one of moi's that ends with a container.
 #[test]
 fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
     let (s, _conn) = server_with_monitors("daemon-monitors-gone", &[(210, "adguard:dns", "AdGuard DNS", "dns", 60)]);
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
-    // the owner has synced before: moi remembers its monitor
+    // the user has synced before: moi remembers its monitor
     s.db()
         .conn()
         .execute("INSERT INTO monitor_bindings (owner, kuma_id, updated_at) VALUES ('adguard:dns', 210, 0)", [])
         .unwrap();
-    // it goes away on a server that has been up for a while: paused at the first look that misses it
-    // (P of QA pass 3), and it stays paused
+    // it goes away on a server that has been up for a while: paused at the first look that misses it, and
+    // it stays paused
     s.fixture.set_docker("/containers/json", &containers_without(&["adguard"]));
     let mut said = Vec::new();
     for _ in 0..3 {
@@ -1222,7 +1221,7 @@ fn the_daemon_reads_kumas_database_and_logs_in_only_when_there_is_something_to_d
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
-    // an empty moi.db: the daemon waits for the owner
+    // an empty moi.db: the daemon waits for the user
     assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
     s.bind("check:resources", "FAKEmoisOwnToken200");
     // everything is right: said from the database alone, and every monitor is remembered from it
@@ -1419,13 +1418,13 @@ fn a_repair_that_works_sends_no_down_and_is_in_moi_status_until_moi_log_shows_it
     ] {
         assert!(log.contains(said), "{said:?} not in:\n{log}");
     }
-    // the owner has looked
+    // the user has looked
     let (_, status) = s.moi(&["status"]);
     assert!(!status.contains("repaired by itself"), "{status}");
 }
 
-/// OO, G and H of QA pass 3: after a restart `moi status` said the backup had "not run yet" though it
-/// had run that afternoon, and an update of moi was nowhere in `moi log`.
+/// After a restart `moi status` still says that the backup ran and how it ended, and an update of moi is
+/// in `moi log`.
 #[test]
 fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
     let s = server("daemon-restart-remembers");
@@ -1435,8 +1434,8 @@ fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
     db.conn()
         .execute("INSERT INTO schedule_runs (job, last_run, last_status) VALUES ('backup', 1764160000, 'ok')", [])
         .unwrap();
-    // the daemon before ran an older moi
-    db.set_setting("moi.version", "0.9.10");
+    // the daemon before ran the release before
+    db.set_setting("moi.version", "0.0.1");
     let daemon = s.daemon();
     let status = daemon.status();
     let backup = status["jobs"].as_array().unwrap().iter().find(|j| j["name"] == "backup").expect("a backup job");
@@ -1444,7 +1443,7 @@ fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
     assert_eq!(backup["last"]["message"], "before the daemon last started");
     let kept = cestmoi::talk::stored(&db, Some("moi"), 10).unwrap();
     let update = kept.iter().find(|k| k.change.what == "moi").expect("the update is in moi log");
-    assert_eq!(update.change.transition(), format!("moi 0.9.10 → moi {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(update.change.transition(), format!("moi 0.0.1 → moi {}", env!("CARGO_PKG_VERSION")));
     assert_eq!(db.setting("moi.version").as_deref(), Some(env!("CARGO_PKG_VERSION")));
     // the next start writes nothing again
     drop(daemon);
@@ -1455,8 +1454,8 @@ fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
     );
 }
 
-/// 4AL of QA pass 4: a container that stops (the owner's `docker stop`) or starts again has its
-/// monitors looked at within seconds, so a stop pauses them before Uptime Kuma's retries alert.
+/// A container that stops (the user's `docker stop`) or starts again has its monitors looked at within
+/// seconds, so a stop pauses them before Uptime Kuma's retries alert.
 #[test]
 fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
     let s = server("daemon-monitors-soon");
@@ -1472,18 +1471,17 @@ fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
     assert_eq!(next(&other, "monitors"), first);
     other.docker_event(&docker_event("container", "start", "dozzle"));
     assert_eq!(next(&other, "monitors"), now + 15);
-    // 4Q of QA pass 4: a stopped container removed sends no "die": `moi status` still said it was
-    // stopped until the next look. Its removal brings the look forward too
+    // a stopped container removed sends no "die": its removal brings the look forward too, so that `moi
+    // status` does not go on saying it is stopped
     let mut removed = s.daemon();
     removed.docker_event(&docker_event("container", "destroy", "dozzle"));
     assert_eq!(next(&removed, "monitors"), now + 15);
 }
 
-/// 6U of QA pass 6: the owner stopped a stack of the boot list (`docker compose stop`) and rebooted four
-/// minutes later, and the boot brought it up. The record of which stacks run was renewed only by the
-/// daemon's snapshot, which waits until changes have been quiet for two minutes (and every change in
-/// between, such as devbox going to sleep, starts that wait again): the reboot came first. The record
-/// follows Docker's events now, within seconds, and the boot leaves the stack stopped.
+/// The user stops a stack of the boot list (`docker compose stop`) and reboots minutes later: the boot
+/// leaves the stack stopped. The record of which stacks run follows Docker's events, within seconds. The
+/// daemon's snapshot alone would renew it too late: it waits until changes have been quiet for two
+/// minutes, and every change in between, such as devbox going to sleep, starts that wait again.
 #[test]
 fn a_stack_stopped_minutes_before_a_reboot_is_not_brought_up_by_it() {
     let s = server("daemon-stack-stopped-then-boot");
@@ -1495,7 +1493,7 @@ fn a_stack_stopped_minutes_before_a_reboot_is_not_brought_up_by_it() {
     cestmoi::boot::renew(&s.host, &config, &db);
     let stopped = |db: &Db| cestmoi::boot::stopped_before(db).unwrap().0;
     assert!(!stopped(&db).contains(&"/opt/services/dozzle".to_string()), "{:?}", stopped(&db));
-    // the owner stops it: Docker says so, and the record is renewed three seconds later, long before
+    // the user stops it: Docker says so, and the record is renewed three seconds later, long before
     // the snapshot that follows the change
     s.fixture.set_docker("/containers/json", &containers_without(&["dozzle"]));
     let mut died = docker_event("container", "die", "dozzle");
@@ -1534,7 +1532,7 @@ fn a_stack_stopped_minutes_before_a_reboot_is_not_brought_up_by_it() {
     assert!(brought_up.is_empty(), "{brought_up:?}");
 }
 
-/// 6U: while the machine goes down, the containers that stop are the shutdown's, and the record stays.
+/// While the machine goes down, the containers that stop are the shutdown's, and the record stays.
 #[test]
 fn the_record_of_the_stacks_is_not_renewed_while_the_machine_goes_down() {
     let s = server("daemon-stacks-going-down");
@@ -1549,10 +1547,10 @@ fn the_record_of_the_stacks_is_not_renewed_while_the_machine_goes_down() {
     assert_eq!(db.setting("boot.stacks"), before);
 }
 
-/// moi 0.9.14: every push monitor of moi's waits longer than whatever sends to it takes between two
-/// sends, so a monitor never calls its sender down while it keeps time: a check's job and its interval,
-/// the backup and the drill at their calendar times, the daily job's word to the snapshot monitor,
-/// devbox's daily update and its record's job, and the routes job for a public name behind the sign-in.
+/// Every push monitor of moi's waits longer than whatever sends to it takes between two sends, so a
+/// monitor never calls its sender down while it keeps time: a check's job and its interval, the backup
+/// and the drill at their calendar times, the daily job's word to the snapshot monitor, devbox's daily
+/// update and its record's job, and the routes job for a public name behind the sign-in.
 #[test]
 fn every_push_monitor_waits_longer_than_its_sender_takes_between_two_sends() {
     use cestmoi::daemon::Schedule;

@@ -48,7 +48,7 @@ pub struct Known {
     pub path: &'static str,
     /// The `Host` to ask under, where the app refuses the address.
     pub host: Option<String>,
-    /// The owner chooses this app's port and nothing on the machine says which: `port` is a guess.
+    /// The user chooses this app's port and nothing on the machine says which: `port` is a guess.
     pub port_guessed: bool,
 }
 
@@ -375,7 +375,7 @@ impl Change {
 }
 
 /// What the existing configuration lacks of what the machine shows, where moi can add it without
-/// deciding anything for the owner: checks that are off, disks and mounts that are not checked.
+/// deciding anything for the user: checks that are off, disks and mounts that are not checked.
 /// Backups and Uptime Kuma have groups of their own.
 pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String, Change)> {
     let mut out = Vec::new();
@@ -516,7 +516,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         }
     }
     if !found.backup_paths.is_empty() {
-        // a proposal, not a decision: where archives go and what is worth keeping is the owner's call
+        // a proposal, not a decision: where archives go and what is worth keeping is the user's call
         let local_dir = backup_dir(found);
         out.push_str("\n# ------------------------------------------------------------------ backup\n# A proposal from the compose stacks and the directories containers keep their data in. Remove the\n# leading `# ` to switch backups on; `moi audit` shows what is and is not covered either way.\n");
         out.push_str(&format!(
@@ -568,7 +568,7 @@ pub enum Daemon {
     Runs,
     /// Installed and not running; since when, as the local time systemd gives.
     Stopped(Option<String>),
-    /// The owner masked it: nothing starts it.
+    /// The user masked it: nothing starts it.
     Masked,
     /// No unit, or systemd could not be asked.
     Unknown,
@@ -607,7 +607,7 @@ pub fn daemon(host: &dyn Host) -> Daemon {
     }
 }
 
-/// What a stopped daemon means, in the owner's words.
+/// What a stopped daemon means, in the user's words.
 pub const STOPPED_MEANS: &str = "nothing reports to Uptime Kuma, and no backups run";
 
 /// The end of `moi init`: the daemon runs, or init says why not and what stays undone.
@@ -615,8 +615,8 @@ pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
     let host = s.host.as_ref();
     match daemon(host) {
         Daemon::Runs | Daemon::Unknown => {}
-        // masking is the owner's decision: asked at a terminal, never answered by --yes (sweep 2 of QA
-        // pass 4: init told the owner to unmask and start it themselves)
+        // masking is the user's decision: asked at a terminal, never answered by --yes, and init does
+        // the unmasking and the starting itself after a yes
         Daemon::Masked if no_start => s.leave_open(format!(
             "moi's daemon is masked and stays stopped, as --no-start said: {STOPPED_MEANS}. `moi init` without --no-start asks whether to start it"
         )),
@@ -769,7 +769,7 @@ pub fn remove_tree(host: &dyn Host, dir: &Path) -> std::io::Result<()> {
 pub struct Uninstalled {
     /// What was removed (also a change recorded for each, which the summary shows).
     pub removed: Vec<String>,
-    /// What went wrong and the owner must hear, with what to do.
+    /// What went wrong and the user must hear, with what to do.
     pub said: Vec<String>,
 }
 
