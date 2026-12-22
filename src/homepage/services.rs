@@ -869,6 +869,20 @@ impl Services {
         self.apply(vec![edit])
     }
 
+    /// The card at `line` without its `container:` line; nothing else of the card changes.
+    pub fn without_container(&self, line: usize) -> Result<String, Refused> {
+        let place = line.checked_sub(1).and_then(|head| find(&self.top, None, 0, head)).ok_or(Refused::NoCard(line))?;
+        let What::Card { container: Some(field), .. } = &place.siblings[place.index].what else {
+            return Err(Refused::NoCard(line));
+        };
+        let at = self
+            .lines
+            .iter()
+            .position(|l| (l.start..=l.end).contains(&field.span.start))
+            .ok_or(Refused::NoCard(line))?;
+        self.apply(vec![self.cut(at, at, false)])
+    }
+
     pub fn set_address(&self, line: usize, address: &str) -> Result<String, Refused> {
         let place = line.checked_sub(1).and_then(|head| find(&self.top, None, 0, head)).ok_or(Refused::NoCard(line))?;
         let node = &place.siblings[place.index];

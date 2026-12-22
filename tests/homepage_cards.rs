@@ -1080,8 +1080,10 @@ fn a_card_of_the_owners_for_a_swarm_service_routed_by_its_name_is_asked_about_on
 }
 
 /// Where Homepage's container is not on the service's network, the name at home is what it can
-/// ask; and where it reaches neither, the card is left as it is and nothing is asked: moi offers no
-/// address it has not seen answer from there. What did not answer is tried again after an hour.
+/// ask: moi offers no address it has not seen answer from there, and what did not answer is tried
+/// again after an hour. A card of the owner's that shows another container is asked about all the
+/// same ([`a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches`]); a no
+/// here leaves it, and an address that answers later is not a second question.
 #[test]
 fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_all() {
     let test = "cards-service-by-name-reach";
@@ -1103,15 +1105,13 @@ fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_a
     assert_eq!(tries(&server), 2, "the service by its name, then the name at home");
     run.keep().unwrap();
     assert_eq!(tries(&server), 2, "not again within the hour");
-    // a wrong card of the owner's, with no address that answers: not asked about
+    // an hour later the name at home answers from there: a wrong card of the owner's is offered
+    // that address
     let wrong = "- Apps:\n    - Dokploy:\n        href: http://dokploy.home\n        container: dokploy-traefik\n";
     server.host.write(&Path::new(DIR).join("services.yaml"), wrong.as_bytes(), 0o644).unwrap();
-    server.fixture.answer("y");
-    run.keep().unwrap();
-    assert_eq!(server.fixture.asked(), Vec::<String>::new());
-    // an hour later the name at home answers from there: asked, and set right with that address
     reaches(test, "dash", "http://dokploy.home/api/trpc/settings.health");
     server.fixture.advance(std::time::Duration::from_secs(3601));
+    server.fixture.answer("y");
     run.keep().unwrap();
     let asked = flat(&server.fixture.asked().join("\n"));
     assert!(asked.contains("with `siteMonitor: http://dokploy.home/api/trpc/settings.health`"), "{asked}");
@@ -1120,6 +1120,75 @@ fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_a
         "{}",
         file(&server)
     );
+}
+
+/// Seen on a real server: Homepage's container was on another network than the service, so no
+/// address of the service answered from inside it, and the card that opened `dokploy.home` and
+/// said `container: dokploy-traefik` was never asked about. The question is which container the
+/// card shows, whatever Homepage reaches: asked once at a terminal, and a yes sets the card to
+/// what this Homepage can show. With `swarm: true` in its `docker.yaml` that is the service's
+/// name; without it nothing is, and the line that shows another container goes.
+#[test]
+fn a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches() {
+    let wrong = "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n        container: dokploy-traefik\n";
+    let open = |test: &str, docker: &str| {
+        let mut b = build();
+        b.container(owners_homepage());
+        b.file(&format!("{DIR}/services.yaml"), wrong);
+        b.file(&format!("{DIR}/docker.yaml"), docker);
+        let server = b.open(test);
+        common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+        server
+    };
+    // Homepage does not ask the swarm: it can show nothing of the service
+    let server = open("cards-wrong-container-unreached", "my-docker:\n  socket: /var/run/docker.sock\n");
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    // nobody at a terminal: nothing changes, and nothing is marked as asked
+    run.keep().unwrap();
+    assert_eq!(file(&server), wrong);
+    assert_eq!(Record::load(&run.db).asked, Vec::<String>::new());
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("The card \"Dokploy\" in"), "{asked}");
+    assert!(asked.contains("says `container: dokploy-traefik`, so its dot shows dokploy-traefik's state"), "{asked}");
+    assert!(asked.contains("this Homepage's `docker.yaml` does not ask the swarm (`swarm: true`), and no address of it answers from inside Homepage's container"), "{asked}");
+    assert!(asked.contains("Take its `container:` line off?"), "{asked}");
+    assert_eq!(
+        file(&server),
+        "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n",
+        "one line of the owner's card went, and no other"
+    );
+    // asked once, and no second card beside the owner's
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(file(&server).matches("dokploy.home").count(), 1);
+    // Homepage asks the swarm: the card names the service
+    let server = open("cards-wrong-container-swarm", "my-docker:\n  socket: /var/run/docker.sock\n  swarm: true\n");
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("Make its status dot show Dokploy?"), "{asked}");
+    assert!(
+        asked.contains(
+            "moi sets `container: dokploy` in that card, the service's name, which Homepage shows in a swarm"
+        ),
+        "{asked}"
+    );
+    assert_eq!(file(&server), wrong.replace("container: dokploy-traefik", "container: dokploy"));
+    // a no is remembered too
+    let server = open("cards-wrong-container-no", "my-docker:\n  socket: /var/run/docker.sock\n");
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(file(&server), wrong);
 }
 
 /// 6F: `moi doctor --fix` at a terminal asks about such a card too; without a terminal it asks
