@@ -4,12 +4,12 @@
 
 It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted server accumulates. You never edit a file: `moi init` asks for everything, and every question has a flag for scripts.
 
-> **Status: 0.9.11, the last step before 1.0.** Released on GitHub (static binaries for x86_64 and aarch64, `.deb`, `.rpm`; `install.sh` takes the latest). Every command is tested in CI against fixture servers, real services and real virtual machines: a fresh server set up with everything on, backed up, rebuilt on a second machine, rebooted, verified and uninstalled again. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+moi is for people who run their own server at home or on a rented machine, with Docker or without, and want it looked after without becoming its full-time administrator. Releases are on GitHub: static binaries for x86_64 and aarch64, `.deb` and `.rpm`. Every command is tested in CI against fixture servers, real services and real virtual machines: a fresh server set up with everything on, backed up, rebuilt on a second machine, rebooted, verified and uninstalled again.
 
 ## What it does
 
 - **Look** — `moi` alone shows the server on one screen: problems first with the command that helps, vitals with their last day, disks, services, what happened lately and what waits for you. After a yes it greets you at login.
-- **Set up** — `moi init` finds what runs and asks for the rest: [Uptime Kuma](https://github.com/louislam/uptime-kuma) with alerts by email and to your phone and a status page, [AdGuard Home](https://adguard.com/adguard-home/overview.html) as the house's DNS server, a name at home for every app (`jellyfin.home`) in your proxy, public names behind Cloudflare's sign-in, [Homepage](https://gethomepage.dev) with a card for every app, [Beszel](https://github.com/henrygd/beszel) for how the server does over time, SSH from anywhere through a Cloudflare tunnel. An app that already runs is used where it is; what moi installs is a pinned version in `/opt/services/<name>`.
+- **Set up** — `moi init` finds what runs and asks for the rest: [Uptime Kuma](https://github.com/louislam/uptime-kuma) with alerts by email and to your phone and a status page, [AdGuard Home](https://adguard.com/adguard-home/overview.html) as the house's DNS server, a name at home for every app (`photos.home`) in your proxy, public names behind Cloudflare's sign-in, [Homepage](https://gethomepage.dev) with a card for every app, [Beszel](https://github.com/henrygd/beszel) for how the server does over time, SSH from anywhere through a Cloudflare tunnel. An app that already runs is used where it is; what moi installs is a pinned version in `/opt/services/<name>`.
 - **Record** — `moi snapshot` captures Docker (compose, swarm, networks, volumes), systemd, cron, firewall, packages, users, disks and directory layouts, scripts, Incus, and your monitoring setup into a git history. The daemon re-captures within minutes of any change.
 - **Context for AI** — `CONTEXT.md` describes the server as it is (secrets redacted) with rules for making safe, reproducible changes; Claude Code on the server reads it automatically.
 - **Audit** — what isn't backed up, what a rebuild wouldn't restore, what wouldn't survive a reboot: only the gaps, each with the one command that closes it. Everything else it looked at is in its full report.
@@ -22,8 +22,9 @@ It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted
 
 ```bash
 curl -fsSL https://get.prabhas.io/moi/install.sh | sh
-moi init
 ```
+
+Then run `moi init`: it finds what the server has and asks for the rest.
 
 The installer downloads the static binary for your CPU from the release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. `sh -s -- --version X.Y.Z` installs a particular version.
 
@@ -31,9 +32,9 @@ Or with Cargo (Rust 1.89 or newer; the crate is `cestmoi`, the binary `moi`):
 
 ```bash
 cargo install cestmoi
-sudo install -m 755 ~/.cargo/bin/moi /usr/local/bin/moi   # where the service can start it
-moi init
 ```
+
+Then put the binary where the service can start it, `sudo install -m 755 ~/.cargo/bin/moi /usr/local/bin/moi`, and run `moi init`.
 
 `moi completions bash|zsh|fish` prints a completion script.
 
@@ -52,7 +53,7 @@ moi init
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps. `moi audit` prints only gaps, each with the command that closes it, and ends with where the full report is; at a terminal it asks about the custom files in `/etc` and, with one question each, about every directory outside the backup, whatever its size: leave it, keep it in the backup, data that can be had again, or (under 200 MB) remove it now with a copy in moi's archive. An answered gap is gone from the report and the screen at once |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
 | `moi monitors test` | send a test alert through every place moi's alerts go (the email, the phone), and say which arrived at Uptime Kuma's end and which did not |
-| `moi monitors sync [--dry-run]` | Uptime Kuma: make moi's monitors, put them right in place, pause those whose target is gone or stopped, and delete one only where you removed what it watched (a public name you took away, AdGuard Home gone for 7 days) or after your yes here or in `moi doctor`. Every container and swarm service is covered by one monitor, "Server Internal Services", which names the ones that fail: moi makes no monitor per container, and since 0.9.14 the next sync deletes those it made before (not one you made yours); ask about a monitor of yours that is in the way (replace it, with a copy kept, or keep it as yours) |
+| `moi monitors sync [--dry-run]` | Uptime Kuma: make moi's monitors, put them right in place, pause those whose target is gone or stopped, and delete one only where you removed what it watched (a public name you took away, AdGuard Home gone for 7 days) or after your yes here or in `moi doctor`. Every container and swarm service is covered by one monitor, "Server Internal Services", which names the ones that fail: moi makes no monitor per container; ask about a monitor of yours that is in the way (replace it, with a copy kept, or keep it as yours) |
 | `moi monitors list` / `manual <name>` / `managed <name>` / `rename <monitor> <name>` | every monitor and whose it is; take one of moi's over as yours (tag `manual`), or give one back; give one of moi's your own name, in place with its history (`--default` gives moi's back). A name you change in Uptime Kuma is kept too: moi asks once, and never puts its own back |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
 | `moi restore` · `moi verify` · `moi recovery-card` | rebuild and prove it; what to keep outside the server to be able to. `moi restore --undo PHASE` puts a phase back as it was, from the copies it kept |
@@ -119,7 +120,7 @@ moi secret list      # each secret and the settings that use it, or `unused`; re
 
 You never have to enter a secret beforehand: run in a terminal, each command asks for the ones it needs and does not have (without echo), tries those it can try, and stores them the same way. `moi devbox up` and `moi ssh up` ask for the Cloudflare API token and say which permissions it needs, `moi monitors sync` for the Kuma login, and the first `moi context share` for its bucket and keys (it writes `[context.share]` itself). Setting the Kuma login tries it and says `Kuma login ok` or why not.
 
-A setting moi no longer reads is said by `moi config check`, and `moi doctor --fix` (or the daemon, once a day) takes it out of the file for you, with `moi undo` to put it back. Every key with its default and what it does is in [examples/moi.toml](examples/moi.toml); a [minimal](examples/minimal.toml) file and [a full homelab](examples/homelab.toml) show how the sections go together.
+Every key with its default and what it does is in [examples/moi.toml](examples/moi.toml); a [minimal](examples/minimal.toml) file and [a full homelab](examples/homelab.toml) show how the sections go together.
 
 ## Questions
 
@@ -143,7 +144,7 @@ A setting moi no longer reads is said by `moi config check`, and `moi doctor --f
 
 **Which systems?** Linux with systemd, x86_64 and aarch64. The binary is static. `moi doctor` says what moi makes of the machine it is on, and which of its parts work there, before anything is set up.
 
-| System | Versions tested | Packages | Proven on a real machine (2026-12-09) |
+| System | Versions tested | Packages | Proven in a whole run |
 |---|---|---|---|
 | Debian | 13 | apt | the whole run, with moi's rules file; and with ufw in charge |
 | Ubuntu | 24.04, 26.04 | apt | the whole run on 24.04, with moi's rules file; and with ufw in charge |
@@ -166,7 +167,7 @@ scripts/ci.sh                                                        # everythin
 MOI_ROOT=tests/fixtures/hosts/minimal cargo run -- config check       # run moi against a fixture server instead of this machine
 ```
 
-Rust stable (1.89 or newer). Tests never touch the machine they run on: every access to the system goes through one trait, and the tests give it a fixture server from `tests/fixtures/hosts/`. [docs/development.md](docs/development.md) has setup and every command; [ARCHITECTURE.md](ARCHITECTURE.md) explains how each area works and why; [CLAUDE.md](CLAUDE.md) holds the rules and how releases are made.
+Rust stable (1.89 or newer). Tests never touch the machine they run on: every access to the system goes through one trait, and the tests give it a fixture server from `tests/fixtures/hosts/`. [docs/development.md](docs/development.md) has setup and every command; [ARCHITECTURE.md](ARCHITECTURE.md) explains how each area works and why; [CLAUDE.md](CLAUDE.md) holds the rules and how releases are made; [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) say how to send a change and how to report a vulnerability.
 
 ## License
 
