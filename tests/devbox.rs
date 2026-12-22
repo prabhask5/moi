@@ -1360,7 +1360,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
     gateway_says_of(&s, "stopped", &["the VM's sshd does not answer", POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Resting, format!("asleep{DEVICES}; 2 problems below")));
+    assert_eq!(line(&facts), (State::Resting, format!("asleep, since when is not known{DEVICES}; 2 problems below")));
     assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);
 }
 

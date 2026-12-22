@@ -891,7 +891,7 @@ pub fn kept_list(
             Change::new(Place::Server, what.clone(), "it is on this server no more, so nothing is left to keep")
                 .before("kept as yours: the cleanup left it")
                 .after("no longer kept")
-                .undo("none needed: `moi keep` keeps a thing of that name again, should one come back"),
+                .undo("none needed: nothing is left to keep"),
         );
     }
     (found.kept, found.kept_gone, dropped)

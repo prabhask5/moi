@@ -403,19 +403,18 @@ fn remove<'a>(
             Err(e) => failed.push(format!("{} ({e})", entry.path)),
         }
     }
-    let change = match gone.as_slice() {
+    let (what, before) = match gone.as_slice() {
         [] => return gone,
-        [entry] => Change::new(Place::Server, format!("moi's archive: {}", entry.path), why).before(format!(
-            "kept, {}: {}",
-            size_words(entry.bytes),
-            entry.what
-        )),
-        many => Change::new(Place::Server, format!("moi's archive: {}", capitalized(&many[0].what)), why)
-            .before(format!("kept: {}, {}", many.len(), size_words(many.iter().map(|e| e.bytes).sum()))),
+        [entry] => (entry.path.clone(), format!("kept, {}: {}", size_words(entry.bytes), entry.what)),
+        many => (
+            capitalized(&many[0].what),
+            format!("kept: {}, {}", many.len(), size_words(many.iter().map(|e| e.bytes).sum())),
+        ),
     };
     talk::changed(
         host,
-        change
+        Change::new(Place::Server, format!("moi's archive: {what}"), why)
+            .before(before)
             .after("removed for good")
             .undo(format!("none: removed for good; this no longer works: {}", needed(&gone))),
     );
