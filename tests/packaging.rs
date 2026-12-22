@@ -54,6 +54,15 @@ fn a_packaged_unit_is_switched_on_not_written_again() {
     assert_eq!(init::install_service(host.as_ref()).unwrap(), "/usr/bin/moi");
     assert!(!host.exists(Path::new(init::UNIT_PATH)), "no second unit in /etc");
     assert!(host.commands_run().contains(&"systemctl enable --now moi.service".to_string()));
+    // switched on and running already: nothing is done again, and no change is recorded
+    use cestmoi::talk::Terminal as _;
+    host.changes().take();
+    let ran = host.commands_run().len();
+    host.add_command("systemctl is-enabled --quiet moi.service", 0, "");
+    host.add_command("systemctl is-active --quiet moi.service", 0, "");
+    assert_eq!(init::install_service(host.as_ref()).unwrap(), "/usr/bin/moi");
+    assert!(host.changes().take().is_empty(), "nothing changed");
+    assert!(!host.commands_run()[ran..].iter().any(|c| c.contains("enable --now")), "{:?}", host.commands_run());
     // uninstall switches it off and leaves the file to the package manager
     host.add_command("systemctl disable --now moi.service", 0, "");
     let done = init::uninstall(host.as_ref(), None).removed;

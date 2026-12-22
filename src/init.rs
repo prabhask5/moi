@@ -698,6 +698,13 @@ pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     // a package brought the unit with it: it is the package's file, only switched on here
     let packaged = host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi";
     let unit = if packaged { PACKAGED_UNIT } else { UNIT_PATH };
+    // the package's unit, switched on and running: there is nothing to do, and nothing changed
+    let asks = |what: &str| {
+        host.run(&Cmd::new("systemctl").args([what, "--quiet", "moi.service"])).is_ok_and(|done| done.success())
+    };
+    if packaged && asks("is-enabled") && asks("is-active") {
+        return Ok(binary.to_string());
+    }
     let before = host.exists(Path::new(unit)).then_some("there, not running");
     if !packaged {
         host.write(Path::new(UNIT_PATH), unit_text(binary).as_bytes(), 0o644)
