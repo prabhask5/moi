@@ -1705,33 +1705,25 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         s.say("No watchdog: when this server or Uptime Kuma is down, nobody is told.");
         return Ok(false);
     }
-    s.changed(
-        Change::new(
-            Place::Server,
-            format!("{} {PING_SECRET}", s.paths.secrets.display()),
-            "you gave the watchdog's ping address, and healthchecks.io accepted a ping",
-        )
-        .before(if stored_url.is_some() {
-            "another ping address (not shown)".to_string()
-        } else {
-            format!("none: {} had no {PING_SECRET}", s.paths.secrets.display())
-        })
-        .after("the ping address (not shown)")
-        .undo(format!("`moi secret unset {PING_SECRET}`")),
-    );
+    // the address is the secret's change, made where it was stored; the setting is one only where
+    // the file did not say it already
     let host = Arc::clone(s.host);
-    super::edit::apply(host.as_ref(), s.paths, |text| {
+    let wrote = super::edit::apply(host.as_ref(), s.paths, |text| {
         let text =
             super::edit::set(text, "monitors.healthchecks", "ping_url", &quoted(&format!("secret:{PING_SECRET}")));
         super::edit::set(&text, "monitors.healthchecks", "expect_watchdog", "true")
-    })?;
-    config_change(
-        s,
-        "[monitors.healthchecks] ping_url and expect_watchdog",
-        None,
-        &format!("secret:{PING_SECRET}, true"),
-        "the watchdog you set up: moi makes its monitor, and warns when it is paused or gone",
-    );
+    });
+    let said = loaded.config.monitors.healthchecks.expect_watchdog && set;
+    wrote?;
+    if !said {
+        config_change(
+            s,
+            "[monitors.healthchecks] ping_url and expect_watchdog",
+            None,
+            &format!("secret:{PING_SECRET}, true"),
+            "the watchdog you set up: moi makes its monitor, and warns when it is paused or gone",
+        );
+    }
     decide(s, WATCHDOG, "made");
     s.say(&format!(
         "The watchdog's address works. moi makes the monitor \"{name}\" that pings it every minute.\nIt tells you only if an email or phone is on for the check at healthchecks.io (Integrations)."

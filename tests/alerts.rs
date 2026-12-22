@@ -1134,8 +1134,14 @@ fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog()
     server.host.create_dir_all(Path::new("/root"), 0o700).unwrap();
     server.host.write(Path::new("/root/ping"), format!("{PING}\n").as_bytes(), 0o600).unwrap();
     let flags = Answers { watchdog_url_file: Some("/root/ping".into()), no_status_page: true, ..Answers::default() };
-    run(&server, flags, true, false);
+    let (out, _) = run(&server, flags.clone(), true, false);
     assert_eq!(config(&server).monitors.healthchecks.ping_url.clone().unwrap().expose(), PING);
+    // the address is one change, the secret's, and the setting another
+    let about = |out: &str| out.split("\n    - ").skip(1).filter(|change| change.contains("/etc/moi/")).count();
+    assert_eq!(about(&out), 2, "{out}");
+    // the same address given again: nothing changed, and no change is recorded
+    let (out, _) = run(&server, flags, true, false);
+    assert_eq!(about(&out), 0, "{out}");
 }
 
 /// A watchdog monitor of the user's that pings healthchecks.io, made by hand before moi.
