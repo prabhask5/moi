@@ -392,7 +392,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
         said.contains("- monitor \"snapshot (mine)\": interval 120, resend 5, notifications none → interval 93600, resend 0, notifications Email; because moi's monitors expect a report every 93600 seconds"),
         "{said}"
     );
-    assert!(said.contains("Uptime Kuma tells you once when it goes down"), "{said}");
+    assert!(said.contains("Uptime Kuma tells you once when a monitor goes down"), "{said}");
     assert!(said.contains("moi's monitors alert where you chose in `moi init`: Email"), "{said}");
     assert!(
         said.contains("- the name of the monitor of the snapshot: \"Server Snapshot\" → \"snapshot (mine)\", yours; because you renamed it in Uptime Kuma: moi keeps your name; undo: `moi monitors rename \"snapshot (mine)\" --default`"),
@@ -1450,8 +1450,12 @@ fn no_monitor_of_mois_has_a_repeat_and_one_that_has_is_put_right_as_a_change() {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     let said = unwrapped(&out);
-    assert!(said.contains("resend 5 → resend 0; because"), "{said}");
-    assert!(said.contains("Uptime Kuma tells you once when it goes down and once when it is back"), "{said}");
+    // the reason is what the user needs to know, and nothing of how the monitor waits
+    assert!(
+        said.contains("resend 5 → resend 0; because Uptime Kuma tells you once when a monitor goes down and once when it is back; a change made in Uptime Kuma"),
+        "{said}"
+    );
+    assert!(!said.contains("pending"), "{said}");
     assert!(!said.contains("again every"), "{said}");
     assert_eq!(report(&out), format!("{} updated", ids.len()));
     for monitor in mine(&s) {

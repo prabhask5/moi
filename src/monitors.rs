@@ -976,18 +976,15 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         ("retry interval", m.retry_interval, want.retry_interval),
         ("resend", m.resend, RESEND),
     ];
-    let telling = format!(
-        "{}, and {}; {yours}",
+    let retrying = format!(
+        "{}; {yours}",
         if want.retries == 0 {
-            format!(
-                "moi's monitor waits {} seconds again while it is down, never going pending before the next look",
-                want.retry_interval
-            )
+            format!("moi's monitor waits {} seconds before it looks again while it is down", want.retry_interval)
         } else {
             format!("moi's monitor looks again after {} seconds while it fails", want.retry_interval)
-        },
-        "Uptime Kuma tells you once when it goes down and once when it is back"
+        }
     );
+    let telling = format!("Uptime Kuma tells you once when a monitor goes down and once when it is back; {yours}");
     for (what, have, wanted) in numbers {
         let kuma_s = matches!(what, "retry interval" | "resend");
         // a Kuma that does not say its retry interval or resend has nothing to compare with
@@ -995,7 +992,11 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
             continue;
         }
         if have.and_then(|h| u64::try_from(h).ok()) != Some(wanted) {
-            let why = if kuma_s { telling.clone() } else { timing.clone() };
+            let why = match what {
+                "resend" => telling.clone(),
+                "retry interval" => retrying.clone(),
+                _ => timing.clone(),
+            };
             add(what, have.map_or_else(|| "none".to_string(), |h| h.to_string()), wanted.to_string(), why);
         }
     }
