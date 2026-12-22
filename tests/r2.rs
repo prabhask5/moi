@@ -489,7 +489,7 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let mut asked = s.fixture.asked();
     // a wrong answer is asked about once more, saying what was typed and what was asked for
     let again = asked.pop().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(again.contains("you typed \"yes\", which is not what goes on: only \"old-backups\""), "{again}");
+    assert!(again.contains("you typed \"yes\", and only \"old-backups\", typed exactly so, goes on"), "{again}");
     let question = asked.pop().unwrap();
     assert!(
         question.starts_with("\nThe old bucket old-backups\n  Now:      old-backups holds 3.0 GB")

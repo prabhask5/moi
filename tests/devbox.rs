@@ -1793,12 +1793,12 @@ fn the_two_ssh_commands_say_which_is_which() {
     let help = flat(top.render_help().to_string());
     assert!(
         help.contains(
-            "SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)"
+            "SSH to this server itself from anywhere, through a tunnel (keys for the devbox: `moi devbox ssh`)"
         ),
         "{help}"
     );
     let devbox = flat(top.find_subcommand_mut("devbox").unwrap().render_help().to_string());
-    assert!(devbox.contains("SSH to the devbox VM") && devbox.contains("(this server itself: `moi ssh`)"), "{devbox}");
+    assert!(devbox.contains("SSH to the devbox (this server itself: `moi ssh`)"), "{devbox}");
 }
 
 /// devbox's `up` flags that moi does not take, and why: moi does that part itself.

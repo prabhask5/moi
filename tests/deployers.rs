@@ -270,7 +270,9 @@ fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_fol
             assert!(gaps.is_empty(), "{path}: {gaps:?}");
         }
         assert!(
-            report.contains(&format!("- fungible `{project}`: the working directory of the Compose project shop-x1")),
+            report.contains(&format!(
+                "- can be had again: `{project}`: the working directory of the Compose project shop-x1"
+            )),
             "{report}"
         );
         // nor in the snapshot's copy of /etc: there the deployer's own folder, which it mounts read-write

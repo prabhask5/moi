@@ -146,7 +146,7 @@ fn login_reads_the_version_and_the_inventory_matches_the_database() {
 
     s.kuma.state().two_factor = true;
     let mut again = Kuma::connect(&s.host, "http://uptime.home").unwrap();
-    assert!(again.login(USER, PASSWORD).unwrap_err().contains("two-factor authentication"));
+    assert!(again.login(USER, PASSWORD).unwrap_err().contains("two-factor sign-in"));
 }
 
 // ------------------------------------------------------------------ sync
