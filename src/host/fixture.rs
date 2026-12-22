@@ -1129,4 +1129,10 @@ impl crate::talk::Terminal for FixtureHost {
     fn changes(&self) -> &crate::talk::Record {
         &self.changes
     }
+
+    fn changed(&self, change: crate::talk::Change) {
+        if !super::changes_nothing(&change) {
+            self.changes.add(change);
+        }
+    }
 }

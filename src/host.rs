@@ -354,3 +354,10 @@ pub fn timezone(host: &dyn Host) -> Option<String> {
     let (_, tz) = target.split_once("zoneinfo/")?;
     (!tz.is_empty()).then(|| tz.to_string())
 }
+
+/// Whether a change reports what changed nothing: what was there before reads as what is there now.
+/// Such a change is not shown, summed up or kept (ARCHITECTURE.md § How moi talks). Something made
+/// where nothing was, and something removed, has only one of the two and is a change.
+pub(crate) fn changes_nothing(change: &crate::talk::Change) -> bool {
+    change.before.is_some() && change.before == change.after
+}

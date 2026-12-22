@@ -196,6 +196,30 @@ fn a_change_says_what_before_after_and_why_and_the_summary_groups_by_place() {
     assert!(summary.contains("\n  Cloudflare\n    - DNS record *.example.com"), "{summary}");
 }
 
+/// What was there before and what is there now read the same: nothing changed, so no change is
+/// shown, summed up or kept, whoever reports it.
+#[test]
+fn a_change_whose_before_and_after_are_the_same_is_no_change() {
+    use cestmoi::host::FixtureHost;
+    use cestmoi::talk::Terminal as _;
+    let fixture =
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch("talk-same")).unwrap();
+    let change = |after: &str| {
+        Change::new(Place::Server, "the firewall's rules", "moi keeps them as the files say")
+            .before("12 rules")
+            .after(after)
+            .undo("none needed")
+    };
+    talk::changed(&fixture, change("12 rules"));
+    assert!(fixture.changes().since(0).is_empty(), "nothing changed");
+    talk::changed(&fixture, change("13 rules"));
+    assert_eq!(fixture.changes().since(0).len(), 1);
+    // something made where nothing was is a change, and so is something removed
+    talk::changed(&fixture, Change::new(Place::Server, "a file", "made").after("there").undo("none needed"));
+    talk::changed(&fixture, Change::new(Place::Server, "a file", "removed").before("there").undo("none needed"));
+    assert_eq!(fixture.changes().since(0).len(), 3);
+}
+
 #[test]
 fn a_command_shows_what_it_changed_at_its_end_and_moi_log_keeps_it() {
     use std::sync::Arc;

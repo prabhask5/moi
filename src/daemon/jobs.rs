@@ -537,9 +537,17 @@ fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Er
         .filter_map(|family| firewall::live(core.host.as_ref(), &core.config, *family))
         .map(|live| live.lines().filter(|line| line.starts_with("-A ")).count())
         .sum();
+    // chains that are what moi applied, from rules files that did not change, are put in force again
+    // all the same (a boot may have emptied a chain moi does not read back), and that is no change
+    let same = Family::ALL
+        .iter()
+        .all(|family| firewall::diff(core.host.as_ref(), &core.config, &db, *family).is_ok_and(|d| d.is_empty()));
     let mut rules = 0;
     for family in Family::ALL {
         rules += firewall::apply(core.host.as_ref(), &core.config, &db, family, chains)?.rules;
+    }
+    if same {
+        return Ok(format!("firewall: {rules} rules in {}", chains.join(", ")));
     }
     crate::talk::changed(
         core.host.as_ref(),

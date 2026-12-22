@@ -334,6 +334,26 @@ pub fn restore_saving(host: &dyn Host, state: &StateDir, saving: &str) -> Result
     Ok(files)
 }
 
+/// Whether the managed chains are in force as a saving has them, for every family: restoring it
+/// would change nothing. A family whose tool is not there, or a saving that cannot be read, is not
+/// taken for the same.
+#[must_use]
+pub fn in_force(host: &dyn Host, config: &Config, state: &StateDir, saving: &str) -> bool {
+    let appended = |text: &str| -> Vec<String> {
+        let managed = |line: &&str| {
+            line.strip_prefix("-A ")
+                .and_then(|rest| rest.split_whitespace().next())
+                .is_some_and(|chain| config.firewall.chains.iter().any(|c| c == chain))
+        };
+        text.lines().filter(managed).map(str::to_string).collect()
+    };
+    saved_files(state, saving).iter().all(|(family, file)| {
+        let saved = host.read_to_string(Path::new(file)).ok();
+        let now = live(host, config, *family);
+        matches!((saved, now), (Some(saved), Some(now)) if appended(&saved) == appended(&now))
+    })
+}
+
 /// The rules a diff ([`diff`]) adds or takes away, one a line (`+ rule`, `- rule`), without its headers
 /// and the rules that stay: what a change of an apply says.
 #[must_use]

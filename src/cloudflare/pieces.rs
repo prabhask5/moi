@@ -386,11 +386,18 @@ impl Account<'_> {
                 format!("rule for {label} in the tunnel {tunnel} (where the tunnel sends a visitor of that name)"),
                 reason("moi's names need it"),
             );
+            // two rules that read the same differ in a setting the words leave out: said, so that
+            // what changed is not shown as nothing
+            let same = matches!((&before, &after), (Some(b), Some(a)) if describe_rule(b) == describe_rule(a));
             if let Some(before) = &before {
-                change = change.before(describe_rule(before));
+                let was = describe_rule(before);
+                change =
+                    change.before(if same { format!("{was}, with other settings for the connection") } else { was });
             }
             if let Some(after) = &after {
-                change = change.after(describe_rule(after));
+                let is = describe_rule(after);
+                change =
+                    change.after(if same { format!("{is}, with the settings moi gives the connection") } else { is });
             }
             let ssh = before.iter().chain(after.iter()).any(|r| text(&r["service"]).starts_with("ssh://"));
             change = change.undo(match (&before, name.is_empty()) {
@@ -714,14 +721,23 @@ impl Account<'_> {
                 .map_err(|e| format!("cannot change the Access application \"{name}\": {e}"))?;
             let mut was = app_addresses(mine);
             was.sort();
+            // the same addresses before and after: what else was wrong is what changed, and is said
+            let mut now = open.addresses.clone();
+            now.sort();
+            let other = if was == now {
+                let what = wrong.join(", ");
+                (format!("; its {what} not as moi makes them"), format!("; its {what} as moi makes them"))
+            } else {
+                (String::new(), String::new())
+            };
             self.changed(
                 Change::new(
                     Place::Cloudflare,
                     format!("Access application \"{name}\""),
                     wrong_reason(&wrong.join(", ")),
                 )
-                .before(format!("no sign-in for {}", was.join(", ")))
-                .after(format!("no sign-in for {}", open.addresses.join(", ")))
+                .before(format!("no sign-in for {}{}", was.join(", "), other.0))
+                .after(format!("no sign-in for {}{}", open.addresses.join(", "), other.1))
                 .undo(PUT_RIGHT),
             );
         }

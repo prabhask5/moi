@@ -4411,6 +4411,16 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             if all.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
         FirewallCommand::Restore { saving } => {
+            // the rules of the saving are in force already: nothing is restored, and nothing recorded
+            if firewall::in_force(host.as_ref(), config, &state, saving) {
+                if cli.json {
+                    print_json(out, &json!({ "ok": true, "restored": [] }));
+                } else {
+                    let _ =
+                        writeln!(out, "nothing changed: the rules in force are those of the saving {saving} already");
+                }
+                return Ok(());
+            }
             let files = firewall::restore_saving(host.as_ref(), &state, saving)?;
             if cli.json {
                 print_json(out, &json!({ "ok": true, "restored": files.iter().map(|(_, f)| f).collect::<Vec<_>>() }));

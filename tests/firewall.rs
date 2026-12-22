@@ -336,6 +336,21 @@ fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_b
         "{commands:?}"
     );
     assert!(out.split_whitespace().collect::<Vec<_>>().join(" ").contains("undo: `moi firewall apply`"), "{out}");
+    // a saving whose rules are the ones in force: nothing is restored, and nothing is recorded
+    let config = s.config();
+    for (family, file) in [(Family::V4, SAVED_V4), (Family::V6, SAVED_V6)] {
+        let live = cestmoi::firewall::live(s.host.as_ref(), &config, family).unwrap();
+        let same = file.replace("2026-11-26T170000Z", "2026-11-27T080000Z");
+        s.host
+            .write(Path::new(&same), format!("*filter\n:INPUT DROP [0:0]\n{live}COMMIT\n").as_bytes(), 0o600)
+            .unwrap();
+    }
+    let (code, out) = s.moi(&["firewall", "restore", "2026-11-27T080000Z"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "nothing changed: the rules in force are those of the saving 2026-11-27T080000Z already\n")
+    );
+    assert!(!s.firewall_commands().iter().any(|c| c.contains("2026-11-27T080000Z")), "nothing was restored");
     let (code, err) = s.moi(&["firewall", "restore", "2020-01-01T000000Z"]);
     assert_eq!(code, 2);
     assert!(err.starts_with("there is no saving 2020-01-01T000000Z of the firewall rules"), "{err}");
@@ -525,7 +540,14 @@ fn the_first_start_after_a_boot_applies_the_firewall_and_starts_missing_stacks()
     s.host
         .write(Path::new("/proc/sys/kernel/random/boot_id"), b"11111111-2222-3333-4444-555555555555\n", 0o644)
         .unwrap();
+    // … with the chains as moi applied them: put in force again, and no change is recorded, because
+    // nothing changed
+    let recorded = || s.moi(&["log", "the firewall chains"]).1.matches("the firewall chains").count();
+    let before = recorded();
+    assert!(before > 0, "the first apply after the boot is a change");
+    s.fixture.advance(std::time::Duration::from_secs(3600));
     assert!(boot_outcome(&mut s.daemon()).is_some());
+    assert_eq!(recorded(), before, "{}", s.moi(&["log", "the firewall chains"]).1);
 }
 
 /// A stack on the boot list that the user stopped stays stopped after a boot: the daemon records which
