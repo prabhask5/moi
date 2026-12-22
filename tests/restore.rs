@@ -774,6 +774,11 @@ fn the_screen_at_login_comes_back_set_up_for_this_machine() {
     assert!(script.contains("# off /etc/update-motd.d/00-header 755\n"), "{script}");
     assert!(!script.contains("10-help-text"), "the old server's record is not this machine's: {script}");
     assert_eq!(host.metadata(Path::new("/etc/update-motd.d/00-header")).unwrap().mode, 0o644);
+    // the phase again: the screen is shown at login already, and that is no change
+    let made = host.changes().since(0).len();
+    run(&host, &only(&["moi"]));
+    let again = host.changes().since(0)[made..].to_vec();
+    assert!(!again.iter().any(|c| c.what == "/etc/profile.d/moi.sh"), "{again:#?}");
 
     // a server that did not show it: nothing at login changes
     let host = new_machine("restore-no-login");

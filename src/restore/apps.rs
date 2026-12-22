@@ -1270,9 +1270,12 @@ fn login(run: &mut Run<'_>) {
         );
         return;
     }
+    // shown already, by a run of this phase before: set up again for this machine, and no change
+    let shown = crate::screen::login::installed(run.host.as_ref());
     let done = crate::init::binary(run.host.as_ref())
         .and_then(|binary| crate::screen::login::install(run.host.as_ref(), binary));
     match done {
+        Ok(()) if shown => {}
         Ok(()) => crate::talk::changed(
             run.host.as_ref(),
             crate::talk::Change::new(

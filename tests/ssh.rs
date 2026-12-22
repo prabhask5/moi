@@ -421,6 +421,15 @@ fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.api.everything(), before, "{out}");
+
+    // a record deleted by hand at Cloudflare is not removed again: `down` says nothing of it
+    s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
+    assert_eq!(s.up().0, 0);
+    s.api.state().records.retain(|r| r["name"] != "ssh.example.com");
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("DNS record ssh.example.com"), "{out}");
+    assert!(out.contains("tunnel "), "the rest is removed, and said: {out}");
 }
 
 #[test]
