@@ -16,9 +16,6 @@ use crate::docker::Docker;
 use crate::host;
 use crate::state::db::Db;
 
-/// Containers moi took the job of, by name: written by the part of moi that did (the `settings` table).
-pub const REPLACED: &str = "clean.replaced";
-
 fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
@@ -153,8 +150,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
     let services = engine.services().unwrap_or_default();
     let held = held(containers, &services);
     let never = |survey: &mut Survey, what: String, why: &str| survey.never.push((what, why.to_string()));
-    let replaced: BTreeSet<String> =
-        db.and_then(|db| db.setting(REPLACED)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let replaced = db.map(super::replaced::all).unwrap_or_default();
     let df = engine.df().unwrap_or(Value::Null);
 
     // ---- containers
@@ -194,7 +190,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
                 item.last_ran = finished;
                 survey.items.push(item);
             }
-        } else if replaced.contains(&name) && !running {
+        } else if replaced.contains_key(&name) && !running {
             let mut item = Item::new(
                 format!("replaced:{name}"),
                 Class::Marked,
@@ -316,8 +312,11 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
     }
 
     // ---- volumes
+    let mut unused: BTreeSet<String> = BTreeSet::new();
     let sizes = &df["Volumes"];
-    for volume in engine.volumes().unwrap_or_default() {
+    let volumes = engine.volumes();
+    let listed = volumes.is_ok();
+    for volume in volumes.unwrap_or_default() {
         let name = text(&volume["Name"]).to_string();
         let labels = &volume["Labels"];
         let whose = if held.volumes.contains(&name) {
@@ -357,7 +356,16 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
         if let Some(made) = item.last_ran.take() {
             item.note = format!("made {}", super::when(survey.zone.as_ref(), made));
         }
+        if let Some((container, one)) = super::replaced::of_volume(&replaced, &name) {
+            let left = super::left_by(survey.zone.as_ref(), container, one);
+            item.note = if item.note.is_empty() { left } else { format!("{left}; {}", item.note) };
+        }
+        unused.insert(name);
         survey.items.push(item);
+    }
+    // a volume of a replaced app that something mounts again, or that is gone, is nothing moi replaced
+    if let Some(db) = db.filter(|_| listed) {
+        super::replaced::settle(db, &|_| true, &|volume| unused.contains(volume));
     }
 
     // ---- build cache

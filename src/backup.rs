@@ -225,8 +225,17 @@ impl Identity {
             for p in &backup.paths {
                 add(p, "backup.paths".to_string());
             }
+            // a Compose file left by an app moi's own replaced is no stack of the user's: what it
+            // holds reaches a backup only when the cleanup asks for it (`clean::held`)
+            let replaced =
+                view.state().open_db(view.host()).map(|db| crate::clean::replaced::all(&db)).unwrap_or_default();
             for project in view.compose_projects() {
-                add(text(&project["workdir"]), format!("compose stack {}", text(&project["project"])));
+                let workdir = text(&project["workdir"]);
+                let left = project["containers"].as_array().is_none_or(Vec::is_empty)
+                    && replaced.values().any(|one| one.paths.iter().any(|kept| under(workdir, kept)));
+                if !left {
+                    add(workdir, format!("compose stack {}", text(&project["project"])));
+                }
             }
             let volume_wanted = |name: &str| match &backup.volumes {
                 AutoOr::Auto => true,

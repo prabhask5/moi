@@ -9,6 +9,7 @@
 mod docker;
 pub mod files;
 pub mod held;
+pub mod replaced;
 mod works;
 
 use std::collections::BTreeSet;
@@ -213,7 +214,13 @@ fn when(zone: Option<&crate::daemon::zone::Zone>, at: i64) -> String {
     }
 }
 
-/// Look at the machine. Nothing is changed.
+/// What something an app left is, where moi's own replaced that app: the words of its line.
+fn left_by(zone: Option<&crate::daemon::zone::Zone>, container: &str, one: &replaced::Replaced) -> String {
+    format!("left by {} (the container {container}), which moi's own replaced on {}", one.app, when(zone, one.at))
+}
+
+/// Look at the machine. Nothing on it is changed; what moi's own replaced and is in use again or
+/// gone leaves moi's record of it.
 pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Option<&Db>) -> Survey {
     let mut survey = Survey {
         server: config.server.name.clone(),
@@ -224,7 +231,7 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(120));
     let docker = engine.ping();
     let containers = if docker { engine.containers_inspect().unwrap_or_default() } else { Vec::new() };
-    files::survey(host, config, state, &containers, &mut survey);
+    files::survey(host, config, state, &containers, db, &mut survey);
     if docker {
         docker::survey(&engine, config, db, &containers, &mut survey);
     }

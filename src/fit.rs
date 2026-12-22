@@ -256,7 +256,17 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
         Ok((_, _, db)) => stack(docker, Some(&db), container, offer.also),
         Err(_) => stack(docker, None, container, offer.also),
     };
-    let dir = docker.container(container).ok().and_then(|c| Docker::compose_dir(&c));
+    let described = docker.container(container).ok();
+    let dir = described.as_ref().and_then(Docker::compose_dir);
+    // where its data is, for the cleanup to say what it was: its mounts, and the directory of its
+    // project where nothing of the project is left
+    let now = crate::host::unix_seconds(s.host.now());
+    let left = |described: Option<&Value>, dir: Option<&String>| {
+        let (mut paths, volumes) = described.map(crate::clean::replaced::data_of).unwrap_or_default();
+        paths.extend(dir.cloned());
+        crate::clean::replaced::Replaced { app: offer.app.to_string(), at: now, paths, volumes }
+    };
+    let main = left(described.as_ref(), stack.dir.as_ref());
     // from here until moi's own answers, what asks the container finds nothing: no failure
     if let Ok((_, _, db)) = s.state() {
         replacing_until(s.host.as_ref(), &db, container, REPLACING_FOR);
@@ -274,6 +284,9 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
         }
         return None;
     }
+    if let Ok((_, _, db)) = s.state() {
+        crate::clean::replaced::record(&db, container, main);
+    }
     let back = undo(&dir);
     s.changed(
         Change::new(
@@ -286,9 +299,14 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
         .undo(back.clone()),
     );
     for other in &stack.with {
-        let from = docker.container(other).ok().and_then(|c| Docker::compose_dir(&c));
+        let described = docker.container(other).ok();
+        let from = described.as_ref().and_then(Docker::compose_dir);
+        let kept = left(described.as_ref(), None);
         match docker.stop(other).and_then(|()| docker.remove_container_only(other)) {
             Ok(()) => {
+                if let Ok((_, _, db)) = s.state() {
+                    crate::clean::replaced::record(&db, other, kept);
+                }
                 s.changed(
                     Change::new(
                         Place::Server,

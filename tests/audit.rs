@@ -386,6 +386,35 @@ fn services_mounts_and_docker_that_would_not_come_back() {
 
 // ------------------------------------------------------------------ coverage
 
+/// A Compose directory nothing runs from is in the backup as a stack of the user's. One an app left
+/// when moi's own replaced it is not: it is outside the backup, found below the directory of the
+/// stacks that are in it, and reaches a backup only when the cleanup asks for it.
+#[test]
+fn what_a_replaced_app_left_is_not_backed_up_as_a_stack_of_the_users() {
+    let line =
+        "`/opt/services/old-wiki` is not in the backup: `moi data keep /opt/services/old-wiki` keeps it in the backup";
+    let s = server("audit-replaced");
+    // the stacks are in the backup one by one, not through the directory above them
+    s.config(|t| t.replace("paths = [\"/opt/services\", ", "paths = ["));
+    s.host.create_dir_all(Path::new("/opt/services/old-wiki/data"), 0o755).unwrap();
+    s.host.write(Path::new("/opt/services/old-wiki/data/wiki.db"), &vec![0; 100 * 1024], 0o644).unwrap();
+    assert!(!texts(&s.audit(), "state", Level::Gap).iter().any(|gap| gap.contains(line)));
+    let db = s.state.open_db(s.host.as_ref()).unwrap();
+    cestmoi::clean::replaced::record(
+        &db,
+        "wiki",
+        cestmoi::clean::replaced::Replaced {
+            app: "a wiki".into(),
+            at: 0,
+            paths: vec!["/opt/services/old-wiki".into()],
+            volumes: Vec::new(),
+        },
+    );
+    let audit = s.audit();
+    let gaps: Vec<String> = audit.findings(Level::Gap).into_iter().map(|(id, t)| format!("{id}: {t}")).collect();
+    assert!(gaps.iter().any(|gap| gap.contains(line)), "{gaps:#?}");
+}
+
 #[test]
 fn without_a_backup_everything_that_holds_data_is_a_gap_except_what_is_fungible() {
     let s = server("audit-no-backup");

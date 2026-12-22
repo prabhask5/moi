@@ -607,6 +607,132 @@ fn directories_the_system_made_are_never_offered() {
     }
 }
 
+/// What the look for directories nothing owns found, and the list as `moi clean` prints it.
+fn directories(server: &Server, toml: &str) -> (Vec<String>, clean::Survey, String) {
+    let config = config(server, &format!("[server]\nname = \"box\"\n{toml}"));
+    let (state, db) = state(server);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let text = found.list(server.host.as_ref(), &config, &state, &db);
+    let dirs = found.items.iter().filter(|i| i.group == "directories nothing owns").map(|i| i.what.clone()).collect();
+    (dirs, found, text)
+}
+
+/// A server whose apps are in `/opt/services/monitoring`: one a path of the backup, one a
+/// container's mount.
+fn monitoring() -> server::Build {
+    let mut build = server::named("zero");
+    quiet_dir(&mut build, "/opt/services/monitoring/glances");
+    quiet_dir(&mut build, "/opt/services/monitoring/uptime-kuma/data");
+    build.container(
+        server::container("uptime-kuma", "louislam/uptime-kuma:2")
+            .bind("/opt/services/monitoring/uptime-kuma/data", "/app/data"),
+    );
+    build
+}
+
+const MONITORING: &str = "[backup]\nlocal_dir = \"/mnt/backups\"\npaths = [\"/opt/services/monitoring/glances\"]\n";
+
+/// A directory nothing uses is found also where the directory above it holds something in use: the
+/// look goes down while a directory is in use only by what is below it.
+#[test]
+fn a_directory_nothing_uses_is_found_below_one_that_is_in_use_in_part() {
+    let mut build = monitoring();
+    quiet_dir(&mut build, "/opt/services/monitoring/oldhub");
+    build.bytes("/opt/services/monitoring/oldhub/data/data.db", 4096);
+    let server = build.open("clean-below");
+    let (dirs, found, text) = directories(&server, MONITORING);
+    assert_eq!(dirs, ["/opt/services/monitoring/oldhub"], "{:?}", found.never);
+    let item = found.items.iter().find(|i| i.what == "/opt/services/monitoring/oldhub").unwrap();
+    assert_eq!((item.class, item.goes), (Class::Data, Goes::AfterBackup));
+    let data = text.split("Holds data: goes with the daily cleanup once an off-site backup holds it").nth(1);
+    assert!(data.is_some_and(|rest| rest.contains("    /opt/services/monitoring/oldhub  ")), "{text}");
+    // what is in use beside it is said to be, each by itself
+    for dir in [
+        "/opt/services",
+        "/opt/services/monitoring",
+        "/opt/services/monitoring/glances",
+        "/opt/services/monitoring/uptime-kuma",
+    ] {
+        assert!(found.never.iter().any(|(what, whose)| what == dir && whose.starts_with("in use: ")), "{dir}");
+    }
+}
+
+/// A directory whose every entry is in use holds nothing left over.
+#[test]
+fn a_directory_whose_every_entry_is_in_use_is_not_listed() {
+    let server = monitoring().open("clean-all-in-use");
+    let (dirs, found, _) = directories(&server, MONITORING);
+    assert_eq!(dirs, Vec::<String>::new(), "{:?}", found.never);
+}
+
+/// The look never goes into a user's home or into a path that is somebody's as a whole: what is in
+/// them is theirs, whatever it is.
+#[test]
+fn a_home_and_a_claimed_path_are_not_looked_into() {
+    let mut build = monitoring();
+    build.file("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\ngit:x:1001:1001::/srv/git:/bin/bash\n");
+    quiet_dir(&mut build, "/srv/git/repos/old");
+    quiet_dir(&mut build, "/opt/services/monitoring/glances/cache/old");
+    let server = build.open("clean-not-into");
+    let (dirs, found, _) = directories(&server, MONITORING);
+    assert_eq!(dirs, Vec::<String>::new(), "{:?}", found.never);
+    for inside in ["/srv/git/", "/opt/services/monitoring/glances/"] {
+        assert!(!found.never.iter().any(|(what, _)| what.starts_with(inside)), "{inside}: {:?}", found.never);
+    }
+}
+
+/// The look below a directory is bounded: one that holds more directories than the look reads on a
+/// server counts as in use, as a whole, and five levels down nothing is read.
+#[test]
+fn the_look_below_a_directory_is_bounded() {
+    let mut build = monitoring();
+    for n in 0..1100 {
+        build.dir(&format!("/opt/services/many/dir{n}"));
+    }
+    quiet_dir(&mut build, "/opt/services/many/used");
+    quiet_dir(&mut build, "/srv/a/b/c/d/e/used");
+    quiet_dir(&mut build, "/srv/a/b/c/d/e/old");
+    quiet_dir(&mut build, "/srv/a/b/c/d/old");
+    let server = build.open("clean-bounded");
+    let toml = "[backup]\nlocal_dir = \"/mnt/backups\"\npaths = [\"/opt/services/monitoring/glances\", \"/opt/services/many/used\", \"/srv/a/b/c/d/e/used\"]\n";
+    let (dirs, found, _) = directories(&server, toml);
+    assert_eq!(dirs, ["/srv/a/b/c/d/old"], "{:?}", found.never);
+    assert!(!found.never.iter().any(|(what, _)| what.starts_with("/opt/services/many/")), "{:?}", found.never);
+}
+
+/// What an app left when moi's own replaced it is said to be that, and a directory of it that
+/// something uses again leaves moi's record.
+#[test]
+fn what_a_replaced_app_left_says_what_it_was() {
+    let mut build = monitoring();
+    quiet_dir(&mut build, "/opt/services/monitoring/oldhub");
+    build.volume(server::volume("oldhub-data"), 3);
+    let server = build.open("clean-replaced");
+    let (_, db) = state(&server);
+    let at = cestmoi::host::unix_seconds(cestmoi::host::parse_rfc3339("2026-11-20T15:00:00Z").unwrap());
+    clean::replaced::record(
+        &db,
+        "metrics-hub",
+        clean::replaced::Replaced {
+            app: "Beszel's hub".into(),
+            at,
+            paths: vec!["/opt/services/monitoring/oldhub".into(), "/opt/services/monitoring/uptime-kuma/data".into()],
+            volumes: vec!["oldhub-data".into()],
+        },
+    );
+    let (dirs, found, text) = directories(&server, MONITORING);
+    assert_eq!(dirs, ["/opt/services/monitoring/oldhub"], "{:?}", found.never);
+    let was = "left by Beszel's hub (the container metrics-hub), which moi's own replaced on 2026-11-20 15:00 UTC";
+    for what in ["/opt/services/monitoring/oldhub", "oldhub-data"] {
+        let item = found.items.iter().find(|i| i.what == what).unwrap_or_else(|| panic!("{what}:\n{text}"));
+        assert!(item.note.starts_with(was), "{what}: {}", item.note);
+    }
+    assert!(text.contains(&format!("          {was}; last changed ")), "{text}");
+    // the directory a container mounts again is nothing moi replaced
+    let kept = clean::replaced::all(&db);
+    assert_eq!(kept["metrics-hub"].paths, ["/opt/services/monitoring/oldhub"]);
+}
+
 /// The screen's "to free with moi clean" is what the last look found, and the audit's look is one: after
 /// it, the screen and the audit's line say the same, however old the daily look was.
 #[test]

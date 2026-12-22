@@ -1,6 +1,6 @@
 //! § 2 large data outside the backup, § 3 Docker data a rebuild could lose, § 5 application state.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::Path;
 
 use serde_json::Value;
@@ -320,14 +320,51 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
     s.or_nothing("nothing found")
 }
 
+/// A directory under this size that holds no captured file is not worth a line.
+const SMALL: u64 = 64 * 1024;
+/// How far below an entry of `/var/lib`, `/opt` or `/srv` the look for directories outside the
+/// backup goes, and how many directories it reads there: the cleanup's own limits
+/// (`clean::files`).
+const DEEPEST: usize = 4;
+const MOST: usize = 1000;
+
+/// Whether the files of a directory come to `bytes` or more. It stops as soon as they do, and counts
+/// a directory of very many entries as that large without reading them all.
+fn holds_at_least(host: &dyn crate::host::Host, dir: &str, bytes: u64) -> bool {
+    let (mut sum, mut read) = (0u64, 0usize);
+    let mut stack = vec![std::path::PathBuf::from(dir)];
+    while let Some(path) = stack.pop() {
+        read += 1;
+        if read > 2000 {
+            return true;
+        }
+        let Ok(meta) = host.symlink_metadata(&path) else { continue };
+        match meta.kind {
+            FileKind::Dir => stack.extend(host.read_dir(&path).unwrap_or_default().into_iter().map(|n| path.join(n))),
+            FileKind::File => {
+                sum += meta.size;
+                if sum >= bytes {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(super) fn app_state(view: &View<'_>, identity: &Identity, live: &Live) -> Section {
     let mut s = Section::new("state", "Application state outside the usual places");
     let host = view.host();
     let state_dir = view.state().root().display().to_string();
     let mut rows = Vec::new();
-    for base in ["/var/lib", "/opt", "/srv"] {
-        for name in host.read_dir(Path::new(base)).unwrap_or_default() {
-            let path = format!("{base}/{name}");
+    // a directory, with how far below the base's own entries it is
+    let mut walk: VecDeque<(String, usize)> =
+        ["/var/lib", "/opt", "/srv"].iter().map(|base| ((*base).to_string(), 0)).collect();
+    let mut looked = 0;
+    while let Some((dir, depth)) = walk.pop_front() {
+        for name in host.read_dir(Path::new(&dir)).unwrap_or_default() {
+            let path = format!("{dir}/{name}");
             let is_dir = host.symlink_metadata(Path::new(&path)).is_ok_and(|m| m.kind == FileKind::Dir);
             let size = live.sizes.get(&path).copied();
             let captured = view.captured(&path);
@@ -336,17 +373,31 @@ pub(super) fn app_state(view: &View<'_>, identity: &Identity, live: &Live) -> Se
                 || REGENERABLE.iter().any(|r| under(&path, r))
                 || path == state_dir
                 || path == "/var/lib/docker"
-                || (size.is_some_and(|sz| sz < 64 * 1024) && !captured)
+                || (size.is_some_and(|sz| sz < SMALL) && !captured)
             {
                 continue;
             }
             let coverage = match identity.coverage(&path) {
                 Coverage::Covered(_) | Coverage::Dumped(_) => "✓".to_string(),
                 Coverage::Fungible(_) => "fungible".to_string(),
-                // a directory that only *contains* covered things (stack dirs in /opt/services) is fine
-                _ if identity.paths.iter().any(|(covered, _)| under(covered, &path)) => "✓ (its contents)".to_string(),
+                // a directory that only *contains* covered things (stack dirs in /opt/services) is
+                // fine as a whole; what else it holds is looked at, each directory by itself
+                _ if identity.paths.iter().any(|(covered, _)| under(covered, &path)) => {
+                    let holds = host.read_dir(Path::new(&path)).map_or(0, |entries| entries.len());
+                    if depth < DEEPEST && looked + holds <= MOST {
+                        looked += holds;
+                        walk.push_back((path.clone(), depth + 1));
+                    }
+                    "✓ (its contents)".to_string()
+                }
                 _ => "✗".to_string(),
             };
+            // below the bases' own entries only what is outside the backup is a line, and nothing
+            // that is next to empty
+            if depth > 0 && (coverage != "✗" || (size.is_none() && !captured && !holds_at_least(host, &path, SMALL)))
+            {
+                continue;
+            }
             rows.push(vec![
                 path,
                 size.map(human).unwrap_or_default(),

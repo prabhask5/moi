@@ -628,6 +628,12 @@ fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois
         Some("stopped and removed. Its data stays where it is, as data nobody uses, which the daily cleanup looks at.")
     );
     assert!(gone.undo.as_deref().unwrap_or_default().starts_with("`moi undo "), "{gone:?}");
+    // where its data was is kept, for the cleanup to say what it finds there: its mounts, and the
+    // directory of its project, of which nothing is left
+    let replaced = cestmoi::clean::replaced::all(&db(&server));
+    let old = replaced.get("metrics-hub").expect("recorded");
+    assert_eq!(old.app, "Beszel's hub");
+    assert_eq!(old.paths, ["/srv/beszel/data", "/srv/beszel/sockets", "/opt/metrics"]);
 }
 
 /// A name of moi's that leads to a container: at home or public.

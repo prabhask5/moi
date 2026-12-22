@@ -119,7 +119,10 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/ssh.rs::pending", "a change of ssh's waiting for its confirmation"),
     // what moi made, to know its own: without it, moi makes nothing of it its own, and names it so
     ("src/boot.rs::policies", "the restart policies moi set, to put them back"),
-    ("src/clean/docker.rs::survey", "the containers moi replaced"),
+    (
+        "src/clean/replaced.rs::all",
+        "the containers moi's own replaced, with where their data was: without it, what they left is nobody's like any other",
+    ),
     ("src/certificate.rs::kept", "the certificates moi made"),
     ("src/cloudflare/r2.rs::load", "the buckets moi made"),
     ("src/cloudflare/reach.rs::kept", "how moi reached the zone"),
