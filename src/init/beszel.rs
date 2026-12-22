@@ -122,14 +122,20 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     let on = s.loaded()?.config.beszel.enabled;
     let flags = s.flags.beszel_flags.clone();
     if on {
-        let off = flags.no_beszel
-            || (s.change
-                && typing(s)
-                && !flags.beszel
-                && {
-                    let loaded = s.loaded()?;
-                    let container = loaded.config.beszel.container.clone().unwrap_or_default();
-                    let question = Question::yes_no("Beszel", "Turn it off?", "Beszel stays as it is.")
+        if flags.no_beszel {
+            return turn_off(s);
+        }
+        // a hub that does not fit is asked about first: whether Beszel goes is a question only
+        // where moi's own did not just take its place
+        let replaced = replace(s)?;
+        let off = !replaced
+            && s.change
+            && typing(s)
+            && !flags.beszel
+            && {
+                let loaded = s.loaded()?;
+                let container = loaded.config.beszel.container.clone().unwrap_or_default();
+                let question = Question::yes_no("Beszel", "Turn it off?", "Beszel stays as it is.")
                 .now(format!(
                     "Beszel's hub runs in the container {container} and shows this server{}; moi runs its agent here, as the service {}.",
                     if crate::devbox::host_config(s.host.as_ref(), &loaded.config).is_some() { " and the devbox" } else { "" },
@@ -137,12 +143,11 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
                 ))
                 .yes("moi removes the agent on this server and the relay to the devbox, then asks whether this server and the devbox leave the hub, and whether the hub goes too where moi installed it.")
                 .undo("`moi init beszel` sets it up again; the history of a system taken out of the hub is gone.");
-                    s.confirm(&question, false) == Some(true)
-                });
+                s.confirm(&question, false) == Some(true)
+            };
         if off {
             return turn_off(s);
         }
-        replace(s)?;
     } else if !turn_on(s)? {
         return Ok(());
     }
@@ -351,7 +356,7 @@ pub fn unfit(
 /// Beszel is on with a hub of the user's that does not fit, or the flag asks for moi's own: the one
 /// question, and after a yes moi's own in its place. The login and the systems follow in the steps
 /// after this one, as for any new hub.
-fn replace(s: &mut Session<'_>) -> Result<(), Error> {
+fn replace(s: &mut Session<'_>) -> Result<bool, Error> {
     let flagged = s.flags.beszel_flags.beszel_own_hub;
     let loaded = s.loaded()?;
     let network = loaded.config.network.shared.clone();
@@ -359,19 +364,19 @@ fn replace(s: &mut Session<'_>) -> Result<(), Error> {
     let Some(hub) =
         loaded.config.beszel.container.as_deref().and_then(|c| install::named(&docker, c, network.as_deref()))
     else {
-        return Ok(());
+        return Ok(false);
     };
     if hub.ours || (hub.misfits().is_empty() && !flagged) {
-        return Ok(());
+        return Ok(false);
     }
     let offer = offer(s.host.as_ref(), &loaded.config, &hub);
     let (_, _, db) = s.state()?;
-    let crate::fit::Said::Replace { remove } = crate::fit::ask(s, &db, &offer, flagged) else { return Ok(()) };
-    let Some(container) = replaced(s, &docker, network.as_deref(), &offer, remove)? else { return Ok(()) };
+    let crate::fit::Said::Replace { remove } = crate::fit::ask(s, &db, &offer, flagged) else { return Ok(false) };
+    let Some(container) = replaced(s, &docker, network.as_deref(), &offer, remove)? else { return Ok(false) };
     s.set("beszel", "container", &quoted(&container))?;
     // moi's own took the name the old one left free: the setting says what it said
     if container == hub.container {
-        return Ok(());
+        return Ok(true);
     }
     s.changed(
         Change::new(
@@ -386,7 +391,7 @@ fn replace(s: &mut Session<'_>) -> Result<(), Error> {
             hub.container
         )),
     );
-    Ok(())
+    Ok(true)
 }
 
 /// moi's own hub in the place of the user's, after a yes to the one question. The old container

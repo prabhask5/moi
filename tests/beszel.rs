@@ -636,6 +636,19 @@ fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois
     assert_eq!(old.paths, ["/srv/beszel/data", "/srv/beszel/sockets", "/opt/metrics"]);
 }
 
+/// Where Beszel is set up with a hub that does not fit, a run that changes the group asks about the
+/// replacement first, and only after a no whether Beszel is turned off.
+#[test]
+fn the_replacement_is_asked_about_before_turning_beszel_off() {
+    let (server, _theirs, _ours) = on_with_a_hub_that_does_not_fit("beszel-replace-first");
+    answers(&server, &["n", "n"]);
+    run(&server, Answers::default(), false, true);
+    let asked: Vec<String> = server.fixture.asked().iter().map(|q| flat(q)).collect();
+    let replace = asked.iter().position(|q| q.contains("Replace it with moi's own?")).expect("asked");
+    let off = asked.iter().position(|q| q.ends_with("Turn it off? [y/N]")).expect("asked");
+    assert!(replace < off, "{asked:#?}");
+}
+
 /// A name of moi's that leads to a container: at home or public.
 fn name_of(name: &str, public: bool, container: &str) -> cestmoi::routes::Entry {
     cestmoi::routes::Entry {
