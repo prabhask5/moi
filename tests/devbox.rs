@@ -1121,10 +1121,19 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
     assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));
 
-    // a gateway that gives no status: Incus's word, and that nothing says since when, in the same
-    // place as the time
+    // the gateway's own word for the VM is another (it did not see the memory saved): Incus says it
+    // sleeps, and the time is the gateway's record of the stop, as `moi devbox status` reads it
+    let clock = zone.clock(stopped / 1000);
+    gateway_answers(
+        &s,
+        "stopped",
+        &[],
+        Some(serde_json::json!({ "v": 1, "state": "stopped", "lastStop": { "at": stopped, "by": "idle" } })),
+    );
+    assert_eq!(line(&look()), (State::Resting, format!("asleep since {clock} · {devices}")));
+    // a gateway that gives no status just now: the time it last gave
     gateway_answers(&s, "stopped", &[], None);
-    assert_eq!(line(&look()), (State::Resting, format!("asleep, since when is not known · {devices}")));
+    assert_eq!(line(&look()), (State::Resting, format!("asleep since {clock} · {devices}")));
 }
 
 #[test]

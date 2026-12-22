@@ -314,7 +314,13 @@ pub struct Seen {
     pub devices: Vec<(String, Vec<String>)>,
     /// The bans of addresses that could be the user's (`yours`, or the house's); a stranger's is left out.
     pub bans: Vec<devbox_core::setup::ssh::Ban>,
+    /// When the devbox went to sleep, Unix seconds: the gateway's record of its last stop, which
+    /// `moi devbox status` reads too; the one it last gave where it does not answer.
+    pub asleep_since: Option<i64>,
 }
+
+/// The setting in `moi.db` that holds when the devbox went to sleep, as the gateway last said.
+const ASLEEP_SINCE: &str = "devbox.asleep_since";
 
 impl Seen {
     /// `2 devices: "iPhone" (devbox, server), "Mac" (server)`; empty without one.
@@ -338,7 +344,20 @@ impl Seen {
 /// [`Seen`], from the gateway's status kept a minute ([`status_kept`]) and devbox's lists of keys.
 pub fn seen(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Seen {
     let mut seen = Seen { how: now_kept(host, config, db), ..Seen::default() };
-    if let Some(status) = status_kept(host, config, db) {
+    let status = status_kept(host, config, db);
+    seen.asleep_since = match &status {
+        // an answer that names no state is no status (an older gateway, an error page)
+        Some(status) if status["state"].is_string() => {
+            let at = status["lastStop"]["at"].as_i64().map(|ms| ms / 1000);
+            match at {
+                Some(at) => db.set_setting(ASLEEP_SINCE, &at.to_string()),
+                None => db.unset_setting(ASLEEP_SINCE),
+            }
+            at
+        }
+        _ => db.setting(ASLEEP_SINCE).and_then(|at| at.parse().ok()),
+    };
+    if let Some(status) = status {
         let bans: Vec<devbox_core::setup::ssh::Ban> =
             serde_json::from_value(status["ssh"]["bannedAddresses"].clone()).unwrap_or_default();
         // a stranger's ban is the guard working, as devbox's doctor says: only an address that could

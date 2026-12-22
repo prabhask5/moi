@@ -453,12 +453,16 @@ fn services(
         let seen = crate::devbox::seen(host, config, db);
         let state = match running {
             Some(true) => seen.how.clone().filter(|how| how.starts_with("awake")).unwrap_or_else(|| "awake".into()),
-            // always with since when, in its place: said too where nothing says it
-            Some(false) => seen
-                .how
-                .clone()
-                .filter(|how| how.starts_with("asleep since"))
-                .unwrap_or_else(|| "asleep, since when is not known".into()),
+            // always with since when: devbox's own line where it has the time, else the gateway's
+            // record of the stop in the server's zone, and said too where nothing has it
+            Some(false) => {
+                seen.how.clone().filter(|how| how.starts_with("asleep since")).unwrap_or_else(|| {
+                    match seen.asleep_since {
+                        Some(at) => format!("asleep since {}", crate::devbox::zone(host.as_ref()).clock(at)),
+                        None => "asleep, since when is not known".into(),
+                    }
+                })
+            }
             None => "unknown".to_string(),
         };
         let devices = seen.devices_line();
