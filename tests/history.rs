@@ -595,3 +595,61 @@ fn a_lock_file_is_never_recorded() {
     s.write("/opt/services/cloudflared/qBittorrent/lockfile", "2\n");
     assert_eq!(s.snapshot(), None);
 }
+
+/// The files a cron job, a unit or a script of theirs names are recorded wherever they are, and
+/// that way left out nothing: a script that removes an app's stale `lockfile` had the lock itself
+/// recorded, and a job that writes a log had the log. Both go by the one list now.
+#[test]
+fn a_lock_file_a_script_names_is_never_recorded() {
+    let s = server("hist-lockfile-named");
+    let state = s.state.state();
+    let dir = "/opt/yams/config/qbittorrent/qBittorrent";
+    s.host.create_dir_all(Path::new(dir), 0o755).unwrap();
+    s.write(&format!("{dir}/lockfile"), "4242\nqbittorrent\natlas\n");
+    s.write(&format!("{dir}/watch.log"), "started\n");
+    s.write("/opt/scripts/unstick.sh", &format!("#!/bin/sh\nrm -f {dir}/lockfile\ndate >> {dir}/watch.log\n"));
+    s.write("/etc/cron.d/unstick", "*/5 * * * * root /opt/scripts/unstick.sh\n");
+    s.snapshot();
+    let recorded = |path: &str| s.host.exists(&state.join(format!("snapshot/files{path}")));
+    assert!(recorded("/opt/scripts/unstick.sh"), "the script itself is configuration");
+    assert!(!recorded(&format!("{dir}/lockfile")));
+    assert!(!recorded(&format!("{dir}/watch.log")));
+    let listed = s.host.read_to_string(&state.join("snapshot/scripts/referenced.txt")).unwrap();
+    assert!(listed.contains("/opt/scripts/unstick.sh") && !listed.contains("lockfile"), "{listed}");
+    // the app starts again and writes its lock: no entry
+    s.fixture.advance(Duration::from_secs(900));
+    s.write(&format!("{dir}/lockfile"), "5151\nqbittorrent\natlas\n");
+    s.write(&format!("{dir}/watch.log"), "started\nstarted\n");
+    assert_eq!(s.snapshot(), None);
+}
+
+/// A lock file an earlier moi recorded leaves the history with the first snapshot that leaves it
+/// out. That is no change of the server: it makes no entry by itself, and the subject of the next
+/// real change does not name it (its list of files says that it went).
+#[test]
+fn a_lock_file_recorded_before_leaves_without_an_entry() {
+    let s = server("hist-lockfile-before");
+    let state = s.state.state();
+    let dir = "/opt/yams/config/qbittorrent/qBittorrent";
+    s.host.create_dir_all(Path::new(dir), 0o755).unwrap();
+    s.write(&format!("{dir}/lockfile"), "4242\n");
+    s.snapshot();
+    // as an earlier moi left it: the lock in the history
+    let held = state.join(format!("snapshot/files{dir}/lockfile"));
+    s.host.create_dir_all(held.parent().unwrap(), 0o700).unwrap();
+    s.host.write(&held, b"4242\n", 0o600).unwrap();
+    let before = history::record(s.host.as_ref(), &s.state).unwrap().expect("the earlier moi's entry");
+    assert!(before.subject.contains("lockfile"), "{}", before.subject);
+    // this moi's first snapshot takes it out, and says nothing
+    s.fixture.advance(Duration::from_secs(900));
+    assert_eq!(s.snapshot(), None);
+    assert!(!s.host.exists(&held));
+    assert_eq!(s.snapshot(), None, "and none the time after");
+    // the next real change is an entry that names what changed, and not the lock
+    s.write("/etc/hosts", "127.0.0.1 localhost atlas\n");
+    let entry = s.snapshot().expect("recorded");
+    assert_eq!(entry.subject, "changed: /etc/hosts");
+    // what the entry holds is the whole truth: the lock left the history with it
+    assert!(entry.body.contains(&format!("D\t{dir}/lockfile")), "{}", entry.body);
+    assert_eq!(s.snapshot(), None);
+}

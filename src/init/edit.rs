@@ -220,6 +220,93 @@ pub fn remove(text: &str, section: &str, key: &str, item: &str) -> String {
     format!("{}{changed}{}", &text[..span.start], &text[span.end..])
 }
 
+/// The probes of the services check that name a container: the entries of `checks.services.http`
+/// by their `target`, and of `checks.services.exec` by their `container`. Each with the span of the
+/// entry, the span of the value that names the container, and the probe's `name`.
+fn probes_of(text: &str, container: &str) -> Vec<(Range<usize>, Range<usize>, String)> {
+    let Ok(doc) = DeTable::parse(text) else { return Vec::new() };
+    let mut table = doc.get_ref();
+    for part in ["checks", "services"] {
+        let Some((_, value)) = table.iter().find(|(k, _)| k.get_ref().as_ref() == part) else { return Vec::new() };
+        match value.get_ref() {
+            DeValue::Table(inner) => table = inner,
+            _ => return Vec::new(),
+        }
+    }
+    let mut found = Vec::new();
+    for (list, key) in [("http", "target"), ("exec", "container")] {
+        let Some((_, value)) = table.iter().find(|(k, _)| k.get_ref().as_ref() == list) else { continue };
+        let DeValue::Array(entries) = value.get_ref() else { continue };
+        for entry in entries {
+            let DeValue::Table(fields) = entry.get_ref() else { continue };
+            let text_of = |key: &str| {
+                fields.iter().find(|(k, _)| k.get_ref().as_ref() == key).and_then(|(_, v)| match v.get_ref() {
+                    DeValue::String(said) => Some((v.span(), said.to_string())),
+                    _ => None,
+                })
+            };
+            if let Some((span, named)) = text_of(key)
+                && named == container
+            {
+                let name = text_of("name").map(|(_, name)| name).unwrap_or_default();
+                found.push((entry.span(), span, name));
+            }
+        }
+    }
+    found.sort_by_key(|(entry, ..)| entry.start);
+    found
+}
+
+/// `text` with every probe of the services check that names the container `old` naming `new`
+/// instead, and the names of the probes that changed. Everything else stays byte for byte.
+pub fn retarget_probes(text: &str, old: &str, new: &str) -> (String, Vec<String>) {
+    let mut out = text.to_string();
+    let found = probes_of(text, old);
+    for (_, value, _) in found.iter().rev() {
+        out.replace_range(value.clone(), &format!("\"{new}\""));
+    }
+    (out, found.into_iter().map(|(_, _, name)| name).collect())
+}
+
+/// `text` without the probes of the services check that name `container`, and their names. An
+/// entry alone on its line goes with the line; the rest of the list, its comments among it, stays.
+pub fn drop_probes(text: &str, container: &str) -> (String, Vec<String>) {
+    let mut out = text.to_string();
+    let found = probes_of(text, container);
+    for (entry, value, _) in found.iter().rev() {
+        if !out[entry.clone()].starts_with('{') {
+            // an entry under a header of its own (`[[checks.services.http]]`): from that header to
+            // the next one
+            let Some(header) = out[..value.start].rfind("[[") else { continue };
+            let start = out[..header].rfind('\n').map_or(0, |at| at + 1);
+            let end = out[value.end..].find("\n[").map_or(out.len(), |at| value.end + at + 1);
+            out.replace_range(start..end, "");
+            continue;
+        }
+        let line_start = out[..entry.start].rfind('\n').map_or(0, |at| at + 1);
+        let line_end = out[entry.end..].find('\n').map_or(out.len(), |at| entry.end + at + 1);
+        let before = out[line_start..entry.start].trim();
+        let after = out[entry.end..line_end].trim().trim_start_matches(',').trim();
+        if before.is_empty() && (after.is_empty() || after.starts_with('#')) {
+            // alone on its line, with the comment that was about it: the line goes
+            out.replace_range(line_start..line_end, "");
+            continue;
+        }
+        // among others on one line: the entry with the comma that follows it, or the one before it
+        let rest = &out[entry.end..];
+        let comma = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if rest[comma..].starts_with(',') {
+            let blank = rest[comma + 1..].len() - rest[comma + 1..].trim_start_matches([' ', '\t']).len();
+            out.replace_range(entry.start..entry.end + comma + 1 + blank, "");
+        } else {
+            let kept = out[..entry.start].trim_end_matches([' ', '\t']);
+            let start = kept.strip_suffix(',').map_or(entry.start, str::len);
+            out.replace_range(start..entry.end, "");
+        }
+    }
+    (out, found.into_iter().map(|(_, _, name)| name).collect())
+}
+
 /// `text` with the section that `moi init` wrote as a proposal (`# [section]` and the `# ` lines under
 /// it) switched on. `None` where there is no such proposal.
 pub fn uncomment(text: &str, section: &str) -> Option<String> {
@@ -271,6 +358,41 @@ mod tests {
     use super::*;
 
     const TEXT: &str = "# top\n[server]\nname = \"a\"   # the name\n\n[network]\n# shared = \"x\"\nconnect = [\n  \"one\", # first\n  \"two\"\n]\n\n# [backup]\n# local_dir = \"/b\"\n# paths = [\n#   \"/opt\",\n# ]\n";
+
+    #[test]
+    fn a_probe_follows_its_container_or_goes_and_the_rest_stays() {
+        let text = "[checks.services]\nhttp = [\n  # Media\n  { name = \"jellyfin\", target = \"jellyfin\", path = \"8096/health\" },\n  { name = \"beszel\", target = \"beszel\", path = \"8090/api/health\" },   # Beszel\n  { name = \"vpn\", target = \"gluetun\", path = \"8000/\" }\n]\nexec = [{ name = \"db\", container = \"beszel\", cmd = \"true\" }, { name = \"pg\", container = \"pg\", cmd = \"pg_isready\" }]\n";
+        let (out, names) = retarget_probes(text, "beszel", "moi-beszel");
+        assert_eq!(names, ["beszel", "db"]);
+        assert_eq!(
+            out,
+            text.replace("target = \"beszel\"", "target = \"moi-beszel\"")
+                .replace("container = \"beszel\"", "container = \"moi-beszel\"")
+        );
+        assert_eq!(retarget_probes(text, "nothing", "x"), (text.to_string(), Vec::new()));
+        let (out, names) = drop_probes(text, "beszel");
+        assert_eq!(names, ["beszel", "db"]);
+        assert_eq!(
+            out,
+            "[checks.services]\nhttp = [\n  # Media\n  { name = \"jellyfin\", target = \"jellyfin\", path = \"8096/health\" },\n  { name = \"vpn\", target = \"gluetun\", path = \"8000/\" }\n]\nexec = [{ name = \"pg\", container = \"pg\", cmd = \"pg_isready\" }]\n"
+        );
+        // the last of a list on one line, and the last on a line of its own
+        let (out, _) = drop_probes(text, "pg");
+        assert!(out.ends_with("exec = [{ name = \"db\", container = \"beszel\", cmd = \"true\" }]\n"), "{out}");
+        let (out, _) = drop_probes(text, "gluetun");
+        assert!(out.contains("# Beszel\n]\nexec"), "{out}");
+        assert!(toml::from_str::<toml::Table>(&out).is_ok(), "{out}");
+        // entries under headers of their own
+        let tables = "[checks.services]\nnetwork = \"web\"\n\n[[checks.services.http]]\nname = \"a\"\ntarget = \"a\"\npath = \"80/\"\n\n[[checks.services.http]]\nname = \"b\"\ntarget = \"b\"\npath = \"80/\"\n\n[boot]\ncompose_up = []\n";
+        let (out, names) = drop_probes(tables, "a");
+        assert_eq!(names, ["a"]);
+        assert_eq!(
+            out,
+            "[checks.services]\nnetwork = \"web\"\n\n[[checks.services.http]]\nname = \"b\"\ntarget = \"b\"\npath = \"80/\"\n\n[boot]\ncompose_up = []\n"
+        );
+        let (out, _) = retarget_probes(tables, "b", "c");
+        assert!(out.contains("name = \"b\"\ntarget = \"c\"\n"), "{out}");
+    }
 
     #[test]
     fn an_entry_is_taken_out_of_a_list_and_the_rest_stays() {

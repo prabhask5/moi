@@ -1080,8 +1080,10 @@ fn a_card_of_the_owners_for_a_swarm_service_routed_by_its_name_is_asked_about_on
 }
 
 /// Where Homepage's container is not on the service's network, the name at home is what it can
-/// ask; and where it reaches neither, the card is left as it is and nothing is asked: moi offers no
-/// address it has not seen answer from there. What did not answer is tried again after an hour.
+/// ask: moi offers no address it has not seen answer from there, and what did not answer is tried
+/// again after an hour. A card of the owner's that shows another container is asked about all the
+/// same ([`a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches`]); a no
+/// here leaves it, and an address that answers later is not a second question.
 #[test]
 fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_all() {
     let test = "cards-service-by-name-reach";
@@ -1103,15 +1105,13 @@ fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_a
     assert_eq!(tries(&server), 2, "the service by its name, then the name at home");
     run.keep().unwrap();
     assert_eq!(tries(&server), 2, "not again within the hour");
-    // a wrong card of the owner's, with no address that answers: not asked about
+    // an hour later the name at home answers from there: a wrong card of the owner's is offered
+    // that address
     let wrong = "- Apps:\n    - Dokploy:\n        href: http://dokploy.home\n        container: dokploy-traefik\n";
     server.host.write(&Path::new(DIR).join("services.yaml"), wrong.as_bytes(), 0o644).unwrap();
-    server.fixture.answer("y");
-    run.keep().unwrap();
-    assert_eq!(server.fixture.asked(), Vec::<String>::new());
-    // an hour later the name at home answers from there: asked, and set right with that address
     reaches(test, "dash", "http://dokploy.home/api/trpc/settings.health");
     server.fixture.advance(std::time::Duration::from_secs(3601));
+    server.fixture.answer("y");
     run.keep().unwrap();
     let asked = flat(&server.fixture.asked().join("\n"));
     assert!(asked.contains("with `siteMonitor: http://dokploy.home/api/trpc/settings.health`"), "{asked}");
@@ -1120,6 +1120,75 @@ fn a_swarm_service_is_asked_where_homepages_own_container_reaches_it_or_not_at_a
         "{}",
         file(&server)
     );
+}
+
+/// Seen on a real server: Homepage's container was on another network than the service, so no
+/// address of the service answered from inside it, and the card that opened `dokploy.home` and
+/// said `container: dokploy-traefik` was never asked about. The question is which container the
+/// card shows, whatever Homepage reaches: asked once at a terminal, and a yes sets the card to
+/// what this Homepage can show. With `swarm: true` in its `docker.yaml` that is the service's
+/// name; without it nothing is, and the line that shows another container goes.
+#[test]
+fn a_card_that_shows_another_container_is_asked_about_whatever_homepage_reaches() {
+    let wrong = "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n        container: dokploy-traefik\n";
+    let open = |test: &str, docker: &str| {
+        let mut b = build();
+        b.container(owners_homepage());
+        b.file(&format!("{DIR}/services.yaml"), wrong);
+        b.file(&format!("{DIR}/docker.yaml"), docker);
+        let server = b.open(test);
+        common::write_config(&server.fixture, &format!("{CONFIG}\n[homepage]\nenabled = true\n"), Some("[secrets]\n"));
+        server
+    };
+    // Homepage does not ask the swarm: it can show nothing of the service
+    let server = open("cards-wrong-container-unreached", "my-docker:\n  socket: /var/run/docker.sock\n");
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    // nobody at a terminal: nothing changes, and nothing is marked as asked
+    run.keep().unwrap();
+    assert_eq!(file(&server), wrong);
+    assert_eq!(Record::load(&run.db).asked, Vec::<String>::new());
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("The card \"Dokploy\" in"), "{asked}");
+    assert!(asked.contains("says `container: dokploy-traefik`, so its dot shows dokploy-traefik's state"), "{asked}");
+    assert!(asked.contains("this Homepage's `docker.yaml` does not ask the swarm (`swarm: true`), and no address of it answers from inside Homepage's container"), "{asked}");
+    assert!(asked.contains("Take its `container:` line off?"), "{asked}");
+    assert_eq!(
+        file(&server),
+        "- Apps:\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        server: my-docker\n",
+        "one line of the owner's card went, and no other"
+    );
+    // asked once, and no second card beside the owner's
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(file(&server).matches("dokploy.home").count(), 1);
+    // Homepage asks the swarm: the card names the service
+    let server = open("cards-wrong-container-swarm", "my-docker:\n  socket: /var/run/docker.sock\n  swarm: true\n");
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    server.fixture.answer("y");
+    run.keep().unwrap();
+    let asked = flat(&server.fixture.asked().join("\n"));
+    assert!(asked.contains("Make its status dot show Dokploy?"), "{asked}");
+    assert!(
+        asked.contains(
+            "moi sets `container: dokploy` in that card, the service's name, which Homepage shows in a swarm"
+        ),
+        "{asked}"
+    );
+    assert_eq!(file(&server), wrong.replace("container: dokploy-traefik", "container: dokploy"));
+    // a no is remembered too
+    let server = open("cards-wrong-container-no", "my-docker:\n  socket: /var/run/docker.sock\n");
+    let run = Run::new(&server);
+    run.names(vec![dokploy_by_its_service()]);
+    server.fixture.answer("n");
+    run.keep().unwrap();
+    run.keep().unwrap();
+    assert_eq!(server.fixture.asked().len(), 1, "{:?}", server.fixture.asked());
+    assert_eq!(file(&server), wrong);
 }
 
 /// 6F: `moi doctor --fix` at a terminal asks about such a card too; without a terminal it asks
@@ -1154,7 +1223,7 @@ fn doctor_fix_asks_about_a_card_of_the_owners_that_shows_another_container() {
 // --------------------------------------------------------- a Homepage of the owner's that does not fit
 
 /// Homepage on, with one of the owner's whose configuration is inside its container. `UP` brings
-/// moi's own beside it.
+/// moi's own, once the old container went.
 fn on_with_a_homepage_that_does_not_fit(test: &str) -> Server {
     let theirs = || server::container("dash", "ghcr.io/gethomepage/homepage:v1.5.0").exposes(3000).on("web");
     let mut b = build();
@@ -1165,7 +1234,6 @@ fn on_with_a_homepage_that_does_not_fit(test: &str) -> Server {
     run.db.set_setting(group::ASKED, "yes");
     run.names(the_three());
     let mut after = build();
-    after.container(theirs());
     after.container(
         server::container(homepage::CONTAINER, "ghcr.io/gethomepage/homepage:v2.9.1")
             .exposes(3000)
@@ -1209,8 +1277,13 @@ fn a_homepage_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts
     let q = &asked[0];
     assert!(q.contains("Homepage in the container dash, which is yours"), "{q}");
     assert!(q.contains("it keeps its configuration inside its container, not in a directory of this server, so moi cannot write a card into it, and what you set up in it is gone whenever its container is made again."), "{q}");
-    assert!(q.contains("moi installs its own Homepage in /opt/services/homepage"), "{q}");
-    assert!(q.contains("makes what is moi's again in it (a card for every app with a name at home), then stops and removes the container dash"), "{q}");
+    assert!(
+        q.contains(
+            "moi stops and removes the container dash, then installs its own Homepage in /opt/services/homepage"
+        ),
+        "{q}"
+    );
+    assert!(q.contains("makes what is moi's again in it (a card for every app with a name at home). The names, the cards, the monitors and the checks that lead to dash lead to moi's own afterwards."), "{q}");
     assert!(q.contains("copy it out first if you want it (`docker cp dash:/app/config ./homepage-config`)"), "{q}");
     assert!(q.contains("Not moved: your own cards, bookmarks, widgets and settings."), "{q}");
     assert!(q.contains("the container dash does not come back by itself"), "{q}");
@@ -1223,6 +1296,43 @@ fn a_homepage_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts
     for name in ["jellyfin.home", "sonarr.home", "notes.home"] {
         assert!(cards.contains(&format!("href: http://{name}\n")), "{cards}");
     }
+}
+
+/// What named the owner's Homepage names moi's own after the yes: the name at home it had stays
+/// (`dash.home`, not a new one after the new container), the public name keeps everything but
+/// where its route leads, and the probe of the services check asks the new container.
+#[test]
+fn what_named_the_old_homepage_names_mois_own_after_it_is_replaced() {
+    let server = on_with_a_homepage_that_does_not_fit("cards-replace-follow");
+    let text = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let with = format!(
+        "{text}\n[checks.services]\nenabled = true\nnetwork = \"web\"\nhttp = [\n  {{ name = \"start page\", target = \"dash\", path = \"3000/api/healthcheck\" }},\n]\n"
+    );
+    server.host.write(Path::new("/etc/moi/moi.toml"), with.as_bytes(), 0o644).unwrap();
+    let run = Run::new(&server);
+    let mut names = the_three();
+    names.push(entry("dash", "dash.home", "Homepage", 3000));
+    names.push(Entry { public: true, ..entry("dash", "start.example.com", "Homepage", 3000) });
+    run.names(names);
+    server.fixture.answer("y");
+    server.fixture.answer("");
+    let (out, open) = init(&server, Answers::default(), false, false);
+    assert!(open.is_empty(), "{open:?}\n{out}");
+    let book = Book::load(&run.db);
+    let to = To::Container { name: homepage::CONTAINER.into(), port: 3000 };
+    for name in ["dash.home", "start.example.com"] {
+        let entry = book.entry(name).unwrap_or_else(|| panic!("{name}: {:?}", book.names));
+        assert_eq!((entry.container.as_str(), &entry.to), (homepage::CONTAINER, &to), "{name}");
+    }
+    assert_eq!(book.labels.get(homepage::CONTAINER).map(String::as_str), Some("dash"), "the name at home stays");
+    let toml = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(
+        toml.contains("{ name = \"start page\", target = \"homepage\", path = \"3000/api/healthcheck\" },"),
+        "{toml}"
+    );
+    let requests = server.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "DELETE /containers/dash?force=true"), "{requests:?}");
+    assert_eq!(ran(&server, UP), 1);
 }
 
 /// A no is remembered: never asked again, by `moi init` or `moi doctor --fix`, nothing is

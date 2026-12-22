@@ -383,13 +383,41 @@ fn old_runs_are_removed_and_too_much_backup_is_an_error() {
         ["2026-11-01_0330.keep", "2026-11-19_1201", "2026-11-25_0330", "2026-11-26_1200", "notes-from-2019"]
     );
 
-    // more than max_local in total: the run counts as failed
+    // a run that is more than max_local by itself: it counts as failed, says where its size is,
+    // and no older run goes for it
     let s = server("backup-size-guard");
     s.edit_config(|t| t.replace("max_local = \"20GB\"", "max_local = \"1KB\""));
+    s.host.create_dir_all(Path::new("/mnt/storage/backups/2026-11-25_0330"), 0o700).unwrap();
     let (code, out) = s.moi(&["backup"]);
     assert_eq!(code, 1);
-    assert!(out.contains("] ERROR: backups exceed 1.0 KB\n"), "{out}");
-    assert!(s.moi(&["backup", "--dry-run"]).1.contains("  FAIL local backups use "), "the dry run runs the guard too");
+    let error = out.lines().find(|line| line.contains("] ERROR: ")).expect("an error");
+    let said = error.split_once("] ").unwrap().1;
+    assert!(said.starts_with("ERROR: backups exceed 1.0 KB: this one alone is "), "{said}");
+    assert!(said.contains("; the biggest in it: /var/lib/moi/state ("), "{said}");
+    assert!(s.host.exists(Path::new("/mnt/storage/backups/2026-11-25_0330")));
+    let dry = s.moi(&["backup", "--dry-run"]).1;
+    assert!(dry.contains("  FAIL local backups use "), "the dry run runs the guard too: {dry}");
+    assert!(dry.contains(" allowed, and the last one alone is "), "{dry}");
+}
+
+/// What `moi pull` brought is a copy of what the backups hold (seen on a real server: 374 MB of it
+/// in every night's archive). No backup takes it; the way back of a rebuild beside it stays.
+#[test]
+fn a_copy_moi_pull_brought_is_in_no_backup() {
+    let s = server("backup-pulled");
+    let copy = "/var/lib/moi/restore/2026-11-20T101500Z";
+    s.host.create_dir_all(&Path::new(copy).join("var/lib/moi/state"), 0o700).unwrap();
+    s.host.write(&Path::new(copy).join("var/lib/moi/state/NOTES.md"), &vec![b'n'; 50_000], 0o600).unwrap();
+    s.host.create_dir_all(Path::new("/var/lib/moi/restore/undo"), 0o700).unwrap();
+    s.host.write(Path::new("/var/lib/moi/restore/undo/files.json"), b"{}", 0o600).unwrap();
+    let (code, dry) = s.moi(&["backup", "--dry-run"]);
+    assert_eq!(code, 0, "{dry}");
+    let line = dry.lines().find(|line| line.contains(copy)).expect("named among what is left out");
+    assert!(line.ends_with("a copy `moi pull` brought from the backups, which hold it"), "{line}");
+    assert_eq!(s.moi(&["backup"]).0, 0);
+    let names: Vec<String> = s.archive("").0.into_iter().map(|entry| entry.0).collect();
+    assert!(!names.iter().any(|name| name.contains("restore/2026-11-20T101500Z")), "{names:?}");
+    assert!(names.iter().any(|name| name.ends_with("var/lib/moi/restore/undo/files.json")), "{names:?}");
 }
 
 #[test]

@@ -179,6 +179,17 @@ impl Homepage {
     /// `container` names: the one that is this machine's socket (directly or through a proxy), which
     /// is the only one where there is one. `None`: no `docker.yaml` moi can read, or no server in it.
     pub fn docker_server(&self, host: &dyn Host) -> Option<String> {
+        self.docker_entry(host).map(|(name, _)| name)
+    }
+
+    /// Whether that server is asked as a swarm (`swarm: true` in `docker.yaml`): Homepage then
+    /// shows a swarm service under the `container:` that is the service's name (its documentation,
+    /// "Docker Swarm": services are given "with the same `server` and `container` notation").
+    pub fn swarm(&self, host: &dyn Host) -> bool {
+        self.docker_entry(host).is_some_and(|(_, server)| server["swarm"] == true || server["swarm"] == "true")
+    }
+
+    fn docker_entry(&self, host: &dyn Host) -> Option<(String, serde_json::Value)> {
         let Config::Directory(dir) = &self.config else { return None };
         let text = host.read_to_string(&dir.join("docker.yaml")).ok()?;
         let servers = crate::yaml::parse(&text);
@@ -188,7 +199,7 @@ impl Homepage {
             .iter()
             .find(|(_, server)| server["socket"].as_str().is_some())
             .or_else(|| servers.iter().next())
-            .map(|(name, _)| name.clone())
+            .map(|(name, server)| (name.clone(), server.clone()))
     }
 
     /// Read, change, write: the way of writing that this container sees (see [`Config`]).

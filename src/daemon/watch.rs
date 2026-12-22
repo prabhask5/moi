@@ -39,10 +39,13 @@ impl Debounce {
     }
 }
 
-/// Files that change without the server's setup changing: editor droppings, lock and cache files.
+/// Files that change without the server's setup changing: editor droppings, lock and cache files,
+/// and what no walker records by its name ([`crate::deployers::is_lock`], [`crate::deployers::is_log`]).
 pub fn noise(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-    name.ends_with('~')
+    crate::deployers::is_lock(&name)
+        || crate::deployers::is_log(&name)
+        || name.ends_with('~')
         || name.starts_with(".#")
         || name.starts_with('.')
             && (name.ends_with(".swp")

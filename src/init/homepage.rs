@@ -286,6 +286,7 @@ fn offer(found: &homepage::Homepage) -> crate::fit::Offer {
         },
         off: "--no-homepage",
         flag: "--homepage-own",
+        also: &[],
     }
 }
 
@@ -315,16 +316,24 @@ fn replace(s: &mut Session<'_>, docker: &Docker, offer: &crate::fit::Offer, remo
         ));
         return Ok(false);
     }
-    if same_name {
-        crate::fit::retire(s, docker, offer, remove);
+    // what is known to stand in the way is said before anything of the owner's goes
+    if s.loaded()?.config.network.shared.is_none()
+        || (!install::installed(s.host.as_ref())
+            && !s.host.read_dir(Path::new(homepage::DIR)).unwrap_or_default().is_empty())
+    {
+        return install_own(s, docker);
     }
-    if !install_own(s, docker)? {
-        return Ok(false);
+    // the old one goes first, with what belongs to it: what leads to it then leads to moi's own
+    let back = crate::fit::retire(s, docker, offer, remove);
+    let made = install_own(s, docker)?;
+    if let Some(back) = &back {
+        let at = crate::proxy::To::Container { name: homepage::CONTAINER.to_string(), port: install::PORT };
+        crate::fit::follow(s, docker, &offer.container, made.then_some(homepage::CONTAINER), Some(at));
+        if !made {
+            crate::fit::not_installed(s, offer, back);
+        }
     }
-    if !same_name {
-        crate::fit::retire(s, docker, offer, remove);
-    }
-    Ok(true)
+    Ok(made)
 }
 
 /// Install moi's own Homepage. `false`: it could not be, and why is said and left open.
@@ -621,6 +630,8 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                             crate::undo::Action::Compose { dir: homepage::DIR.to_string() },
                         ]))),
                 );
+                // a probe of what moi removed would fail from now on
+                crate::fit::forget_probes(s, homepage::CONTAINER);
             } else {
                 s.tell(&format!("Homepage stays installed in {}, and is yours from now on.", homepage::DIR));
             }

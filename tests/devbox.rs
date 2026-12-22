@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.13` (`ssh-connect.*` at `crates-v0.9.17`, `doctor-healthy.*` at `crates-v0.9.18`) into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.13` (`ssh-connect.*` at `crates-v0.9.20`, `doctor-healthy.*` at `crates-v0.9.18`) into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]

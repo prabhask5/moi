@@ -153,6 +153,11 @@ impl History {
             Some(parent) => {
                 let old = parent.tree_id().map_err(git)?.detach();
                 let changes = self.changes_between(Some(old), tree)?;
+                // a lock or a log an earlier moi recorded, leaving: no change of the server, so no
+                // entry by itself. It goes with the next one, whose list of files says so
+                if changes.iter().any(left) && changes.iter().all(|c| left(c) || c.path == MANIFEST) {
+                    return Ok(None);
+                }
                 format!("changed: {}\n\n{}", subject(&changes), body(&changes))
             }
         };
@@ -462,11 +467,20 @@ pub fn host_path(path: &str) -> Option<&str> {
     path.strip_prefix("snapshot/files").filter(|p| p.starts_with('/'))
 }
 
-/// `<areas>, <up to 4 file paths> +N files`.
+/// A file of the server that the snapshot no longer records by its name (a lock, a log:
+/// [`crate::deployers::is_lock`], [`crate::deployers::is_log`]) and that leaves the history.
+fn left(change: &Change) -> bool {
+    change.new.is_none()
+        && host_path(&change.path)
+            .and_then(|path| path.rsplit('/').next())
+            .is_some_and(|name| crate::deployers::is_lock(name) || crate::deployers::is_log(name))
+}
+
+/// `<areas>, <up to 4 file paths> +N files`. A file that only leaves ([`left`]) is not named.
 fn subject(changes: &[Change]) -> String {
     let mut areas = std::collections::BTreeSet::new();
     let mut files = Vec::new();
-    for c in changes.iter().filter(|c| c.path != MANIFEST) {
+    for c in changes.iter().filter(|c| c.path != MANIFEST && !left(c)) {
         if let Some(file) = host_path(&c.path) {
             files.push(file);
         } else if let Some(area) = c.path.strip_prefix("snapshot/") {

@@ -3,6 +3,46 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.18
+
+Fixes from the eighth pass over a real server, on devbox-core 0.9.20.
+
+### Breaking
+
+- **The backup's monitor is no longer down because old local backups add up to more than
+  `backup.max_local`.** The oldest go instead, and the run succeeds. It is down only when the
+  backup just made is larger than the limit by itself, and the message then reads
+  `ERROR: backups exceed {limit}: this one alone is {size}; the biggest in it: …` where it read
+  `ERROR: backups exceed {limit}`.
+- **`moi backup --dry-run --json` has `biggest` in `plan`**: the five biggest files and
+  directories directly under the paths of the backup, each `{path, bytes}`. Nothing else of it
+  changed.
+
+### Fixed
+
+- **Past `backup.max_local` the oldest local backups are removed, and the night's backup goes on
+  off-site.** Never the one just made, and with an off-site copy never one newer than what that
+  copy holds; each removal is a change. `moi backup --dry-run` names the biggest things in the
+  backup. A copy `moi pull` brought into the state directory is in no backup: the backups hold it
+  already.
+- **A lock or a log file that a cron job, a unit or a script mentions is never recorded**, and
+  one an earlier version recorded leaves the history without an entry of its own.
+- **Replacing an app of yours with moi's own leaves nothing pointing at the container that
+  went.** The old container goes first, so moi's own takes its name (`beszel`, `uptime-kuma`,
+  `homepage`) and the name at home, the public name, the card, the monitor and the health probe
+  go on working. Where the names differ, the probes in `moi.toml`, moi's names and their routes
+  are led to moi's own, each as a change; a public name keeps its DNS record and its sign-in. The
+  services check does not report the container as failing while it is being replaced, and a probe
+  of a container moi removed is taken out instead of failing from then on.
+- **The other containers of the old app go with it.** The question names every container of its
+  Compose project (for Beszel, its agents on this server too); a yes stops and removes them, and
+  the project leaves `boot.compose_up`. Data stays where it is.
+- **The block `moi devbox ssh connect` prints says `ok` when the devbox is asleep**, instead of
+  waiting on a login that would be held until it wakes (devbox-core 0.9.20).
+- **A card of yours in Homepage that shows another container than its name opens is asked about
+  also where Homepage reaches no address of the app.** A yes sets the service's name where
+  Homepage's `docker.yaml` asks the swarm, and otherwise takes the card's `container:` line off.
+
 ## 0.9.17
 
 Fixes from the seventh pass over a real server, on devbox-core 0.9.19.

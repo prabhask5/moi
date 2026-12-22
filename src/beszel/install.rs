@@ -12,6 +12,8 @@ use crate::docker::Docker;
 use crate::host::{Cmd, Host};
 
 pub const IMAGE: &str = "henrygd/beszel";
+/// The image of Beszel's agent in a container: one on this server reports to the hub that is here.
+pub const AGENT_IMAGE: &str = "henrygd/beszel-agent";
 /// The release moi installs: the one the integration stage runs this module against
 /// (`scripts/it-services.sh`; `tests/beszel.rs` holds the two equal). The agent on the server is the
 /// same release ([`super::agent::PROGRAM`]).
@@ -194,11 +196,30 @@ pub fn named(docker: &Docker, container: &str, network: Option<&str>) -> Option<
 }
 
 /// The name moi's own hub takes: [`CONTAINER`], unless a container that is not moi's has it.
-pub fn free_name(docker: &Docker) -> &'static str {
+/// `gone` is the container moi just removed for it, which has the name no longer.
+pub fn free_name(docker: &Docker, gone: Option<&str>) -> &'static str {
+    if gone == Some(CONTAINER) {
+        return CONTAINER;
+    }
     match docker.container(CONTAINER) {
         Ok(there) if there["Config"]["Labels"][crate::network::MARK] != "beszel" => SECOND,
         _ => CONTAINER,
     }
+}
+
+/// What stands in the way of installing moi's own hub, known before anything is touched: [`DIR`]
+/// holding something moi did not write.
+pub fn in_the_way(host: &dyn Host) -> Option<String> {
+    let dir = Path::new(DIR);
+    let theirs = match host.read_to_string(&dir.join("compose.yaml")) {
+        Ok(text) => !text.starts_with(BY_MOI),
+        Err(_) => !host.read_dir(dir).unwrap_or_default().is_empty(),
+    };
+    theirs.then(|| {
+        format!(
+            "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the hub that belongs to it, or move the directory away, and run `moi init beszel` again"
+        )
+    })
 }
 
 /// Whether moi's compose file is in [`DIR`].
@@ -221,14 +242,8 @@ pub fn install(
     let h = host.as_ref();
     let dir = Path::new(DIR);
     let file = dir.join("compose.yaml");
-    let theirs = match h.read_to_string(&file) {
-        Ok(text) => !text.starts_with(BY_MOI),
-        Err(_) => !h.read_dir(dir).unwrap_or_default().is_empty(),
-    };
-    if theirs {
-        return Err(format!(
-            "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the hub that belongs to it, or move the directory away, and run `moi init beszel` again"
-        ));
+    if let Some(why) = in_the_way(h) {
+        return Err(why);
     }
     for sub in ["beszel_data", "beszel_socket"] {
         h.create_dir_all(&dir.join(sub), 0o755).map_err(|e| format!("cannot create {DIR}/{sub}: {e}"))?;

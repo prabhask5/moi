@@ -661,6 +661,10 @@ fn only_changes_to_the_setup_count() {
         ("/etc/mtab", true),
         ("/etc/moi/.moi.toml.moi-tmp.4242", true),
         ("/etc/.pwd.lock", true),
+        // what no walker records wakes no snapshot: a lock and a log, by the names of the one list
+        ("/opt/yams/config/qbittorrent/qBittorrent/lockfile", true),
+        ("/opt/services/n8n/app.log.1.gz", true),
+        ("/opt/services/n8n/flake.lock", false),
     ] {
         assert_eq!(watch::noise(Path::new(path)), noise, "{path}");
     }

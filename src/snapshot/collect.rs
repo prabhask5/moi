@@ -66,13 +66,16 @@ impl Output {
         }
     }
 
-    /// Copy this host file or symlink (missing ones are skipped when the snapshot is written).
+    /// Copy this host file or symlink (missing ones are skipped when the snapshot is written). A lock
+    /// file is never copied, whoever names it ([`crate::deployers::is_lock`]): a file a collector
+    /// names itself passes no walk.
     pub fn grab(&mut self, path: impl Into<PathBuf>) {
-        self.files.push(path.into());
+        self.grab_all([path.into()]);
     }
 
     pub fn grab_all(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        self.files.extend(paths);
+        let lock = |path: &PathBuf| path.file_name().and_then(|n| n.to_str()).is_some_and(crate::deployers::is_lock);
+        self.files.extend(paths.into_iter().filter(|path| !lock(path)));
     }
 }
 

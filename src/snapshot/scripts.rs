@@ -98,8 +98,10 @@ fn schedulers(host: &dyn Host) -> Vec<PathBuf> {
     out
 }
 
-/// Text files referenced by the schedulers, and by those files, two levels deep.
-pub(crate) fn referenced(host: &dyn Host, max_file: u64, state_dir: &str) -> Vec<String> {
+/// Text files referenced by the schedulers, and by those files, two levels deep. What every walk
+/// leaves out is left out here too (`left_out`, the one list; logs and locks by their names): a
+/// job's log and the lock a script removes are named in a script, and are no configuration.
+pub(crate) fn referenced(host: &dyn Host, max_file: u64, state_dir: &str, left_out: &[String]) -> Vec<String> {
     let read_text = |p: &Path| -> Option<String> {
         let md = host.metadata(p).ok()?;
         if md.kind != FileKind::File || md.size > max_file {
@@ -118,6 +120,13 @@ pub(crate) fn referenced(host: &dyn Host, max_file: u64, state_dir: &str) -> Vec
                     continue;
                 }
                 if SKIP_PREFIX.iter().any(|p| path.starts_with(p)) || path.starts_with(state_dir) {
+                    continue;
+                }
+                let name = path.rsplit('/').next().unwrap_or_default();
+                if crate::deployers::is_log(name)
+                    || crate::deployers::is_lock(name)
+                    || left_out.iter().any(|dir| crate::deployers::inside(&path, dir))
+                {
                     continue;
                 }
                 let Some(content) = read_text(Path::new(&path)) else { continue };
@@ -192,7 +201,7 @@ impl Collector for Scripts {
                 out.grab_all(files);
             }
         }
-        let referenced = referenced(host, max_file, &cx.config.state.dir);
+        let referenced = referenced(host, max_file, &cx.config.state.dir, &left_out);
         out.stable("scripts/referenced.txt", lines(&referenced));
         candidates.extend(referenced.iter().cloned());
         out.grab_all(referenced.iter().map(PathBuf::from));

@@ -124,6 +124,102 @@ fn run_time(name: &str, zone: &Zone) -> Option<i64> {
     Some(zone.to_utc(host::days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60))
 }
 
+/// Why the local backups stay over `max_local` after everything that may go went.
+fn why_no_room(backup: &crate::config::Backup) -> &'static str {
+    if backup.offsite.enabled {
+        "the backups that are left are newer than the last copy off this server, and go once the next one is there"
+    } else {
+        "what is left besides this backup is not a backup of moi's, and moi removes none of it"
+    }
+}
+
+/// The runs in `local_dir` that may go to make room, oldest first, with their sizes: every run but
+/// `this_run`, and with a copy off this server only those it holds, which are the runs made before
+/// its last upload ended. A run is named for the minute it began in, so one named for the minute of
+/// that upload's end, or later, counts as not held.
+pub fn may_go(
+    host: &dyn Host,
+    db: &Db,
+    backup: &crate::config::Backup,
+    local_dir: &str,
+    zone: &Zone,
+    this_run: &str,
+) -> Vec<(String, u64)> {
+    let held_until = if backup.offsite.enabled {
+        db.setting("offsite.last_upload").and_then(|v| v.parse::<i64>().ok()).unwrap_or(i64::MIN)
+    } else {
+        i64::MAX
+    };
+    let mut runs: Vec<(i64, String)> = host
+        .read_dir(Path::new(local_dir))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|name| name != this_run)
+        .filter_map(|name| run_time(&name, zone).map(|at| (at, name)))
+        .filter(|(at, _)| at.saturating_add(60) <= held_until)
+        .collect();
+    runs.sort();
+    runs.into_iter()
+        .map(|(_, name)| {
+            let size = tree_size(host, &Path::new(local_dir).join(&name));
+            (name, size)
+        })
+        .collect()
+}
+
+/// While the local backups add up to more than `max_local`, remove the oldest that may go
+/// ([`may_go`]), each a change. Returns what they add up to afterwards.
+#[allow(clippy::too_many_arguments)]
+fn make_room(
+    host: &dyn Host,
+    db: &Db,
+    backup: &crate::config::Backup,
+    local_dir: &str,
+    zone: &Zone,
+    this_run: &str,
+    mut total: u64,
+    allowed: &str,
+) -> u64 {
+    let limit = backup.max_local.bytes();
+    if total <= limit {
+        return total;
+    }
+    for (name, size) in may_go(host, db, backup, local_dir, zone, this_run) {
+        if total <= limit {
+            break;
+        }
+        let old = Path::new(local_dir).join(&name);
+        if crate::init::remove_tree(host, &old).is_ok() {
+            total = total.saturating_sub(size);
+            talk::changed(
+                host,
+                Change::new(
+                    Place::Server,
+                    format!("the backup {}", old.display()),
+                    format!("the backups on this server added up to more than {allowed} (`backup.max_local`), and it was the oldest"),
+                )
+                .before(format!("kept, {}", crate::audit::human(size)))
+                .undo(if backup.offsite.enabled {
+                    "none here: the copies off this server keep older days".to_string()
+                } else {
+                    "none: it cannot be brought back".to_string()
+                }),
+            );
+        }
+    }
+    total
+}
+
+/// The newest run in `local_dir`, by the time in its name.
+pub fn last_run(host: &dyn Host, local_dir: &str, zone: &Zone) -> Option<String> {
+    host.read_dir(Path::new(local_dir))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|name| run_time(&name, zone).map(|at| (at, name)))
+        .max()
+        .map(|(_, name)| name)
+}
+
 /// Whether the run directory `name` was made before `limit` (seconds): it goes at the next run.
 pub fn older_than(name: &str, zone: &Zone, limit: i64) -> bool {
     run_time(name, zone).is_some_and(|at| at < limit)
@@ -365,18 +461,35 @@ pub fn run(
     }
     report.bytes = tree_size(host.as_ref(), &out);
     log.raw(&format!("Backup size: {}\t{}", human(report.bytes), out.display()));
-    let total = tree_size(host.as_ref(), Path::new(local_dir));
-    // whole gigabytes; a smaller limit in its own unit
+    // ---- room: past max_local the oldest runs go, never this one, never one the copy off this
+    // server does not hold yet. Only a run that is too big by itself is an error
     let limit = backup.max_local.bytes();
-    let (used, allowed) = if limit.is_multiple_of(GB) {
-        (format!("{} GB", total / GB), format!("{} GB", limit / GB))
-    } else {
-        (crate::audit::human(total), crate::audit::human(limit))
+    // whole gigabytes; a smaller limit in its own unit
+    let sized = |bytes: u64| {
+        if limit.is_multiple_of(GB) { format!("{} GB", bytes / GB) } else { crate::audit::human(bytes) }
     };
-    log.line(&format!("All backups: {used} (limit {allowed})"));
-    if total > limit {
-        log.line(&format!("ERROR: backups exceed {allowed}"));
+    let allowed = sized(limit);
+    let this_run = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut total = tree_size(host.as_ref(), Path::new(local_dir));
+    if report.bytes <= limit {
+        total = make_room(host.as_ref(), db, backup, local_dir, &zone, &this_run, total, &allowed);
+    }
+    log.line(&format!("All backups: {} (limit {allowed})", sized(total)));
+    if report.bytes > limit {
+        let biggest: Vec<String> = plan
+            .biggest
+            .iter()
+            .take(3)
+            .map(|big| format!("{} ({})", big.path, crate::audit::human(big.bytes)))
+            .collect();
+        log.line(&format!(
+            "ERROR: backups exceed {allowed}: this one alone is {}{}",
+            crate::audit::human(report.bytes),
+            if biggest.is_empty() { String::new() } else { format!("; the biggest in it: {}", biggest.join(", ")) }
+        ));
         fail = true;
+    } else if total > limit {
+        log.line(&format!("Over {allowed} for now: {}", why_no_room(backup)));
     }
     // ---- off-site: only a local backup that is whole goes anywhere
     if !fail && backup.offsite.enabled {
@@ -385,6 +498,8 @@ pub fn run(
         let mut excludes: Vec<String> = backup.exclude.clone();
         excludes.extend(raw.iter().cloned());
         excludes.extend(identity.fungible().iter().map(|(path, _)| path.clone()));
+        // what `moi pull` brought is a copy of what the repository holds
+        excludes.push(format!("{}/????-??-??T??????Z", super::plan::pulled(config)));
         // the tarballs are the local copy; the consistent copies of live databases stand in for the files
         excludes.push(format!("{}/*/configs.tar.gz", local_dir.trim_end_matches('/')));
         for database in &live_databases {
@@ -405,6 +520,12 @@ pub fn run(
         {
             log.line("ERROR: off-site backup failed");
             fail = true;
+        } else if total > limit {
+            // the copy off this server holds this run now: what was kept for it may go
+            let left = make_room(host.as_ref(), db, backup, local_dir, &zone, &this_run, total, &allowed);
+            if left < total {
+                log.line(&format!("All backups: {} (limit {allowed})", sized(left)));
+            }
         }
     }
     let _ = crate::init::remove_tree(host.as_ref(), &state.root().join("staging"));
