@@ -202,6 +202,38 @@ pub fn declared(host: &dyn Host, config: &crate::config::Config) -> Vec<Declared
         .collect()
 }
 
+/// Why a declared path is data that can be had again, written beside it: a change whose undo puts
+/// the reason it had back. The same reason again changes nothing.
+///
+/// # Errors
+/// When `moi.toml` cannot be written.
+pub fn give_reason(
+    host: &dyn Host,
+    paths: &Paths,
+    config: &crate::config::Config,
+    path: &str,
+    why: &str,
+    said: &str,
+) -> Result<(), Error> {
+    let before = config.data.fungible_reason.get(path).cloned().unwrap_or_default();
+    if before == why {
+        return Ok(());
+    }
+    crate::init::edit::apply(host, paths, |text| with_reason(text, path, why))?;
+    talk::changed(
+        host,
+        Change::new(Place::Server, format!("why {path} is data that can be had again"), said)
+            .before(if before.is_empty() { "no reason".to_string() } else { before.clone() })
+            .after(why.to_string())
+            .undo(if before.is_empty() {
+                format!("`moi data forget {path}` takes the path out, with its reason")
+            } else {
+                format!("`moi data fungible {path} --why {}`", crate::secret::quote(&before))
+            }),
+    );
+    Ok(())
+}
+
 /// `moi data fungible <path> [--why …]`: data that can be had again, never backed up and never a
 /// gap, with its reason. A change whose undo is `moi data forget`.
 ///
@@ -222,27 +254,7 @@ pub fn fungible(
     }
     let why = why.unwrap_or("you said it can be had again");
     if config.data.fungible.iter().any(|p| p.trim_end_matches('/') == path) {
-        let before = config.data.fungible_reason.get(path).cloned().unwrap_or_default();
-        if before == why {
-            return Ok(());
-        }
-        crate::init::edit::apply(host, paths, |text| with_reason(text, path, why))?;
-        talk::changed(
-            host,
-            Change::new(
-                Place::Server,
-                format!("why {path} is data that can be had again"),
-                "`moi data fungible --why`",
-            )
-            .before(if before.is_empty() { "no reason".to_string() } else { before.clone() })
-            .after(why.to_string())
-            .undo(if before.is_empty() {
-                format!("`moi data forget {path}` takes the path out, with its reason")
-            } else {
-                format!("`moi data fungible {path} --why {}`", crate::secret::quote(&before))
-            }),
-        );
-        return Ok(());
+        return give_reason(host, paths, config, path, why, &format!("you ran `moi data fungible {path} --why …`"));
     }
     add_said(
         host,

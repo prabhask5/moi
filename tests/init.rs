@@ -486,6 +486,27 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     assert_eq!(other.systemctl(), Vec::<String>::new());
 }
 
+/// A path declared as data that can be had again without a reason: `moi data` names the whole
+/// command that gives it one, and `moi init` writes the reason it finds, as a first run does.
+#[test]
+fn a_declared_path_without_a_reason_is_given_the_one_init_finds() {
+    let s = fresh("init-reason");
+    s.host.create_dir_all(Path::new("/etc/moi"), 0o755).unwrap();
+    let mine = "[server]\nname = \"atlas\"\n\n[data]\nfungible = [\"/mnt/storage/media\"]\n";
+    s.host.write(Path::new("/etc/moi/moi.toml"), mine.as_bytes(), 0o644).unwrap();
+    let (_, list) = s.moi(&["data"]);
+    assert!(
+        list.contains("no reason given (`moi data fungible /mnt/storage/media --why \"…\"` gives it one)"),
+        "{list}"
+    );
+    let (code, out) = s.moi(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    let why = "a container mounts it, and `media` in its path says media or downloads, which can be had again";
+    assert!(flat(&out).contains(&flat(&format!("why /mnt/storage/media is data that can be had again: no reason → {why}"))), "{out}");
+    let (_, list) = s.moi(&["data"]);
+    assert!(list.contains(why) && !list.contains("no reason given"), "{list}");
+}
+
 /// `systemctl show` for moi's unit, as `init::daemon` asks it.
 const SHOW_MOI: &str = "systemctl show moi.service --property=LoadState,ActiveState,InactiveEnterTimestamp";
 

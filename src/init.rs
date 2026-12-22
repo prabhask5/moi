@@ -417,6 +417,19 @@ pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String
     out
 }
 
+/// Why a path `discover` found is data that can be had again.
+pub fn fungible_why(found: &Found, path: &str) -> String {
+    if found.devbox && path == "/var/lib/incus" {
+        "devbox VM, rebuilt by `moi devbox up`".to_string()
+    } else {
+        let word = path.split('/').find(|part| FUNGIBLE.contains(&part.to_lowercase().as_str()));
+        format!(
+            "a container mounts it, and `{}` in its path says media or downloads, which can be had again",
+            word.unwrap_or_default()
+        )
+    }
+}
+
 /// The configuration for what was found.
 pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Option<&str>) -> String {
     let mut out = String::from(
@@ -430,15 +443,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         out.push_str("# These look like media or downloads. Declared data that can be had again, they are never backed up,\n# never reported as unprotected and never cleaned up. `moi data forget <path>` takes one out,\n# `moi data` lists them.\n");
         out.push_str(&format!("[data]\nfungible = {}\n\n[data.fungible_reason]\n", list(&found.fungible)));
         for path in &found.fungible {
-            let why = if found.devbox && path == "/var/lib/incus" {
-                "devbox VM, rebuilt by `moi devbox up`".to_string()
-            } else {
-                let word = path.split('/').find(|part| FUNGIBLE.contains(&part.to_lowercase().as_str()));
-                format!(
-                    "a container mounts it, and `{}` in its path says media or downloads, which can be had again",
-                    word.unwrap_or_default()
-                )
-            };
+            let why = fungible_why(found, path);
             out.push_str(&format!("{path:?} = {why:?}\n"));
         }
         out.push('\n');

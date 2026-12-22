@@ -2435,7 +2435,11 @@ fn data(cli: &Cli, action: Option<&DataCommand>, host: Arc<dyn Host>, out: &mut 
             let _ = writeln!(out, "Data that can be had again: never backed up, never a gap, never cleaned up.");
             for d in &declared {
                 let size = d.bytes.map_or_else(|| "not there".to_string(), crate::audit::human);
-                let why = if d.why.is_empty() { "no reason given (`moi data fungible --why`)" } else { d.why.as_str() };
+                let why = if d.why.is_empty() {
+                    format!("no reason given (`moi data fungible {} --why \"…\"` gives it one)", d.path)
+                } else {
+                    d.why.clone()
+                };
                 let _ = writeln!(out, "  {}  {size}\n      {why}", d.path);
             }
             let _ = writeln!(
@@ -4710,7 +4714,25 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         unanswered = observed.unanswered;
     }
     // what is there must be a configuration moi accepts
-    let before = crate::config::load(host.as_ref(), &paths)?;
+    let mut before = crate::config::load(host.as_ref(), &paths)?;
+    // a path declared without its reason gets the one this look finds, as a first run writes it
+    if !first && !args.dry_run {
+        let bare: Vec<&String> = before
+            .config
+            .data
+            .fungible
+            .iter()
+            .filter(|path| !before.config.data.fungible_reason.contains_key(*path) && found.fungible.contains(path))
+            .collect();
+        for path in &bare {
+            let why = init::fungible_why(&found, path);
+            let said = "`moi init` found why it can be had again, and it had no reason";
+            crate::audit::large::give_reason(host.as_ref(), &paths, &before.config, path, &why, said)?;
+        }
+        if !bare.is_empty() {
+            before = crate::config::load(host.as_ref(), &paths)?;
+        }
+    }
     let suggestions = if first { Vec::new() } else { init::suggestions(&found, &before.config) };
     let mut session = groups::Session {
         host: &host,
