@@ -55,6 +55,10 @@ pub struct App {
     pub serves: &'static [(&'static str, &'static [&'static str])],
     /// The key the app publishes to every browser, where its health needs one ([`Keys`]).
     pub keys: Option<Keys>,
+    /// The logs the app keeps among its data, by their path inside the container; a file whose name
+    /// starts with one's is a generation of it (`querylog.json.1`). They are written again as the app
+    /// runs, so no backup takes them.
+    pub logs: &'static [&'static str],
 }
 
 /// The keys of an app with a key it gives to every browser that talks to it, as a part of every page
@@ -119,6 +123,7 @@ const APP: App = App {
     front: None,
     serves: &[],
     keys: None,
+    logs: &[],
 };
 
 /// The table, by name. Every health address was asked of a fresh container of the app; the pull
@@ -136,6 +141,8 @@ pub static APPS: &[App] = &[
         port_file: Some(PortFile { dir: "/opt/adguardhome/conf", file: "AdGuardHome.yaml", key: "http.address" }),
         health: "/login.html",
         answer: Some("<title>Login</title>"),
+        // every DNS question the house asked, 90 days of them by default
+        logs: &["/opt/adguardhome/work/data/querylog.json"],
         ..APP
     },
     App {

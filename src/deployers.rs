@@ -124,6 +124,29 @@ fn source_of(m: &Value) -> Option<String> {
     source.starts_with('/').then(|| source.to_string())
 }
 
+/// The image of a container, a task or a service, in any of Docker's forms.
+fn image_of(c: &Value) -> &str {
+    c["image"]
+        .as_str()
+        .or_else(|| c.pointer("/Config/Image").and_then(Value::as_str))
+        .or_else(|| c.pointer("/Spec/TaskTemplate/ContainerSpec/Image").and_then(Value::as_str))
+        .unwrap_or_default()
+}
+
+/// Where a path inside a container is on this machine: through the mount that holds it, the one
+/// deepest inside where several do.
+fn on_host(c: &Value, inside_it: &str) -> Option<String> {
+    mounts(c)
+        .filter_map(|m| {
+            let at = ["Destination", "destination", "Target"].iter().find_map(|key| m[*key].as_str())?;
+            let at = at.trim_end_matches('/');
+            let rest = inside_it.strip_prefix(at).filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
+            Some((at.len(), format!("{}{rest}", source_of(m)?)))
+        })
+        .max_by_key(|(depth, _)| *depth)
+        .map(|(_, path)| path)
+}
+
 /// The sources of its mounts from this machine (a container's, a task's, or a service's spec).
 fn sources(c: &Value) -> Vec<String> {
     mounts(c).filter_map(source_of).collect()
@@ -403,6 +426,22 @@ pub fn remade(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, Str
             };
             for dir in logs {
                 add(dir, format!("logs of {owner}: written again as it runs"));
+            }
+        }
+    }
+    // a log an app of the table keeps among its data, and its older generations
+    for c in items {
+        let Some(app) = crate::apps::lookup(image_of(c)) else { continue };
+        let owner = Item::of(c).own().to_string();
+        for log in app.logs {
+            let on_host = on_host(c, log);
+            let Some((dir, name)) = on_host.as_deref().and_then(|path| path.rsplit_once('/')) else {
+                continue;
+            };
+            let mut files = host.read_dir(std::path::Path::new(dir)).unwrap_or_default();
+            files.sort();
+            for file in files.into_iter().filter(|file| file.starts_with(name)) {
+                add(format!("{dir}/{file}"), format!("a log of {owner}: written again as it runs"));
             }
         }
     }
