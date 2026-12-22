@@ -1121,9 +1121,10 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
     assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));
 
-    // a gateway that gives no status: Incus's word alone
+    // a gateway that gives no status: Incus's word, and that nothing says since when, in the same
+    // place as the time
     gateway_answers(&s, "stopped", &[], None);
-    assert_eq!(line(&look()), (State::Resting, format!("asleep · {devices}")));
+    assert_eq!(line(&look()), (State::Resting, format!("asleep, since when is not known · {devices}")));
 }
 
 #[test]

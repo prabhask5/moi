@@ -453,7 +453,12 @@ fn services(
         let seen = crate::devbox::seen(host, config, db);
         let state = match running {
             Some(true) => seen.how.clone().filter(|how| how.starts_with("awake")).unwrap_or_else(|| "awake".into()),
-            Some(false) => seen.how.clone().filter(|how| how.starts_with("asleep")).unwrap_or_else(|| "asleep".into()),
+            // always with since when, in its place: said too where nothing says it
+            Some(false) => seen
+                .how
+                .clone()
+                .filter(|how| how.starts_with("asleep since"))
+                .unwrap_or_else(|| "asleep, since when is not known".into()),
             None => "unknown".to_string(),
         };
         let devices = seen.devices_line();
