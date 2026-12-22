@@ -64,11 +64,11 @@ words() { # words <what is wrong> <pattern> [<pattern of what is fine>]
 }
 code='([0-9][A-Z]{1,2}|[A-Z]{1,2})'
 words "a test round is named (say what the code does and why)" '\bQA\b|\b[Pp]ass [0-9]|\b[Ss]weep [0-9]|\b(first|second|third|fourth|fifth|sixth) pass\b'
-words "a finding's code (say the reason itself)" "^[^:]+\.(rs|sh|py|toml):[0-9]+:.*(//|#).*[(\[]$code(, ?$code)*[])]|\b[3-9][A-Z]{2}\b"
+words "a finding's code (say the reason itself)" "(//|^ *#|[^&]# )(.*[^[:alnum:]])?[(\[]$code(, ?$code)*[])]|[(\[][3-9][A-Z]{1,2}\b|\b[3-9]A[A-Z]\b" '\((CI|OK|IP|ID|A|TTL)\)'
 words "a pull request's or an issue's number" '(^|[^&[:alnum:]/"'"'"'])#[0-9]{2,4}\b|\b(PR|pull request) #?[0-9]+'
-words "where or when something was learnt (say what is true)" "[Ss]een on a real (server|machine)|owner's decision|\b[Oo]wner,? (said|decided|asked for)|\b20[0-9]{2}-[0-9]{2}-[0-9]{2}: "
-words "\"the owner\" (\"you\" in README.md and docs/, \"the user\" elsewhere; an owner key or a file's owner is fine)" '\b[Tt]he owner\b|\b[Oo]wner'"'"'s\b' '\b[Tt]he owner(s|'"'"'s)? (key|keys|of)\b'
-words "a version before 1.0.0, or what an older version did" '\b0\.9\.[0-9]+\b|\b(an|the|by an|of an) (older|earlier) (moi|version|release)\b|\bCHANGELOG\b' '^Cargo\.toml:'
+words "where or when something was learnt (say what is true)" "[Ss]een on a real (server|machine)|owner's decision|\b[Oo]wner,? (said|decided|asked for)|[(,] ?20[0-9]{2}-[0-9]{2}-[0-9]{2}[:)]"
+words "\"the owner\" (\"you\" in README.md, \"the user\" elsewhere; an owner key or a file's owner is fine)" '\b[Tt]he owner\b|\b[Aa]n owner'"'"'s\b' '\b[Tt]he owner(s|'"'"'s)? (key|keys|of)\b'
+words "a version before 1.0.0, or what an older version did" '\b0\.9\.[0-9]+\b|\b(an|the|by an|of an) (older|earlier) (moi|version|release)\b|\bCHANGELOG\b|\b(before|since|until|of|in) v?[0-9]+\.[0-9]+\.[0-9]+\b' '^Cargo\.toml:|[a-z]:0\.9\.[0-9]'
 
 ((fail)) && exit 1
 echo "ok"
