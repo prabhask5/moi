@@ -288,8 +288,6 @@ fn ends_by_itself(owner: &str) -> bool {
 /// What an owner key (what a monitor of moi's is for, kept in its description) stands for, in words.
 pub fn what(owner: &str) -> String {
     match owner.split_once(':') {
-        Some(("container", name)) => format!("the container {name}"),
-        Some(("service", name)) => format!("the service {name}"),
         Some(("check", "backup")) => "the backup".to_string(),
         Some(("check", name)) => format!("the check {name}"),
         Some(("route", name)) => format!("the public name {name}"),

@@ -3148,7 +3148,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
             ] }
         })),
     );
-    // a monitor moi paused two days ago, while its container is gone
+    // a monitor moi paused two days ago, while AdGuard Home is gone
     let boot = s
         .host
         .read_to_string(Path::new("/proc/sys/kernel/random/boot_id"))
@@ -3157,9 +3157,9 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
     db.conn()
         .execute_batch(&format!(
             "INSERT INTO monitor_bindings (owner, kuma_id, paused_by_moi, updated_at)
-               VALUES ('container:bazarr', 41, 1, {now});
+               VALUES ('adguard:dns', 41, 1, {now});
              INSERT INTO monitor_absences (owner, seen, total, boot, boot_total)
-               VALUES ('container:bazarr', {now}, 172800, '{boot}', 172800);"
+               VALUES ('adguard:dns', {now}, 172800, '{boot}', 172800);"
         ))
         .unwrap();
     db.set_setting("monitors.standing", &serde_json::json!({ "at": now, "reached": true, "failed": 0, "undecided": [], "alerts": ["email"], "watchdog": true }).to_string());
@@ -3188,7 +3188,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
         "devbox's SSH has banned 198.51.100.7",
         "moi devbox ssh unban 198.51.100.7",
         "moi's service is stopped",
-        "the monitor of the container bazarr paused, deleted on",
+        "the monitor of AdGuard Home paused, deleted on",
         "does not keep port 2222",
         "notes.example.com",
         "the recovery card's secrets to keep elsewhere",

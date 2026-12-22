@@ -164,7 +164,7 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
          ALTER TABLE monitor ADD COLUMN port INTEGER;
          ALTER TABLE monitor ADD COLUMN dns_resolve_server TEXT;
          ALTER TABLE monitor ADD COLUMN dns_resolve_type TEXT;
-         INSERT INTO monitor VALUES (3, 'Web', 'docker', 1, 60, 1, NULL, 'web', 1, NULL, 2, '[]', 'Managed by moi (container:web)', NULL, NULL, NULL, NULL);
+         INSERT INTO monitor VALUES (3, 'Web', 'docker', 1, 60, 1, NULL, 'web', 1, NULL, 2, '[]', 'Managed by moi (route:web.example.com)', NULL, NULL, NULL, NULL);
          INSERT INTO monitor VALUES (4, 'DNS', 'dns', 1, 60, 0, NULL, NULL, NULL, NULL, NULL, '[]', NULL, 'google.com', 53, '192.168.7.10', 'A');
          INSERT INTO monitor_tag VALUES (1, 3, 1, '');
          INSERT INTO heartbeat VALUES (1, 3, 1, 'running', '2026-11-26 16:00:00'), (2, 3, 0, 'exited', '2026-11-26 16:59:00');",
@@ -176,7 +176,7 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
         (Some("web"), Some(1), Some(2), Some(1))
     );
     assert_eq!(web.tags, ["moi"]);
-    assert_eq!(web.whose(), Whose::Moi("container:web"), "the tag and the description make it moi's");
+    assert_eq!(web.whose(), Whose::Moi("route:web.example.com"), "the tag and the description make it moi's");
     let dns = &found.monitors[1];
     assert_eq!(
         (dns.hostname.as_deref(), dns.dns_server.as_deref(), dns.dns_type.as_deref(), dns.port),
@@ -202,7 +202,6 @@ fn no_container_and_no_swarm_service_gets_a_monitor_of_its_own() {
     let wanted = s.wanted();
     assert!(wanted.unjudged.is_empty(), "{wanted:?}");
     for row in &wanted.rows {
-        assert!(!row.owner.starts_with("container:") && !row.owner.starts_with("service:"), "{row:?}");
         assert!(
             matches!(row.kind, Kind::Push | Kind::Http | Kind::Keyword | Kind::Dns),
             "{} is a {:?} monitor",
@@ -761,7 +760,6 @@ fn mine(id: i64, name: &str, kind: &str, owner: &str) -> KumaMonitor {
     KumaMonitor {
         tags: vec!["moi".to_string()],
         description: Some(format!("Managed by moi ({owner})")),
-        docker_container: owner.strip_prefix("container:").map(str::to_string),
         // as moi makes one: a monitor that asks no address has Kuma's empty one
         url: (!matches!(kind, "http" | "keyword")).then(|| monitors::NO_ADDRESS.to_string()),
         ..kuma(id, name, kind)
@@ -1017,12 +1015,12 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     );
 }
 
-/// A monitor with moi's key that the user made manual (here a docker monitor for a container, a kind
-/// moi does not make) is the user's: it blocks nothing, and moi never touches or deletes it.
+/// A monitor with moi's key that the user made manual (here one for a public name that is gone) is
+/// the user's: it blocks nothing, and moi never touches or deletes it.
 #[test]
 fn a_manual_monitor_for_something_that_is_gone_blocks_nothing_and_is_never_touched() {
     let case = Case::new(vec![row("check:storage", "Server Storage", Kind::Push, 360)]);
-    let mut old = mine(5, "Portainer", "docker", "container:portainer");
+    let mut old = mine(5, "Portainer", "http", "route:portainer.example.com");
     old.tags.push("manual".to_string());
     let plan = case.plan(vec![old]);
     assert_eq!(brief(&plan), [(Action::Create, "Server Storage", "expects word from moi every 6 minutes")]);
@@ -1203,10 +1201,9 @@ fn kuma_with(s: &Server, monitors: &[(&str, &str, &str)]) {
     conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
     for (i, (owner, name, kind)) in monitors.iter().enumerate() {
         let id = 200 + i64::try_from(i).unwrap();
-        let container = owner.strip_prefix("container:");
         conn.execute(
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, docker_container, description) VALUES (?1, ?2, ?3, 1, 60, 1, ?4, ?5)",
-            (id, name, kind, container, monitors::description(owner)),
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, description) VALUES (?1, ?2, ?3, 1, 60, 1, ?4)",
+            (id, name, kind, monitors::description(owner)),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();
@@ -1430,8 +1427,8 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
 #[test]
 fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     let s = server("monitors-list");
-    // a docker monitor that carries moi's owner key is listed as moi's
-    kuma_with(&s, &[("container:jellyfin", "Jellyfin", "docker")]);
+    // a monitor that carries moi's owner key is listed as moi's
+    kuma_with(&s, &[("route:jellyfin.example.com", "Jellyfin", "http")]);
     let conn = rusqlite::Connection::open(s.overlay.join(KUMA_DB.trim_start_matches('/'))).unwrap();
     conn.execute_batch(
         "INSERT INTO tag (id, name, color) VALUES (51, 'manual', '#9CA3AF');
@@ -1459,7 +1456,7 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     assert!(lines.contains(&"Media                     http     up       yours (tag `manual`)"), "{out}");
     assert!(lines.contains(&"devbox                    ping     paused   somebody else's"), "{out}");
     assert!(lines.contains(&"healthchecks.io watchdog  http     up       somebody else's (watchdog)"), "{out}");
-    assert!(lines.contains(&"Jellyfin                  docker   no data  moi's, for the container jellyfin"), "{out}");
+    assert!(lines.contains(&"Jellyfin                  http     no data  moi's, for the public name jellyfin.example.com"), "{out}");
     let (_, json) = s.moi(&["monitors", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["db"], KUMA_DB);
@@ -1468,7 +1465,7 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
         serde_json::json!({ "id": 1, "name": "Server Resources", "type": "push", "status": "up", "whose": "other", "owner": null, "asks": true, "watchdog": false, "tag": null, "default_name": null })
     );
     assert_eq!(v["monitors"][21]["whose"], "moi");
-    assert_eq!(v["monitors"][21]["owner"], "container:jellyfin");
+    assert_eq!(v["monitors"][21]["owner"], "route:jellyfin.example.com");
     assert!(v.get("containers_left_out").is_none(), "{v}");
 }
 

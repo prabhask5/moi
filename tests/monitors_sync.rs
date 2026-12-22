@@ -275,10 +275,6 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     // moi makes no docker monitors, and none for a swarm service: Server Internal Services covers them
     // all
     assert!(!s.kuma.state().monitors.values().any(|m| m["type"] == "docker"));
-    assert!(!s.kuma.state().monitors.values().any(|m| {
-        let described = m["description"].as_str().unwrap_or_default();
-        described.contains("(container:") || described.contains("(service:")
-    }));
     if version.starts_with('2') {
         assert_eq!(resources["conditions"], json!([]));
     }
