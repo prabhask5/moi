@@ -102,7 +102,7 @@ pub fn check_monitor(config: &Config, check: &str) -> Option<String> {
 /// Words written in capitals, whatever case a container's name has them in.
 const WORDS: [&str; 6] = ["DB", "DNS", "DDNS", "API", "UI", "VPN"];
 
-/// `uptime-kuma` → `Uptime Kuma`, `supabase-db` → `Supabase DB`, `bookorbit-db` → `BookOrbit DB`: each
+/// `uptime-kuma` → `Uptime Kuma`, `wiki-db` → `Wiki DB` (a database's container): each
 /// word with a capital, except the words written in capitals ([`WORDS`]) and the names of known apps
 /// of one word, which are written as the app writes them.
 pub fn capital_case(name: &str) -> String {

@@ -120,25 +120,16 @@ footer, .refresh-info {
 }
 "#;
 
-/// The groups of a new page: the server's own monitors first, then what runs on it. Only monitors
-/// of moi's, in Kuma's order; the watchdog is not a thing visitors need.
+/// The group of a new page: every monitor of moi's, in Kuma's order, but the watchdog, which is not
+/// a thing visitors need.
 pub fn groups(inventory: &Inventory, owners: &BTreeMap<i64, String>) -> Vec<(String, Vec<i64>)> {
-    let apps = |owner: &str| owner.starts_with("container:") || owner.starts_with("service:");
-    let mut server = Vec::new();
-    let mut services = Vec::new();
-    for monitor in &inventory.monitors {
-        match owners.get(&monitor.id) {
-            Some(owner) if owner == super::WATCHDOG => {}
-            Some(owner) if apps(owner) => services.push(monitor.id),
-            Some(_) => server.push(monitor.id),
-            None => {}
-        }
-    }
-    [("Server", server), ("Services", services)]
-        .into_iter()
-        .filter(|(_, monitors)| !monitors.is_empty())
-        .map(|(name, monitors)| (name.to_string(), monitors))
-        .collect()
+    let server: Vec<i64> = inventory
+        .monitors
+        .iter()
+        .filter(|monitor| owners.get(&monitor.id).is_some_and(|owner| owner != super::WATCHDOG))
+        .map(|monitor| monitor.id)
+        .collect();
+    if server.is_empty() { Vec::new() } else { vec![("Server".to_string(), server)] }
 }
 
 /// The page's settings as Kuma's editor saves them. Every field of both lines of Kuma is sent: 2.x

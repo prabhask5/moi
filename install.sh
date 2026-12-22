@@ -73,4 +73,4 @@ if ! command -v restic >/dev/null 2>&1; then
     *) echo "note: restic is not installed; off-site backups need it${GET:+ ($GET)}" ;;
   esac
 fi
-echo "next: moi init"
+echo "Then run \`moi init\`: it finds what the server has and asks for the rest."

@@ -98,8 +98,8 @@ pub struct Entry {
     /// goes through Cloudflare (ARCHITECTURE.md § The house). `None`: never asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<bool>,
-    /// The monitor and the health check send the key the app publishes to every browser (Supabase's
-    /// anon key), read from the app each time and never kept by moi (ARCHITECTURE.md § Routes, Keys an
+    /// The monitor and the health check send the key the app publishes to every browser (an app's
+    /// publishable key), read from the app each time and never kept by moi (ARCHITECTURE.md § Routes, Keys an
     /// app publishes). Never a secret key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub key: bool,
