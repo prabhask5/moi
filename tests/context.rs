@@ -224,7 +224,7 @@ fn a_description_that_stopped_being_refreshed_says_so() {
     let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let doc = context::generate(s.host.as_ref(), &loaded.config, &s.state, &loaded.masker);
     assert!(
-        doc.contains("- ⚠ this description is 5 days old: the last snapshot was taken at 2026-11-26T17:00:00Z"),
+        doc.contains("- ⚠ this description is 5 days old: the last snapshot was taken at 2026-11-26 12:00 EST"),
         "{}",
         section(&doc, "## ⚠ Attention")
     );

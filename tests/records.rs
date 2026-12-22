@@ -53,7 +53,6 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/cli.rs::names_to_take_over", "the user's answer about a name"),
     ("src/cloudflare/rivals.rs::left_running", "the user's no to stopping a DDNS container"),
     ("src/devbox.rs::hand_made", "the user's no to a file of theirs in the proxy's folder"),
-    ("src/devbox.rs::open_pairing", "that moi opened the pairing page once: without it, it does so once"),
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
     ("src/fit.rs::kept", "a no of the user's to replacing an app of theirs: without it, asked"),
