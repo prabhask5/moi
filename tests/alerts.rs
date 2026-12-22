@@ -1007,6 +1007,10 @@ fn monitors_test_sends_through_every_place_alerts_go() {
     let sent: Vec<Value> = kuma.state().tests.iter().map(|t| t["name"].clone()).collect();
     assert_eq!(sent, [json!("Email (moi)"), json!("Team chat")]);
     assert_eq!(kuma.state().tests[0]["smtpPassword"], "FAKE-re_key");
+    // the email is titled as moi's test, and the notification Kuma keeps is not changed by it
+    assert_eq!(kuma.state().tests[0]["customSubject"], "moi: test of where alerts go");
+    assert!(kuma.state().tests[1].get("customSubject").is_none(), "only an email has a subject");
+    assert!(kuma.state().notifications.iter().all(|n| !n.to_string().contains("moi: test of")));
     // what the mail server says is passed on; `--json` has the same
     kuma.state().refuse_test = Some("connect ECONNREFUSED".to_string());
     let (code, out) = moi(&server, &["--json", "monitors", "test"]);

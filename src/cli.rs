@@ -2981,7 +2981,8 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 let _ = if failed == 0 {
                     writeln!(
                         out,
-                        "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again"
+                        "Uptime Kuma sent a test through every place moi's alerts go, titled \"{}\" where the place has a title: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again",
+                        monitors::alerts::TEST_TITLE
                     )
                 } else {
                     writeln!(

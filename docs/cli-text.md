@@ -467,7 +467,7 @@ The first step of every run. The question for the Cloudflare API token is `cloud
 |---|---|
 | src/cli.rs `monitors` (test) | ``{}: no place for alerts (an email address, a phone) is chosen for moi's monitors. `moi init monitors` on this server asks how it should tell you`` |
 | src/cli.rs `monitors` (test) | one line for each place: `sent    {} ({})` · `failed  {} ({}): {}` |
-| src/cli.rs `monitors` (test) | ``Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again`` |
+| src/cli.rs `monitors` (test) | ``Uptime Kuma sent a test through every place moi's alerts go, titled "moi: test of where alerts go" where the place has a title: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again`` |
 | src/cli.rs `monitors` (test) | ``{failed} of {} could not be sent, so alerts would not arrive that way either: `moi init monitors` on this server sets them up again`` (exit 1) |
 
 ## moi init: AdGuard Home, Homepage and Beszel

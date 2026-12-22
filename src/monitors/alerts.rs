@@ -329,6 +329,25 @@ pub struct Tested {
     pub error: Option<String>,
 }
 
+/// What a test through moi's alerts is titled, where the place has a title moi can give.
+pub const TEST_TITLE: &str = "moi: test of where alerts go";
+
+/// A notification's settings for one test, titled as moi's: Kuma's test fills a subject of its own
+/// with words for a monitor that is not there. An email's subject and a push through ntfy's title can
+/// be given (the settings Kuma keeps are not changed: these go with the test only).
+fn titled(kind: &str, settings: &Value) -> Value {
+    let mut settings = settings.clone();
+    match kind {
+        "smtp" => settings["customSubject"] = json!(TEST_TITLE),
+        "ntfy" => {
+            settings["ntfyUseTemplate"] = json!(true);
+            settings["ntfyCustomTitle"] = json!(TEST_TITLE);
+        }
+        _ => {}
+    }
+    settings
+}
+
 /// Send Kuma's test message through each of these notifications, by name. A name Kuma does not have
 /// is a failed test, not a skipped one.
 pub fn test(kuma: &mut Kuma, names: &[String]) -> Result<Vec<Tested>, String> {
@@ -344,7 +363,7 @@ pub fn test(kuma: &mut Kuma, names: &[String]) -> Result<Vec<Tested>, String> {
             });
             continue;
         };
-        let result = kuma.test_notification(&notification.config);
+        let result = kuma.test_notification(&titled(&notification.kind, &notification.config));
         out.push(Tested {
             notification: name.clone(),
             place: place(&notification.kind, name),
