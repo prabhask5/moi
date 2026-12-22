@@ -52,7 +52,7 @@ impl Level {
         match self {
             Level::Gap => "✗ ",
             Level::Ok => "✓ ",
-            Level::Fungible => "fungible ",
+            Level::Fungible => "can be had again: ",
             Level::Info => "",
         }
     }
@@ -205,7 +205,7 @@ impl Audit {
     pub fn markdown(&self, heading: usize) -> String {
         let h = "#".repeat(heading);
         let mut out = format!(
-            "{h} Coverage & reboot audit — {}\n_Generated {}. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; fungible = declared not worth backing up; a line without a mark is worth knowing and nothing to do. \
+            "{h} Coverage & reboot audit — {}\n_Generated {}. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; can be had again = data declared so, never backed up; a line without a mark is worth knowing and nothing to do. \
              `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._\n",
             self.hostname, self.generated_local
         );

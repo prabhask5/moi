@@ -318,7 +318,7 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
     }
     let undated = entries.iter().filter(|e| limit.is_some() && e.at.is_none()).count();
     if undated > 0 {
-        let _ = writeln!(out, "  ({undated} with no date to tell stays.)");
+        let _ = writeln!(out, "  ({undated} with no date stays: its age is not known.)");
     }
     if asked.dry_run {
         let _ = writeln!(out, "Nothing removed: a dry run.");

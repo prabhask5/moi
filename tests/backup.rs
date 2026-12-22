@@ -128,8 +128,8 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
     // never the fungible, never raw database files
     let left_out = out.split("left out:\n").nth(1).unwrap();
     for (path, why) in [
-        ("/mnt/storage/media", "fungible: media library"),
-        ("/var/lib/incus", "fungible: devbox VM"),
+        ("/mnt/storage/media", "can be had again: media library"),
+        ("/var/lib/incus", "can be had again: devbox VM"),
         ("/opt/services/outline/pgdata", "raw files of outline-postgres (dumped instead)"),
         ("/mnt/storage/database/db-data", "raw files of supabase-db (dumped instead)"),
         ("/var/lib/docker/volumes/dokploy-postgres-database/_data", "raw files of dokploy-postgres (dumped instead)"),
@@ -169,7 +169,7 @@ fn an_apps_own_log_among_its_data_is_left_out() {
     assert_eq!(code, 0, "{out}");
     let left_out = out.split("left out:\n").nth(1).unwrap_or_else(|| panic!("{out}"));
     for name in ["querylog.json", "querylog.json.1"] {
-        let line = format!("  {data}/{name:<20} fungible: a log of adguard: written again as it runs\n");
+        let line = format!("  {data}/{name:<20} can be had again: a log of adguard: written again as it runs\n");
         assert!(left_out.contains(&line), "{line:?}\n{out}");
     }
     assert!(!left_out.contains("stats.db"), "{out}");
@@ -239,7 +239,7 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
         assert!(has(path), "{path} should be archived");
     }
     for (prefix, why) in [
-        ("mnt/storage/media", "fungible"),
+        ("mnt/storage/media", "can be had again"),
         ("opt/services/outline/pgdata", "raw database files"),
         ("opt/yams/config/jellyfin/cache", "backup.exclude */cache"),
         ("opt/yams/config/sonarr/MediaCover", "tagged as a cache directory"),

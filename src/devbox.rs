@@ -280,7 +280,7 @@ pub fn look_at_sleeps(host: &dyn Host, db: &Db) {
     match warning {
         Some(warning) => db.set_setting(
             SLEEPS_WARNING,
-            &format!("the VM's sleeps wrote {}: {warning}", day.unwrap_or_else(|| "much".to_string())),
+            &format!("the devbox's sleeps wrote {}: {warning}", day.unwrap_or_else(|| "much".to_string())),
         ),
         None => db.unset_setting(SLEEPS_WARNING),
     }
@@ -938,7 +938,7 @@ impl Cx<'_> {
                 Err(why) => {
                     let _ = writeln!(
                         out,
-                        "moi: Beszel's hub could not be asked for its key ({why}): the VM's metrics agent stays as it is"
+                        "moi: Beszel's hub could not be asked for its key ({why}): Beszel's agent in the devbox stays as it is"
                     );
                     Setting::Keep
                 }
@@ -1074,13 +1074,13 @@ impl Cx<'_> {
             Standing::NoUpnp => by_hand(""),
             Standing::Unknown(why) => by_hand(&format!("\n      (moi could not ask the router over UPnP: {why})")),
             Standing::Ours(_) => said(format!(
-                "the router forwards port {external} to this host's port {port}: opened by moi through UPnP; {}",
+                "the router forwards port {external} to this server's port {port}: opened by moi through UPnP; {}",
                 match router::kept(db).proof.map(|p| p.reached) {
                     Some(Some(true)) => "reached from outside at the last try",
                     _ => "not yet proven from outside",
                 }
             )),
-            Standing::Already(_) => said(format!("the router forwards port {external} to this host's port {port}")),
+            Standing::Already(_) => said(format!("the router forwards port {external} to this server's port {port}")),
             Standing::Theirs(mapping) => by_hand(&format!(
                 "\n      (the router forwards port {external} to {} today: moi changes no forwarding it did not make; change that one on the router)",
                 router::theirs(mapping)
@@ -1118,7 +1118,7 @@ impl Cx<'_> {
                 }
                 Some(RouterPlan {
                     lines: vec![format!(
-                        "moi opens port {external} on the router ({address}, through UPnP) to this host's port {port}, then tries it from outside your home"
+                        "moi opens port {external} on the router ({address}, through UPnP) to this server's port {port}, then tries it from outside your home"
                     )],
                     open: Some((looked, port)),
                 })

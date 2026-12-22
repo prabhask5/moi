@@ -913,7 +913,7 @@ fn of_two_monitors_with_one_key_the_remembered_one_is_mois_else_the_lowest() {
     assert_eq!(plan.steps[0].kuma_id, Some(7), "the lowest id");
     assert_eq!(plan.notes.len(), 1);
     assert!(
-        plan.notes[0].starts_with("\"Media (copy)\" (id 12) carries the same owner key as \"Media\" (id 7)"),
+        plan.notes[0].starts_with("\"Media (copy)\" (id 12) is marked as moi's for the same thing as \"Media\" (id 7)"),
         "{:?}",
         plan.notes
     );
@@ -921,7 +921,7 @@ fn of_two_monitors_with_one_key_the_remembered_one_is_mois_else_the_lowest() {
     let plan = case.plan(vec![original, clone]);
     assert_eq!(plan.steps[0].kuma_id, Some(12), "the one moi remembers");
     assert_eq!(plan.steps.len(), 1, "the other is left alone");
-    assert!(plan.notes[0].starts_with("\"Media\" (id 7) carries the same owner key"));
+    assert!(plan.notes[0].starts_with("\"Media\" (id 7) is marked as moi's for the same thing"));
 }
 
 #[test]
@@ -948,7 +948,7 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     elsewhere.url = Some("https://books.example.org/".to_string());
     let others = vec![media, tv, backup, health, elsewhere];
     let mut plan = case.plan(others.clone());
-    assert_eq!(brief(&plan), [(Action::Create, "Books", "https://books.example.com/ every 60s")]);
+    assert_eq!(brief(&plan), [(Action::Create, "Books", "https://books.example.com/ every 1 minute")]);
     let asked: Vec<(&str, &str, &str)> =
         plan.questions.iter().map(|q| (q.monitor.as_str(), q.owner.as_str(), q.why.as_str())).collect();
     assert_eq!(
@@ -1009,8 +1009,8 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     assert_eq!(
         brief(&plan),
         [
-            (Action::Create, "Server Backup", "expects word from moi every 25 hours"),
-            (Action::Create, "Books", "https://books.example.com/ every 60s"),
+            (Action::Create, "Server Backup", "expects a report from moi every 25 hours"),
+            (Action::Create, "Books", "https://books.example.com/ every 1 minute"),
         ]
     );
 }
@@ -1023,7 +1023,7 @@ fn a_manual_monitor_for_something_that_is_gone_blocks_nothing_and_is_never_touch
     let mut old = mine(5, "Portainer", "http", "route:portainer.example.com");
     old.tags.push("manual".to_string());
     let plan = case.plan(vec![old]);
-    assert_eq!(brief(&plan), [(Action::Create, "Server Storage", "expects word from moi every 6 minutes")]);
+    assert_eq!(brief(&plan), [(Action::Create, "Server Storage", "expects a report from moi every 6 minutes")]);
 }
 
 /// A monitor is deleted, history and all, only where the user removed what it watched (here: AdGuard
@@ -1405,7 +1405,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
     assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(2)));
     assert_eq!(
         v["plan"][0],
-        serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects word from moi every 8 days", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
+        serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects a report from moi every 8 days", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
     );
     // the monitors somebody made are in no step: each is a question, or not mentioned at all
     let theirs: Vec<i64> = (1..=21).collect();
@@ -1456,7 +1456,10 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     assert!(lines.contains(&"Media                     http     up       yours (tag `manual`)"), "{out}");
     assert!(lines.contains(&"devbox                    ping     paused   somebody else's"), "{out}");
     assert!(lines.contains(&"healthchecks.io watchdog  http     up       somebody else's (watchdog)"), "{out}");
-    assert!(lines.contains(&"Jellyfin                  http     no data  moi's, for the public name jellyfin.example.com"), "{out}");
+    assert!(
+        lines.contains(&"Jellyfin                  http     no data  moi's, for the public name jellyfin.example.com"),
+        "{out}"
+    );
     let (_, json) = s.moi(&["monitors", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["db"], KUMA_DB);

@@ -161,7 +161,7 @@ pub fn ask(cx: &Cx<'_>, opened: &Opened) -> Vec<String> {
             copy.display()
         ))
         .undo(format!(
-            "{} with the code that puts {} back after a yes; after a no, `moi route edit {host_name} --on` gives the name back to moi's route",
+            "{}: after a yes, it puts {} back; after a no, `moi route edit {host_name} --on` gives the name back to moi's route",
             crate::undo::LISTED,
             double.source
         ));

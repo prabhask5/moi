@@ -1074,7 +1074,7 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     gateway_answers(&s, "running", &[], Some(full));
     let (_, status) = s.moi(&["status"]);
     assert!(
-        status.contains("\ndevbox: the VM's disk ")
+        status.contains("\ndevbox: its VM's disk ")
             && status.contains("(100%)")
             && status.contains("`devbox clean` in the VM"),
         "{status}"
@@ -1304,7 +1304,7 @@ fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_p
     let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
     assert!(facts.lately.iter().any(|e| e.what == "devbox updated from v1.2.0 to v1.3.0"), "{:?}", facts.lately);
     let sleeps = facts.problems.iter().find(|p| p.what.contains("sleeps")).expect("the sleeps' warning");
-    assert!(sleeps.what.starts_with("devbox: the VM's sleeps wrote 24 in the last day, about "), "{}", sleeps.what);
+    assert!(sleeps.what.starts_with("devbox: the devbox's sleeps wrote 24 in the last day, about "), "{}", sleeps.what);
     assert!(sleeps.what.contains("a longer `--idle` writes less"), "{}", sleeps.what);
     assert_eq!(sleeps.command, "moi devbox up --idle 10m");
 }
@@ -1969,7 +1969,7 @@ fn the_health_monitor_is_created_when_missing_and_put_right_when_it_points_elsew
     let created = plan(Vec::new());
     assert_eq!(
         (created.steps[0].action, created.steps[0].detail.as_str()),
-        (Action::Create, "https://code.example.com/__devbox/health every 60s")
+        (Action::Create, "https://code.example.com/__devbox/health every 1 minute")
     );
     // moi's, pointing at the old address and checking less often: put right in place
     let old = KumaMonitor {
@@ -2013,7 +2013,7 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("moi: monitor \"Devbox\": create (https://code.example.com/__devbox/health every 60s)\n"),
+        out.contains("moi: monitor \"Devbox\": create (https://code.example.com/__devbox/health every 1 minute)\n"),
         "{out}"
     );
     let monitor = kuma.monitor_named("Devbox").expect("the monitor exists in Kuma");
@@ -2035,7 +2035,10 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     let updates = kuma.monitor_named("Devbox Updates").expect("the updates monitor exists in Kuma");
     assert_eq!((updates["type"].as_str(), updates["interval"].as_u64()), (Some("push"), Some(26 * 3600)));
     let token = updates["pushToken"].as_str().unwrap();
-    assert!(out.contains("moi: monitor \"Devbox Updates\": create (expects word from moi every 26 hours)\n"), "{out}");
+    assert!(
+        out.contains("moi: monitor \"Devbox Updates\": create (expects a report from moi every 26 hours)\n"),
+        "{out}"
+    );
     let config = s.read("/etc/devbox/devbox.toml");
     assert!(
         config.contains(&format!("[monitor]\nupdates_url = \"http://uptime.home/api/push/{token}\"\n")),
@@ -2129,7 +2132,7 @@ fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
     common::assert_golden(&mine("context-devbox.md"), &block);
     assert!(
         block.contains("**Editor:** `https://code.example.com`")
-            && block.contains("VM running")
+            && block.contains("the devbox's VM is running")
             && block.contains("**Health:** ok"),
         "{block}"
     );
@@ -2141,7 +2144,7 @@ fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
         audit.split("\n## devbox\n").nth(1).expect("a devbox section").split("\n## ").next().unwrap().to_string();
     common::assert_golden(&mine("audit-devbox.md"), &section);
     assert!(
-        section.contains("`/etc/devbox` is in the backup") && section.contains("fungible `/var/lib/incus`"),
+        section.contains("`/etc/devbox` is in the backup") && section.contains("can be had again: `/var/lib/incus`"),
         "{section}"
     );
 
@@ -2165,7 +2168,7 @@ fn the_context_tells_the_way_to_the_vm_apart_from_the_way_to_the_server() {
     let context = s.read("/var/lib/moi/state/CONTEXT.md");
     let access = context.split("### SSH access\n").nth(1).expect("an SSH access block");
     assert!(
-        access.contains("- **devbox (`devbox`):** `ssh devbox` with plain OpenSSH — to `devbox.example.com`, devbox's own gateway, whose SSH server listens on port 2222 of this host")
+        access.contains("- **devbox (`devbox`):** `ssh devbox` with plain OpenSSH — to `devbox.example.com`, devbox's own gateway, whose SSH server listens on port 2222 of this server")
             && access.contains("`moi ssh` is only the way to this server, and stays the way in when the gateway is down"),
         "{access}"
     );
@@ -2193,7 +2196,7 @@ fn an_uncovered_devbox_is_a_gap_and_an_undeclared_disk_a_question() {
         "{section}"
     );
     assert!(
-        section.contains("✗ `/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: `moi data fungible /var/lib/incus"),
+        section.contains("✗ `/var/lib/incus` (the disk of the devbox's VM) is neither backed up nor declared data that can be had again: `moi data fungible /var/lib/incus"),
         "{section}"
     );
 }
@@ -2257,7 +2260,7 @@ fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let text = cestmoi::init::config_text(&found, &cestmoi::init::observed::Observed::default(), None);
     assert!(text.contains("\n[devbox]\nenabled = \"auto\"\n") && !text.contains("monitor = \"Devbox\""), "{text}");
     assert!(
-        text.contains("\n\"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\"\n")
+        text.contains("\n\"/var/lib/incus\" = \"the devbox's VM, rebuilt by `moi devbox up`\"\n")
             && text.contains("[data.fungible_reason]\n"),
         "{text}"
     );
@@ -3115,7 +3118,7 @@ fn where_the_router_offers_upnp_mois_step_replaces_devboxs_router_line() {
     assert!(!plan.contains("left to you: on your router's port forwarding page"), "{plan}");
     assert!(
         plan.contains(
-            "moi opens port 22 on the router (192.168.1.1, through UPnP) to this host's port 2222, then tries it from outside your home"
+            "moi opens port 22 on the router (192.168.1.1, through UPnP) to this server's port 2222, then tries it from outside your home"
         ),
         "{plan}"
     );

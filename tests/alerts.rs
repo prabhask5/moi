@@ -1173,7 +1173,7 @@ fn a_watchdog_that_is_there_is_taken_over_in_place_with_its_history() {
     assert!(secrets.contains("healthchecks_ping_url = \"https://hc-ping.com/FAKE9999\""), "{secrets}");
     let bound = monitors::bindings(&db(&server)).unwrap();
     assert!(bound.iter().any(|b| b.owner == monitors::WATCHDOG && b.kuma_id == Some(5)), "{bound:?}");
-    assert!(out.contains("the monitor \"Healthchecks\" (id 5)"), "{out}");
+    assert!(out.contains("the monitor \"Healthchecks\""), "{out}");
     assert!(monitors::who_is_told(&config, &db(&server)).watchdog);
 }
 

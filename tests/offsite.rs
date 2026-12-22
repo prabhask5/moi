@@ -264,7 +264,7 @@ fn past_the_limit_the_oldest_local_backups_go_and_the_run_succeeds() {
             why,
             "the backups on this server added up to more than 2.0 MB (`backup.max_local`), and it was the oldest"
         );
-        assert_eq!(undo, "none here: the copies off this server keep older days");
+        assert_eq!(undo, "none here: the copies off this server go back further");
     }
     // the cleanup after it runs: the last backup did not fail
     let daily = clean::daily(&s.host, &config, &files, &state, &db);
@@ -630,10 +630,10 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // the copy is a change, with its size and when it goes
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        flat.contains(&format!("{dir}: none: a new directory, named for this pull → a copy of the bundle,")),
+        flat.contains(&format!("{dir}: none: a new directory, named for this pull → a copy of moi's state,")),
         "{out}"
     );
-    assert!(flat.contains("moi's daily job removes it 14 days after it was pulled, the newest copy aside"), "{out}");
+    assert!(flat.contains("moi's daily job removes it 14 days after it was pulled, except the newest copy"), "{out}");
     // an older copy, past its days, goes; the newest stays whatever its age
     let old = "/var/lib/moi/restore/2026-10-01T120000Z";
     s.host.create_dir_all(Path::new(old), 0o700).unwrap();

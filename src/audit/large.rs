@@ -77,7 +77,14 @@ pub fn offer(
                 settled += 1;
             }
             Some(2) => {
-                add(host.as_ref(), paths, "data", "fungible", dir, "declared replaceable: not a gap, not backed up")?;
+                add(
+                    host.as_ref(),
+                    paths,
+                    "data",
+                    "fungible",
+                    dir,
+                    "data that can be had again: not a gap, not backed up",
+                )?;
                 settled += 1;
             }
             Some(3) => {

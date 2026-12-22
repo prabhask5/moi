@@ -378,7 +378,7 @@ fn worker(cx: &Cx<'_>, out: &mut Outside) {
         "Delete it?",
         "it stays in your Cloudflare account and does nothing unless asked with moi's key.",
     )
-    .now("moi tries devbox's SSH port from outside your home through it, once a day.")
+    .now("moi tries the devbox's SSH port from outside your home through it, once a day.")
     .yes("moi deletes it at Cloudflare.")
     .undo("`moi devbox up` makes it again (once moi is installed again).");
     if !ask(h, &question, None) {

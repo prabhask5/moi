@@ -870,7 +870,7 @@ fn ssh_access(doc: &mut Doc<'_>) {
     let user = access["user"].as_str().unwrap_or("root");
     let tunnel = access["tunnel"]["name"].as_str().unwrap_or("this server's Cloudflare Tunnel");
     doc.line(format!(
-        "- **This server:** `ssh {alias}` (user `{user}`) from a computer set up with `moi ssh connect`, via `{hostname}`: the Cloudflare Tunnel `{tunnel}`, whose connector runs on the host as `moi-tunnel.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy."
+        "- **This server:** `ssh {alias}` (user `{user}`) from a computer set up with `moi ssh connect`, via `{hostname}`: the Cloudflare Tunnel `{tunnel}`, whose connector runs on this server as `moi-tunnel.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy."
     ));
     if let Some(service) = access["route"]["service"].as_str() {
         let access_app = if access["route"]["access_application"].is_string() {
@@ -923,7 +923,7 @@ fn ssh_access(doc: &mut Doc<'_>) {
             None => "its own public host".to_string(),
         };
         doc.line(format!(
-            "- **devbox (`{name}`):** `ssh devbox` with plain OpenSSH — to {public}, devbox's own gateway, whose SSH server listens on port {listen} of this host and wakes the VM. That path is devbox's (`moi devbox ssh keys|status`); `moi ssh` is only the way to this server, and stays the way in when the gateway is down."
+            "- **devbox (`{name}`):** `ssh devbox` with plain OpenSSH — to {public}, devbox's own gateway, whose SSH server listens on port {listen} of this server and wakes the devbox. That path is devbox's (`moi devbox ssh keys|status`); `moi ssh` is only the way to this server, and stays the way in when the gateway is down."
         ));
     }
     for instance in &instances {
@@ -931,7 +931,7 @@ fn ssh_access(doc: &mut Doc<'_>) {
             Some(user) => format!("su - {user}"),
             None => "bash".to_string(),
         };
-        doc.line(format!("- **Rescue for the VM `{instance}`** (when it cannot be reached on its own path): `ssh {alias}`, then `sudo incus exec {instance} -- {inside}`."));
+        doc.line(format!("- **Rescue for the devbox's VM `{instance}`** (when it cannot be reached on its own path): `ssh {alias}`, then `sudo incus exec {instance} -- {inside}`."));
     }
     doc.line("- Changing this path through itself is safe only with `moi ssh up` / `moi ssh down` (they arm a rollback and want `moi ssh confirm` from a new connection). Do not stop `moi-tunnel.service` or edit the tunnel's rule for this name by hand over SSH.");
 }
@@ -979,8 +979,8 @@ pub(super) fn backups(doc: &mut Doc<'_>) {
         }
         let mark = match identity.coverage(path) {
             Coverage::Covered(_) => "✓".to_string(),
-            Coverage::Fungible(reason) if reason.is_empty() => "fungible".to_string(),
-            Coverage::Fungible(reason) => format!("fungible ({reason})"),
+            Coverage::Fungible(reason) if reason.is_empty() => "can be had again".to_string(),
+            Coverage::Fungible(reason) => format!("can be had again ({reason})"),
             Coverage::Dumped(db) => format!("✓ dump of {db}"),
             Coverage::UndumpedDatabase(_) => "✗ database, not dumped".to_string(),
             Coverage::NotCovered if read_only => "— (read-only view)".to_string(),

@@ -300,18 +300,14 @@ impl Action {
             Action::LineGone { path, .. } => format!("takes the line moi added out of {path} again"),
             Action::LineBack { path, line } => format!("puts the line \"{line}\" back into {path}"),
             Action::Unit { unit, active, enabled } => {
-                let mut parts = Vec::new();
-                match active {
-                    Some(true) => parts.push("starts"),
-                    Some(false) => parts.push("stops"),
-                    None => {}
+                let run = active.map(|on| if on { "starts" } else { "stops" });
+                let boot = enabled.map(|on| if on { "enables" } else { "disables" });
+                match (run, boot) {
+                    (Some(run), Some(boot)) => format!("{run} {unit} and {boot} it at boot again"),
+                    (Some(run), None) => format!("{run} {unit} again"),
+                    (None, Some(boot)) => format!("{boot} {unit} at boot again"),
+                    (None, None) => format!("leaves {unit} as it is"),
                 }
-                match enabled {
-                    Some(true) => parts.push("enables at boot"),
-                    Some(false) => parts.push("disables at boot"),
-                    None => {}
-                }
-                format!("{} {unit} again", parts.join(" and "))
             }
             Action::Container { name, running: true } => format!("starts the container {name} again"),
             Action::Container { name, running: false } => format!("stops the container {name} again"),

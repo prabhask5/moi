@@ -112,11 +112,11 @@ impl Npm {
     /// Log in to the Nginx Proxy Manager that runs here.
     pub fn open(host: &Arc<dyn Host>, docker: &Docker, login: &Login) -> Result<Self> {
         let container = container_of(docker, IMAGE)
-            .ok_or_else(|| Error::Missing("no Nginx Proxy Manager container runs on this machine".into()))?;
+            .ok_or_else(|| Error::Missing("no Nginx Proxy Manager container runs on this server".into()))?;
         let name = container["Name"].as_str().unwrap_or_default().trim_start_matches('/');
         let (ip, port) = super::published(&container, ADMIN).ok_or_else(|| {
             Error::Missing(format!(
-                "{name} does not publish its port {ADMIN} on this machine, so its API cannot be asked"
+                "{name} does not publish its port {ADMIN} on this server, so its API cannot be asked"
             ))
         })?;
         let api = format!("http://{ip}:{port}");

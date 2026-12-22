@@ -53,7 +53,7 @@ pub fn decide(host: &dyn Host, cli: &Cli, exe: &Path, args: &[String], env: &[St
     }
     let Some(sudo) = SUDO.iter().find(|path| host.exists(Path::new(path))) else {
         return Err(Error::Usage(
-            "needs root: run it as root (there is no sudo on this machine): log in as root (`su -`), then run it again"
+            "needs root: run it as root (there is no sudo on this server): log in as root (`su -`), then run it again"
                 .into(),
         ));
     };

@@ -419,7 +419,7 @@ pub fn stop_question(way: &InTheWay, dir: &str) -> Question {
         "it runs as it does: each time it changes one of moi's records the daemon puts it back, and `moi status` says so. Not asked again.",
     )
     .now(format!(
-        "{} ({}) runs and keeps {} at Cloudflare, which moi keeps too. The two undo each other; while it wins, a name leads past the tunnel and Cloudflare Access straight to this house.",
+        "{} ({}) runs and keeps {} at Cloudflare, which moi keeps too. The two undo each other; while it wins, a name leads past the tunnel and Cloudflare Access straight to your home.",
         way.container,
         way.image,
         way.names.join(", ")

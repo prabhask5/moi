@@ -371,7 +371,9 @@ pub fn needs(host: &dyn Host, token: Option<&Secret>) -> Vec<String> {
             "{SERVICE} on cloudflared {}: restarted, and back on what it runs now if that does not connect",
             PROGRAM.version
         )),
-        None => todo.push(format!("{SERVICE}: a host service, started at boot, under a user of its own")),
+        None => {
+            todo.push(format!("{SERVICE}: a systemd service on this server, started at boot, under a user of its own"))
+        }
     }
     todo
 }

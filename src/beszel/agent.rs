@@ -233,10 +233,12 @@ fn why_it_differs(differences: &[(String, Option<String>, Option<String>)]) -> S
             ("EXTRA_FILESYSTEMS", ..) => {
                 "the drives mounted on this server besides its own disk are not the ones the service named"
             }
-            ("SupplementaryGroups", ..) => "the groups for Docker's socket and the journal on this system are others",
+            ("SupplementaryGroups", ..) => {
+                "the groups for Docker's socket and the journal on this system are not the ones the service named"
+            }
             ("LISTEN" | "ReadWritePaths", ..) => "the folder the hub shares with this server is another",
             ("ExecStart", ..) => "this release of moi brings another release of Beszel's agent",
-            _ => "this release of moi writes the service otherwise",
+            _ => "this release of moi writes the service's unit file differently",
         };
         if !why.contains(&reason) {
             why.push(reason);
@@ -287,7 +289,7 @@ pub fn keep_release(host: &Arc<dyn Host>) -> Result<bool, String> {
         )
         .before(format!("running {was}"))
         .after(format!("running release {} ({want})", PROGRAM.version))
-        .undo("none needed: moi keeps the agent on the release it was built with, and installing the moi before brings its own back"),
+        .undo("none needed: moi keeps the agent on the release it was built with, and installing another release of moi brings its own back"),
     );
     Ok(true)
 }

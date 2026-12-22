@@ -378,7 +378,7 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
             .fungible_reason
             .get(path)
             .cloned()
-            .unwrap_or_else(|| "declared replaceable, no note on how to get it back".to_string());
+            .unwrap_or_else(|| "declared data that can be had again, with no note on how to get it".to_string());
         out.push_str(&format!("[ ] not backed up: {path} — {reason}\n"));
     }
     out.push_str("\nOn the new machine, in a terminal there, with this card at hand:\n  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n  2. moi doctor --fix              (installs restic and what moi needs, after a yes)\n  3. moi pull                      (asks for the repository URL, its password and keys above)\n  4. moi restore --dry-run         (shows every step; nothing changes)\n  5. moi restore                   (asks before each step)\n");

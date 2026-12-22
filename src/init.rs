@@ -420,7 +420,7 @@ pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String
 /// Why a path `discover` found is data that can be had again.
 pub fn fungible_why(found: &Found, path: &str) -> String {
     if found.devbox && path == "/var/lib/incus" {
-        "devbox VM, rebuilt by `moi devbox up`".to_string()
+        "the devbox's VM, rebuilt by `moi devbox up`".to_string()
     } else {
         let word = path.split('/').find(|part| FUNGIBLE.contains(&part.to_lowercase().as_str()));
         format!(
@@ -594,11 +594,15 @@ pub fn daemon(host: &dyn Host) -> Daemon {
         ("masked", _) => Daemon::Masked,
         ("loaded", "active" | "activating" | "reloading") => Daemon::Runs,
         ("loaded", _) => {
-            // `Thu 2026-12-10 23:37:01 UTC`: the time of day, with the day when it is not today's
+            // `Thu 2026-12-10 23:37:01 UTC`: the time of day with its zone, and the day when it is not
+            // today's
             let stamp: Vec<&str> = prop("InactiveEnterTimestamp").split_whitespace().collect();
             let since = match stamp.as_slice() {
-                [_, day, time, ..] => {
-                    let clock: String = time.chars().take(5).collect();
+                [_, day, time, zone @ ..] => {
+                    let mut clock: String = time.chars().take(5).collect();
+                    if let Some(zone) = zone.first() {
+                        clock = format!("{clock} {zone}");
+                    }
                     let today = crate::daemon::zone::load(host);
                     let now = crate::host::unix_seconds(host.now());
                     let (y, m, d) = crate::host::civil_from_days(today.to_local(now).div_euclid(86_400));

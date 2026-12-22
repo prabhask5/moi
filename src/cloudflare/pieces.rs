@@ -272,7 +272,7 @@ impl Account<'_> {
         let list = self.api.access(self.id, kind).map_err(said)?;
         if list.is_empty() && !self.api.may_write(&format!("/accounts/{}/access/{kind}", self.id)).map_err(said)? {
             return Err(format!(
-                "Cloudflare shows this token no Access {}, as it does a token that may not see them: nothing is made on that word (`moi cloudflare status` says what the token lacks)",
+                "Cloudflare shows this token no Access {}, as it does a token that may not see them: moi makes nothing when it cannot see what is there (`moi cloudflare status` says what the token lacks)",
                 kind.replace('_', " ")
             ));
         }
@@ -333,7 +333,7 @@ impl Account<'_> {
             host.sleep(Duration::from_secs(1));
         }
         if act && guard.is_none() {
-            return Err("another moi is changing the tunnel's rules and did not finish within 30 s".to_string());
+            return Err("another moi is changing the tunnel's rules and did not finish within 30 seconds".to_string());
         }
         let cannot = |e: ApiError| format!("the tunnel's rules cannot be read: {e}");
         let mut written = false;

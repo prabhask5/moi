@@ -252,7 +252,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         }
         Offsite::Elsewhere if answers.backup == Some(true) => {
             return Err(usage(
-                "this server already copies its backups off-site, to a repository that is not on Cloudflare R2 ([backup.offsite] in moi.toml): moi leaves it as it is, and nothing was changed",
+                "this server already copies its backups off this server, to a repository that is not on Cloudflare R2 ([backup.offsite] in moi.toml): moi leaves it as it is, and nothing was changed",
             ));
         }
         _ => false,

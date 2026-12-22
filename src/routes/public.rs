@@ -517,7 +517,8 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             Owner::Moi(key) if *key == own_key => {}
             Owner::Moi(key) => {
                 return stop(format!(
-                    "{name} is answered in the reverse proxy by another route of moi's ({key}), and nothing was changed: `moi route list` shows what has it"
+                    "{name} is answered in the reverse proxy by another route of moi's ({}), and nothing was changed: `moi route list` shows what has it",
+                    super::lan::for_what(key)
                 ));
             }
             Owner::Tool(who) => {
@@ -535,7 +536,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 )
                 .now(format!("{name} is answered by a route moi did not make: {what}."))
                 .yes(format!(
-                    "moi's route answers {name} instead, to {}. Where the proxy holds one entry a name, the other one is deleted after a copy goes into {}; where two can stand, moi's comes first and the other stays, unanswered.",
+                    "moi's route answers {name} instead, to {}. Where the proxy holds only one entry for a name, the other one is deleted after a copy goes into {}; where two can stand, moi's comes first and the other stays, unanswered.",
                     app,
                     cx.state.archive().join("routes").display()
                 ))
@@ -980,7 +981,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             )
             .now(format!("AdGuard Home answers the names on your home network; {name} is not among them."))
             .yes(format!(
-                "AdGuard Home answers {name} with this server's own address at home, and the reverse proxy gets a certificate from Let's Encrypt for it: watching at home never leaves the house."
+                "AdGuard Home answers {name} with this server's own address at home, and the reverse proxy gets a certificate from Let's Encrypt for it: watching at home never leaves your home network."
             ))
             .undo(format!("`moi route edit {name} --at-home cloudflare` (also for a TV that does not accept the certificate)."));
             Some(if asked.yes || !host.at_terminal() {

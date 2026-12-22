@@ -31,7 +31,7 @@ pub struct Answers {
     /// A file that holds the password of an AdGuard Home that is there and nothing else
     #[arg(long, value_name = "FILE")]
     pub adguard_password_file: Option<PathBuf>,
-    /// How the devices in the house come to use AdGuard Home: the router hands out this server as
+    /// How the devices at home come to use AdGuard Home: the router hands out this server as
     /// DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)
     #[arg(long, value_name = "HOW", value_parser = ["router", "dhcp", "none"])]
     pub adguard_devices: Option<String>,

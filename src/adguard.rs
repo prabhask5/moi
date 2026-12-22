@@ -71,7 +71,7 @@ pub enum Error {
     #[error("the DNS server at {server} does not answer: {reason}")]
     DnsNotAnswering { server: String, reason: String },
     #[error(
-        "DHCP only works when AdGuard Home runs on the host's network; the container {container} has its own network"
+        "DHCP only works when AdGuard Home runs on this server's own network (Docker's network mode `host`); the container {container} has its own network"
     )]
     DhcpNeedsHostNetwork { container: String },
     #[error(
@@ -87,7 +87,7 @@ pub enum Error {
 }
 
 fn wait(seconds: Option<u64>) -> String {
-    seconds.map(|s| format!(" (for another {} min)", s.div_ceil(60))).unwrap_or_default()
+    seconds.map(|s| format!(" (for another {} minutes)", s.div_ceil(60))).unwrap_or_default()
 }
 
 fn by(holders: &[Holder]) -> String {
@@ -310,7 +310,7 @@ fn web_inside(host: &dyn Host, container: &Value) -> std::result::Result<(String
     }
     let inside = option(&args, &["-c", "--config"]).unwrap_or(CONFIG_FILE);
     let Some(file) = on_host(container, inside) else {
-        return Err(format!("its configuration file {inside} is in no directory of this machine"));
+        return Err(format!("its configuration file {inside} is in no directory of this server"));
     };
     match host.read_to_string(&file) {
         Ok(text) => {

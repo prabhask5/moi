@@ -385,7 +385,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     // Uptime Kuma is the user's choice, kept (nobody at a terminal: noted once)
     let said = unwrapped(&out);
     assert!(
-        said.contains("- monitor \"snapshot (mine)\": interval 120, resend 5, notifications none → interval 93600, resend 0, notifications Email; because moi's monitors expect a report every 93600 seconds"),
+        said.contains("- monitor \"snapshot (mine)\": interval 120, resend 5, notifications none → interval 93600, resend 0, notifications Email; because moi's monitors expect a report every 26 hours"),
         "{said}"
     );
     assert!(said.contains("Uptime Kuma tells you once when a monitor goes down"), "{said}");
@@ -596,7 +596,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     assert_eq!(code, 0, "{out}");
     assert!(
         unwrapped(&out).contains(
-            "- monitor \"AdGuard DNS\": paused → gone; because you removed AdGuard Home: it has not been on this server for 7 days of moi looking"
+            "- monitor \"AdGuard DNS\": paused → gone; because you removed AdGuard Home: it has not been on this server for 7 days"
         ),
         "{out}"
     );
@@ -686,7 +686,7 @@ fn what_the_daemon_changes_in_kuma_is_recorded_under_its_job() {
         (cestmoi::talk::Place::Kuma, "monitor \"Server Storage\"", job)
     );
     assert_eq!((change.before.as_deref(), change.after.as_deref()), (Some("interval 300"), Some("interval 360")));
-    assert!(change.why.starts_with("moi's monitors expect a report every 360 seconds"), "{}", change.why);
+    assert!(change.why.starts_with("moi's monitors expect a report every 6 minutes"), "{}", change.why);
 }
 
 /// What the configuration switches off is paused, not deleted with its history; `moi status` says it
@@ -1005,7 +1005,7 @@ fn sharing_the_context_is_announced_on_the_freshness_monitor() {
     assert_eq!(s.kuma.state().pushes, [format!("{token} up context shared, expires 2026-11-26 18:00 UTC")]);
     assert_eq!(
         monitors::push(&s.host, &config, &db, "boot:verify", "up", "x").unwrap_err(),
-        "not pushed: no monitor for boot:verify yet (`moi monitors sync` makes it)"
+        "not pushed: no monitor for the check after each boot yet (`moi monitors sync` makes it)"
     );
 }
 
@@ -1159,7 +1159,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     // in the run's summary: before → after, and each reason once
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        said.contains("interval 300 → interval 360; because moi's monitors expect a report every 360 seconds and alert after 1 failed try; a change made in Uptime Kuma to a monitor of moi's is put back"),
+        said.contains("interval 300 → interval 360; because moi's monitors expect a report every 6 minutes and alert after 1 failed try; a change made in Uptime Kuma to a monitor of moi's is put back"),
         "{out}"
     );
     assert_eq!(said.matches("is put back (`moi monitors manual").count(), 1, "{out}");

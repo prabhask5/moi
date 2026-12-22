@@ -386,7 +386,7 @@ fn a_wrong_login_is_tried_once_and_told_apart_from_the_other_failures() {
     assert!(matches!(failed, Error::LockedOut { seconds: Some(899) }), "{failed}");
     assert_eq!(
         failed.to_string(),
-        "AdGuard Home has locked this address out after too many wrong logins (for another 15 min); nothing was tried"
+        "AdGuard Home has locked this address out after too many wrong logins (for another 15 minutes); nothing was tried"
     );
     assert_eq!(fake.state().logins, 2);
 }

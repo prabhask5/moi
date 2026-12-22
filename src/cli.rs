@@ -162,7 +162,7 @@ pub enum Command {
     Daemon,
     /// Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too
     Uninstall,
-    /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)
+    /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox: `moi devbox ssh`)
     #[command(subcommand)]
     Ssh(SshCommand),
     /// What moi has at Cloudflare: the tunnel, its rules, records, applications and policies
@@ -171,10 +171,10 @@ pub enum Command {
     /// Names for the apps: one on the LAN for every container with a page, public ones by `route add`
     #[command(subcommand)]
     Route(RouteCommand),
-    /// The certificate for the names that are answered inside the house: what there is, or a new one now
+    /// The certificate for the names that are answered at home: what there is, or a new one now
     #[command(subcommand)]
     Certificate(CertificateCommand),
-    /// Set up and run a devbox VM (devbox's own commands, with moi's firewall and records)
+    /// Set up and run a devbox (devbox's own commands, with moi's firewall and records)
     #[command(subcommand)]
     Devbox(DevboxCommand),
     /// Print a shell completion script (bash, zsh, fish)
@@ -252,7 +252,7 @@ pub enum DevboxCommand {
         #[arg(long)]
         name: Option<String>,
     },
-    /// The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)
+    /// The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
     /// Where pushes to your phone go: how to subscribe, a test push, a new topic
@@ -783,7 +783,7 @@ pub fn man_page() -> String {
 
 #[derive(Debug, Args)]
 pub struct InitArgs {
-    /// Groups to set up, and nothing else (also what is set is asked again): server, network, domain, r2,
+    /// Set up only these groups, asking again about what is already set: server, network, domain, r2,
     /// backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing
     #[arg(value_name = "GROUP")]
     pub groups: Vec<String>,
@@ -3363,7 +3363,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 let _ = writeln!(out, "devbox: {now}");
             }
             if let Some(disk) = crate::devbox::vm_disk(&host, &loaded.config) {
-                let _ = writeln!(out, "devbox: the VM's disk {disk}");
+                let _ = writeln!(out, "devbox: its VM's disk {disk}");
             }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
@@ -3455,7 +3455,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let _ = writeln!(out, "devbox: {now}");
     }
     if let Some(disk) = config.as_ref().and_then(|config| crate::devbox::vm_disk(&host, config)) {
-        let _ = writeln!(out, "devbox: the VM's disk {disk}");
+        let _ = writeln!(out, "devbox: its VM's disk {disk}");
     }
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");
@@ -4594,7 +4594,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             let _ = writeln!(out, "  {line}");
         }
         if would_ask.is_empty() {
-            let _ = writeln!(out, "\nNothing is to do: a run would change nothing.");
+            let _ = writeln!(out, "\nNothing to do: a run would change nothing.");
         } else {
             let asks = groups::still_missing_text(&would_ask).replacen("still missing", "a run would ask about", 1);
             let _ = writeln!(out, "\n{asks}\nNothing changes without your answers to those questions.");
@@ -4791,7 +4791,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
         let missing = groups::standings(&session).iter().any(|(_, standing)| !standing.missing.is_empty());
         if !missing {
-            session.tell("Nothing is to do.");
+            session.tell("Nothing to do.");
         }
         if chosen.is_empty() && !args.yes && host.at_terminal() {
             let question = crate::talk::Question::text(
@@ -4878,7 +4878,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     }
     if !cli.json && !unanswered.is_empty() {
         session.tell(&format!(
-            "\nThese apps did not answer when moi asked them just now, so moi does not ask them whether they are well yet (their lines in [checks.services] of {} start with #; take it away once they answer):",
+            "\nThese apps did not answer when moi asked them just now, so moi does not ask them whether they are well yet (their lines in [checks.services] of {} start with #; remove the # once they answer):",
             paths.config.display()
         ));
         for app in &unanswered {
@@ -5251,7 +5251,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     )
                     .before("kept")
                     .undo(if backup.offsite.enabled {
-                        "none here: the copies off this server keep older days"
+                        "none here: the copies off this server go back further"
                     } else {
                         "none: it cannot be brought back"
                     }),
@@ -5318,7 +5318,7 @@ impl BackupPhases {
         } else if message.starts_with("Archiving") {
             Some((
                 "archive",
-                "Archiving the server's identity",
+                "Archiving what makes this server itself",
                 "Configs and app state into one archive; media, downloads and caches are left out on purpose",
             ))
         } else if message.starts_with("offsite:") {
@@ -5496,7 +5496,7 @@ fn pull_with(
         )
         .before("none: a new directory, named for this pull")
         .after(format!(
-            "a copy of the bundle, {}; moi's daily job removes it {} days after it was pulled, the newest copy aside",
+            "a copy of moi's state, {}; moi's daily job removes it {} days after it was pulled, except the newest copy",
             crate::audit::human(size),
             crate::bundle::PULLED_DAYS
         ))
@@ -5652,7 +5652,7 @@ fn devbox_monitors(
             synced.report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
         ),
         Err(e) => {
-            writeln!(out, "moi: monitor not changed ({e}): `moi monitors sync` does it once Kuma can be reached")
+            writeln!(out, "moi: monitor not changed ({e}): `moi monitors sync` does it once Uptime Kuma can be reached")
         }
     };
 }

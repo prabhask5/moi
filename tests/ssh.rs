@@ -776,7 +776,7 @@ fn two_runs_at_once_take_turns_and_lose_no_rule() {
     let held = s.host.lock(Path::new("/run/moi-cloudflare.lock")).unwrap();
     assert!(held.is_some());
     let waited = account.put_rule(s.host.as_ref(), &id, "www.example.com", "http://localhost:80", true).unwrap_err();
-    assert_eq!(waited, "another moi is changing the tunnel's rules and did not finish within 30 s");
+    assert_eq!(waited, "another moi is changing the tunnel's rules and did not finish within 30 seconds");
     assert_eq!(changes_of(&s, "PUT "), writes);
     drop(held);
     // a writer elsewhere, who read the rules before this run wrote and writes just after it: its
@@ -1123,7 +1123,7 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
     let (_, status) = s.moi(&["ssh", "status"]);
     assert!(
-        status.contains("  account    Cloudflare's sign-in logs in as me, an alias moi made for your account (the same user); `moi ssh down` removes it"),
+        status.contains("  account    Cloudflare's sign-in logs in as me, a second name moi made for your account (the same user); `moi ssh down` removes it"),
         "{status}"
     );
     // another name of the same account, without moi's mark, is named too, as not moi's, which `moi ssh

@@ -299,7 +299,7 @@ impl Route {
             }
             To::Host { port } => {
                 if *port == 0 {
-                    return invalid("port 0 of the host is not a port".into());
+                    return invalid("port 0 of the server is not a port".into());
                 }
             }
             To::Redirect(address) => {
@@ -425,7 +425,7 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
                 .map(|(_, gateway)| gateway)
                 .ok_or_else(|| {
                     Error::Unreachable(format!(
-                        "{proxy_name} is on no bridge network, so it has no address for the host: connect it to one (docker network connect bridge {proxy_name})"
+                        "{proxy_name} is on no bridge network, so it has no address for this server: connect it to one (docker network connect bridge {proxy_name})"
                     ))
                 })
         }
@@ -439,7 +439,7 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
             };
             if on_host_network(proxy) {
                 return Err(Error::Unreachable(format!(
-                    "{proxy_name} runs on the host's network, where the name {name} means nothing: publish the port of {name} on the host and route to the host"
+                    "{proxy_name} runs on the server's own network, where the name {name} means nothing: publish the port of {name} on the server and route to the server"
                 )));
             }
             let theirs = networks(&target);
@@ -511,7 +511,7 @@ fn probed(
         }
         let Some((ip, port)) = door else {
             return Err(format!(
-                "the proxy's port for {scheme} is not reachable from this machine, so it could not be asked"
+                "the proxy's port for {scheme} is not reachable from this server, so it could not be asked"
             ));
         };
         let url = format!("{scheme}://{ip}:{port}{path}");

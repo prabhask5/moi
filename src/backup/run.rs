@@ -200,7 +200,7 @@ fn make_room(
                 )
                 .before(format!("kept, {}", crate::audit::human(size)))
                 .undo(if backup.offsite.enabled {
-                    "none here: the copies off this server keep older days".to_string()
+                    "none here: the copies off this server go back further".to_string()
                 } else {
                     "none: it cannot be brought back".to_string()
                 }),
@@ -451,7 +451,7 @@ pub fn run(
                     )
                     .before(format!("kept, {}", crate::audit::human(size)))
                     .undo(if backup.offsite.enabled {
-                        "none here: the copies off this server keep older days".to_string()
+                        "none here: the copies off this server go back further".to_string()
                     } else {
                         "none: it cannot be brought back".to_string()
                     }),

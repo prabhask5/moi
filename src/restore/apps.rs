@@ -76,12 +76,12 @@ pub(super) fn docker_engine(run: &mut Run<'_>) {
 
 pub(super) fn data(run: &mut Run<'_>) {
     let Some(old) = &run.old else {
-        run.warn("the bundle holds no moi.toml, so moi does not know where the backup is: restore the data yourself, then go on with --from config");
+        run.warn("the bundle holds no moi.toml, so moi does not know where the backup is: restore the data yourself, then go on with `moi restore --from config`");
         return;
     };
     let config = old.config.clone();
     if !config.backup.offsite.enabled {
-        run.warn("the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config");
+        run.warn("the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with `moi restore --from config`");
         return;
     }
     let bucket = config.backup.offsite.repository.as_ref().and_then(|r| crate::cloudflare::r2::bucket_of(r.expose()));
@@ -95,7 +95,12 @@ pub(super) fn data(run: &mut Run<'_>) {
         run.info(path);
     }
     for path in &config.data.fungible {
-        let why = config.data.fungible_reason.get(path).cloned().unwrap_or_else(|| "declared replaceable".to_string());
+        let why = config
+            .data
+            .fungible_reason
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| "declared data that can be had again".to_string());
         run.info(&format!("not in the backup: {path} — {why}"));
     }
     let mut restic = match Restic::new(run.host, &config.backup.offsite) {
@@ -410,7 +415,7 @@ pub(super) fn incus(run: &mut Run<'_>) {
         .0
         .iter()
         .find(|p| p.contains("incus"))
-        .map(|p| fungible.1.get(p).cloned().unwrap_or_else(|| "declared replaceable".to_string()));
+        .map(|p| fungible.1.get(p).cloned().unwrap_or_else(|| "declared data that can be had again".to_string()));
     for file in run.host.read_dir(&run.snap.join("incus/instances")).unwrap_or_default() {
         let Some(name) = file.strip_suffix(".yaml") else { continue };
         match &note {
@@ -953,7 +958,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
         return;
     }
     let Some(loaded) = restored_config(run) else {
-        run.warn("moi's configuration is not in place (run the moi phase first): devbox was not rebuilt — `moi devbox up` afterwards");
+        run.warn("moi's configuration is not in place (run the moi phase first): the devbox was not rebuilt — `moi devbox up` afterwards");
         return;
     };
     let instance = run
@@ -983,7 +988,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                     run.ok("devbox answers: health ok. Repositories come back with its own sync on the first wake")
                 }
                 Some(other) => {
-                    run.warn(&format!("devbox is back but reports its health as {other}: `moi devbox doctor`"))
+                    run.warn(&format!("the devbox is back but reports its health as {other}: `moi devbox doctor`"))
                 }
                 None if run.dry() => run.step(
                     if exists {
@@ -992,10 +997,11 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                         format!("no instance {instance} on this machine")
                     },
                     "moi devbox up, as devbox plans it above",
-                    Some("`moi devbox down` removes the VM and what devbox set up on this server"),
+                    Some("`moi devbox down` removes the devbox and what devbox set up on this server"),
                 ),
-                None => run
-                    .warn("devbox was set up but its health could not be asked: `moi devbox status` after the restore"),
+                None => run.warn(
+                    "the devbox was set up but its health could not be asked: `moi devbox status` after the restore",
+                ),
             }
             // the server's own shell, when the old server had it on: devbox.toml came back with it, the keys
             // that may use it (/etc/devbox/host_authorized_keys) and the gateway's key with the backup
@@ -1005,7 +1011,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                 ));
             }
         }
-        Err(why) => run.warn(&format!("devbox was not rebuilt: {why}")),
+        Err(why) => run.warn(&format!("the devbox was not rebuilt: {why}")),
     }
 }
 
@@ -1497,7 +1503,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
         .filter_map(|l| l.split_whitespace().next().map(str::to_string))
         .filter(|i| i != "lo")
         .collect();
-    run.info(&format!("rules may name the old machine's interfaces: {}", old.join(" ")));
+    run.info(&format!("rules may name the old server's interfaces: {}", old.join(" ")));
     let Some(loaded) = restored_config(run) else {
         run.warn("moi's configuration is not in place (run the moi phase first): the firewall was not touched");
         return;

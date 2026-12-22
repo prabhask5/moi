@@ -1,3 +1,3 @@
 - ✓ `/etc/devbox` is in the backup (backup.paths)
 - ✓ `/var/lib/devbox/gateway` is in the backup (backup.paths)
-- fungible `/var/lib/incus` (the VM's disk and saved memory) — devbox VM — rebuilt from github.com/example/dotfiles
+- can be had again: `/var/lib/incus` (the disk and saved memory of the devbox's VM) — devbox VM — rebuilt from github.com/example/dotfiles

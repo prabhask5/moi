@@ -1,7 +1,7 @@
 moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
   ok      token        the Cloudflare API token may do what moi needs in example.com
   change  tunnel       create the tunnel moi-myserver: a connection this server makes out to Cloudflare, so that SSH reaches it with no port open on your router; other tunnels of the account stay as they are
-  change  connector    the tunnel's secret in /etc/moi/tunnel-token (root only); moi-tunnel.service: a host service, started at boot, under a user of its own; then wait until it is connected to Cloudflare
+  change  connector    the tunnel's secret in /etc/moi/tunnel-token (root only); moi-tunnel.service: a systemd service on this server, started at boot, under a user of its own; then wait until it is connected to Cloudflare
   change  access       the Access application "ssh.example.com (moi)" in front of the name, before anything leads to it; the policy "Only me (moi)"; sshd trusts the short-lived certificates of the terminal in the browser (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay): only owner@example.com passes, with a code Cloudflare e-mails there at each sign-in (once a month); https://ssh.example.com/ opens a terminal in the browser
   change  rule         the tunnel's rule ssh.example.com → ssh://localhost:22: connections for ssh.example.com go to this server's SSH (the tunnel's other rules stay)
   change  dns          the DNS record ssh.example.com → the tunnel moi-myserver (a proxied CNAME), made last: the name leads nowhere before the sign-in stands

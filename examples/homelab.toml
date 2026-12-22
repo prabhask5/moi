@@ -58,7 +58,7 @@ http = [
   { name = "immich", target = "immich-server", path = "2283/api/server/ping" },
   { name = "paperless", target = "paperless", path = "8000/" },
   { name = "vaultwarden", target = "vaultwarden", path = "80/alive" },
-  # Infrastructure (on the host's own network)
+  # Infrastructure (on the server's own network (Docker's `host` mode))
   { name = "adguard", target = "localhost", path = "3000/" },
 ]
 exec = [

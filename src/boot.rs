@@ -467,9 +467,9 @@ pub fn put_on(
     .map_err(|e| e.to_string())?;
     let started = start(host, db, dir)?;
     let after = if started.is_empty() {
-        "brought up after a boot it ran before".to_string()
+        "brought up after a boot, if it ran before it".to_string()
     } else {
-        format!("brought up after a boot it ran before; {}", started.join("; "))
+        format!("brought up after a boot, if it ran before it; {}", started.join("; "))
     };
     crate::talk::changed(
         host.as_ref(),
@@ -491,7 +491,7 @@ pub fn question(dir: &str) -> crate::talk::Question {
     crate::talk::Question::yes_no(
         format!("The stack in {dir}"),
         "Take it out of what moi brings up at boot?",
-        "it stays on the list: it stays stopped across a reboot while it is stopped when moi last looked, and is brought up when it ran before the boot.",
+        "it stays on the list: after a boot moi leaves it stopped if it was stopped before the boot, and brings it up if it ran.",
     )
     .now("it is stopped, and was when moi last looked: you stopped it. moi brings up the stacks of boot.compose_up after a boot, but only those that ran before it.")
     .yes("it is taken off the list in moi.toml: moi never brings it up, whatever ran before a boot.")

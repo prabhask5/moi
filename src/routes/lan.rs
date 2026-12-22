@@ -276,10 +276,20 @@ fn routed_port(taken: &[crate::proxy::Name], c: &Value) -> Option<u16> {
     })
 }
 
+/// What a route of moi's is for, in words, from its key: `for the container notes`, `for the public
+/// name notes.example.com`.
+pub(crate) fn for_what(key: &str) -> String {
+    match key.split_once(':') {
+        Some(("lan", container)) => format!("for the container {container}"),
+        Some(("public", name)) => format!("for the public name {name}"),
+        _ => key.to_string(),
+    }
+}
+
 /// Whose a route in the proxy is, in words.
 fn whose(owner: &Owner, source: &str) -> String {
     match owner {
-        Owner::Moi(key) => format!("moi's route {key} ({source})"),
+        Owner::Moi(key) => format!("moi's route {} ({source})", for_what(key)),
         Owner::Tool(by) => format!("a route of {by} ({source})"),
         Owner::Other => format!("a route moi did not make ({source})"),
     }
@@ -599,7 +609,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 .any(|e| !e.public && container_matches(&e.container, &container, &service) && e.problem.is_none());
             let why = match (guessed, one.app) {
                 (true, Some(app)) => format!(
-                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit {name} --port` with that port, on this server, leads the name there",
+                    "{}'s page answers on none of the ports moi tried ({}): it is on the server's own network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit {name} --port` with that port, on this server, leads the name there",
                     app.name,
                     free.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
                 ),

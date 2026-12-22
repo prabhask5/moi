@@ -223,7 +223,7 @@ pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<Strin
         )
         .map(|said| format!("opened again: {said}")),
         Standing::Already(_) => {
-            Ok(format!("the router forwards port {EXTERNAL} to devbox (a mapping that is not moi's)"))
+            Ok(format!("the router forwards port {EXTERNAL} to devbox (a forwarding that is not moi's)"))
         }
         Standing::Theirs(mapping) => Err(format!(
             "port {EXTERNAL} on the router now leads to {}, which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding {}; moi opens the port again by itself",
@@ -282,7 +282,10 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
         },
         (Standing::Free, _) => format!("port {EXTERNAL} on the router was closed already"),
         (Standing::Already(m) | Standing::Theirs(m), _) => {
-            format!("port {EXTERNAL} on the router leads to {}, which is not moi's mapping: left as it is", theirs(m))
+            format!(
+                "port {EXTERNAL} on the router leads to {}, which is not moi's forwarding: left as it is",
+                theirs(m)
+            )
         }
         _ => format!(
             "the router does not answer over UPnP: if it still forwards port {EXTERNAL} to {}:{}, that forwarding ends by itself within a day",

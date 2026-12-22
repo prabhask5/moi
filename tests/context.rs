@@ -359,7 +359,7 @@ fn what_the_document_says_about_the_server() {
     let backups = section(&doc, "## Backups & rebuild");
     assert!(backups.contains("- **Databases dumped:** bookorbit-db, outline-postgres, supabase-db, dokploy-postgres"));
     assert!(backups.contains(
-        "| /mnt/storage/media | bind mount → jellyfin:/data | fungible (media library — temporary, re-downloadable) |"
+        "| /mnt/storage/media | bind mount → jellyfin:/data | can be had again (media library — temporary, re-downloadable) |"
     ));
     assert!(backups.contains("| /opt/services/outline/pgdata | bind mount → outline-postgres:/var/lib/postgresql | ✓ dump of outline-postgres |"));
     assert!(backups.contains(

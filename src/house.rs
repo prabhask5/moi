@@ -221,7 +221,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
     if !record.in_use {
         if !names.is_empty() {
             done.problems.push(format!(
-                "{} cannot stay in the house on the way: that takes AdGuard Home, which `moi init` sets up",
+                "{} cannot be reached at home without leaving the home network: that takes AdGuard Home, which `moi init` sets up",
                 names.join(", ")
             ));
         }
@@ -329,7 +329,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                             )
                             .before(format!("{name} → {address}, yours"))
                             .after(format!("{name} → {address}, moi's: kept at this server's address, removed by `moi uninstall`"))
-                            .undo("`moi init adguard` and answer no keeps it yours again"),
+                            .undo("`moi init adguard` and answer no makes it yours again"),
                         );
                     }
                     Some(false) => {
@@ -424,7 +424,9 @@ fn rewrite_made(name: &str, address: IpAddr, ending: &str) -> Change {
     let why = if name == ending || name == format!("*.{ending}") {
         format!("names at home end in .{ending}, and every one of them is answered with this server")
     } else {
-        format!("{name} stays at home on the way to this server: devices at home reach it without leaving the house")
+        format!(
+            "{name} stays at home on the way to this server: devices at home reach it without leaving the home network"
+        )
     };
     Change::new(Place::AdGuard, format!("DNS rewrite {name}"), why)
         .before(format!("none: AdGuard Home had no rewrite for {name}"))
@@ -513,7 +515,7 @@ fn answers(host: &dyn Host) -> (bool, String) {
         Ok(answer) => (
             false,
             format!(
-                "AdGuard Home on {server} answers {} for {PROBE}: it does not reach its own DNS servers, and the house has no names",
+                "AdGuard Home on {server} answers {} for {PROBE}: it does not reach its own DNS servers, and nobody at home resolves a name",
                 answer.code
             ),
         ),

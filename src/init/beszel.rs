@@ -862,7 +862,7 @@ fn settle(s: &mut Session<'_>) -> Result<(), Error> {
     let mut kept = look(s)?;
     if let Some(pool) = pools(s.host.as_ref()) {
         s.tell(&format!(
-            "Beszel's agent asks about {pool} every minute (ZFS: `zpool list`, and `zfs list` every five minutes; btrfs: its own questions to the kernel). The kernel answers them from memory while the pool is in use; whether disks that are spun down stay asleep was not proven. If they should sleep, look at them after a day: `moi` shows a disk that is asleep."
+            "Beszel's agent asks about {pool} every minute (ZFS: `zpool list`, and `zfs list` every five minutes; btrfs: its own questions to the kernel). The kernel answers them from memory while the pool is in use; it is not known whether disks that are spun down stay asleep. If they should sleep, look at them after a day: `moi` shows a disk that is asleep."
         ));
     }
     // both orders work: a devbox that was there first gets its agent now

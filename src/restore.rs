@@ -25,7 +25,7 @@ use crate::talk::{self, Change, Place, Question};
 
 /// The phases, in order, with what each does.
 pub const PHASES: [(&str, &str); 21] = [
-    ("preflight", "compare the old machine with this one; install base tools"),
+    ("preflight", "compare the old server with this machine; install base tools"),
     ("packages", "the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm"),
     ("users", "groups and users with the same ids, password hashes, group memberships"),
     ("home", "home directories as captured: dotfiles, ~/.ssh, tool configuration"),
@@ -34,14 +34,17 @@ pub const PHASES: [(&str, &str); 21] = [
     ("docker-engine", "install Docker and the compose plugin; /etc/docker and its drop-ins"),
     ("data", "restore the backed-up data from the off-site repository"),
     ("config", "/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone"),
-    ("ssh", "the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake"),
+    (
+        "ssh",
+        "the tunnel connector for SSH from anywhere, its rule and DNS record confirmed; SSH tried through the public name",
+    ),
     ("scripts", "script directories and every script a unit or cron job refers to"),
     ("incus", "Incus with its storage pools, networks and profiles; instances as declared"),
     ("docker", "networks, databases first with their dumps, then every stack; swarm services"),
     ("moi", "moi's own configuration and history; the service"),
     ("systemd", "remaining custom units; units that were enabled"),
     ("cron", "crontabs and /etc/cron.*"),
-    ("devbox", "the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along"),
+    ("devbox", "the devbox's VM rebuilt from the restored /etc/devbox, or used again when its disk came along"),
     ("metrics", "Beszel: the agent on this server, the relay to the devbox, and whether the hub's key came back"),
     ("firewall", "the managed firewall chains, with the way back arranged first"),
     ("monitors", "Uptime Kuma: every monitor must be found again, none created"),
@@ -687,7 +690,7 @@ fn crossing_statement(run: &Run<'_>, crossing: crate::system::Crossing) -> Vec<S
         "  Comes back: containers and their data, databases, users and their homes, your own units, scripts and cron jobs, moi and devbox.".to_string(),
         "  Listed, not installed: the old server's packages. Their names and versions do not fit here; the list is in the bundle under snapshot/packages, and each phase installs the one tool it needs under its name here.".to_string(),
         "  Stay as this system has them: files under /etc that belong to one of its packages. The old server's are in the bundle under snapshot/files/etc.".to_string(),
-        "  Kept for reading, never applied: the old machine's network configuration.".to_string(),
+        "  Kept for reading, never applied: the old server's network configuration.".to_string(),
     ]
 }
 

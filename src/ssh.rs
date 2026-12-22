@@ -480,7 +480,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
             "connector",
             Action::Ok,
             format!(
-                "{} runs cloudflared {} on the host, metrics on {}",
+                "{} runs cloudflared {} on the server, metrics on {}",
                 tunnel::SERVICE,
                 tunnel::PROGRAM.version,
                 tunnel::metrics(host.as_ref())
@@ -668,7 +668,7 @@ fn browser(host: &dyn Host, settings: &Settings, email: &str) -> Result<Option<S
     }
     let user = &settings.user;
     let Some((uid, ..)) = passwd_entry(host, user) else {
-        return Err(format!("there is no user {user} on this machine: no terminal in the browser"));
+        return Err(format!("there is no user {user} on this server: no terminal in the browser"));
     };
     if let Some(sshd) = Sshd::ask(host) {
         let ca = sshd.value("trustedusercakeys");
@@ -690,7 +690,7 @@ fn browser(host: &dyn Host, settings: &Settings, email: &str) -> Result<Option<S
         _ if name == user => Ok(None),
         Some((their_uid, ..)) if their_uid == uid => Ok(None),
         Some(_) => Err(format!(
-            "{email} would sign in as the user {name}, who is someone else on this machine: no terminal in the browser"
+            "{email} would sign in as the user {name}, who is someone else on this server: no terminal in the browser"
         )),
         None if plain => Ok(Some(name.to_string())),
         None => Err(format!("the name before @ of {email} cannot be a user name: no terminal in the browser")),
@@ -1034,7 +1034,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
     if let Some(alias) = plan.alias_user.as_deref().filter(|a| passwd_entry(host, a).is_none()) {
         let user = &plan.settings.user;
         let Some((uid, gid, home, shell)) = passwd_entry(host, user) else {
-            return Err(format!("there is no user {user} on this machine"));
+            return Err(format!("there is no user {user} on this server"));
         };
         let groups = groups_of(host, user).join(",");
         let comment = format!("{user}, {ALIAS_MARK}");
@@ -1150,7 +1150,7 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
     let mut text = remove_block(&existing);
     if cx.loaded.config.ssh.enabled && text == existing {
         return Err(format!(
-            "{config_path} has an [ssh] section you wrote, which names another host: moi does not rewrite a section it did not write. Change `hostname` there to the new name, then `moi ssh up` again"
+            "{config_path} has an [ssh] section you wrote, which has another `hostname`: moi does not rewrite a section it did not write. Change `hostname` there to the new name, then `moi ssh up` again"
         ));
     }
     if !text.is_empty() && !text.ends_with('\n') {
@@ -1826,7 +1826,7 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     let key_file = "/etc/ssh/ssh_host_ed25519_key.pub";
     let key = host
         .read_to_string(Path::new(key_file))
-        .map_err(|e| Error::host(format!("cannot read the host key {key_file} (is sshd installed?)"), e))?;
+        .map_err(|e| Error::host(format!("cannot read the server's SSH key {key_file} (is sshd installed?)"), e))?;
     // type and key, without the comment (it names the machine, not the key)
     let host_key: Vec<&str> = key.split_whitespace().take(2).collect();
     if host_key.len() != 2 {
@@ -2031,7 +2031,7 @@ pub fn authorize(host: &dyn Host, user: &str, key: &str, name: Option<&str>) -> 
         account.get(5),
     ) else {
         return Err(Error::Usage(format!(
-            "there is no user {user} on this machine: `moi ssh up --user` with the name of a user here says who logs in"
+            "there is no user {user} on this server: `moi ssh up --user` with the name of a user here says who logs in"
         )));
     };
     let dir = Path::new(home).join(".ssh");
@@ -2233,7 +2233,7 @@ pub fn render_status(status: &Status) -> String {
     }
     for alias in &status.aliases {
         out.push_str(&format!(
-            "  account    Cloudflare's sign-in logs in as {alias}, an alias moi made for your account (the same user); `moi ssh down` removes it\n"
+            "  account    Cloudflare's sign-in logs in as {alias}, a second name moi made for your account (the same user); `moi ssh down` removes it\n"
         ));
     }
     for name in &status.other_names {

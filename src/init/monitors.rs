@@ -296,7 +296,7 @@ fn connect(s: &Session<'_>) -> Result<Kept, String> {
 }
 
 /// What a yes to Uptime Kuma means for the user's server: the monitors moi makes there.
-const MONITORS_MADE: &str = "a monitor for each of moi's checks (resources, storage, services), for the backups, for each container that is set to keep running, and for each public name; each carries the tag `moi`, and moi keeps them right from then on";
+const MONITORS_MADE: &str = "a monitor for each of moi's checks (resources, storage, services), for the backups, and for each public name; each carries the tag `moi`, and moi keeps them right from then on";
 
 /// Step one: an Uptime Kuma to use. One that is configured or runs here is used where it is; where
 /// none runs, moi's own is installed after a yes. `false`: there is none to go on with.
@@ -904,8 +904,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                 "a monitor you (or another tool) make in Uptime Kuma alerts nobody until you tick these notifications on it",
             )
             .now(format!(
-                "{} alert(s) through {}; monitors that others make get no notification unless it is ticked on them",
-                "moi's monitors",
+                "moi's monitors alert through {}; monitors that others make get no notification unless it is ticked on them",
                 names.join(", ")
             ))
             .yes(format!(
@@ -1450,13 +1449,13 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         format!("Its address [{}]:", alerts::NTFY),
         format!("{}, ntfy's own free server", alerts::NTFY),
     )
-    .yes("the address of your own ntfy server, if you run one (it starts with https://)");
+    .yes("the address of your own ntfy server, if you run one (an address starts with https://)");
     let Some(server) = value(s, flags.ntfy_server.as_ref(), &question, Some(alerts::NTFY)) else {
         return Ok(Branch::NotNow);
     };
     let server = server.trim_end_matches('/').to_string();
     if !(server.starts_with("https://") || server.starts_with("http://")) {
-        s.say("That is not an address (it starts with https://): no phone alerts are set up.");
+        s.say("That is not an address (one starts with https://): no phone alerts are set up.");
         return Ok(Branch::Failed);
     }
     let own_server = server != alerts::NTFY;
@@ -1815,7 +1814,7 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
             s.changed(
                 Change::new(
                     Place::Kuma,
-                    format!("the monitor \"{theirs}\" (id {id})"),
+                    format!("the monitor \"{theirs}\""),
                     "you said moi takes over the watchdog that was there",
                 )
                 .before("yours")

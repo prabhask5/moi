@@ -108,17 +108,17 @@ pub(super) fn large(view: &View<'_>, identity: &Identity, live: &Live) -> Sectio
                 if !fungible_seen.insert(root) {
                     continue;
                 }
-                if reason.is_empty() { "fungible".to_string() } else { format!("fungible ({reason})") }
+                if reason.is_empty() { "can be had again".to_string() } else { format!("can be had again ({reason})") }
             }
             Coverage::UndumpedDatabase(db) => format!("✗ database files of {db}, and nothing dumps it"),
             Coverage::NotCovered if backup_run_dir(path) => "local backup copies".to_string(),
             Coverage::NotCovered if REGENERABLE.iter().any(|r| under(path, r)) => {
-                "regenerable (images/packages/cache)".to_string()
+                "made again by itself (images/packages/cache)".to_string()
             }
             Coverage::NotCovered
                 if path.split('/').any(|part| part == ".cache" || part == "cache" || part == "Cache") =>
             {
-                "regenerable (cache)".to_string()
+                "made again by itself (cache)".to_string()
             }
             Coverage::NotCovered if path.ends_with("/docker/volumes") => {
                 // du reports the volumes directory as one number; judge it by the volumes in it
@@ -379,7 +379,7 @@ pub(super) fn app_state(view: &View<'_>, identity: &Identity, live: &Live) -> Se
             }
             let coverage = match identity.coverage(&path) {
                 Coverage::Covered(_) | Coverage::Dumped(_) => "✓".to_string(),
-                Coverage::Fungible(_) => "fungible".to_string(),
+                Coverage::Fungible(_) => "can be had again".to_string(),
                 // a directory that only *contains* covered things (stack dirs in /opt/services) is
                 // fine as a whole; what else it holds is looked at, each directory by itself
                 _ if identity.paths.iter().any(|(covered, _)| under(covered, &path)) => {

@@ -76,7 +76,7 @@ pub fn listening(host: &dyn Host) -> bool {
 /// What stands in the way, in words for the user.
 pub fn up(host: &dyn Host, socket: &Path, address: &str) -> Result<Vec<String>, String> {
     if address.parse::<std::net::Ipv4Addr>().is_err() {
-        return Err(format!("devbox's configuration gives no address of the VM ({address:?}): `moi devbox up`"));
+        return Err(format!("devbox's configuration gives no address of the devbox ({address:?}): `moi devbox up`"));
     }
     if !host.exists(Path::new(PROXY)) {
         return Err(format!("{PROXY} is not on this system: the relay to the devbox's agent cannot run"));

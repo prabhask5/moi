@@ -123,7 +123,7 @@ fn member(container: &Value, proxies: &[String]) -> Member {
     let fixed = if task {
         Some("a swarm service's task: its networks are the service's".to_string())
     } else if mode == "host" {
-        Some("on the host's own network".to_string())
+        Some("on the server's own network (Docker's `host` mode)".to_string())
     } else if mode == "none" {
         Some("started without a network".to_string())
     } else if mode.starts_with("container:") {

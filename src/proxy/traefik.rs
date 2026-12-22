@@ -495,7 +495,7 @@ impl Traefik {
     /// The Traefik that runs here, when moi can write to it.
     pub fn open(host: &Arc<dyn Host>, docker: &Docker) -> Result<Self> {
         let running = Running::find(host.as_ref(), docker)
-            .ok_or_else(|| Error::Missing("no Traefik container runs on this machine".into()))?;
+            .ok_or_else(|| Error::Missing("no Traefik container runs on this server".into()))?;
         let directory = directory(host.as_ref(), &running).map_err(Error::Missing)?;
         Ok(Self { host: Arc::clone(host), docker: docker.clone(), running, directory })
     }

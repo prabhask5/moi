@@ -377,7 +377,7 @@ pub fn test(kuma: &mut Kuma, names: &[String]) -> Result<Vec<Tested>, String> {
 /// The address a watchdog monitor pings, tried once: `None` when it answers as a ping address does.
 pub fn try_ping(host: &Arc<dyn Host>, url: &str) -> Option<String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Some("it is not an address (it starts with https://)".to_string());
+        return Some("it is not an address (one starts with https://)".to_string());
     }
     let client = crate::net::Client::new(Arc::clone(host)).with_timeout(std::time::Duration::from_secs(20));
     match client.send("GET", url, &[], None) {

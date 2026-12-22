@@ -99,7 +99,7 @@ impl Excluder {
         for (path, reason) in identity.fungible() {
             prefixes.push((
                 path.clone(),
-                if reason.is_empty() { "fungible".to_string() } else { format!("fungible: {reason}") },
+                if reason.is_empty() { "can be had again".to_string() } else { format!("can be had again: {reason}") },
             ));
         }
         for db in identity.databases.iter().filter(|d| d.dumped) {
@@ -262,7 +262,7 @@ impl Plan {
         for (path, reason) in identity.fungible() {
             plan.excluded.push((
                 path.clone(),
-                if reason.is_empty() { "fungible".to_string() } else { format!("fungible: {reason}") },
+                if reason.is_empty() { "can be had again".to_string() } else { format!("can be had again: {reason}") },
             ));
         }
         for db in identity.databases.iter().filter(|d| d.dumped) {

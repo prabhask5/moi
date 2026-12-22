@@ -153,7 +153,7 @@ fn a_port_somebody_else_mapped_is_never_changed_and_the_owner_is_told_what_to_do
     let lines = router::close(&host, &db, false);
     assert_eq!(
         lines,
-        ["port 22 on the router leads to 192.168.1.50:22 (\"nas\"), which is not moi's mapping: left as it is"]
+        ["port 22 on the router leads to 192.168.1.50:22 (\"nas\"), which is not moi's forwarding: left as it is"]
     );
     assert_eq!(igd.asked("DeletePortMapping"), 0);
 }

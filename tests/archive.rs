@@ -80,10 +80,7 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     // the word to type is quoted, and a wrong one is asked about once more, saying what was asked for
     assert!(asked.iter().all(|q| q.contains("Type \"delete\" to remove them")), "{asked:?}");
     let again = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        again.contains("you typed \"yes\", which is not what goes on: only \"delete\", typed as it stands, does"),
-        "{again}"
-    );
+    assert!(again.contains("you typed \"yes\", and only \"delete\", typed exactly so, goes on"), "{again}");
 
     // without delete typed, nothing goes
     let (_, out) = run(&host, &["archive", "clean"]);

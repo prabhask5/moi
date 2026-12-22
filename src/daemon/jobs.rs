@@ -274,7 +274,7 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
         Work::Stacks => {
             let db = core.state.open_db(core.host.as_ref())?;
             Ok(match crate::boot::renew(&core.host, &core.config, &db) {
-                Some(why) => ("ok".to_string(), format!("not renewed: {why}")),
+                Some(why) => ("ok".to_string(), format!("which stacks run is not recorded for now: {why}")),
                 None => {
                     let stopped = crate::boot::stopped_before(&db).map(|(stopped, _)| stopped).unwrap_or_default();
                     let message = if stopped.is_empty() {

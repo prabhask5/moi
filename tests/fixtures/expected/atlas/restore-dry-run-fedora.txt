@@ -4,16 +4,16 @@ This machine runs Fedora Linux 45 (Server Edition); the old server ran Ubuntu 26
   Comes back: containers and their data, databases, users and their homes, your own units, scripts and cron jobs, moi and devbox.
   Listed, not installed: the old server's packages. Their names and versions do not fit here; the list is in the bundle under snapshot/packages, and each phase installs the one tool it needs under its name here.
   Stay as this system has them: files under /etc that belong to one of its packages. The old server's are in the bundle under snapshot/files/etc.
-  Kept for reading, never applied: the old machine's network configuration.
+  Kept for reading, never applied: the old server's network configuration.
 
-==> phase: preflight — compare the old machine with this one; install base tools
+==> phase: preflight — compare the old server with this machine; install base tools
   Source machine : atlas  captured 2026-11-26 17:00 UTC
   Source OS      : Ubuntu 26.04.1 LTS
   This machine   : myserver — Fedora Linux 45 (Server Edition)
 WARN: the operating system differs: package names and repositories may not match exactly; review the packages phase
   Containers: 35  stacks: 14  custom units: 13
     [dry-run] dnf install -y -q curl restic
-  would change restore phase preflight: before `dnf install -y -q curl restic` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old machine with this one; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase preflight: before `dnf install -y -q curl restic` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old server with this machine; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: packages — the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm
 WARN: the old server used apt and this machine has dnf: packages have other names there, so none is installed from the old list. It is in the bundle under snapshot/packages/apt-manual.txt
@@ -117,7 +117,7 @@ WARN: the old server used apt and this machine has dnf: packages have other name
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
   would change restore phase config: this machine's own file (/etc/hosts), which the old server's replaces; 8 files of the old server's not here; before `hostnamectl set-hostname atlas` and 2 more commands → 9 files of the old server's put back, 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
+==> phase: ssh — the tunnel connector for SSH from anywhere, its rule and DNS record confirmed; SSH tried through the public name
     the old server had no [ssh]
   restore phase ssh: nothing to change
 
@@ -287,7 +287,7 @@ WARN: these services ran images that were built on the old server and exist nowh
     [dry-run] restore /etc/cron.d (3 files)
   would change restore phase cron: 4 files of the old server's not here; before `dnf install -y -q cronie` and 2 more commands → 4 files of the old server's put back, 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (crontabs and /etc/cron.*); undo: `moi restore --undo cron` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: devbox — the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along
+==> phase: devbox — the devbox's VM rebuilt from the restored /etc/devbox, or used again when its disk came along
     no /etc/devbox on this machine: the old server had no devbox, or its configuration was not in the backup
   restore phase devbox: nothing to change
 
@@ -296,7 +296,7 @@ WARN: these services ran images that were built on the old server and exist nowh
   restore phase metrics: nothing to change
 
 ==> phase: firewall — the managed firewall chains, with the way back arranged first
-    rules may name the old machine's interfaces: enp1s0 incusbr0
+    rules may name the old server's interfaces: enp1s0 incusbr0
     managed chains: INPUT, DOCKER-USER
     [dry-run] moi firewall apply (previous rules saved; over SSH the rollback is scheduled first and the rules kept only when confirmed)
   would change restore phase firewall: the rules this machine runs with now in INPUT, DOCKER-USER, which `moi firewall diff` compares with the old server's → moi firewall apply (previous rules saved; over SSH the rollback is scheduled first and the rules kept only when confirmed); because this server would be rebuilt as the old one was, and this phase does its part (the managed firewall chains, with the way back arranged first); undo: none in a rehearsal: the apply saves the rules in place, and its own change names the `moi firewall restore` with that saving, which puts them back

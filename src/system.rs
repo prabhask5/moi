@@ -415,7 +415,7 @@ impl System {
                 self.name
             )),
             Kind::Proxmox => Some(
-                "This is a Proxmox VE host: moi works here, but a VM is the better place for it, so that the hypervisor stays as Proxmox ships it."
+                "This server runs Proxmox VE: moi works here, but a VM is the better place for it, so that the hypervisor stays as Proxmox ships it."
                     .to_string(),
             ),
         }

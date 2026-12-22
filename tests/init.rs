@@ -537,7 +537,7 @@ fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it
     assert!(s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
     assert!(
         flat(&out).contains(
-            "moi's daemon was stopped since 2026-12-08 23:37; it runs again: checks report to Uptime Kuma from now on."
+            "moi's daemon was stopped since 2026-12-08 23:37 UTC; it runs again: checks report to Uptime Kuma from now on."
         ),
         "{out}"
     );
@@ -545,7 +545,7 @@ fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it
     // the overview it starts with says so, and what it means
     assert!(
         flat(&out).contains(
-            "moi's daemon is stopped since 2026-12-08 23:37: nothing reports to Uptime Kuma, and no backups run"
+            "moi's daemon is stopped since 2026-12-08 23:37 UTC: nothing reports to Uptime Kuma, and no backups run"
         ),
         "{out}"
     );
@@ -754,7 +754,7 @@ fn a_dry_run_on_a_set_up_server_shows_the_groups_and_what_a_run_would_ask_never_
     assert!(!out.contains("would be:") && !out.contains("[capture]"), "{out}");
     assert!(out.contains("/etc/moi/moi.toml is there, and `moi init` never writes over it. Each group of it"), "{out}");
     assert!(
-        out.contains("a run would ask about") || out.contains("Nothing is to do: a run would change nothing."),
+        out.contains("a run would ask about") || out.contains("Nothing to do: a run would change nothing."),
         "{out}"
     );
     // the groups it would ask about are the ones the real run names as missing
@@ -929,7 +929,7 @@ const LOGIN: &str = "<!doctype html><html lang=\"en\"><head><title>Login</title>
 const ADGUARD_NOT_FOUND: &str = "  # { name = \"adguard\", target = \"localhost\", path = \"80/login.html\" },        # AdGuard Home: its page was not found on port 80, 3000 or 8080; put its port in and uncomment\n";
 const PORT_QUESTION: &str = "The port of AdGuard Home's web page";
 /// What `init` says about the apps that did not answer, before their list.
-const UNANSWERED: &str = "These apps did not answer when moi asked them just now, so moi does not ask them whether they are well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; take it away once they answer):\n";
+const UNANSWERED: &str = "These apps did not answer when moi asked them just now, so moi does not ask them whether they are well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; remove the # once they answer):\n";
 
 /// A question as it reads, however it is wrapped.
 fn flat(text: &str) -> String {

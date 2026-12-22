@@ -1257,7 +1257,7 @@ fn a_kuma_on_another_machine_is_asked_once_an_hour_and_after_a_change() {
     daemon.tick().unwrap();
     assert_eq!(
         monitors_job(&s, &mut daemon).message,
-        "Uptime Kuma's database is not on this machine: looked at once an hour and after a change"
+        "Uptime Kuma's database is not on this server: looked at once an hour and after a change"
     );
     assert_eq!(logins(&kuma), 1);
     // a change on the server: asked at once

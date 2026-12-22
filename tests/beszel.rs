@@ -957,7 +957,7 @@ fn a_config_yml_in_the_hubs_data_keeps_moi_from_adding_a_system() {
         .unwrap();
     let (out, open) = run(&server, Answers::default(), true, false);
     assert!(hub.systems().is_empty(), "{:?}", hub.systems());
-    let said = "/opt/services/beszel/beszel_data/config.yml makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you removed it, then `moi init beszel`";
+    let said = "/opt/services/beszel/beszel_data/config.yml makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you remove it, then `moi init beszel`";
     assert!(flat(&out).contains(said), "{out}");
     assert_eq!(open, [said]);
     // the file is the user's: moi neither writes nor removes it
@@ -1078,7 +1078,7 @@ fn a_devbox_found_asleep_with_no_record_has_no_since() {
     assert_eq!(asleep.standing.since, None, "{asleep:?}");
     assert!(
         asleep.done.iter().any(|line| line.starts_with("the devbox sleeps (found asleep at ")
-            && line.contains(", when before is not known)")),
+            && line.contains("; since when is not known)")),
         "{asleep:?}"
     );
     assert!(!asleep.done.iter().any(|line| line.contains("(since ")), "{asleep:?}");
@@ -1155,7 +1155,7 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     assert_eq!(
         frozen.done,
         [
-            "the devbox's system is neither paused nor resumed: Incus says the VM devbox is frozen; the gateway says vm Frozen, phase idle"
+            "the devbox's system is neither paused nor resumed: Incus says the VM devbox is frozen; the gateway says the devbox's VM is Frozen, in the phase idle"
         ]
     );
     assert!(look().done.is_empty());
@@ -1193,7 +1193,7 @@ fn a_devbox_without_the_agent_or_with_an_old_key_waits_for_devbox_up() {
     let kept = beszel::keep(&server.host, &config(&server), &db(&server));
     assert_eq!(
         kept.standing.waiting,
-        [("the devbox has no metrics agent yet: it gets one with".to_string(), "moi devbox up".to_string())]
+        [("the devbox has no agent of Beszel's yet: it gets one with".to_string(), "moi devbox up".to_string())]
     );
     // the relay is there for it; the system comes with the agent
     assert!(server.host.exists(Path::new("/etc/systemd/system/moi-metrics-relay.socket")));
@@ -1202,7 +1202,7 @@ fn a_devbox_without_the_agent_or_with_an_old_key_waits_for_devbox_up() {
     // `moi status` says it, from what the look stored
     let (_, status) = moi(&server, &["status"]);
     assert!(
-        status.contains("metrics: the devbox has no metrics agent yet: it gets one with `moi devbox up`"),
+        status.contains("metrics: the devbox has no agent of Beszel's yet: it gets one with `moi devbox up`"),
         "{status}"
     );
     // an agent that lets in another key than the hub's
@@ -1399,7 +1399,7 @@ fn a_server_with_a_btrfs_or_zfs_pool_is_told_what_the_agent_asks_of_it() {
         flat(&out).contains("Beszel's agent asks about its ZFS pools and its btrfs file systems every minute"),
         "{out}"
     );
-    assert!(flat(&out).contains("whether disks that are spun down stay asleep was not proven"), "{out}");
+    assert!(flat(&out).contains("it is not known whether disks that are spun down stay asleep"), "{out}");
 }
 
 #[test]

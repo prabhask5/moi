@@ -37,12 +37,12 @@ left out:
   /etc/dokploy/compose                                 backup.exclude
   /etc/dokploy/logs                                    backup.exclude
   /mnt/storage/database/db-data                        raw files of supabase-db (dumped instead)
-  /mnt/storage/media                                   fungible: media library — temporary, re-downloadable
+  /mnt/storage/media                                   can be had again: media library — temporary, re-downloadable
   /opt/services/outline/pgdata                         raw files of outline-postgres (dumped instead)
   /opt/yams/config/bookorbit-db                        raw files of bookorbit-db (dumped instead)
-  /opt/yams/config/sonarr/logs                         fungible: logs of sonarr: written again as it runs
+  /opt/yams/config/sonarr/logs                         can be had again: logs of sonarr: written again as it runs
   /var/lib/docker/volumes/dokploy-postgres-database/_data raw files of dokploy-postgres (dumped instead)
-  /var/lib/incus                                       fungible: devbox VM — rebuilt from github.com/example/dotfiles
+  /var/lib/incus                                       can be had again: devbox VM — rebuilt from github.com/example/dotfiles
 guards:
   ok   /mnt/storage is mounted
   ok   local backups use 0 B of 20.0 GB allowed

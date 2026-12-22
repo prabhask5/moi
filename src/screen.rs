@@ -455,21 +455,19 @@ fn services(
             Some(true) => seen.how.clone().filter(|how| how.starts_with("awake")).unwrap_or_else(|| "awake".into()),
             // always with since when: devbox's own line where it has the time, else the gateway's
             // record of the stop in the server's zone, and said too where nothing has it
-            Some(false) => {
-                seen.how.clone().filter(|how| how.starts_with("asleep since")).unwrap_or_else(|| {
-                    match seen.asleep_since {
-                        Some(at) => format!("asleep since {}", crate::devbox::zone(host.as_ref()).clock(at)),
-                        None => "asleep, since when is not known".into(),
-                    }
-                })
-            }
+            Some(false) => seen.how.clone().filter(|how| how.starts_with("asleep since")).unwrap_or_else(|| match seen
+                .asleep_since
+            {
+                Some(at) => format!("asleep since {}", crate::devbox::zone(host.as_ref()).clock(at)),
+                None => "asleep, since when is not known".into(),
+            }),
             None => "unknown".to_string(),
         };
         let devices = seen.devices_line();
         let how = if devices.is_empty() {
             // the server's own shell through the gateway, from devbox's file: nothing is asked for it
             let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
-            if shell { format!("{state}, host shell on") } else { state }
+            if shell { format!("{state}, the server's own shell on") } else { state }
         } else {
             format!("{state} · {devices}")
         };

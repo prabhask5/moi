@@ -219,7 +219,7 @@ pub fn lists_systems(host: &dyn Host, found: &install::Found) -> Option<PathBuf>
 fn config_yml_waits(file: &Path) -> (String, String) {
     (
         format!(
-            "{} makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you removed it, then",
+            "{} makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you remove it, then",
             file.display()
         ),
         INIT.to_string(),
@@ -330,7 +330,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                             Change::new(
                                 Place::Beszel,
                                 format!("the fingerprint of system {}", config.server.name),
-                                "the agent on this machine is not the one the hub took the token from: this server was rebuilt, or its agent made a new one",
+                                "the agent on this server is not the one the hub took the token from: this server was rebuilt, or its agent made a new one",
                             )
                             .before("another machine's")
                             .after("none: the next agent that dials with the token is taken, and its fingerprint kept")
@@ -379,7 +379,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                 Some(theirs) if theirs == key => true,
                 Some(_) => {
                     kept.standing.waiting.push((
-                        "the devbox's metrics agent lets in an old key of the hub: give it the new one with"
+                        "Beszel's agent in the devbox lets in an old key of the hub: give it the new one with"
                             .to_string(),
                         "moi devbox up".to_string(),
                     ));
@@ -387,7 +387,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                 }
                 None => {
                     kept.standing.waiting.push((
-                        "the devbox has no metrics agent yet: it gets one with".to_string(),
+                        "the devbox has no agent of Beszel's yet: it gets one with".to_string(),
                         "moi devbox up".to_string(),
                     ));
                     false
@@ -468,7 +468,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
             };
             let at = crate::monitors::clock(&crate::daemon::zone::load(h), since);
             let clock =
-                if known { format!("since {at}") } else { format!("found asleep at {at}, when before is not known") };
+                if known { format!("since {at}") } else { format!("found asleep at {at}; since when is not known") };
             kept.standing.since = known.then_some(since);
             if system.status == "paused" {
                 kept.standing.asleep = true;
@@ -539,7 +539,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
         crate::devbox::Vm::Other(said) => {
             let gateway = crate::devbox::vm_now(host, config, db)
                 .map_or("the gateway does not answer".to_string(), |(vm, phase)| {
-                    format!("the gateway says vm {vm}, phase {phase}")
+                    format!("the gateway says the devbox's VM is {vm}, in the phase {phase}")
                 });
             let word = format!("{said}; {gateway}");
             if db.setting(SAID).as_deref() != Some(word.as_str()) {
@@ -680,6 +680,6 @@ fn system_removed(name: &str, why: &str) -> Change {
 /// The relay to the devbox's agent, removed, as a change.
 fn relay_removed(why: &str) -> Change {
     Change::new(Place::Server, format!("the relay {}", relay::SOCKET_UNIT), why)
-        .before("listening for the hub, and passing it on to the devbox's agent")
+        .before("listening for the hub, and passing its questions on to the devbox's agent")
         .undo("none needed: `moi devbox up` makes it again")
 }

@@ -112,7 +112,7 @@ fn without_sudo_it_says_what_to_do() {
     let err = decide(&host, &["status"], &[]).expect_err("an error");
     assert_eq!(
         err.to_string(),
-        "needs root: run it as root (there is no sudo on this machine): log in as root (`su -`), then run it again"
+        "needs root: run it as root (there is no sudo on this server): log in as root (`su -`), then run it again"
     );
     assert_eq!(err.exit_code(), 2);
 }

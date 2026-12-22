@@ -961,9 +961,9 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     let timing = format!(
         "moi's monitors {} and alert after {} failed {}; {yours}",
         if want.kind == Kind::Push {
-            format!("expect a report every {} seconds", want.interval)
+            format!("expect a report every {}", every(want.interval))
         } else {
-            format!("look every {} seconds", want.interval)
+            format!("look every {}", every(want.interval))
         },
         want.retries + 1,
         if want.retries == 0 { "try" } else { "tries" }
@@ -977,9 +977,9 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     let retrying = format!(
         "{}; {yours}",
         if want.retries == 0 {
-            format!("moi's monitor waits {} seconds before it looks again while it is down", want.retry_interval)
+            format!("moi's monitor waits {} before it looks again while it is down", every(want.retry_interval))
         } else {
-            format!("moi's monitor looks again after {} seconds while it fails", want.retry_interval)
+            format!("moi's monitor looks again after {} while it fails", every(want.retry_interval))
         }
     );
     let telling = format!("Uptime Kuma tells you once when a monitor goes down and once when it is back; {yours}");
@@ -1062,7 +1062,7 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
             "url",
             &None,
             &Some(NO_ADDRESS.to_string()),
-            "ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address, so they never reach your phone; Kuma's own empty address is enough".to_string(),
+            "ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address, so they never reach your phone; Uptime Kuma's own empty address is enough".to_string(),
         );
     }
     text("asks for", &m.hostname, &want.hostname, adguard.clone());
@@ -1109,16 +1109,16 @@ fn every(seconds: u64) -> String {
 /// What creating a monitor would make, in a few words.
 fn creation(want: &Desired) -> String {
     match want.kind {
-        Kind::Push => format!("expects word from moi every {}", every(want.interval)),
-        Kind::Http if want.owner == WATCHDOG => format!("pings healthchecks.io every {}s", want.interval),
+        Kind::Push => format!("expects a report from moi every {}", every(want.interval)),
+        Kind::Http if want.owner == WATCHDOG => format!("pings healthchecks.io every {}", every(want.interval)),
         Kind::Http | Kind::Keyword => {
-            format!("{} every {}s", want.url.as_deref().unwrap_or_default(), want.interval)
+            format!("{} every {}", want.url.as_deref().unwrap_or_default(), every(want.interval))
         }
         Kind::Dns => format!(
-            "{} asked of {}:53 every {}s",
+            "{} asked of {}:53 every {}",
             want.hostname.as_deref().unwrap_or_default(),
             want.dns_server.as_deref().unwrap_or_default(),
-            want.interval
+            every(want.interval)
         ),
     }
 }
@@ -1328,9 +1328,8 @@ pub fn plan(
         let absence = absences.get(*owner).copied().unwrap_or_default();
         if absence.delete() {
             let days = absent::DELETE_AFTER / 86_400;
-            let why = format!(
-                "you removed {it}: it has not been on this server for {days} days of moi looking, so it is not coming back"
-            );
+            let why =
+                format!("you removed {it}: it has not been on this server for {days} days , so it is not coming back");
             plan.steps.push(
                 step(Action::Delete, m, owner, format!("you removed {it}"), None).said(why, state, None).undone(again),
             );
@@ -1345,7 +1344,7 @@ pub fn plan(
     for (copy, original) in copies {
         plan.left.push(format!("a copy of moi's monitor \"{}\" in", original.name));
         plan.notes.push(format!(
-            "\"{}\" (id {}) carries the same owner key as \"{}\" (id {}), as a clone made in Uptime Kuma does: it is left alone. Delete it there, or `moi monitors manual {}` makes it yours",
+            "\"{}\" (id {}) is marked as moi's for the same thing as \"{}\" (id {}), as a clone made in Uptime Kuma does: it is left alone. Delete it there, or `moi monitors manual {}` makes it yours",
             copy.name, copy.id, original.name, original.id, copy.id
         ));
     }
@@ -1676,7 +1675,7 @@ pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Res
     }
     let located = inventory::locate(host, docker).ok_or_else(|| {
         Error::Usage(
-            "cannot find Uptime Kuma's database: no container of an uptime-kuma image with a host directory mounted at /app/data (a Kuma on another machine cannot be planned for without it)"
+            "cannot find Uptime Kuma's database: no container of an uptime-kuma image with a directory of this server's mounted at /app/data (an Uptime Kuma on another machine cannot be planned for without it)"
                 .to_string(),
         )
     })?;
@@ -2080,7 +2079,7 @@ pub fn sync(
         let it = what(&gone.owner);
         let change = crate::talk::Change::new(
             crate::talk::Place::Kuma,
-            format!("the monitor of {it} (id {})", gone.kuma_id.unwrap_or_default()),
+            format!("the monitor of {it}"),
             "it is no longer in Uptime Kuma, and moi did not delete it: it was deleted there, so moi forgets it",
         )
         .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" })
@@ -2154,7 +2153,7 @@ pub fn push(
         return Err("not pushed: no [monitors.kuma] url".to_string());
     }
     let Some(base) = bound_push_url(host, config, db, owner) else {
-        return Err(format!("not pushed: no monitor for {owner} yet (`moi monitors sync` makes it)"));
+        return Err(format!("not pushed: no monitor for {} yet (`moi monitors sync` makes it)", what(owner)));
     };
     remember_sent(db, host::unix_seconds(host.now()), owner, message);
     let url = format!("{base}?status={status}&msg={}&ping=", crate::net::encode(message));
@@ -2248,9 +2247,7 @@ pub fn keep_in_sync(
             let last = db.setting(SYNCED).and_then(|at| at.parse::<i64>().ok()).unwrap_or(0);
             let due = now < last || now - last >= i64::try_from(EVERY_REMOTE.as_secs()).unwrap_or(i64::MAX);
             if !changed && !due {
-                return idle(
-                    "Uptime Kuma's database is not on this machine: looked at once an hour and after a change",
-                );
+                return idle("Uptime Kuma's database is not on this server: looked at once an hour and after a change");
             }
         }
     }

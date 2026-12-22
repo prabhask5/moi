@@ -2389,7 +2389,7 @@ fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
     assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(
-        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit adguard.home --port` with that port, on this server, leads the name there"),
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the server's own network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit adguard.home --port` with that port, on this server, leads the name there"),
         "{list}"
     );
 }

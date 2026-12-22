@@ -570,7 +570,7 @@ fn right_after_a_boot_what_is_not_back_yet_is_starting_and_fails_only_past_the_l
     let at = out.lines().position(|l| l == "? swarm services at their replicas: dokploy (0/1)").expect(&out);
     assert_eq!(
         out.lines().nth(at + 1).unwrap(),
-        "    → starting after a reboot (30s): it fails when it is not back 10m 0s after the start"
+        "    → starting after a reboot (30s): it fails when it is not back 10 minutes after the start"
     );
     assert!(!out.contains('✗') && !out.contains("FAILED"), "{out}");
     assert!(out.lines().last().unwrap().ends_with(" still starting after a reboot"), "{out}");

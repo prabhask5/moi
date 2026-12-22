@@ -812,11 +812,8 @@ pub fn verify(
     if let Some(elapsed) = settling(h, db) {
         for item in items.iter_mut().filter(|item| !item.ok) {
             item.starting = true;
-            item.hint = format!(
-                "{}: it fails when it is not back {} after the start",
-                starting(elapsed),
-                crate::screen::draw::took(u64::try_from(SETTLE).unwrap_or(0) * 1000)
-            );
+            item.hint =
+                format!("{}: it fails when it is not back {} minutes after the start", starting(elapsed), SETTLE / 60);
         }
     }
     Ok(items)
