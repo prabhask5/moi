@@ -1284,6 +1284,8 @@ fn moi_keep_keeps_a_leftover_as_the_owners_and_its_undo_takes_that_back() {
     // its undo: a code of moi's, which makes it nobody's again
     let (_, undos) = moi(&["undo"]);
     let line = undos.lines().find(|l| l.contains("no longer keeps")).unwrap_or_else(|| panic!("{undos}"));
+    // … which names the job as the list does, by its file, and not by the key moi keeps it under
+    assert!(line.contains("no longer keeps /etc/cron.d/report-old as yours"), "{line}");
     let code = line.split("moi undo ").nth(1).unwrap().split(['`', ' ']).next().unwrap().to_string();
     let (undone, text) = moi(&["undo", &code, "--yes"]);
     assert!(undone.is_ok(), "{undone:?}\n{text}");

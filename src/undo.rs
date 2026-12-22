@@ -385,9 +385,13 @@ impl Action {
                 format!("makes the container {name} again from it, stopped as it was")
             }
             Action::VmBack { name, .. } => format!("imports the virtual machine {name} again from it"),
-            Action::Kept { ids, kept: true } => format!("keeps {} as yours, so the cleanup leaves it", ids.join(", ")),
-            Action::Kept { ids, kept: false } => {
-                format!("no longer keeps {} as yours: the cleanup looks at it again", ids.join(", "))
+            Action::Kept { ids, kept } => {
+                let names = ids.iter().map(|id| crate::clean::shown(id)).collect::<Vec<_>>().join(", ");
+                if *kept {
+                    format!("keeps {names} as yours, so the cleanup leaves it")
+                } else {
+                    format!("no longer keeps {names} as yours: the cleanup looks at it again")
+                }
             }
             Action::All { all } => all.iter().map(Action::describe).collect::<Vec<_>>().join("; "),
         }

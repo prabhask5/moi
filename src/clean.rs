@@ -238,7 +238,7 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     // what the user kept before is theirs
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
     survey.kept_gone =
-        kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).map(|id| named(id).to_string()).collect();
+        kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).map(|id| shown(id)).collect();
     survey.items.retain(|i| !kept.contains(&i.id));
     let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
     survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
@@ -780,6 +780,15 @@ fn kept_ids(db: &Db) -> BTreeSet<String> {
 /// What an id says after its kind: the path, the unit or the name the user typed.
 fn named(id: &str) -> &str {
     id.split_once(':').map_or(id, |(_, name)| name)
+}
+
+/// An id as a person reads it: the path, the unit or the name, and an image without a name as
+/// `the image` with the start of its id.
+pub(crate) fn shown(id: &str) -> String {
+    match id.strip_prefix("image:sha256:") {
+        Some(hex) => format!("the image {}", hex.get(..12).unwrap_or(hex)),
+        None => named(id).to_string(),
+    }
 }
 
 /// `moi keep <path|unit|container>`: what is left over under that name is the user's from now on,
