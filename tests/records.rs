@@ -34,6 +34,10 @@ const RECORDED: &[(&str, &str)] = &[
         "tests/monitors.rs::a_push_monitor_with_no_record_of_what_moi_sent_gets_no_foreign_reports",
     ),
     ("src/beszel.rs::sleep_or_wake", "tests/beszel.rs::a_devbox_found_asleep_with_no_record_has_no_since"),
+    (
+        "src/backup/run.rs::may_go",
+        "tests/records.rs::with_no_record_of_an_upload_no_local_backup_is_held_off_this_server",
+    ),
 ];
 
 /// The other readers of a record: what they read is no comparison with now. Grouped by what it is.
@@ -53,6 +57,10 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
     ("src/fit.rs::kept", "a no of the owner's to replacing an app of theirs: without it, asked"),
+    (
+        "src/fit.rs::replacing",
+        "the containers the command that replaces an app marked, each until a time: without it, none is being replaced",
+    ),
     (
         "src/fit.rs::waiting",
         "the apps of the owner's that do not fit, for moi's screen: without it, no line until the daemon's next look",
@@ -309,4 +317,27 @@ fn with_no_record_of_what_moi_opened_nothing_is_closed() {
     db.set_setting("firewall.firewalld.opened", r#"[{"owner":"the proxy","port":8080,"proto":"tcp"}]"#);
     let opened = cestmoi::firewall::ports::look(&server.host, &config, &state).opened;
     assert_eq!(opened.len(), 1, "{opened:?}");
+}
+
+#[test]
+fn with_no_record_of_an_upload_no_local_backup_is_held_off_this_server() {
+    let server = server::Build::debian().open("records-backup-room");
+    let config = config(&server, "[server]\nname = \"box\"\n\n[backup]\nlocal_dir = \"/srv/backups\"\n");
+    // with a copy off this server
+    let mut backup = config.backup.clone();
+    backup.offsite.enabled = true;
+    let (_, db) = state(&server);
+    for run in ["2026-11-20_0330", "2026-11-21_0330"] {
+        let dir = Path::new("/srv/backups").join(run);
+        server.host.create_dir_all(&dir, 0o700).unwrap();
+        server.host.write(&dir.join("configs.tar.gz"), b"FAKE archive", 0o600).unwrap();
+    }
+    let zone = cestmoi::devbox::zone(server.host.as_ref());
+    let may_go =
+        || cestmoi::backup::run::may_go(server.host.as_ref(), &db, &backup, "/srv/backups", &zone, "2026-11-21_0330");
+    // no record of an upload: nothing is known to be held off this server, so nothing may go
+    assert_eq!(may_go(), Vec::new());
+    // with one, the run made before it ended may go; never the run just made
+    db.set_setting("offsite.last_upload", &i64::MAX.to_string());
+    assert_eq!(may_go(), [("2026-11-20_0330".to_string(), 12)]);
 }
