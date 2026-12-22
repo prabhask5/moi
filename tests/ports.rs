@@ -369,6 +369,15 @@ fn a_container_refused_a_connection_to_a_program_of_the_servers_gets_no_relabell
     );
     host.write(Path::new("/var/log/audit/audit.log"), log.as_bytes(), 0o600).unwrap();
     assert_eq!(selinux::denials(host.as_ref()).len(), 1);
+    // putting a label right says whether one was wrong: one that was right already is no change
+    host.add_command("restorecon -R -v /etc/ssh", 0, "");
+    assert_eq!(selinux::relabel_said(host.as_ref(), Path::new("/etc/ssh")), Ok(false));
+    host.add_command(
+        "restorecon -R -v /etc/ssh",
+        0,
+        "Relabeled /etc/ssh/sshd_config.d/00-moi.conf from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:etc_t:s0\n",
+    );
+    assert_eq!(selinux::relabel_said(host.as_ref(), Path::new("/etc/ssh")), Ok(true));
     let report = selinux::report(host.as_ref());
     assert!(report.contains("that is the policy itself, which no label changes"), "{report}");
     assert!(!report.contains("the label the policy has for it (restorecon)"), "{report}");

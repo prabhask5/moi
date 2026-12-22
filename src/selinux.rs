@@ -44,6 +44,17 @@ pub fn relabel(host: &dyn Host, tree: &Path) -> Result<(), String> {
     }
 }
 
+/// [`relabel`], saying whether a label was wrong: `restorecon -v` names each file it relabels, and
+/// names none where every label was the policy's already.
+pub fn relabel_said(host: &dyn Host, tree: &Path) -> Result<bool, String> {
+    let cmd = Cmd::new("restorecon").args(["-R", "-v", &tree.to_string_lossy()]).timeout(Duration::from_secs(1800));
+    match host.run(&cmd) {
+        Ok(out) if out.success() => Ok(out.stdout_str().lines().any(|line| line.starts_with("Relabeled "))),
+        Ok(out) => Err(out.stderr_str().trim().lines().last().unwrap_or("it failed").to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Directories that are never a volume to label, whoever asks: the system's own, and every home.
 fn never(host: &dyn Host, dir: &Path) -> bool {
     const SYSTEM: [&str; 20] = [

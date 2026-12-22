@@ -4235,8 +4235,10 @@ fn fix_what_loses_nothing(
         if !denial.of_a_label() || !path.is_absolute() || !host.exists(path) || labelled.contains(&denial.on) {
             continue;
         }
-        match crate::selinux::relabel(host, path) {
-            Ok(()) => {
+        match crate::selinux::relabel_said(host, path) {
+            // the label was the policy's already (the denial is an old one): nothing changed
+            Ok(false) => {}
+            Ok(true) => {
                 crate::talk::changed(
                     host,
                     crate::talk::Change::new(
