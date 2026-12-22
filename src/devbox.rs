@@ -1648,7 +1648,7 @@ pub fn hand_made(
         }
         let now = crate::routes::unix(host);
         let file = Path::new(source);
-        let archive = cx.state.archive().join("routes").join(format!("{now}-devbox"));
+        let archive = cx.state.archive().join("routes").join(format!("{}-devbox", crate::archive::stamp_at(now)));
         let copy = archive.join(file.file_name().unwrap_or_default());
         let question = Question::yes_no(
             format!("{source} in the reverse proxy {}", opened.found.container),

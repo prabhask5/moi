@@ -470,7 +470,7 @@ impl Synced {
 
 /// Keep the file as it was, where nobody but root reads it: widget keys stand in it.
 fn archive(cx: &Cx<'_>, now: i64, text: &str) -> Result<PathBuf, String> {
-    let dir = cx.state.archive().join("homepage").join(now.to_string());
+    let dir = cx.state.archive().join("homepage").join(crate::archive::stamp_at(now));
     let file = dir.join("services.yaml");
     cx.host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     cx.host.write(&file, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", file.display()))?;

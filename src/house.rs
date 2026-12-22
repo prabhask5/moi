@@ -437,7 +437,7 @@ fn rewrite_made(name: &str, address: IpAddr, ending: &str) -> Change {
 fn replace(cx: &Cx<'_>, client: &Client, name: &str, to: &[String], address: IpAddr) -> Result<PathBuf, String> {
     let now = crate::routes::unix(cx.host.as_ref());
     let dir = cx.state.archive().join("house");
-    let file = dir.join(format!("{now}-rewrite-{}.json", name.replace('*', "any")));
+    let file = dir.join(format!("{}-rewrite-{}.json", crate::archive::stamp_at(now), name.replace('*', "any")));
     let copy = serde_json::json!({ "name": name, "answers": to });
     cx.host
         .create_dir_all(&dir, 0o700)

@@ -615,7 +615,10 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                 }
             };
             if gone == Some(true) {
-                let keep = state.archive().join("homepage").join(format!("{}-install", routes::unix(s.host.as_ref())));
+                let keep = state
+                    .archive()
+                    .join("homepage")
+                    .join(format!("{}-install", crate::archive::stamp_at(routes::unix(s.host.as_ref()))));
                 install::remove(s.host.as_ref(), &keep).map_err(Error::Usage)?;
                 let why = because(s, flags.homepage_install.as_ref().map(|_| "--homepage-install remove"));
                 s.changed(

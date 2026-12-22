@@ -262,7 +262,7 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
 pub fn settle(host: &Arc<dyn Host>, docker: &Docker, archive: &Path, name: &str, ask: bool) -> Result<(), String> {
     for keeper in keepers(host.as_ref(), docker).iter().filter(|k| k.keeps(name)) {
         let what = keeper.what();
-        let kept = archive.join("dns").join(format!("{}", crate::routes::unix(host.as_ref())));
+        let kept = archive.join("dns").join(crate::archive::stamp_at(crate::routes::unix(host.as_ref())));
         let question = question(keeper, name, &kept);
         let answer = if ask { crate::talk::ask_yes_no(host.as_ref(), &question, false) } else { None };
         match answer {

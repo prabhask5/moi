@@ -69,17 +69,15 @@ fn group_words(group: &str) -> &'static str {
     }
 }
 
-/// When an entry was kept: Unix seconds at the start of its name (`1797281953-routes`), or an undo
-/// stamp (`2026-12-15T181500Z`); `None` when the name says neither.
+/// The time in the name of everything moi keeps here: `2026-12-15T181500Z`.
+pub fn stamp_at(seconds: i64) -> String {
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(seconds).unwrap_or(0));
+    crate::host::format_rfc3339(at).replace(':', "")
+}
+
+/// When an entry was kept, where its name starts with moi's stamp (`2026-12-15T181500Z`, alone or
+/// before what it is: `2026-12-15T181500Z-wiki`); `None` when it does not.
 fn named_time(name: &str) -> Option<i64> {
-    let digits: String = name.chars().take_while(char::is_ascii_digit).collect();
-    if digits.len() >= 10
-        && let Ok(at) = digits.parse::<i64>()
-        && at >= 1_000_000_000
-    {
-        return Some(at);
-    }
-    // 2026-12-15T181500Z
     let b = name.as_bytes();
     if b.len() >= 18 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' {
         let number = |range: std::ops::Range<usize>| name.get(range)?.parse::<i64>().ok();
@@ -283,7 +281,12 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
     let limit = asked.older_than.map(|age| now - i64::try_from(age).unwrap_or(i64::MAX / 2));
     let chosen: Vec<&Entry> =
         entries.iter().filter(|e| limit.is_none_or(|limit| e.at.is_some_and(|at| at <= limit))).collect();
-    let older = asked.older_than.map(|age| format!(" kept more than {} ago", age_words(age))).unwrap_or_default();
+    // an age of nothing is everything: no age is said
+    let older = asked
+        .older_than
+        .filter(|age| *age > 0)
+        .map(|age| format!(" kept more than {} ago", age_words(age)))
+        .unwrap_or_default();
     if chosen.is_empty() {
         let _ = writeln!(out, "Nothing in moi's archive{older}: nothing to remove.");
         return 0;
@@ -295,9 +298,23 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
         if asked.dry_run { "Would remove from" } else { "To remove from" },
         size_words(freed)
     );
-    for entry in &chosen {
-        let _ = writeln!(out, "  {}: {}", line(entry, &zone, now), entry.what);
-        let _ = writeln!(out, "    stops working: {}", entry.needed());
+    let groups = grouped(&chosen);
+    for group in &groups {
+        match group.as_slice() {
+            [entry] => {
+                let _ = writeln!(out, "  {}: {}", line(entry, &zone, now), entry.what);
+            }
+            many => {
+                let _ = writeln!(
+                    out,
+                    "  {}: {}, {} (`moi archive` lists each)",
+                    capitalized(&many[0].what),
+                    many.len(),
+                    size_words(many.iter().map(|e| e.bytes).sum())
+                );
+            }
+        }
+        let _ = writeln!(out, "    stops working: {}", needed(group));
     }
     let undated = entries.iter().filter(|e| limit.is_some() && e.at.is_none()).count();
     if undated > 0 {
@@ -322,14 +339,10 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
         return 0;
     }
     let (mut removed, mut gone_bytes, mut failed) = (0, 0, Vec::new());
-    for entry in chosen {
-        match remove(host, db, entry, now, "you asked `moi archive clean` and typed delete") {
-            Ok(()) => {
-                removed += 1;
-                gone_bytes += entry.bytes;
-            }
-            Err(why) => failed.push(format!("{} ({why})", entry.path)),
-        }
+    for group in &groups {
+        let gone = remove(host, db, group, now, "you asked `moi archive clean` and typed delete", &mut failed);
+        removed += gone.len();
+        gone_bytes += gone.iter().map(|e| e.bytes).sum::<u64>();
     }
     let _ = writeln!(out, "✓ removed {removed} of {n} from moi's archive, freeing {}", size_words(gone_bytes));
     for failure in &failed {
@@ -338,26 +351,75 @@ pub fn clean(host: &dyn Host, db: &Db, entries: &[Entry], asked: Clean, out: &mu
     removed
 }
 
-/// Remove one entry for good: a change that says which undo stops working, and remembered, so that
-/// `moi undo` can say why its copy is gone.
-fn remove(host: &dyn Host, db: &Db, entry: &Entry, now: i64, why: &str) -> std::io::Result<()> {
-    let path = Path::new(&entry.path);
-    match host.symlink_metadata(path) {
-        Ok(meta) if meta.kind == FileKind::Dir => crate::init::remove_tree(host, path)?,
-        Ok(_) => host.remove_file(path)?,
-        // gone already: nothing to do, and nothing that needs it can use it
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+/// Entries by what they are, in the order they come.
+fn grouped<'a>(entries: &[&'a Entry]) -> Vec<Vec<&'a Entry>> {
+    let mut groups: Vec<Vec<&Entry>> = Vec::new();
+    for entry in entries {
+        match groups.iter_mut().find(|group| group[0].what == entry.what) {
+            Some(group) => group.push(entry),
+            None => groups.push(vec![entry]),
+        }
     }
-    db.set_setting(&format!("{REMOVED}{}", entry.path), &now.to_string());
+    groups
+}
+
+/// The undos that stop working without these entries, each once.
+fn needed(entries: &[&Entry]) -> String {
+    let mut undos: Vec<&str> = Vec::new();
+    for undo in entries.iter().flat_map(|e| &e.needed_by) {
+        if !undos.contains(&undo.as_str()) {
+            undos.push(undo);
+        }
+    }
+    if undos.is_empty() { "no undo of moi's".to_owned() } else { undos.join("; ") }
+}
+
+/// Remove entries of one kind for good: one change that says which undos stop working, and each
+/// remembered, so that `moi undo` can say why its copy is gone. One that cannot be removed is added
+/// to `failed` and the rest go on. Returns those that went.
+fn remove<'a>(
+    host: &dyn Host,
+    db: &Db,
+    entries: &[&'a Entry],
+    now: i64,
+    why: &str,
+    failed: &mut Vec<String>,
+) -> Vec<&'a Entry> {
+    let mut gone = Vec::new();
+    for entry in entries {
+        let path = Path::new(&entry.path);
+        let removed = match host.symlink_metadata(path) {
+            Ok(meta) if meta.kind == FileKind::Dir => crate::init::remove_tree(host, path),
+            Ok(_) => host.remove_file(path),
+            // gone already: nothing to do, and nothing that needs it can use it
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        };
+        match removed {
+            Ok(()) => {
+                db.set_setting(&format!("{REMOVED}{}", entry.path), &now.to_string());
+                gone.push(*entry);
+            }
+            Err(e) => failed.push(format!("{} ({e})", entry.path)),
+        }
+    }
+    let change = match gone.as_slice() {
+        [] => return gone,
+        [entry] => Change::new(Place::Server, format!("moi's archive: {}", entry.path), why).before(format!(
+            "kept, {}: {}",
+            size_words(entry.bytes),
+            entry.what
+        )),
+        many => Change::new(Place::Server, format!("moi's archive: {}", capitalized(&many[0].what)), why)
+            .before(format!("kept: {}, {}", many.len(), size_words(many.iter().map(|e| e.bytes).sum()))),
+    };
     talk::changed(
         host,
-        Change::new(Place::Server, format!("moi's archive: {}", entry.path), why)
-            .before(format!("kept, {}: {}", size_words(entry.bytes), entry.what))
+        change
             .after("removed for good")
-            .undo(format!("none: removed for good; this no longer works: {}", entry.needed())),
+            .undo(format!("none: removed for good; this no longer works: {}", needed(&gone))),
     );
-    Ok(())
+    gone
 }
 
 /// What the daily job did to the archive.
@@ -378,28 +440,39 @@ pub fn prune(host: &dyn Host, db: &Db, state: &StateDir, config: &crate::config:
     entries.sort_by_key(|e| e.at.unwrap_or(0));
     let mut size = total(&entries);
     let mut pruned = Pruned::default();
+    // what goes for its age, and what goes for the archive's size: each kind of thing one change
+    let (mut old, mut over): (Vec<&Entry>, Vec<&Entry>) = (Vec::new(), Vec::new());
     for entry in &entries {
-        let old = entry.at.is_some_and(|at| at <= now - keep);
-        let why = if old {
+        if entry.at.is_some_and(|at| at <= now - keep) {
+            old.push(entry);
+        } else if size > config.max_size.bytes() {
+            over.push(entry);
+        } else {
+            continue;
+        }
+        size = size.saturating_sub(entry.bytes);
+    }
+    let reasons = [
+        (
+            old,
             format!(
                 "it was kept more than {} ago (`archive.keep`), and the daily job clears the archive",
                 age_words(config.keep.as_secs())
-            )
-        } else if size > config.max_size.bytes() {
+            ),
+        ),
+        (
+            over,
             format!(
                 "the archive held more than {} (`archive.max_size`), and the daily job removes the oldest first",
                 size_words(config.max_size.bytes())
-            )
-        } else {
-            continue;
-        };
-        match remove(host, db, entry, now, &why) {
-            Ok(()) => {
-                pruned.removed += 1;
-                pruned.freed += entry.bytes;
-                size = size.saturating_sub(entry.bytes);
-            }
-            Err(e) => pruned.failed.push(format!("{} ({e})", entry.path)),
+            ),
+        ),
+    ];
+    for (entries, why) in &reasons {
+        for group in grouped(entries) {
+            let gone = remove(host, db, &group, now, why, &mut pruned.failed);
+            pruned.removed += gone.len();
+            pruned.freed += gone.iter().map(|e| e.bytes).sum::<u64>();
         }
     }
     pruned

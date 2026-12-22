@@ -1180,7 +1180,7 @@ enum Made {
 
 /// A new directory in the archive for what a change replaces.
 fn archive(cx: &Cx<'_>, name: &str) -> PathBuf {
-    cx.state.archive().join("routes").join(format!("{}-{name}", unix(cx.host.as_ref())))
+    cx.state.archive().join("routes").join(format!("{}-{name}", crate::archive::stamp_at(unix(cx.host.as_ref()))))
 }
 
 fn keep_copy(host: &dyn Host, dir: &Path, file: &str, what: &Value) -> Result<(), String> {

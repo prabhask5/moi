@@ -132,7 +132,7 @@ pub fn ask(cx: &Cx<'_>, opened: &Opened) -> Vec<String> {
         let public = book.entry(&double.host).is_some_and(|e| e.public);
         let container = book.entry(&double.host).map(|e| e.container.clone()).unwrap_or_default();
         let now = unix(host);
-        let archive = cx.state.archive().join("routes").join(format!("{now}-double"));
+        let archive = cx.state.archive().join("routes").join(format!("{}-double", crate::archive::stamp_at(now)));
         let copy = archive.join(file.file_name().unwrap_or_default());
         let host_name = &double.host;
         let no = if public {

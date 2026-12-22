@@ -430,7 +430,11 @@ pub fn repair(host: &dyn Host, file: &Path, keep: &Path) -> Result<bool> {
     }
     host.create_dir_all(keep, 0o700)?;
     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or(FILE);
-    host.write(&keep.join(format!("{name}.{}", unix_seconds(host.now()))), before.as_bytes(), 0o600)?;
+    host.write(
+        &keep.join(format!("{name}.{}", crate::archive::stamp_at(unix_seconds(host.now())))),
+        before.as_bytes(),
+        0o600,
+    )?;
     host.write(file, after.as_bytes(), host.metadata(file).map_or(0o644, |m| m.mode))?;
     Ok(true)
 }

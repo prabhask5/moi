@@ -188,7 +188,11 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool, again: bool) 
     }
     if record.is_none() && !theirs.is_empty() {
         let what = theirs.iter().map(|r| pieces::describe_record(r)).collect::<Vec<_>>().join(", ");
-        let kept = cx.state.archive().join("routes").join(format!("{}-wildcard", unix(host.as_ref())));
+        let kept = cx
+            .state
+            .archive()
+            .join("routes")
+            .join(format!("{}-wildcard", crate::archive::stamp_at(unix(host.as_ref()))));
         let names = through_catch_all(cx, docker, &api, &zone.id, domain);
         let question = question(domain, &theirs, (&names.0, &names.1), door.as_ref(), &tunnel_name, &kept);
         let answer = if ask { crate::talk::ask_yes_no(host.as_ref(), &question, false) } else { None };

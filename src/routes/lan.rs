@@ -804,7 +804,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     };
     // A deploying tool's empty sections (`routers: {}`) stop every reload of Traefik, and with it every route written below
     if opened.found.kind == Kind::Traefik {
-        let keep = cx.state.archive().join("routes").join(format!("{now}-traefik"));
+        let keep = cx.state.archive().join("routes").join(format!("{}-traefik", crate::archive::stamp_at(now)));
         for broken in proxy::traefik::broken(host.as_ref(), docker) {
             let file = broken.file.display().to_string();
             let text = host.read_to_string(&broken.file).unwrap_or_default();
@@ -1151,7 +1151,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
     // a route moi did not make answers the name: taken over only after a yes, a copy kept
     if let (Some(source), true, Some(opened), Some(to)) = (&one.over, change.ask, &opened, &one.to) {
         let now = unix(cx.host.as_ref());
-        let kept = cx.state.archive().join("routes").join(format!("{now}-{container}"));
+        let kept = cx.state.archive().join("routes").join(format!("{}-{container}", crate::archive::stamp_at(now)));
         let question = talk::Question::yes_no(
             format!("{full} in the reverse proxy {}", opened.found.container),
             "Let moi's route answer in its place?",

@@ -412,7 +412,7 @@ impl Context<'_> {
 pub fn archive_path(state: &StateDir, now: i64, id: i64, name: &str) -> std::path::PathBuf {
     let safe: String =
         name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    state.archive().join("kuma").join(format!("{now}-{id}-{safe}.json"))
+    state.archive().join("kuma").join(format!("{}-{id}-{safe}.json", crate::archive::stamp_at(now)))
 }
 
 /// Count, first and last heartbeat and how many were up, from Kuma's own database (read-only).
@@ -447,7 +447,7 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
     let now = host::unix_seconds(host.now());
     let list = kuma.monitor_list()?;
     let dir = state.archive().join("kuma");
-    let path = dir.join(format!("export-{now}.json"));
+    let path = dir.join(format!("export-{}.json", crate::archive::stamp_at(now)));
     host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let text = serde_json::to_string_pretty(&list).unwrap_or_default();
     host.write(&path, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
