@@ -10,7 +10,7 @@
 //! and later in `moi log`.
 //!
 //! What is moi's own is where the changes are kept: `moi.db` ([`store`], [`stored`]). Nothing else
-//! belongs here (`tests/talk.rs` holds it): a change to how moi talks is a change to devbox's `talk`.
+//! belongs here (`tests/suite/talk.rs` holds it): a change to how moi talks is a change to devbox's `talk`.
 
 pub use devbox_core::talk::*;
 

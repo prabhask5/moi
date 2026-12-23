@@ -15,17 +15,25 @@ pub fn fixture_dir(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hosts").join(name)
 }
 
-/// A fresh, empty scratch directory under cargo's target tmp dir, unique per test name.
+/// A fresh, empty scratch directory under cargo's target tmp dir, unique to the test that asks.
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = scratch_path(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-/// Where [`scratch`] put the directory of this name (without touching it).
+/// Where [`scratch`] put the directory of this name (without touching it). The name is followed by
+/// a short hash of the test this thread runs (libtest names each test's thread after it): two
+/// tests that pick the same name, `init-adguard-yes` in `init.rs` and in `init_adguard.rs`, ran in
+/// separate binaries one after the other, and in `tests/suite` they run side by side. A hash and
+/// not the name: a Unix socket's path has room for 108 bytes (`daemon-ipc`'s `run/moi.sock`).
+/// Call it from the test's own thread.
 pub fn scratch_path(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::thread::current().name().unwrap_or("").hash(&mut h);
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{:08x}", h.finish() as u32))
 }
 
 /// The `minimal` fixture host, read-only.
