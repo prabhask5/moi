@@ -1865,7 +1865,7 @@ fn moi_devbox_is_devbox() {
             assert!(flags.contains(*flag), "moi devbox {} has no {flag}, which devbox's has", command.name);
         }
     }
-    let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
+    let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/architecture/devbox.md")).unwrap();
     for command in devbox_core::commands::HOST_COMMANDS {
         let name = command.name;
         assert!(architecture.contains(&format!("`moi devbox {name}")), "ARCHITECTURE.md § devbox lists {name}");

@@ -12,4 +12,4 @@ You get an answer in the advisory itself. A fix is released as a new version, an
 
 ## What is covered
 
-The latest release. How moi keeps secrets, what leaves the server and what it depends on are described in [ARCHITECTURE.md § Security](ARCHITECTURE.md#security).
+The latest release. How moi keeps secrets, what leaves the server and what it depends on are described in [ARCHITECTURE.md § Security](docs/architecture/security.md).

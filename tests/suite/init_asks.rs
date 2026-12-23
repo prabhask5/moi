@@ -58,7 +58,7 @@ fn every_key_of_moi_toml_has_a_place_it_comes_from() {
 /// The table of keys in ARCHITECTURE.md is the one the code prints; `MOI_UPDATE_GOLDEN=1` writes it there.
 #[test]
 fn the_table_of_keys_in_architecture_md_is_the_one_in_the_code() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("ARCHITECTURE.md");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/architecture/init.md");
     let text = std::fs::read_to_string(&path).unwrap();
     let (begin, end) = ("<!-- keys:begin -->\n", "<!-- keys:end -->");
     let start = text.find(begin).expect("the table's first marker") + begin.len();
