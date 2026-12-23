@@ -4,7 +4,7 @@
 
 Its pillars, in the order they break ties: **never lose identity, never back up the fungible**; **add and remove, never migrate** (moi makes its own thing, then removes the old one; what it did not make goes only after a question, but for what is left over and nobody's, which the daily cleanup removes with a copy kept or a backup that holds it (§ Cleanup); an app that already runs is used where it is); **fast and quiet** (one daemon, no process per check, budgets enforced in CI); **safe by default** (read-only unless told otherwise, destructive actions confirmed, backed up and reversible); **truthful output** (health messages are stable contracts; the context file states only what was observed, with secrets redacted).
 
-This document is how moi works and why: the module map, where moi keeps things on a server, every area in depth with the decisions and their reasons, the test layers, and its limits. The commands and the rules for changing the code are in [CLAUDE.md](CLAUDE.md); setup and every developer command in [docs/development.md](docs/development.md); what moi does for its user in [README.md](README.md).
+This document is how moi works and why: the module map, where moi keeps things on a server, every area in depth with the decisions and their reasons, the test layers, and its limits. The commands are in [docs/commands.md](docs/commands.md); the rules for changing the code in [CLAUDE.md](CLAUDE.md); setup and every developer command in [docs/development.md](docs/development.md); what moi does for its user in [README.md](README.md).
 
 ## Contents
 
