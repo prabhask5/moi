@@ -1,6 +1,6 @@
 //! # cestmoi — the library behind the `moi` binary
 //!
-//! `CLAUDE.md` describes the architecture and, area by area, the behaviour; every module below names
+//! `ARCHITECTURE.md` describes, area by area, how moi behaves and why; every module below names
 //! the section it implements.
 
 #![forbid(unsafe_code)]
