@@ -48,10 +48,11 @@ run = "new-server.sh"
 on = "new"
 reboot = true
 
-# containers start, health checks settle
+# containers start, health checks settle, and the swarm (last of all) brings its service back
 [[step]]
+name = "new: everything is back by itself"
 on = "new"
-until = "moi verify"
+until = "moi verify && curl -fsS -o /dev/null http://127.0.0.1:8081/"
 within = 300
 
 [[step]]
