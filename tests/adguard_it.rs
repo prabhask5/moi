@@ -1,6 +1,6 @@
 //! AdGuard Home for real (ARCHITECTURE.md § AdGuard Home): moi's own, installed from moi's compose file
 //! on the host's network, set up, signed in, its rewrites asked through its DNS server, a restart; and
-//! one of its older releases behind published ports that `scripts/it-services.sh` set up the way its own
+//! one of its older releases behind published ports that `tests/it/services.sh` set up the way its own
 //! page would. DHCP is only read here: none is ever switched on in CI. Ignored without `MOI_IT=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -223,7 +223,7 @@ fn moi_s_own_adguard_home_is_installed_set_up_and_answers_through_a_restart() {
     the_houses_answer_wins(dns_address);
     assert_eq!(client.dhcp().unwrap(), Dhcp { on: false, interface: None, range: None });
 
-    // another DHCP server answers on the bridge of scripts/it-services.sh: AdGuard Home finds it, and
+    // another DHCP server answers on the bridge of tests/it/services.sh: AdGuard Home finds it, and
     // its own is not switched on beside it
     let interface = std::env::var("MOI_IT_DHCP_INTERFACE").expect("MOI_IT_DHCP_INTERFACE");
     // moi's own question hears dnsmasq (AdGuard Home's own does not: its discover from 0.0.0.0 to

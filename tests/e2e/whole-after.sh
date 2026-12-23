@@ -4,7 +4,9 @@
 # and nothing of moi's is left while everything of the user's is as it was. Runs as root inside the
 # throwaway VM.
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
+# shellcheck source=tests/e2e/whole-lib.sh
 . /root/whole-lib.sh
 
 start_cloudflare /root/cf-state-now.json
@@ -37,7 +39,7 @@ if [ "$(ask_dns notes.home "$address")" != "$address" ]; then
   ls -la /var/lib/moi/moi.db* || true
   exit 1
 fi
-curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q 'Welcome to nginx'
+curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep 'Welcome to nginx' >/dev/null
 # Cloudflare: what the old server made is used again, never made a second time
 python3 - /root/cf-state-old.json <<'PY'
 import json, sys, urllib.request
@@ -70,7 +72,7 @@ done
 for file in /opt/services/owner/dynamic/*moi*; do
   if [ -e "$file" ]; then echo "moi's routes are still in Traefik: $file" >&2; exit 1; fi
 done
-if systemctl list-units --all --no-legend 'moi*' | grep -q .; then systemctl list-units --all 'moi*'; exit 1; fi
+if systemctl list-units --all --no-legend 'moi*' | grep . >/dev/null; then systemctl list-units --all 'moi*'; exit 1; fi
 cloudflare_state | python3 -c '
 import json, sys
 state = json.load(sys.stdin)["result"]
@@ -81,8 +83,8 @@ apps = state["apps"]
 assert not apps, f"Access applications left: {apps}"
 '
 # systemd-resolved listens on port 53 again
-for _ in $(seq 10); do ss -lnu | grep -q '127.0.0.53%lo:53\|127.0.0.53:53' && break; sleep 2; done
-ss -lnu | grep -q '127.0.0.53'
+for _ in $(seq 10); do ss -lnu | grep '127.0.0.53%lo:53\|127.0.0.53:53' >/dev/null && break; sleep 2; done
+ss -lnu | grep '127.0.0.53' >/dev/null
 
 # … and everything of the user's as it was
 rm -rf /etc/systemd/system/moi.service.d

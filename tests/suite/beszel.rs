@@ -242,7 +242,7 @@ fn the_hub_the_agent_and_the_devboxs_agent_are_one_release_and_the_integration_s
     assert_eq!(agent::PROGRAM.version, install::VERSION);
     // the VM's agent is devbox's to install, and the hub must be the pair that was tried with it
     assert_eq!(devbox_core::metrics::VERSION, install::VERSION);
-    let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/it-services.sh")).unwrap();
+    let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/services.sh")).unwrap();
     assert!(script.contains(&format!("BESZEL_VERSION={}", install::VERSION)), "the integration stage runs another hub");
 }
 

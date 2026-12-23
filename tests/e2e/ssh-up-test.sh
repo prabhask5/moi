@@ -6,6 +6,7 @@
 # connector cannot connect — and that is where the run must stop, with nothing leading to it: no
 # sign-in, no rule, no record. Runs as root inside the throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 
 account=FAKEaccount0000000000000000000001
@@ -64,8 +65,8 @@ test "$(cat /root/ready.code)" = 503
 pid=$(systemctl show -p MainPID --value moi-tunnel.service)
 test "$pid" != 0
 test "$(stat -c '%u' "/proc/$pid")" != 0
-if tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "$secret"; then echo "the secret is on the command line" >&2; exit 1; fi
-tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- '--no-autoupdate'
+if tr '\0' ' ' < "/proc/$pid/cmdline" | grep "$secret" >/dev/null; then echo "the secret is on the command line" >&2; exit 1; fi
+tr '\0' ' ' < "/proc/$pid/cmdline" | grep -- '--no-autoupdate' >/dev/null
 # how much the connector takes while it tries (the daemon's own budget does not include it)
 ps -o rss=,pcpu= -p "$pid"
 

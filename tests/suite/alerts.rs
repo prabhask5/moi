@@ -542,10 +542,10 @@ fn without_a_terminal_a_kuma_that_does_not_fit_is_left_as_it_is_and_one_that_fit
 
 #[test]
 fn the_release_moi_installs_is_the_one_the_integration_stage_runs() {
-    let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/it-services.sh")).unwrap();
+    let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it/services.sh")).unwrap();
     assert!(
         script.contains(&format!("{}:{}", install::IMAGE, install::VERSION)),
-        "scripts/it-services.sh must start {}:{}",
+        "tests/it/services.sh must start {}:{}",
         install::IMAGE,
         install::VERSION
     );

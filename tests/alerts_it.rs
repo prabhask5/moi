@@ -1,5 +1,5 @@
 //! Where alerts go, for real (ARCHITECTURE.md § Alerts): the group of `moi init` against Uptime Kuma
-//! 1.23 and 2 of `scripts/it-services.sh`, whose test notifications go to a mail server that keeps
+//! 1.23 and 2 of `tests/it/services.sh`, whose test notifications go to a mail server that keeps
 //! what it gets and to a local ntfy; the status page, made once; and moi's own Kuma, installed from
 //! moi's compose file and given its first user. Ignored without `MOI_IT=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]

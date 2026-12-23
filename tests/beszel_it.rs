@@ -1,4 +1,4 @@
-//! Beszel for real (ARCHITECTURE.md § Beszel): the hubs of `scripts/it-services.sh`, each new and
+//! Beszel for real (ARCHITECTURE.md § Beszel): the hubs of `tests/it/services.sh`, each new and
 //! without a user, and Beszel's own agent in a container, started here with the environment moi's
 //! unit gives it and the key the hub then has. The relay is systemd's own proxy, run with the command
 //! line of moi's unit, in front of a second agent that stands in for the devbox VM's. The gateway is
@@ -153,7 +153,7 @@ fn record(host: &Arc<dyn Host>, base: &str, socket: &str) -> serde_json::Value {
 }
 
 #[test]
-#[ignore = "needs the hubs of scripts/it-services.sh (MOI_IT=1)"]
+#[ignore = "needs the hubs of tests/it/services.sh (MOI_IT=1)"]
 fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_while_it_sleeps() {
     let (url, dir) = (var("MOI_IT_BESZEL_URL"), var("MOI_IT_BESZEL_DIR"));
     let folder = format!("{dir}/pinned");
@@ -349,7 +349,7 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
 /// is the other way round and the pair above once it has caught up): the agent of this release behind
 /// a hub of the release before the last.
 #[test]
-#[ignore = "needs the hubs of scripts/it-services.sh (MOI_IT=1)"]
+#[ignore = "needs the hubs of tests/it/services.sh (MOI_IT=1)"]
 fn an_agent_newer_than_the_hub_is_read_by_it() {
     let (url, dir) = (var("MOI_IT_BESZEL_OLDER_URL"), var("MOI_IT_BESZEL_DIR"));
     let server = server::named("shared").open("beszel-it-older");
@@ -378,7 +378,7 @@ fn an_agent_newer_than_the_hub_is_read_by_it() {
 /// moi moves its own hub on with moi, and an agent follows at its own pace: the devbox's at its next
 /// `moi devbox up`. The hub of this release keeps reading an agent of the release before the last.
 #[test]
-#[ignore = "needs the hubs of scripts/it-services.sh (MOI_IT=1)"]
+#[ignore = "needs the hubs of tests/it/services.sh (MOI_IT=1)"]
 fn a_hub_newer_than_the_agent_reads_it() {
     let (url, dir) = (var("MOI_IT_BESZEL_NEWER_URL"), var("MOI_IT_BESZEL_DIR"));
     let server = server::named("shared").open("beszel-it-newer");

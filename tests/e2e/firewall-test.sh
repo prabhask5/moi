@@ -9,6 +9,7 @@
 #
 # Runs as root inside a throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 kind=${1:-$(firewall_here)}
 

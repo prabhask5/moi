@@ -175,7 +175,7 @@ test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no
 systemctl is-active moi-tunnel.service
 pid=$(systemctl show -p MainPID --value moi-tunnel.service)
 test "$(stat -c '%u' "/proc/$pid")" != 0
-if sudo tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "$(sudo cat /etc/moi/tunnel-token)"; then echo "the secret is on the command line" >&2; exit 1; fi
+if sudo tr '\0' ' ' < "/proc/$pid/cmdline" | grep "$(sudo cat /etc/moi/tunnel-token)" >/dev/null; then echo "the secret is on the command line" >&2; exit 1; fi
 # at Cloudflare: the application before the name, one of each
 curl -fsS http://127.0.0.1:8787/client/v4/state > "$work/cf.json"
 python3 - "$work/cf.json" "$name" <<'PY'

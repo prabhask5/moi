@@ -92,12 +92,12 @@ Toolchain: Rust stable, MSRV in `Cargo.toml` (`rust-version`, built in CI). Form
 - **`moi devbox` runs devbox's own commands** (`devbox_core::commands`, through `devbox::run`): their questions, steps and text are devbox's. What moi adds lives in `src/devbox.rs` as moi's part (`UpExtras`: the DNS record, the "Devbox Updates" monitor; the firewall manager; the records afterwards). Never copy a flow from devbox into moi; if moi needs it to differ, the change goes into devbox's `Front`/`UpExtras` first (ARCHITECTURE.md § devbox).
 - **Output that other systems read is a contract**: Kuma messages, `--json`, CONTEXT.md's structure, `moi ssh connect`'s command. Golden files pin them; changing one is a breaking change and is said so in the PR.
 - **A command asks for the secrets it needs, at the moment it needs them** (ARCHITECTURE.md § Config, "A secret is asked for by the command that needs it"): no setup step may tell the user to run `moi secret set` first. A new secret gets a row in that table, a question that says where the value comes from and what it must be allowed to do, a trial before it is stored where one is possible, and a test.
-- **Invented names only.** Tests, fixtures, examples and comments use invented names (`atlas`, `alex`, `example.com`), never the user's or those of a real server: no real user, hostname, address, serial, id or app of somebody's own. What a real server taught is written as a fact about the tool it concerns, with invented names (ARCHITECTURE.md § Testing; the `PERSONAL_DENYLIST` check, `scripts/check-personal.py`).
-- **Never commit secrets.** Fixtures are redacted and use `FAKE…` tokens; a fixture that gains a credential gets a line in its `secrets` file so the no-leak tests look for it. `scripts/check-secrets.sh` and gitleaks (nightly, whole history) check.
-- **Tests live in `tests/`** (`scripts/check-tests-location.sh`); `#[cfg(test)]` inside a module only for pure functions. An `#[ignore]` says why.
+- **Invented names only.** Tests, fixtures, examples and comments use invented names (`atlas`, `alex`, `example.com`), never the user's or those of a real server: no real user, hostname, address, serial, id or app of somebody's own. What a real server taught is written as a fact about the tool it concerns, with invented names (ARCHITECTURE.md § Testing; CI's `PERSONAL_DENYLIST` check).
+- **Never commit secrets.** Fixtures are redacted and use `FAKE…` tokens; a fixture that gains a credential gets a line in its `secrets` file so the no-leak tests look for it. CI checks (gitleaks; the whole history at night).
+- **Tests live in `tests/`** (CI's `sync` check fails on one that nothing runs); `#[cfg(test)]` inside a module only for pure functions. An `#[ignore]` says why.
 - **A new dependency gets a line in ARCHITECTURE.md § Security (Dependencies)** saying why it is worth it, and passes `cargo deny`.
 - **A firewall that runs is used where it is, and SELinux stays on** (ARCHITECTURE.md § Firewalls and SELinux). A port is let in through `firewall::ports::Ports`, never by a rule written somewhere else; nothing may close a port moi did not open; never `firewall-cmd --reload`. Files are labelled by the `Host` that writes them, never at a call site; only a directory moi made is labelled for containers (`selinux::label_volume`), never one of the user's; no message tells anyone to turn SELinux off or make it permissive.
-- **Leave nothing behind** (`scripts/check-hygiene.sh`): no TODO/FIXME (open an issue), no `dbg!`/`todo!`, no commented-out code, scratch files, unused fixtures or dependencies, no module that is only a header. No working notes: code, docs and tests describe moi as it is, and never name a test round, a finding's code, a pull request, who decided something or when, or what an earlier version did (a line that needs such a word for what it is about ends with `words-ok: <reason>`). No documents besides `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, this file, `ARCHITECTURE.md`, `docs/development.md`, `docs/cli-text.md` and `docs/sources.md` (the READMEs under `tests/` describe test data and stay next to it).
+- **Leave nothing behind** (`standards run hygiene`; moi's own words are `[hygiene]` in `tests/ci.toml`): no TODO/FIXME (open an issue), no `dbg!`/`todo!`, no commented-out code, scratch files, unused fixtures or dependencies, no module that is only a header. No working notes: code, docs and tests describe moi as it is, and never name a test round, a finding's code, a pull request, who decided something or when, or what an earlier version did (a line that needs such a word for what it is about ends with `words-ok: <reason>`). No documents besides `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, this file, `ARCHITECTURE.md`, `docs/development.md`, `docs/cli-text.md` and `docs/sources.md` (the READMEs under `tests/` describe test data and stay next to it).
 - **Every question, every step the user takes elsewhere and every change goes through `src/talk.rs`**, which is devbox's `talk` re-exported with only where moi keeps the changes (`store`, `stored`), and `Host` is devbox's `talk::Terminal` (ARCHITECTURE.md § How moi talks): a `Question` with Now, If yes, If no and Undo in the user's own names; `Steps` for what is done at Cloudflare, on the router, a phone or another app, checked against the vendor's current documentation; `talk::changed` for whatever moi changes, in commands and in the daemon, so that it is shown, summed up and kept for `moi log`. `tests/suite/talk.rs` fails on a question that bypasses the type. A new or changed string gets its line in `docs/cli-text.md`.
 - Safe by default applies to new features too: read-only unless configured, destructive steps confirmed, what is replaced is kept (`/var/lib/moi/archive`, `*.pre-moi`), and there is a way back.
 
@@ -124,7 +124,13 @@ The test layers, what each proves and where it runs are in [ARCHITECTURE.md § T
 
 ## 5. Releases
 
-A release is a tag `vX.Y.Z` on `main` whose version equals `version` in `Cargo.toml` (the pipeline refuses otherwise).
+A release is asked for, and standards makes it from `main` (`[release]` in `tests/ci.toml`):
+
+```bash
+standards release minor        # or patch, major, pre; or the Run workflow button of CI on GitHub
+```
+
+Nobody writes a version down: it is worked out from the tags and stamped into what is built. The version in `Cargo.toml` is the lowest the next release may have, so a new major is started by raising it in the pull request that breaks something.
 
 Which number changes (the same rule as devbox's, whose `devbox-core` moi builds on):
 
@@ -134,12 +140,7 @@ Which number changes (the same rule as devbox's, whose `devbox-core` moi builds 
 
 There is no changelog file: the notes of a release on GitHub are generated from its pull requests, and the code and the docs describe moi as it is.
 
-```bash
-# bump `version` in Cargo.toml (and Cargo.lock: `cargo check`), merge that PR, then on main:
-git pull --ff-only && git tag -a vX.Y.Z -m "moi X.Y.Z" && git push origin vX.Y.Z
-```
-
-The shared pipeline then (the `[[release]]` in `tests/ci.toml`) runs `static` and `unit`, builds static musl binaries for x86_64 and aarch64 and packages tarballs, `.deb` and `.rpm` (`scripts/package.sh`), verifies them (`scripts/verify-release.sh`), creates the GitHub release with attestations, `SHA256SUMS` and generated notes, and — for a final tag, only when the repository secret `CARGO_REGISTRY_TOKEN` exists — publishes the crate. A tag with a suffix (`vX.Y.Z-rc.1`) is a pre-release. `install.sh` installs the latest release. Details and the reasons: ARCHITECTURE.md § Distribution.
+All suites run first, the virtual machines included. Then the static musl binaries for x86_64 and aarch64, tarballs, `.deb` and `.rpm`, `SHA256SUMS`, attestations, the crate, and the release on GitHub; `install.sh` installs the latest one. `pre` makes a pre-release. Details and the reasons: ARCHITECTURE.md § Distribution.
 
 ## 6. Non-goals
 

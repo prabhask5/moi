@@ -1,5 +1,5 @@
 //! The router's port over real UDP and HTTP (ARCHITECTURE.md § The house (The router port)): the
-//! small gateway of `tests/it/igd.py`, in a container of `scripts/it-services.sh`, is found by its
+//! small gateway of `tests/it/igd.py`, in a container of `tests/it/services.sh`, is found by its
 //! answer to the search, and holds what moi maps. A real router is not asked. Ignored without
 //! `MOI_IT=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
