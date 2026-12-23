@@ -3,7 +3,7 @@
 //! TXT record that moi itself makes, called back by lego. Cloudflare is the fake in
 //! `tests/fakes/cloudflare.rs`, served on port 8786 here; what it holds is given to Pebble's DNS server
 //! (pebble-challtestsrv), which Pebble asks. Real Let's Encrypt and real Cloudflare are not asked.
-//! `scripts/it-services.sh` starts Pebble and downloads lego. Ignored without `MOI_IT=1`.
+//! `tests/it/services.sh` starts Pebble and downloads lego. Ignored without `MOI_IT=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]
@@ -190,12 +190,12 @@ fn lego_gets_a_certificate_from_pebble_with_a_proof_moi_makes_and_takes_away() {
 }
 
 #[test]
-#[ignore = "needs MOI_IT services (the release of lego scripts/it-services.sh downloads)"]
+#[ignore = "needs MOI_IT services (the release of lego tests/it/services.sh downloads)"]
 fn the_lego_the_integration_stage_runs_is_the_release_moi_pins() {
-    let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/it-services.sh")).unwrap();
-    assert!(script.contains(&format!("lego_version={}\n", LEGO.version)), "scripts/it-services.sh");
+    let script = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it/services.sh")).unwrap();
+    assert!(script.contains(&format!("lego_version={}\n", LEGO.version)), "tests/it/services.sh");
     let (_, _, sum) = LEGO.builds.iter().find(|(cpu, ..)| *cpu == "x86_64").unwrap();
-    assert!(script.contains(&format!("lego_sha256={sum}\n")), "scripts/it-services.sh");
+    assert!(script.contains(&format!("lego_sha256={sum}\n")), "tests/it/services.sh");
     let out = Command::new(std::env::var("MOI_LEGO").expect("MOI_LEGO")).arg("--version").output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(said.contains(LEGO.version), "{said}");

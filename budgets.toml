@@ -1,6 +1,7 @@
-# Performance budgets (ARCHITECTURE.md § Performance). Checked by scripts/budgets.sh in CI.
-# The two daemon metrics are measured on Linux only (they are read from /proc).
-[budgets]
+# Performance budgets (ARCHITECTURE.md § Performance). tests/perf/run.py measures every one of them; CI
+# fails when a change makes one worse than its budget and than the commit it starts from.
+# The daemon's two are measured on Linux only (they are read from /proc).
+
 version_ms = 10
 binary_mb = 15
 check_resources_storage_ms = 50

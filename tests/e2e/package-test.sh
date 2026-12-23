@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Installs the built packages in clean containers of the distributions they are for, and looks at
-# what arrived. Needs Docker; run by scripts/verify-release.sh.
+# what arrived. Needs Docker; run by tests/e2e/packages.sh.
 #
-#   tests/e2e/package-test.sh dist/     (a directory with one amd64 .deb and one x86_64 .rpm)
+#   tests/e2e/package-test.sh dist/     (a directory with one .deb and one .rpm for this machine)
 set -euo pipefail
 
 dist=$(realpath "$1")
-deb=$(basename "$(ls "$dist"/*amd64.deb)")
-rpm=$(basename "$(ls "$dist"/*x86_64.rpm)")
+deb=$(basename "$(ls "$dist"/*.deb)")
+rpm=$(basename "$(ls "$dist"/*.rpm)")
 
 # inside the container: the files are where the distribution expects them, the unit is not enabled
 looks_right='
@@ -35,7 +35,7 @@ for image in ubuntu:24.04 ubuntu:26.04 debian:13; do
     test ! -e /usr/bin/moi
   "
 done
-for image in fedora:latest; do
+for image in fedora:latest rockylinux/rockylinux:10; do
   echo "=== $rpm on $image"
   docker run --rm -v "$dist:/dist:ro" "$image" sh -c "
     set -e
@@ -47,15 +47,4 @@ for image in fedora:latest; do
     test ! -e /usr/bin/moi
   "
 done
-# the other architecture, emulated: the package installs and the binary runs
-arm_deb=$(basename "$(ls "$dist"/*arm64.deb)")
-docker run --privileged --rm tonistiigi/binfmt --install arm64 >/dev/null
-echo "=== $arm_deb on debian:13 (arm64, emulated)"
-docker run --rm --platform linux/arm64 -v "$dist:/dist:ro" debian:13 sh -c "
-  set -e
-  dpkg -i /dist/$arm_deb
-  test \"\$(uname -m)\" = aarch64
-  moi --version | grep -q aarch64-unknown-linux-musl
-  moi restore --list | grep -q '^preflight'
-"
 echo "packages: ok"

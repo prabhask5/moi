@@ -15,7 +15,7 @@ pub const IMAGE: &str = "henrygd/beszel";
 /// The image of Beszel's agent in a container: one on this server reports to the hub that is here.
 pub const AGENT_IMAGE: &str = "henrygd/beszel-agent";
 /// The release moi installs: the one the integration stage runs this module against
-/// (`scripts/it-services.sh`; `tests/suite/beszel.rs` holds the two equal). The agent on the server is the
+/// (`tests/it/services.sh`; `tests/suite/beszel.rs` holds the two equal). The agent on the server is the
 /// same release ([`super::agent::PROGRAM`]).
 pub const VERSION: &str = "0.21.2";
 /// The compose project's directory: the hub's data in `beszel_data/`, the folder it shares with the

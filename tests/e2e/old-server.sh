@@ -3,6 +3,7 @@
 # Postgres database, a swarm service, a custom unit, a user, firewall rules — and moi looking after it.
 # Runs as root inside a throwaway VM (tests/e2e/run.sh); never on a machine anyone cares about.
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 
 # what this system is, before there is any configuration (exit 1: parts that are missing here)

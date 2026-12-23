@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The real services the integration tests (`MOI_IT=1 cargo test -- --ignored`) talk to, in Docker:
+# The real services the integration tests (`standards run integration`) talk to, in Docker:
 # Uptime Kuma 1.23.17 and 2.5.13 (the release moi installs: `monitors::install::VERSION`, which
 # tests/suite/alerts.rs holds equal to this file), and for the alerts a second pair of them on one network with
 # a mail server that keeps what it gets (Mailpit) and an ntfy (moi's own Kuma is started by its
@@ -20,13 +20,13 @@
 # hub then has). Prints the MOI_IT_* variables the tests
 # read, and the knobs that point moi's certificate at Pebble.
 #
-#   scripts/it-services.sh up      start them and wait until each answers
-#   scripts/it-services.sh proxies start only the proxies and their web server
-#   scripts/it-services.sh beszel  start only Beszel's two hubs
-#   scripts/it-services.sh env     print the variables (eval "$(scripts/it-services.sh env)")
-#   scripts/it-services.sh down    remove them
+#   tests/it/services.sh up      start them and wait until each answers
+#   tests/it/services.sh proxies start only the proxies and their web server
+#   tests/it/services.sh beszel  start only Beszel's two hubs
+#   tests/it/services.sh env     print the variables (eval "$(tests/it/services.sh env)")
+#   tests/it/services.sh down    remove them
 set -euo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 homepage=${TMPDIR:-/tmp}/moi-it-homepage
 # the limit of privileged ports as it was before `up` lowered it, for `down` to put back
 port_start=${TMPDIR:-/tmp}/moi-it-unprivileged-port-start
@@ -135,7 +135,20 @@ house() {
   docker cp moi-it-pebble:/test/certs/pebble.minica.pem "$acme_dir/pebble.minica.pem" >/dev/null
 }
 
+# The programs the tests run themselves: restic, and PyYAML, a full reader of YAML.
+programs() {
+  local need=()
+  command -v restic >/dev/null || need+=(restic)
+  python3 -c 'import yaml' 2>/dev/null || need+=(python3-yaml)
+  if ((${#need[@]})); then
+    command -v apt-get >/dev/null || { echo "install ${need[*]} first" >&2; return 1; }
+    sudo -n apt-get update -q
+    sudo -n apt-get install -y -q "${need[@]}"
+  fi
+}
+
 up() {
+  programs
   # Two Kumas of their own for the alerts (the monitors' tests start from Kumas nobody has touched);
   # they send their test notifications to these two, by name, over this network.
   docker network create moi-it-alerts >/dev/null
@@ -286,7 +299,7 @@ down() {
   docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-newer moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-agent-behind moi-it-beszel-vm >/dev/null 2>&1 || true
   # the sockets in it are root's, in directories anybody may write to
   rm -rf "$beszel_dir" 2>/dev/null || true
-    docker rm -fv moi-it-dhcp moi-it-challtestsrv moi-it-pebble moi-it-igd >/dev/null 2>&1 || true
+  docker rm -fv moi-it-dhcp moi-it-challtestsrv moi-it-pebble moi-it-igd >/dev/null 2>&1 || true
   docker network rm moi-it-proxy moi-it-alerts moi-it-dhcp moi-it-acme moi-it-upnp >/dev/null 2>&1 || true
   rm -rf "$acme_dir"
   rm -rf "$proxy_dir"
@@ -302,5 +315,5 @@ case "${1:-}" in
   beszel) beszel ;;
   env) env_vars ;;
   down) down ;;
-  *) echo "usage: scripts/it-services.sh up|proxies|beszel|env|down" >&2; exit 2 ;;
+  *) echo "usage: tests/it/services.sh up|proxies|beszel|env|down" >&2; exit 2 ;;
 esac

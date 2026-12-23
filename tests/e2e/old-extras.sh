@@ -2,6 +2,7 @@
 # On the old server, after its backup is safe: what only a real systemd and a real kernel can show —
 # the firewall's rollback timer firing by itself. Runs as root inside the throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 # only where moi's own rules file is the firewall: with firewalld in charge there is nothing to roll back
 if [ "$(firewall_here)" != file ]; then echo "old-server extras: firewalld is in charge, no rules of moi's to roll back"; exit 0; fi
@@ -13,13 +14,13 @@ cp /etc/moi/firewall/rules4.txt /root/rules4.before
 sed -i '1i -A INPUT -p tcp --dport 9999 -m comment --comment "moi e2e timer" -j ACCEPT' /etc/moi/firewall/rules4.txt
 iptables -S INPUT > /root/input.before
 (sleep 900 | SSH_CONNECTION="192.0.2.1 50000 192.0.2.2 22" moi firewall apply > /root/apply.txt 2>&1) &
-for _ in $(seq 30); do iptables -S INPUT | grep -q 'moi e2e timer' && break; sleep 1; done
-iptables -S INPUT | grep -q 'moi e2e timer'            # applied, and waiting for the confirmation
+for _ in $(seq 30); do iptables -S INPUT | grep 'moi e2e timer' >/dev/null && break; sleep 1; done
+iptables -S INPUT | grep 'moi e2e timer' >/dev/null            # applied, and waiting for the confirmation
 systemctl is-active moi-firewall-rollback.timer       # the way back is armed, outside the session
 pkill -9 -f 'moi firewall apply'                      # the session is cut off: moi dies unconfirmed
 pkill -f 'sleep 900' || true
-for _ in $(seq 60); do iptables -S INPUT | grep -q 'moi e2e timer' || break; sleep 2; done
-if iptables -S INPUT | grep -q 'moi e2e timer'; then echo "the rollback timer did not put the rules back" >&2; exit 1; fi
+for _ in $(seq 60); do iptables -S INPUT | grep 'moi e2e timer' >/dev/null || break; sleep 2; done
+if iptables -S INPUT | grep 'moi e2e timer' >/dev/null; then echo "the rollback timer did not put the rules back" >&2; exit 1; fi
 diff <(iptables -S INPUT) /root/input.before          # exactly the rules from before
 # back in step: the file as it was, applied at the console
 cp /root/rules4.before /etc/moi/firewall/rules4.txt

@@ -3,7 +3,9 @@
 # backup repository and the same Cloudflare account (tests/e2e/whole.sh). Runs as root inside a
 # throwaway VM.
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
+# shellcheck source=tests/e2e/whole-lib.sh
 . /root/whole-lib.sh
 
 start_cloudflare /root/cf-state-old.json

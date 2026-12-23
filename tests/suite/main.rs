@@ -2,11 +2,10 @@
 //!
 //! A binary for each file would link the whole of moi and its dependencies each time: 73 binaries,
 //! 11.6 GB of `target/`. Here they are modules of one. The files whose ignored tests use the real
-//! services of `scripts/it-services.sh` (`tests/*_it.rs`, `monitors_sync.rs`, `share.rs`,
-//! `firewall.rs`) stay binaries of their own: cargo runs binaries one after another, and those
-//! tests were written against services that no other file's tests touch at the same time.
+//! services of `tests/it/services.sh` (`tests/*_it.rs`, `monitors_sync.rs`, `share.rs`,
+//! `firewall.rs`) stay binaries of their own, and run one at a time: they share the services.
 //!
-//! A new file here is a new `mod` line below; `scripts/check-tests-location.sh` fails on a file
+//! A new file here is a new `mod` line below; CI's `sync` check fails on a file
 //! that has none, which would otherwise never be compiled or run.
 
 #[path = "../common/mod.rs"]
@@ -52,7 +51,6 @@ mod network;
 mod notes;
 mod offsite;
 mod packaging;
-mod personal;
 mod ports;
 mod probe;
 mod proxy;

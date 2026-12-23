@@ -1,5 +1,5 @@
 //! Routes in a real Traefik 3 and a real Nginx Proxy Manager with a small web server behind them
-//! (`scripts/it-services.sh`; ARCHITECTURE.md § Proxy routes). The same life of a route runs against
+//! (`tests/it/services.sh`; ARCHITECTURE.md § Proxy routes). The same life of a route runs against
 //! both, and every answer is asked of the proxy itself with a client moi shares no code with.
 //!
 //! moi runs on a fixture host whose files are the directory the Traefik container watches and whose
@@ -135,7 +135,7 @@ fn proxy_dir() -> PathBuf {
     PathBuf::from(std::env::var("MOI_IT_PROXY_DIR").expect("MOI_IT_PROXY_DIR"))
 }
 
-/// One of the two Traefiks of `scripts/it-services.sh`, its directory emptied of what an earlier test
+/// One of the two Traefiks of `tests/it/services.sh`, its directory emptied of what an earlier test
 /// left.
 fn traefik_at(name: &str, doors: Doors) -> (Arc<dyn Host>, Docker, PathBuf) {
     let root = proxy_dir().join(name);

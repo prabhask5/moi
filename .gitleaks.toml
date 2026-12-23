@@ -1,6 +1,6 @@
-# Full-history secret scan (the `readiness` job of the nightly workflow).
+# The secret scan of CI (the whole history at night).
 # Everything secret-shaped in this repository is a fixture: the fixtures' rule is that such values
-# start with FAKE (scripts/check-secrets.sh checks the working tree for the same thing).
+# start with FAKE.
 title = "moi"
 
 [extend]

@@ -3,6 +3,7 @@
 # `ssh host command`, `scp` and `rsync` get nothing of it. The screen is asked for the way its owner
 # asks: `moi init` at a terminal, and a yes. Runs as root inside a throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 
 python3 - <<'PY'
@@ -78,7 +79,7 @@ echo "copied" > /root/e2e-file
 # scp the old way goes through the user's shell, which is where a screen would get in its way; the
 # new way (the sftp subsystem) too, where this sshd offers it (Rocky's image does not)
 scp -O -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp > /root/scp.txt 2>&1 || { cat /root/scp.txt; exit 1; }
-if sshd -T 2>/dev/null | grep -qi '^subsystem sftp'; then
+if sshd -T 2>/dev/null | grep -i '^subsystem sftp' >/dev/null; then
   scp -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-sftp > /root/sftp.txt 2>&1 || { cat /root/sftp.txt; exit 1; }
   test ! -s /root/sftp.txt
   test "$(cat /tmp/e2e-sftp)" = copied

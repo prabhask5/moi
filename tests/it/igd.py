@@ -1,7 +1,7 @@
 """A small UPnP Internet Gateway Device for tests/upnp_it.rs (ARCHITECTURE.md § The house): it
 answers the search for a gateway over UDP, describes itself over HTTP and keeps port mappings the
 way routers do: a port another machine has is refused (718), one that is not there is 714. It runs in
-a container of scripts/it-services.sh; nothing is forwarded anywhere."""
+a container of tests/it/services.sh; nothing is forwarded anywhere."""
 
 import http.server
 import re

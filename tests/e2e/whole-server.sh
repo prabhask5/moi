@@ -6,7 +6,9 @@
 # login. Then every piece is looked at, and the server is backed up.
 # Runs as root inside a throwaway VM; never on a machine anyone cares about.
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
+# shellcheck source=tests/e2e/whole-lib.sh
 . /root/whole-lib.sh
 
 through_moi docker restic curl cron
@@ -135,7 +137,7 @@ for _ in $(seq 60); do
 done
 test "$(ask_dns notes.home "$address")" = "$address"
 ls -lZ /opt/services/owner/dynamic
-curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q 'Welcome to nginx'
+curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep 'Welcome to nginx' >/dev/null
 # the server itself still asks public DNS servers, and port 53 is AdGuard Home's
 grep -q 'DNS=9.9.9.9 1.1.1.1' /etc/systemd/resolved.conf.d/moi.conf
 # Uptime Kuma: moi's monitors, both alerts sent through, the status page
@@ -143,7 +145,7 @@ moi monitors sync
 moi monitors list | tee /root/monitors.txt
 grep -q 'moi' /root/monitors.txt
 moi monitors test
-curl -fsS http://127.0.0.1:8025/api/v1/messages | grep -q "$owner_email"
+curl -fsS http://127.0.0.1:8025/api/v1/messages | grep "$owner_email" >/dev/null
 grep -q 'status' /root/init.txt
 # Homepage's card for the app
 for _ in $(seq 30); do grep -q 'notes' /opt/services/homepage/config/services.yaml 2> /dev/null && break; sleep 5; done

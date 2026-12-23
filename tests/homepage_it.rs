@@ -1,7 +1,7 @@
 //! Homepage's cards against the real things (ARCHITECTURE.md § Homepage): a Homepage that runs from the
 //! first configuration, one that has only its `services.yaml` mounted, one of a user's that was there
 //! before moi and gets moi's cards (§ Homepage cards), and a full YAML reader as the judge of what a
-//! change means. `scripts/it-services.sh` starts the three and names them in `MOI_IT_*`.
+//! change means. `tests/it/services.sh` starts the three and names them in `MOI_IT_*`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

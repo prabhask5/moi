@@ -2,6 +2,7 @@
 # After the reboot of the rebuilt machine: everything must have come up on its own.
 # Runs as root inside the VM (tests/e2e/run.sh).
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 crossing=${1:-same}
 versions
@@ -14,7 +15,7 @@ test "$(docker exec app-db psql -At -U postgres -c 'SELECT v FROM e2e')" = "surv
 test "$(docker exec app-maria mariadb -uroot -pfake-e2e-maria-password -N -e 'SELECT v FROM e2e.t')" = "survives too"
 # the stack, the swarm service, the unit, the person, the firewall
 test "$(curl -fsS http://127.0.0.1:8080/)" = "moi e2e"
-curl -fsS http://127.0.0.1:8081/ | grep -q Hostname
+curl -fsS http://127.0.0.1:8081/ | grep Hostname >/dev/null
 systemctl is-active hello.service
 test "$(id -u alice)" = 1500
 # … who may still become root, in the group that means it here, and whose cron job is back

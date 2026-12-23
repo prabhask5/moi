@@ -5,6 +5,7 @@
 # a Fedora, Rocky or openSUSE server has both. Exit code 100 asks tests/e2e/run.sh for a reboot and
 # another run of this script. Runs as root inside a throwaway VM.
 set -euxo pipefail
+# shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
 versions
 
@@ -92,7 +93,8 @@ case "$ID" in
         for _ in $(seq 60); do [ -e /.autorelabel ] || break; sleep 5; done
         # an image without the service that labels the disk at boot (openSUSE's): labelled here
         ls -Z /usr/bin/bash /etc/passwd || true
-        if ! ls -Z /usr/bin/bash | grep -q ':object_r:[a-z_]*_t' || ls -Z /usr/bin/bash | grep -q unlabeled_t; then
+        label=$(stat -c %C /usr/bin/bash)
+        if [[ $label != *:object_r:*_t* || $label == *unlabeled_t* ]]; then
           restorecon -RF -e /proc -e /sys -e /dev -e /run / > /dev/null 2>&1 || true
           ls -Z /usr/bin/bash /etc/passwd || true
         fi

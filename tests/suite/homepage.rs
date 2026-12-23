@@ -782,7 +782,7 @@ fn assert_first(dir: &str, from: &First) -> Vec<(&'static str, String)> {
 
 #[test]
 fn the_first_configuration_holds_nothing_but_what_the_caller_gave() {
-    // these files are also what `scripts/it-services.sh` starts a real Homepage from
+    // these files are also what `tests/it/services.sh` starts a real Homepage from
     let files = assert_first("homepage-first", &first_for_the_test_server());
     let all: String = files.iter().map(|(_, text)| text.as_str()).collect();
     // no address but the proxy's socket path and the caller's, nothing fetched from anywhere

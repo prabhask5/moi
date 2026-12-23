@@ -167,4 +167,4 @@ another address and a card less, and is compared byte for byte.
 
 `expected/homepage-first/` and `expected/homepage-first-drives/` are the first configuration for two servers,
 `expected/homepage-first-shared/` the one moi installs (no port, the shared network, weather for a place);
-`scripts/it-services.sh` starts a real Homepage from the first of them.
+`tests/it/services.sh` starts a real Homepage from the first of them.
