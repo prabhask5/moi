@@ -10,7 +10,7 @@
 # programs moi looks for. tests/fixtures/README.md says what each fixture holds.
 #
 # Needs Docker and python3. The images move, so a new recording changes package versions: review the
-# diff, then regenerate the goldens (MOI_UPDATE_GOLDEN=1, one test of tests/systems.rs at a time).
+# diff, then regenerate the goldens (MOI_UPDATE_GOLDEN=1, one test of tests/suite/systems.rs at a time).
 set -euo pipefail
 cd "$(dirname "$0")"
 declare -A IMAGE=([fedora]=fedora:latest [rocky]=rockylinux/rockylinux:10 [arch]=archlinux:latest [opensuse]=opensuse/leap:latest)

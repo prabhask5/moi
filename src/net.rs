@@ -205,6 +205,10 @@ impl Client {
     }
 
     fn tls_config(&self) -> io::Result<Arc<rustls::ClientConfig>> {
+        #[expect(
+            deprecated,
+            reason = "deprecated for its lack of post-quantum key exchange; the other provider, aws-lc, needs a C toolchain for each target of the static builds"
+        )]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         if !self.verify {
             let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))

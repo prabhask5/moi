@@ -2,7 +2,7 @@
 //!
 //! Nobody edits the file: a key is found on the machine by `moi init`, asked for by one of its groups
 //! of questions, set by the command that needs it, or has a default that is right on any server.
-//! `tests/init_asks.rs` holds this table to the schema (a new key without an entry fails there), and to
+//! `tests/suite/init_asks.rs` holds this table to the schema (a new key without an entry fails there), and to
 //! the table in ARCHITECTURE.md, which is [`markdown`].
 
 use std::fmt::Write as _;

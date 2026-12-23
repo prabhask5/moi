@@ -1466,7 +1466,7 @@ Each phase runs inside a wait (`restore: {phase}`, ended with `{n} warnings, sai
 
 ### moi undo (src/undo.rs, src/cli.rs `undo`)
 
-Every way back a change names is one whole moi command, or `none: …` / `none needed: …` with the reason (`tests/talk.rs` holds the code and this file to it).
+Every way back a change names is one whole moi command, or `none: …` / `none needed: …` with the reason (`tests/suite/talk.rs` holds the code and this file to it).
 
 | Where | What moi says |
 |---|---|
