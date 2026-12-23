@@ -67,7 +67,7 @@ fn answer(host: &Arc<dyn Host>, docker: &Docker, known: &Known, port: u16) -> Re
 
 /// The port an app answers on now, or why its probe cannot be written to run. An app whose owner
 /// chooses the port, with nothing on the machine saying which, is tried on the ports it is commonly
-/// on and taken only where the answer is its page; then, at a terminal, the owner is asked.
+/// on and taken only where the answer is its page; then, at a terminal, the user is asked.
 fn settle(host: &Arc<dyn Host>, docker: &Docker, known: &Known, ask: bool) -> Result<u16, String> {
     if !known.port_guessed {
         return answer(host, docker, known, known.port).map(|_| known.port);
@@ -237,7 +237,7 @@ fn heal(containers: &[Value], observed: &mut Observed) {
         let owner = by_id.get(target).cloned().unwrap_or_else(|| target.to_string());
         groups.entry(owner).or_default().insert(name_of(c));
     }
-    // the probes that go to the owner's address fail with it
+    // the probes that go to the user's address fail with it
     let probes: Vec<(String, String)> = observed
         .probes
         .iter()
@@ -344,7 +344,7 @@ fn boot(found: &Found, containers: &[Value], observed: &mut Observed) {
     observed.boot = Some(lines);
 }
 
-/// `[firewall]`: the chains that hold rules of the owner's, managed, with the live rules as moi's
+/// `[firewall]`: the chains that hold rules of the user's, managed, with the live rules as moi's
 /// rules files, rule for rule, so that the first apply changes nothing.
 fn firewall(host: &dyn Host, observed: &mut Observed) {
     // a firewall that already runs is used where it is: moi does not take its rules over
@@ -379,7 +379,7 @@ fn firewall(host: &dyn Host, observed: &mut Observed) {
             let jump =
                 words.iter().position(|w| *w == "-j").and_then(|i| words.get(i + 1)).copied().unwrap_or_default();
             if table == "filter" && OWNED.contains(&chain) {
-                // Docker writes into FORWARD only; INPUT, OUTPUT and DOCKER-USER are the owner's, bridge
+                // Docker writes into FORWARD only; INPUT, OUTPUT and DOCKER-USER are the user's, bridge
                 // names and all (a DOCKER-USER rule for `br-…` or `docker0` is how containers get out)
                 let docker = chain == "FORWARD"
                     && (jump.starts_with("DOCKER") || line.contains("docker0") || line.contains(" br-"));
@@ -440,7 +440,7 @@ fn firewall(host: &dyn Host, observed: &mut Observed) {
 }
 
 /// Everything read off the machine for the sections above.
-/// With `ask`, the owner is asked at the terminal for what the machine does not show (the port of an
+/// With `ask`, the user is asked at the terminal for what the machine does not show (the port of an
 /// app whose owner chooses it).
 pub fn observe(host: &Arc<dyn Host>, found: &Found, ask: bool) -> Observed {
     let docker = Docker::new(Arc::clone(host));

@@ -25,8 +25,8 @@ use crate::talk::{self, Change, Place, Question};
 
 /// The phases, in order, with what each does.
 pub const PHASES: [(&str, &str); 21] = [
-    ("preflight", "compare the old machine with this one; install base tools"),
-    ("packages", "the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm"),
+    ("preflight", "compare the old server with this machine; install base tools"),
+    ("packages", "the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm"),
     ("users", "groups and users with the same ids, password hashes, group memberships"),
     ("home", "home directories as captured: dotfiles, ~/.ssh, tool configuration"),
     ("storage", "map the old mounts to this machine's disks; fstab"),
@@ -34,14 +34,17 @@ pub const PHASES: [(&str, &str); 21] = [
     ("docker-engine", "install Docker and the compose plugin; /etc/docker and its drop-ins"),
     ("data", "restore the backed-up data from the off-site repository"),
     ("config", "/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone"),
-    ("ssh", "the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake"),
+    (
+        "ssh",
+        "the tunnel connector for SSH from anywhere, its rule and DNS record confirmed; SSH tried through the public name",
+    ),
     ("scripts", "script directories and every script a unit or cron job refers to"),
     ("incus", "Incus with its storage pools, networks and profiles; instances as declared"),
     ("docker", "networks, databases first with their dumps, then every stack; swarm services"),
     ("moi", "moi's own configuration and history; the service"),
     ("systemd", "remaining custom units; units that were enabled"),
     ("cron", "crontabs and /etc/cron.*"),
-    ("devbox", "the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along"),
+    ("devbox", "the devbox's VM rebuilt from the restored /etc/devbox, or used again when its disk came along"),
     ("metrics", "Beszel: the agent on this server, the relay to the devbox, and whether the hub's key came back"),
     ("firewall", "the managed firewall chains, with the way back arranged first"),
     ("monitors", "Uptime Kuma: every monitor must be found again, none created"),
@@ -94,11 +97,11 @@ pub struct Run<'a> {
     commands: Vec<String>,
     /// What the running phase would do, in a rehearsal, that is neither a command nor a file put back
     /// (`step`): how this machine is before it, what it does, and its undo where that is not the
-    /// phase's own (6H of QA pass 6).
+    /// phase's own.
     steps: Vec<(String, String)>,
     step_undo: Option<String>,
     /// The running phase: its way back is written as it goes, so a restore killed halfway can still
-    /// be undone up to where it stopped (sweep 5 of QA pass 4).
+    /// be undone up to where it stopped.
     phase: String,
     /// The way back from the running phase, for `moi restore --undo <phase>`: each file it wrote, with
     /// the `.pre-moi` copy of what was there (none: it was not there), and what else it did.
@@ -106,7 +109,7 @@ pub struct Run<'a> {
 }
 
 /// The way back from one phase of a rebuild: kept in [`WAY_BACK`]`/<phase>.json` once the phase is
-/// done, and done by `moi restore --undo <phase>` (EE of QA pass 3).
+/// done, and done by `moi restore --undo <phase>`.
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WayBack {
     /// Each file the phase wrote, and the copy of what was there before.
@@ -116,8 +119,8 @@ pub struct WayBack {
 }
 
 /// What a phase finds on this machine, in words, from its way back: the files of this machine's it
-/// replaces, named, those it adds, and the commands it runs (4T of QA pass 4: every phase's before was
-/// "as this machine was"). A dry run names the same, from what is there now.
+/// replaces, named, those it adds, and the commands it runs. A dry run names the same, from what is
+/// there now.
 fn phase_before(way_back: &WayBack, written: usize, commands: &[String]) -> String {
     let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let replaced: Vec<&str> =
@@ -556,9 +559,9 @@ impl<'a> Run<'a> {
 
     /// In a rehearsal: something the phase would do that is neither a command (`act`) nor a file put
     /// back (`restore_path`), said as its `[dry-run]` line and kept for the phase's change line. `before`
-    /// is how this machine is, as read; `undo` where it is not the phase's own `moi restore --undo`. 6H
-    /// of QA pass 6: the phases that did their work this way (data's restic, dirs, metrics, firewall,
-    /// moi, ssh, devbox) showed no change line in the rehearsal.
+    /// is how this machine is, as read; `undo` where it is not the phase's own `moi restore --undo`.
+    /// The phases that do their work this way (data's restic, dirs, metrics, firewall, moi, ssh,
+    /// devbox) have their change line in the rehearsal from it.
     pub(crate) fn step(&mut self, before: impl Into<String>, what: impl Into<String>, undo: Option<&str>) {
         if !self.dry() {
             return;
@@ -599,8 +602,7 @@ impl<'a> Run<'a> {
         if acted > 0 {
             after.push(format!("{} run", count(acted, "command", "commands")));
         }
-        // why: what the phase puts back, to make this server the old one again (EE of QA pass 3: the
-        // "because" was the command)
+        // why: what the phase puts back, to make this server the old one again, never the command
         let puts_back = PHASES.iter().find(|(name, _)| *name == phase).map_or("", |(_, what)| *what);
         let mut change = Change::new(
             Place::Server,
@@ -646,7 +648,7 @@ impl<'a> Run<'a> {
 
     /// Install a tool under the name its package has on this system, with what its repository needs
     /// first. A tool this system's repositories do not have is a warning that names `phase`, the one
-    /// to run again once the owner has installed it.
+    /// to run again once the user has installed it.
     pub fn install_tool(&mut self, tool: Tool, phase: &str) -> bool {
         let Some(cell) = names::cell(&self.system, tool) else {
             let sentence = names::not_installed(&self.system, tool);
@@ -688,7 +690,7 @@ fn crossing_statement(run: &Run<'_>, crossing: crate::system::Crossing) -> Vec<S
         "  Comes back: containers and their data, databases, users and their homes, your own units, scripts and cron jobs, moi and devbox.".to_string(),
         "  Listed, not installed: the old server's packages. Their names and versions do not fit here; the list is in the bundle under snapshot/packages, and each phase installs the one tool it needs under its name here.".to_string(),
         "  Stay as this system has them: files under /etc that belong to one of its packages. The old server's are in the bundle under snapshot/files/etc.".to_string(),
-        "  Kept for reading, never applied: the old machine's network configuration.".to_string(),
+        "  Kept for reading, never applied: the old server's network configuration.".to_string(),
     ]
 }
 

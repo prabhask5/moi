@@ -243,7 +243,6 @@ fn moi_s_own_kuma_is_installed_from_its_compose_file_and_gets_its_first_user() {
     assert_eq!(url, "http://127.0.0.1:3013");
     let inspected = engine.container(install::CONTAINER).unwrap();
     assert_eq!(inspected["Config"]["Image"], format!("{}:{}", install::IMAGE, install::VERSION));
-    assert_eq!(inspected["Config"]["Labels"]["com.centurylinklabs.watchtower.enable"], "false");
     assert_eq!(
         inspected["HostConfig"]["PortBindings"],
         json!({ "3001/tcp": [{ "HostIp": "127.0.0.1", "HostPort": "3013" }] }),

@@ -380,27 +380,12 @@ fn compose_files_on_disk(cx: &Ctx) -> Vec<PathBuf> {
 /// Compose projects from container labels (running or stopped) and from compose files on disk that no
 /// container belongs to.
 pub(crate) fn compose_projects(host: &dyn Host, containers: &[Value], on_disk: &[PathBuf]) -> Vec<Value> {
-    // Portainer keeps its stacks at /data/compose/<id> inside its own volume: map that to the host.
-    let portainer_data = containers
-        .iter()
-        .filter(|c| text(&c["image"]).contains("portainer"))
-        .flat_map(|c| c["mounts"].as_array().into_iter().flatten())
-        .find(|m| m["destination"] == "/data" && !text(&m["source"]).is_empty())
-        .map(|m| text(&m["source"]).to_string());
     let host_path = |path: &str, workdir: Option<&str>| -> String {
         let path = path.trim();
-        if path.is_empty() {
-            return String::new();
-        }
-        let path = match workdir {
+        match workdir {
+            _ if path.is_empty() => String::new(),
             Some(dir) if !path.starts_with('/') => format!("{}/{path}", dir.trim_end_matches('/')),
             _ => path.to_string(),
-        };
-        match &portainer_data {
-            Some(data) if (path == "/data" || path.starts_with("/data/")) && !host.exists(Path::new(&path)) => {
-                format!("{data}{}", &path["/data".len()..])
-            }
-            _ => path,
         }
     };
 
@@ -823,7 +808,7 @@ impl Collector for Docker {
             .filter(|source| !source.is_empty())
             .collect();
         let mut skip_paths = raw;
-        // what is made again by itself, and logs, as every collector leaves them out (5L of QA pass 5)
+        // what is made again by itself, and logs, as every collector leaves them out
         skip_paths.extend(super::collect::left_out(cx));
         let tree = Walk {
             max_depth: 4,

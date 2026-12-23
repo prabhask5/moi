@@ -21,7 +21,7 @@ pub enum Outcome {
     Stands(Vec<String>),
     /// A wildcard record somebody else made is there and stays: what it is.
     Theirs(String),
-    /// The owner said, at this moment (Unix seconds), that the record that is there stays theirs:
+    /// The user said, at this moment (Unix seconds), that the record that is there stays theirs:
     /// nothing was asked or looked at.
     Yours(i64),
     /// It could not be made yet, and why.
@@ -123,7 +123,7 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool, again: bool) 
     let host = cx.host;
     let server = cx.loaded.config.server.name.as_str();
     let wildcard = name(domain);
-    // the owner said the record stays theirs: said once, and not asked again unless they ask for it
+    // the user said the record stays theirs: said once, and not asked again unless they ask for it
     if !again
         && let Some(said) =
             Pieces::load(cx.db).wildcards.iter().find(|w| w.domain == domain && w.theirs).and_then(|w| w.said)
@@ -188,7 +188,11 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool, again: bool) 
     }
     if record.is_none() && !theirs.is_empty() {
         let what = theirs.iter().map(|r| pieces::describe_record(r)).collect::<Vec<_>>().join(", ");
-        let kept = cx.state.archive().join("routes").join(format!("{}-wildcard", unix(host.as_ref())));
+        let kept = cx
+            .state
+            .archive()
+            .join("routes")
+            .join(format!("{}-wildcard", crate::archive::stamp_at(unix(host.as_ref()))));
         let names = through_catch_all(cx, docker, &api, &zone.id, domain);
         let question = question(domain, &theirs, (&names.0, &names.1), door.as_ref(), &tunnel_name, &kept);
         let answer = if ask { crate::talk::ask_yes_no(host.as_ref(), &question, false) } else { None };

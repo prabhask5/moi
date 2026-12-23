@@ -43,8 +43,8 @@ fn of_the_base(stanza: &str, initial: &BTreeSet<String>) -> bool {
         || matches!(field(stanza, "Priority"), "required" | "important")
         || initial.contains(name)
         // the distribution's own sets, which its installer picks (`ubuntu-server`, `ubuntu-standard`,
-        // Debian's tasks): Ubuntu's server installer keeps no record of what it installed (4T of QA
-        // pass 4: restore listed them as packages the owner chose)
+        // Debian's tasks): Ubuntu's server installer keeps no record of what it installed, and a
+        // restore would list them as packages the user chose
         || (field(stanza, "Section") == "metapackages" && (name.starts_with("ubuntu-") || name.starts_with("task-")))
 }
 
@@ -136,7 +136,7 @@ impl PackageManager for Apt {
                     version: field(stanza, "Version").to_string(),
                     // apt keys them by name and architecture: a package of another architecture is
                     // `name:arch` to apt-mark, one of this architecture its bare name
-                    // the owner's: neither a dependency, as apt has it, nor of the system's base install
+                    // the user's: neither a dependency, as apt has it, nor of the system's base install
                     chosen: !of_the_base(stanza, &initial)
                         && match field(stanza, "Architecture") {
                             // one without an architecture of its own is on apt's record under the machine's

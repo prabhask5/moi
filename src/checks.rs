@@ -279,7 +279,7 @@ pub fn run(
         }
         None => (Outcome::down(format!("check crashed: timed out after {}s", timeout.as_secs())), None),
     };
-    // while a boot settles, what is not back yet is starting, not down: no ✗, no alert (4AH)
+    // while a boot settles, what is not back yet is starting, not down: no ✗, no alert
     let outcome = match crate::restore::verify::settling(host.as_ref(), db) {
         Some(elapsed) if outcome.status == Status::Down => {
             Outcome::up(format!("{}: {}", crate::restore::verify::starting(elapsed), outcome.message))
@@ -305,8 +305,8 @@ pub fn run(
     Ok(result)
 }
 
-/// Keep a result for the screen and `moi status`: the daemon's every run, and a run the owner asked
-/// for (`moi check`, 4AN of QA pass 4: the screen kept the daemon's older ✗), whose look disturbs no
+/// Keep a result for the screen and `moi status`: the daemon's every run, and a run the user asked
+/// for (`moi check`, so that the screen does not keep the daemon's older ✗), whose look disturbs no
 /// counter of the daemon's.
 pub fn remember(host: &dyn Host, db: &Db, result: &CheckResult) -> Result<(), Error> {
     let now = host::unix_seconds(host.now());

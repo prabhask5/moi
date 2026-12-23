@@ -122,10 +122,10 @@ fn address(docker: &Docker, network: Option<&str>) -> Option<String> {
 /// Install moi's own Homepage and wait until it answers.
 ///
 /// A project of moi's that is there already (stopped, or taken down by hand) is started as it is:
-/// its configuration has been the owner's since the day it was written, and is not written again.
+/// its configuration has been the user's since the day it was written, and is not written again.
 ///
 /// # Errors
-/// What stands in the way, in words for the owner: a directory that holds something moi did not
+/// What stands in the way, in words for the user: a directory that holds something moi did not
 /// write, Compose failing, or a Homepage that does not answer in time. Nothing that was there is
 /// changed.
 pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<(), String> {
@@ -167,7 +167,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
 }
 
 /// Take moi's own Homepage away: its containers, and its directory into `keep`, because the
-/// configuration in it has been the owner's to edit. Returns what was done, in words.
+/// configuration in it has been the user's to edit. Returns what was done, in words.
 ///
 /// # Errors
 /// Compose failing, or a file that cannot be moved; what was moved until then stays in `keep`.

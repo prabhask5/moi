@@ -277,7 +277,7 @@ fn a_group_moi_made_goes_with_its_last_card_and_stays_once_its_mark_is_gone() {
     let last = cards(read(&without_one).groups()).pop().unwrap().1;
     assert_eq!(read(&without_one).remove(last.line).unwrap(), text);
 
-    // the owner took the comment away: the group is theirs and stays
+    // the user took the comment away: the group is theirs and stays
     let theirs = one.replace(&format!(" # {MARK}"), "");
     let kept = read(&theirs).remove(line("One")).unwrap();
     assert_eq!(kept, "- Theirs:\n    - A:\n        href: http://a/\n\n- Services: []\n");
@@ -727,7 +727,7 @@ fn a_card_that_is_no_longer_where_it_was_read_is_not_touched() {
     let homepage = Homepage { container: "a".into(), config: Config::Directory("/srv/hp".into()) };
     let wiki = homepage.read(host.as_ref()).unwrap().groups()[0].cards[0].clone();
 
-    // the owner put a card above it in the meantime
+    // the user put a card above it in the meantime
     let edited = SMALL.replace("    - Wiki:", "    - Other:\n        href: http://other/\n    - Wiki:");
     host.write(path, edited.as_bytes(), 0o644).unwrap();
     for result in [homepage.remove(host.as_ref(), &wiki), homepage.set_address(host.as_ref(), &wiki, "http://new/")] {
@@ -796,7 +796,7 @@ fn the_first_configuration_holds_nothing_but_what_the_caller_gave() {
         "pinned versions"
     );
     assert!(!compose.contains("latest"));
-    assert_eq!(compose.matches("com.centurylinklabs.watchtower.enable: \"false\"").count(), 2);
+    assert_eq!(compose.matches("moi.made: ").count(), 2);
     assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"homepage.home,localhost:3005\""));
     assert!(compose.contains("POST: 0") && !compose.contains("SERVICES: 1"));
     // Docker's socket goes to the proxy, and to nothing else

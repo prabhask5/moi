@@ -419,7 +419,7 @@ impl FixtureHost {
         state.answered.push(None);
     }
 
-    /// An answer, and what changes in the world once it is given (the owner did something elsewhere
+    /// An answer, and what changes in the world once it is given (the user did something elsewhere
     /// before pressing Enter).
     pub fn answer_then(&self, text: &str, then: impl FnOnce() + Send + 'static) {
         let mut state = self.state();
@@ -531,7 +531,7 @@ impl FixtureHost {
         self.docker.lock().unwrap_or_else(PoisonError::into_inner).overrides.insert(path.to_string(), json.to_string());
     }
 
-    /// Once the fake engine receives `request` (`POST /containers/gluetun/restart`, no query), answer
+    /// Once the fake engine receives `request` (`POST /containers/vpn/restart`, no query), answer
     /// `GET <path>` with this JSON: how a test has a restart fix what it restarted.
     pub fn set_docker_after(&self, request: &str, path: &str, json: &str) {
         let mut docker = self.docker.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1128,5 +1128,11 @@ impl crate::talk::Terminal for FixtureHost {
 
     fn changes(&self) -> &crate::talk::Record {
         &self.changes
+    }
+
+    fn changed(&self, change: crate::talk::Change) {
+        if !super::changes_nothing(&change) {
+            self.changes.add(change);
+        }
     }
 }

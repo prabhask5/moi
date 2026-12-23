@@ -19,6 +19,6 @@ echo yes | moi restore --bundle "$bundle" --yes 2>&1 | tee /root/restore.txt
 echo "moi restore took $((SECONDS - started)) s"
 # the outside services of this machine; they ran on the old one too
 start_fakes
-# what only the owner can do is said again (AdGuard Home's devices were left as they are: none)
+# what only the user can do is said again (AdGuard Home's devices were left as they are: none)
 # moi's screen at login came back, and the run's summary of changes says so
 grep -q -- "- /etc/profile.d/moi.sh: " /root/restore.txt

@@ -20,13 +20,11 @@ pub const EXTERNAL: u16 = 22;
 pub const LEASE: u32 = 86_400;
 /// With less than this left, the mapping is made again.
 const RENEW_BELOW: u32 = LEASE / 2;
-/// How often the daemon looks.
-pub const EVERY: std::time::Duration = std::time::Duration::from_secs(600);
 
-/// What the owner said about the router's port, and what moi made of it.
+/// What the user said about the router's port, and what moi made of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kept {
-    /// The owner's answer: `Some(false)` is "no, I forward it myself", not asked again.
+    /// The user's answer: `Some(false)` is "no, I forward it myself", not asked again.
     #[serde(default)]
     pub agreed: Option<bool>,
     /// The mapping moi made: the router it is on, and where it leads. `None`: moi made none.
@@ -92,7 +90,7 @@ fn keep(db: &Db, kept: &Kept) {
     crate::state::record::save(db, SETTING, kept, &kept.base);
 }
 
-/// Write down what the owner answered.
+/// Write down what the user answered.
 pub fn answer(db: &Db, agreed: bool) {
     let mut record = kept(db);
     record.agreed = Some(agreed);
@@ -166,7 +164,7 @@ pub fn theirs(mapping: &Mapping) -> String {
 
 /// Open the port (it is free, or moi's own and to be made again) and write it down. `why` is
 /// recorded as the reason of the change; `None` for a lease that is only renewed, which changes
-/// nothing the owner sees.
+/// nothing the user sees.
 ///
 /// # Errors
 /// The router refused, in its words. Nothing is written down then.
@@ -225,7 +223,7 @@ pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<Strin
         )
         .map(|said| format!("opened again: {said}")),
         Standing::Already(_) => {
-            Ok(format!("the router forwards port {EXTERNAL} to devbox (a mapping that is not moi's)"))
+            Ok(format!("the router forwards port {EXTERNAL} to devbox (a forwarding that is not moi's)"))
         }
         Standing::Theirs(mapping) => Err(format!(
             "port {EXTERNAL} on the router now leads to {}, which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding {}; moi opens the port again by itself",
@@ -284,7 +282,10 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
         },
         (Standing::Free, _) => format!("port {EXTERNAL} on the router was closed already"),
         (Standing::Already(m) | Standing::Theirs(m), _) => {
-            format!("port {EXTERNAL} on the router leads to {}, which is not moi's mapping: left as it is", theirs(m))
+            format!(
+                "port {EXTERNAL} on the router leads to {}, which is not moi's forwarding: left as it is",
+                theirs(m)
+            )
         }
         _ => format!(
             "the router does not answer over UPnP: if it still forwards port {EXTERNAL} to {}:{}, that forwarding ends by itself within a day",
@@ -297,7 +298,7 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
     vec![line]
 }
 
-/// What a try from outside found, in words for the owner.
+/// What a try from outside found, in words for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Proved {
     /// Reached from outside: what answered.
@@ -333,7 +334,7 @@ impl Proved {
 }
 
 /// Try port [`EXTERNAL`] from outside the home, where it is meant to reach devbox: moi opened it, or
-/// the owner forwards it. `None` where nothing is meant to reach it. What was found is written down;
+/// the user forwards it. `None` where nothing is meant to reach it. What was found is written down;
 /// nothing answering is a problem until it does, and moi's own forwarding is removed then, never a
 /// forwarding of somebody else's.
 pub fn prove(
@@ -360,7 +361,7 @@ pub fn prove(
         Reach::Cannot(why) => Proved::NotYet(why),
         Reach::Unreached(why) if record.made.is_some() => {
             let client = record.made.as_ref().map(|m| m.client.clone()).unwrap_or_default();
-            // only moi's own forwarding goes: one of the owner's stays where it is
+            // only moi's own forwarding goes: one of the user's stays where it is
             close(host, db, false);
             Proved::Removed { why, client, port }
         }
@@ -379,7 +380,7 @@ pub fn prove(
     });
     match &proved {
         Proved::Removed { .. } => {
-            // the owner forwards it from now on: moi does not open it again, and tries it daily
+            // the user forwards it from now on: moi does not open it again, and tries it daily
             after.agreed = Some(false);
             after.problem = Some((proved.line(), now));
         }

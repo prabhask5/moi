@@ -1,5 +1,5 @@
 # Coverage & reboot audit — opensuse
-_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; fungible = declared not worth backing up; a line without a mark is worth knowing and nothing to do. `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._
+_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; can be had again = data declared so, never backed up; a line without a mark is worth knowing and nothing to do. `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._
 
 ## Would it survive a reboot?
 - ✓ nothing found that would be lost on a reboot
@@ -26,7 +26,7 @@ _Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = a gap, with the comma
 ## Secrets written into scripts
 - ✓ none found
 
-## Programs listening on the host outside Docker
+## Programs listening on the server outside Docker
 - ✓ only the usual (sshd, docker-proxy, systemd)
 
 ## Monitoring integrity

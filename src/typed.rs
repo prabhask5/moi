@@ -22,7 +22,7 @@ pub fn asked(question: &Question, word: &str, mut ask: impl FnMut(&Question) -> 
 pub fn again(question: &Question, typed: &str, word: &str) -> Question {
     let mut again = question.clone();
     again.now = Some(format!(
-        "you typed \"{typed}\", which is not what goes on: only \"{word}\", typed as it stands, does, and Enter keeps everything as it is. {}",
+        "you typed \"{typed}\", and only \"{word}\", typed exactly so, goes on. Enter keeps everything as it is. {}",
         question.now.clone().unwrap_or_default()
     ));
     again

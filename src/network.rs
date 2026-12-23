@@ -2,7 +2,7 @@
 //! on, so that the proxy reaches each of them by name (ARCHITECTURE.md § The shared network).
 //!
 //! `moi init` finds it, or makes one called `moi`; the daemon puts the proxy and the containers the
-//! owner named back on it after they are recreated. Nothing is ever taken off a network here.
+//! user named back on it after they are recreated. Nothing is ever taken off a network here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -30,7 +30,7 @@ const MADE: &str = "network.made";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Member {
     pub name: String,
-    /// What it is, for the owner: the app's name, the store's, else its image.
+    /// What it is, for the user: the app's name, the store's, else its image.
     pub what: String,
     /// The port of its web page, if it has one.
     pub page: Option<u16>,
@@ -123,7 +123,7 @@ fn member(container: &Value, proxies: &[String]) -> Member {
     let fixed = if task {
         Some("a swarm service's task: its networks are the service's".to_string())
     } else if mode == "host" {
-        Some("on the host's own network".to_string())
+        Some("on the server's own network (Docker's `host` mode)".to_string())
     } else if mode == "none" {
         Some("started without a network".to_string())
     } else if mode.starts_with("container:") {
@@ -169,7 +169,7 @@ fn predefined(name: &str) -> bool {
 pub fn survey(host: &Arc<dyn Host>, docker: &Docker) -> Survey {
     let proxies: Vec<String> = crate::proxy::find(host, docker).into_iter().map(|p| p.container).collect();
     let containers = docker.containers_inspect().unwrap_or_default();
-    // what another tool deploys is its own: moi puts none of it on a network (L of QA pass 3)
+    // what another tool deploys is its own: moi puts none of it on a network
     let deployers = crate::deployers::Deployers::on(host.as_ref(), &containers);
     let members: Vec<Member> =
         containers.iter().filter(|c| deployers.by(c).is_none()).map(|c| member(c, &proxies)).collect();
@@ -216,7 +216,7 @@ pub fn survey(host: &Arc<dyn Host>, docker: &Docker) -> Survey {
 }
 
 impl Survey {
-    /// What to ask the owner.
+    /// What to ask the user.
     pub fn proposal(&self) -> Proposal {
         match self.candidates.as_slice() {
             [] => Proposal::Create,
@@ -335,7 +335,7 @@ pub fn standing(db: &Db) -> Option<Standing> {
 }
 
 /// Keep the shared network as it is meant to be: it exists (where moi made it), and the proxy, what
-/// moi installed and the containers the owner named are on it. With `act` false nothing is changed.
+/// moi installed and the containers the user named are on it. With `act` false nothing is changed.
 pub fn keep(host: &Arc<dyn Host>, docker: &Docker, config: &Config, db: &Db, act: bool) -> Option<Kept> {
     let network = config.network.shared.as_deref()?;
     let mut kept = Kept {

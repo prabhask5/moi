@@ -57,7 +57,7 @@ impl Failing {
         }
     }
 
-    /// Said only because it restarted: Docker restarts it already, so no heal rule fires for it (5P).
+    /// Said only because it restarted: Docker restarts it already, so no heal rule fires for it.
     fn restarted(&mut self, name: &str, reason: &str) {
         self.entry(name, reason);
         self.1.push(name.to_string());
@@ -72,7 +72,7 @@ impl Failing {
             .find(|name| names.iter().any(|n| n == name))
     }
 
-    /// What is said of these names: "gluetun (running, unhealthy)".
+    /// What is said of these names: "vpn (running, unhealthy)".
     fn said(&self, names: &[String]) -> String {
         let said: Vec<&str> =
             self.0.iter().filter(|(name, _)| names.contains(name)).map(|(_, text)| text.trim()).collect();
@@ -85,7 +85,7 @@ impl Failing {
     }
 }
 
-/// What a rule that fired adds to the message, as the owner chose to be told of it
+/// What a rule that fired adds to the message, as the user chose to be told of it
 /// (ARCHITECTURE.md § Daemon (Heal rules)): a repair that worked, of a rule that tells only of what
 /// it does not fix, adds nothing, and is kept for `moi status` and the screen instead.
 fn told(healer: &Healer, rule: &HealRule, heal: Heal) -> Option<String> {
@@ -103,7 +103,7 @@ fn told(healer: &Healer, rule: &HealRule, heal: Heal) -> Option<String> {
 }
 
 /// Why a rule fired, for `moi log`: what the check found, and for how long it has: "the services check
-/// found gluetun (running, unhealthy); at 01:57 (06:57 UTC) it found it well".
+/// found vpn (running, unhealthy); at 01:57 (06:57 UTC) it found it well".
 fn found(cx: &Cx, check: &str, said: &str) -> String {
     let host = cx.host.as_ref();
     let found = format!("the {check} check found {said}");
@@ -222,14 +222,14 @@ fn failing(container: &serde_json::Value) -> bool {
         && (state["OOMKilled"].as_bool() == Some(true)
             || !matches!(state["ExitCode"].as_i64().unwrap_or(0), 0 | 130 | 137 | 143));
     // a health result is about a container that runs: one stopped cleanly keeps its last one, which
-    // says nothing now (4AJ of QA pass 4: Dozzle, stopped by its owner, was "exited, unhealthy")
+    // says nothing now (a container its user stopped is not "exited, unhealthy")
     (status == "running" && state["Health"]["Status"] == "unhealthy")
         || matches!(status, "restarting" | "dead")
         || crashed
 }
 
-/// Containers and Swarm services that restarted since the last look, with what is said of each
-/// (5P of QA pass 5): Docker resets its restart back-off for a container that ran more than 10 s, so
+/// Containers and Swarm services that restarted since the last look, with what is said of each.
+/// Docker resets its restart back-off for a container that ran more than 10 s, so
 /// one that crashes every 20 s is `running` at almost every look, and only its `RestartCount` tells.
 /// A container is counted against the count the last recorded run saw; one not seen then counts when
 /// it has restarted and started less than a look ago. A Swarm service counts its tasks that failed or
@@ -453,7 +453,7 @@ impl Services {
             }
         };
         let host = cx.host.as_ref();
-        // a name with a monitor of its own is that monitor's: one problem, one alert (5T)
+        // a name with a monitor of its own is that monitor's: one problem, one alert
         let own = if host.exists(&cx.state.db())
             && let Ok(db) = cx.state.open_db(host)
         {
@@ -600,7 +600,7 @@ impl Check for Services {
                 }
             }
             // 5. rules for named things failing (restart the VPN stack, …), in configured order; a
-            // repair that ran is checked again before anybody is told, unless the owner wants to hear
+            // repair that ran is checked again before anybody is told, unless the user wants to hear
             // of every one
             let mut again: Vec<(&HealRule, &[String], String)> = Vec::new();
             for rule in &cx.config.heal {
@@ -648,7 +648,7 @@ impl Check for Services {
         } else {
             let failing: String = bad.0.iter().map(|(_, text)| text.as_str()).collect();
             // every entry ends in a space, and the note is a sentence of its own after them: never a
-            // bare "; " (6D)
+            // bare "; "
             match paused {
                 Some(note) => Outcome::down(format!("Failing: {}. {note}.", failing.trim_end())),
                 None => Outcome::down(format!("Failing: {failing}")),

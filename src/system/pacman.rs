@@ -79,7 +79,7 @@ impl PackageManager for Pacman {
     }
 
     /// The names in the lists pacman has. What is not in them (a package from the AUR, or from a
-    /// repository whose list was never fetched) is listed for the owner, not installed.
+    /// repository whose list was never fetched) is listed for the user, not installed.
     fn available(&self, host: &dyn Host, _names: &BTreeSet<String>, _quiet: bool) -> Option<BTreeSet<String>> {
         Some(query(host, Cmd::new("pacman").arg("-Slq"))?.lines().map(str::to_string).collect())
     }
@@ -136,7 +136,7 @@ impl PackageManager for Pacman {
     fn updates_asked(&self, host: &dyn Host) -> Option<usize> {
         let out = answer(host, Cmd::new("pacman").arg("-Qu"))?;
         match out.status {
-            // a package the owner holds back (`IgnorePkg`) is not waiting
+            // a package the user holds back (`IgnorePkg`) is not waiting
             0 => Some(out.stdout_str().lines().filter(|l| l.contains(" -> ") && !l.ends_with("[ignored]")).count()),
             1 if out.stderr.is_empty() => Some(0),
             _ => None,

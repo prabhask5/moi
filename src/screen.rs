@@ -67,7 +67,7 @@ pub struct Facts {
     pub services: Vec<Service>,
     pub lately: Vec<Event>,
     pub waiting: Vec<Waiting>,
-    /// A boot that still settles: said first, and never "All is well" (6V of QA pass 6).
+    /// A boot that still settles: said first, and never "All is well".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub starting: Option<Starting>,
 }
@@ -89,7 +89,7 @@ pub struct Starting {
     pub still: Vec<String>,
 }
 
-/// Something that wants the owner.
+/// Something that wants the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Problem {
     pub what: String,
@@ -98,7 +98,7 @@ pub struct Problem {
     pub command: String,
 }
 
-/// Something that is not broken, and the owner's to do or decide.
+/// Something that is not broken, and the user's to do or decide.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waiting {
     /// Reads on into the command where there is one: `1 gap in` `moi audit`.
@@ -321,7 +321,7 @@ fn services(
         out.push(Service { name: name.to_string(), state, says, at });
     };
     let good = |ok: bool| if ok { State::Good } else { State::Bad };
-    // a run during a boot's settling: neither good nor bad yet (4AH)
+    // a run during a boot's settling: neither good nor bad yet
     let starting = |run: &Run| run.message.starts_with("starting after a reboot");
     if config.checks.services.common.enabled {
         let containers = Docker::new(Arc::clone(host)).with_timeout(DISK_TIMEOUT).containers(false);
@@ -333,7 +333,7 @@ fn services(
                 let state = checked.map_or(State::Unknown, |run| {
                     if starting(run) { State::Unknown } else { good(run.up || !apps_failing(&run.message)) }
                 });
-                // never a ✗ without its reason (4AN): the check's own word comes with the count
+                // never a ✗ without its reason: the check's own word comes with the count
                 let says = match (state, checked) {
                     (State::Bad, Some(run)) => format!("{} running; {}", running.len(), complaint(&run.message)),
                     (State::Unknown, Some(run)) if starting(run) => {
@@ -428,7 +428,7 @@ fn services(
     if let Some(elapsed) = verify::settling(host.as_ref(), db) {
         add("last boot", State::Unknown, verify::starting(elapsed), None);
     } else if let Some(boot) = verify::last(db) {
-        // with when it was judged: a verdict of days ago is read as one (6B of QA pass 6)
+        // with when it was judged: a verdict of days ago is read as one
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, Some(boot.at));
     }
@@ -453,20 +453,27 @@ fn services(
         let seen = crate::devbox::seen(host, config, db);
         let state = match running {
             Some(true) => seen.how.clone().filter(|how| how.starts_with("awake")).unwrap_or_else(|| "awake".into()),
-            Some(false) => seen.how.clone().filter(|how| how.starts_with("asleep")).unwrap_or_else(|| "asleep".into()),
+            // always with since when: devbox's own line where it has the time, else the gateway's
+            // record of the stop in the server's zone, and said too where nothing has it
+            Some(false) => seen.how.clone().filter(|how| how.starts_with("asleep since")).unwrap_or_else(|| match seen
+                .asleep_since
+            {
+                Some(at) => format!("asleep since {}", crate::devbox::zone(host.as_ref()).clock(at)),
+                None => "asleep, since when is not known".into(),
+            }),
             None => "unknown".to_string(),
         };
         let devices = seen.devices_line();
         let how = if devices.is_empty() {
             // the server's own shell through the gateway, from devbox's file: nothing is asked for it
             let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
-            if shell { format!("{state}, host shell on") } else { state }
+            if shell { format!("{state}, the server's own shell on") } else { state }
         } else {
             format!("{state} · {devices}")
         };
         // each problem is a line of its own among the problems, in its own words: this line says how
-        // the devbox is, asleep being as fine as awake (4AI of QA pass 4: verify called an asleep
-        // devbox a failure for "1 problem" it did not name)
+        // the devbox is, asleep being as fine as awake, and a count of problems is never a failure
+        // that nothing names
         let wrong = wrong + seen.bans.len();
         let how = match wrong {
             0 => how,
@@ -489,7 +496,7 @@ fn services(
             None => add("metrics", State::Unknown, "not looked at yet".to_string(), None),
         }
     }
-    // the tunnel and the owner's own checks; the built-in ones are the lines above, the vitals and the disks
+    // the tunnel and the user's own checks; the built-in ones are the lines above, the vitals and the disks
     for check in checks::enabled(config) {
         let name = check.name();
         if ["resources", "storage", "services", "edge"].contains(&name.as_str()) {
@@ -507,9 +514,8 @@ fn services(
             None => add(shown, State::Unknown, "not checked yet".to_string(), None),
         }
     }
-    // until the start's limit, what does not answer may still be starting: no ✗ beside "starting"
-    // (6V of QA pass 6: "✗ sites 3 not answering" 24 seconds after a boot, counted from a check's
-    // message that began with "starting after a reboot")
+    // until the start's limit, what does not answer may still be starting: no ✗ beside "starting",
+    // and no "not answering" counted from a check's message that begins with "starting after a reboot"
     if let Some(elapsed) = verify::settling(host.as_ref(), db) {
         for service in out.iter_mut().filter(|s| s.state == State::Bad && MAY_START.contains(&s.name.as_str())) {
             service.state = State::Unknown;
@@ -778,10 +784,10 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     out
 }
 
-/// What waits for the owner, in the order it is shown.
+/// What waits for the user, in the order it is shown.
 fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<Waiting> {
     let mut out = Vec::new();
-    // an app of the owner's that does not fit moi, and whether moi's own replaces it: what the
+    // an app of the user's that does not fit moi, and whether moi's own replaces it: what the
     // daemon's last look stored
     out.extend(crate::fit::waiting(db).into_iter().map(|(what, command)| Waiting { what, command }));
     let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
@@ -807,20 +813,28 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         let what = draw::count(updates, "update", "updates");
         add(if upgrade.is_empty() { what } else { format!("{what}, with") }, upgrade);
     }
-    // what the routes job found waiting for the owner's word (4AO of QA pass 4)
+    // what the routes job found waiting for the user's word
     let names: Vec<String> =
         db.setting(crate::routes::lan::WAITING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     if !names.is_empty() {
         add(format!("{} about names, asked by", draw::count(names.len(), "question", "questions")), "moi doctor");
     }
-    // moi's archive, once it has grown past what is worth a look (4N of QA pass 4)
+    // moi's archive, once it has grown past what is worth a look
     let archive = crate::archive::total(&crate::archive::entries(host, state, None));
     if crate::archive::too_big(host, state, archive) {
         add(format!("{} in moi's archive, emptied with", crate::archive::size_words(archive)), "moi archive clean");
     }
-    let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
-    if gaps > 0 {
-        add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");
+    let report = read(&state.audit());
+    let gaps: Vec<&str> = report.lines().filter(|l| l.starts_with("- ✗")).collect();
+    // one gap whose line names one command of moi's: that command closes it, and is the one to name
+    let closes: Vec<&str> = match gaps.as_slice() {
+        [one] => one.split('`').skip(1).step_by(2).filter(|c| c.starts_with("moi ") && *c != "moi audit").collect(),
+        _ => Vec::new(),
+    };
+    match (gaps.len(), closes.as_slice()) {
+        (0, _) => {}
+        (1, [command]) => add("1 gap in moi audit, closed by".to_string(), command),
+        (n, _) => add(format!("{} in", draw::count(n, "gap", "gaps")), "moi audit"),
     }
     // what the daemon's last look at the shared network found, and its daily look at what is left over
     if let Some(network) =
@@ -1026,7 +1040,7 @@ pub fn write(
 ) -> Result<(), Error> {
     let db = state.open_db(host.as_ref())?;
     let mut facts = gather(host, config, state, &db, masker);
-    // the recovery card's secrets, until the owner says they are kept elsewhere
+    // the recovery card's secrets, until the user says they are kept elsewhere
     if crate::bundle::reminder(host.as_ref(), config, config_path, &db).is_some() {
         facts.waiting.push(Waiting {
             what: "the recovery card's secrets to keep elsewhere, see".to_string(),

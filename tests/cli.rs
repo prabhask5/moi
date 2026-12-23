@@ -348,7 +348,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     let again = moi_with_overlay(&overlay, &["snapshot"]);
     assert!(text(&again.stdout).ends_with("no configuration changes\n"), "{}", text(&again.stdout));
 
-    // the owner changes a database password in a compose env file
+    // the user changes a database password in a compose env file
     let env = overlay.join("opt/services/outline/.env");
     std::fs::create_dir_all(env.parent().unwrap_or(&overlay)).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(

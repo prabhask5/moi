@@ -2,11 +2,11 @@
 //!
 //! A container that no longer exists has its monitor paused at the first look that finds it missing
 //! (once the machine has been up ten minutes: Docker lists too little right after a boot) and deleted
-//! after seven days. Paused at once, because a monitor of a container the owner removed or stopped
-//! for good goes down and alerts within two minutes (P of QA pass 3). Both are counted in time moi *saw* the target missing, not in time on the clock: each look adds
-//! what passed since the look before, and never more than one look's worth. A server that was off for
-//! two weeks, a clock that jumps and a Docker that lists nothing right after a boot therefore cannot
-//! add up to a deletion.
+//! after seven days. Paused at once, because a monitor of a container the user removed or stopped
+//! for good goes down and alerts within two minutes. Both are counted in time moi *saw* the target
+//! missing, not in time on the clock: each look adds what passed since the look before, and never more
+//! than one look's worth. A server that was off for two weeks, a clock that jumps and a Docker that
+//! lists nothing right after a boot therefore cannot add up to a deletion.
 
 use std::collections::BTreeMap;
 
@@ -111,7 +111,7 @@ pub fn forget(db: &Db, owner: &str) {
     let _ = db.conn().execute("DELETE FROM monitor_absences WHERE owner = ?1", [owner]);
 }
 
-/// A target that is gone for good (moi removed it, or the owner said so): written down as gone for
+/// A target that is gone for good (moi removed it, or the user said so): written down as gone for
 /// seven days, so the next look deletes its monitor whatever happens in between.
 pub fn for_good(db: &Db, owner: &str, now: i64, boot: &str) -> Result<(), Error> {
     db.conn()

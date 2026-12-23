@@ -63,7 +63,7 @@ fn workload(build: &mut Build, layout: Layout, name: &str, image: &str, task: &s
 
 /// A server with a deployer laid out as `layout`: the deployer (the Docker socket and its folder), its
 /// database, an app it deploys as a Compose project in its folder, in the Swarm an app service built
-/// here, and the owner's own stack in /opt/services with its data and logs.
+/// here, and the user's own stack in /opt/services with its data and logs.
 fn build(layout: Layout, socket: bool) -> Build {
     let Layout { tool, dir, project, .. } = layout;
     let mut b = Build::debian();
@@ -108,7 +108,7 @@ fn build(layout: Layout, socket: bool) -> Build {
         b.container(server::container("blog-x1.1.bbb", "blog-x1:latest").task_of("blog-x1").exposes(80).on("web"));
         b.image(server::image(&["blog-x1:latest"], 80, false));
     }
-    // the owner's own stack
+    // the user's own stack
     b.file("/opt/services/notes/compose.yaml", "services: {}\n");
     b.file("/opt/services/notes/data/notes.json", "{}\n");
     b.file("/opt/services/notes/logs/notes.log", "started\n");
@@ -173,9 +173,9 @@ fn items(server: &Server) -> Vec<Value> {
     docker.containers_inspect().unwrap().into_iter().chain(docker.services().unwrap()).collect()
 }
 
-/// moi 0.9.14, rule A and B4 (the owner, 2026-12-17): a deployer that runs as a Swarm task (Dokploy-like)
-/// or as a plain container (Coolify-like) is an app like any other: nobody's; what it deploys in its
-/// folder is its; and a backup still dumps its database, which is never left to it.
+/// A deployer that runs as a Swarm task (Dokploy-like) or as a plain container (Coolify-like) is an app
+/// like any other: nobody's; what it deploys in its folder is its; and a backup still dumps its database,
+/// which is never left to it.
 #[test]
 fn a_deployer_is_nobodys_and_its_database_is_dumped_whatever_it_is_called() {
     for layout in [DOKPLOY_LIKE, COOLIFY_LIKE] {
@@ -208,10 +208,10 @@ fn a_deployer_is_nobodys_and_its_database_is_dumped_whatever_it_is_called() {
     }
 }
 
-/// moi 0.9.14, B1: the working directory of a Compose project a deployer deploys, the folder of a
-/// Swarm service it deploys, and the logs folder of any app are written again by themselves: left out
-/// of the backup as fungible, never a gap, never in the snapshot's copy of /etc; the deployer's own
-/// folder and its data stay in the backup. A Dokploy-like and a Coolify-like layout alike.
+/// The working directory of a Compose project a deployer deploys, the folder of a Swarm service it
+/// deploys, and the logs folder of any app are written again by themselves: left out of the backup as
+/// fungible, never a gap, never in the snapshot's copy of /etc; the deployer's own folder and its data
+/// stay in the backup. A Dokploy-like and a Coolify-like layout alike.
 #[test]
 fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_folder_is_not() {
     for layout in [DOKPLOY_LIKE, COOLIFY_LIKE] {
@@ -233,7 +233,7 @@ fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_fol
                 "the working directory of the Compose project shop-x1, which {who} deploys and writes again on a redeploy"
             )
         );
-        // 5Y of QA pass 5: what its spec mounts, never a folder that only shares its name
+        // what its spec mounts, never a folder that only shares its name
         if layout.swarm {
             assert_eq!(
                 why(&format!("{dir}/applications/blog-x1/code")),
@@ -270,12 +270,13 @@ fn what_a_deployer_writes_again_and_every_apps_logs_are_fungible_and_its_own_fol
             assert!(gaps.is_empty(), "{path}: {gaps:?}");
         }
         assert!(
-            report.contains(&format!("- fungible `{project}`: the working directory of the Compose project shop-x1")),
+            report.contains(&format!(
+                "- can be had again: `{project}`: the working directory of the Compose project shop-x1"
+            )),
             "{report}"
         );
-        // nor in the snapshot's copy of /etc: there the deployer's own folder, which it mounts
-        // read-write and writes as it runs, is its data, kept by the backup and not the snapshot (5G of
-        // QA pass 5)
+        // nor in the snapshot's copy of /etc: there the deployer's own folder, which it mounts read-write
+        // and writes as it runs, is its data, kept by the backup and not the snapshot
         if dir.starts_with("/etc/") {
             let files = state.state().join("snapshot/files");
             for path in [format!("{dir}/traefik"), format!("{dir}/logs"), format!("{dir}/applications")] {
@@ -319,11 +320,10 @@ fn known(server: &Server) -> Vec<(String, String)> {
     cestmoi::remade::known(&db).into_iter().collect()
 }
 
-/// moi 0.9.14, B2 (in place of the list of files Dokploy writes again): a file in /etc below a folder a
-/// container mounts, changed within ten minutes of that container's start, after two boots, is noted
-/// as "written again when <container> starts"; after one boot it is not yet, and a file changed long
-/// after the start is never noted. Since 5G of QA pass 5 a folder the deployer mounts read-write is its
-/// data, so the audit counts none of its files as gaps, at any boot. A deployer in the Swarm
+/// A file in /etc below a folder a container mounts, changed within ten minutes of that container's
+/// start, after two boots, is noted as "written again when <container> starts"; after one boot it is not
+/// yet, and a file changed long after the start is never noted. A folder the deployer mounts read-write
+/// is its data, so the audit counts none of its files as gaps, at any boot. A deployer in the Swarm
 /// (noted by its service's name) and one that is a plain container alike.
 #[test]
 fn a_file_written_again_when_its_container_starts_after_two_boots_is_named_and_not_a_gap() {
@@ -342,7 +342,7 @@ fn a_file_written_again_when_its_container_starts_after_two_boots_is_named_and_n
         boot(&server, layout, "11111111-2222-3333-4444-555555555555", 864_000, STARTED);
         record(&server);
         assert_eq!(known(&server), []);
-        // the deployer mounts its folder read-write: its data, never a gap of /etc (5G of QA pass 5)
+        // the deployer mounts its folder read-write: its data, never a gap of /etc
         let report = audited(&server).1.markdown(1);
         assert!(!gap(&report, &monitoring) && !gap(&report, &late), "{report}");
         // the second boot, a day later: up for an hour, the deployer started a minute after, and the
@@ -364,9 +364,9 @@ fn a_file_written_again_when_its_container_starts_after_two_boots_is_named_and_n
     }
 }
 
-/// moi 0.9.14, B4: an image built on this server for a Swarm service names the deployer that deploys
-/// it, found by the rule (a Dokploy-like and another), and with no deployer in the Swarm says it cannot
-/// be pulled again. The Swarm's review line says what a rebuild of a deployer's services needs.
+/// An image built on this server for a Swarm service names the deployer that deploys it, found by the
+/// rule (a Dokploy-like and another), and with no deployer in the Swarm says it cannot be pulled again.
+/// The Swarm's review line says what a rebuild of a deployer's services needs.
 #[test]
 fn an_image_built_here_names_the_deployer_found_or_says_it_cannot_be_pulled_again() {
     for (layout, socket) in [(DOKPLOY_LIKE, true), (SHIPYARD, true), (DOKPLOY_LIKE, false)] {
@@ -396,10 +396,9 @@ fn an_image_built_here_names_the_deployer_found_or_says_it_cannot_be_pulled_agai
     }
 }
 
-/// 5G of QA pass 5: a folder of `/etc` a running container mounts read-write is that app's data. With
-/// it in `backup.paths` the audit finds no gap in it (the restore's `data` phase puts it back), and its
-/// files do not change a snapshot. The same folder mounted read-only is configuration, and stays in
-/// the snapshot.
+/// A folder of `/etc` a running container mounts read-write is that app's data. With it in `backup.paths`
+/// the audit finds no gap in it (the restore's `data` phase puts it back), and its files do not change a
+/// snapshot. The same folder mounted read-only is configuration, and stays in the snapshot.
 #[test]
 fn a_folder_of_etc_an_app_writes_is_its_data_and_one_it_only_reads_is_configuration() {
     for read_only in [false, true] {
@@ -428,9 +427,8 @@ fn a_folder_of_etc_an_app_writes_is_its_data_and_one_it_only_reads_is_configurat
     }
 }
 
-/// 5B of QA pass 5: a container with the Docker socket that mounts a whole disk (Homepage, for its disk
-/// widget) or mounts a folder read-only deploys nothing there: a Compose project on that disk stays
-/// the owner's.
+/// A container with the Docker socket that mounts a whole disk (Homepage, for its disk widget) or mounts
+/// a folder read-only deploys nothing there: a Compose project on that disk stays the user's.
 #[test]
 fn a_disks_mount_point_or_a_read_only_mount_does_not_make_a_deployer() {
     for (dir, read_only) in [("/mnt/storage", false), ("/srv/stacks", true)] {
@@ -463,9 +461,9 @@ fn a_disks_mount_point_or_a_read_only_mount_does_not_make_a_deployer() {
     }
 }
 
-/// 5L of QA pass 5: the snapshot's copy of a Compose project's folder leaves out every log, rotated
-/// ones included (`app.log.2026-12-10`, `.app-log`) and anything in a `log` folder, as every other
-/// collector does; the app's configuration beside them stays.
+/// The snapshot's copy of a Compose project's folder leaves out every log, rotated ones included
+/// (`app.log.2026-12-10`, `.app-log`) and anything in a `log` folder, as every other collector does; the
+/// app's configuration beside them stays.
 #[test]
 fn rotated_logs_in_a_compose_folder_never_change_the_snapshot() {
     let mut b = Build::debian();

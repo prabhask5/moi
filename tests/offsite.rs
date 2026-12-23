@@ -189,10 +189,10 @@ fn at_most_one_upload_per_interval() {
     assert_eq!(uploads(&s), 2);
 }
 
-/// Seen on a real server: several backups a day, each over a gigabyte, added up to more than
-/// `max_local` within `keep_local`. The night's run failed with "backups exceed 20 GB", nothing went
-/// off this server, and the cleanup did not run after it. The oldest go to make room now, never
-/// the run just made, and never one that is newer than the last copy off this server.
+/// Several backups a day, each over a gigabyte, can add up to more than `max_local` within
+/// `keep_local`. A run that failed on that would send nothing off this server and leave the cleanup
+/// undone, so the oldest go to make room: never the run just made, and never one that is newer than
+/// the last copy off this server.
 #[test]
 fn past_the_limit_the_oldest_local_backups_go_and_the_run_succeeds() {
     use cestmoi::clean;
@@ -264,7 +264,7 @@ fn past_the_limit_the_oldest_local_backups_go_and_the_run_succeeds() {
             why,
             "the backups on this server added up to more than 2.0 MB (`backup.max_local`), and it was the oldest"
         );
-        assert_eq!(undo, "none here: the copies off this server keep older days");
+        assert_eq!(undo, "none here: the copies off this server go back further");
     }
     // the cleanup after it runs: the last backup did not fail
     let daily = clean::daily(&s.host, &config, &files, &state, &db);
@@ -627,13 +627,13 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         )),
         "{out}"
     );
-    // DD of QA pass 3: the copy is a change, with its size and when it goes
+    // the copy is a change, with its size and when it goes
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        flat.contains(&format!("{dir}: none: a new directory, named for this pull → a copy of the bundle,")),
+        flat.contains(&format!("{dir}: none: a new directory, named for this pull → a copy of moi's state,")),
         "{out}"
     );
-    assert!(flat.contains("moi's daily job removes it 14 days after it was pulled, the newest copy aside"), "{out}");
+    assert!(flat.contains("moi's daily job removes it 14 days after it was pulled, except the newest copy"), "{out}");
     // an older copy, past its days, goes; the newest stays whatever its age
     let old = "/var/lib/moi/restore/2026-10-01T120000Z";
     s.host.create_dir_all(Path::new(old), 0o700).unwrap();
@@ -857,7 +857,7 @@ fn where_selinux_is_on_a_restore_that_stops_over_labels_is_run_again_without_the
 /// Data nobody uses goes only once an off-site backup holds it as it is: the daily cleanup hands it
 /// to the next upload and leaves it, `moi clean` takes a backup only when the last one does not
 /// hold it, and right after a backup that does it takes none and says which backup holds what it
-/// removes. The removal's undo restores it from that backup, and it is the owner's from then on.
+/// removes. The removal's undo restores it from that backup, and it is the user's from then on.
 #[test]
 fn data_goes_only_after_a_backup_that_holds_it_and_no_backup_is_taken_when_one_does() {
     use cestmoi::clean;
@@ -921,7 +921,7 @@ fn data_goes_only_after_a_backup_that_holds_it_and_no_backup_is_taken_when_one_d
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(said.contains("restores /opt/old-notes from the backup that holds it"), "{out}");
 
-    // its undo: restored from the backup, and the owner's from then on
+    // its undo: restored from the backup, and the user's from then on
     let (_, undos) = s.moi(&["undo"]);
     let line = undos.lines().find(|l| l.contains("restores /opt/old-notes")).unwrap_or_else(|| panic!("{undos}"));
     let code = line.split("moi undo ").nth(1).unwrap().split(['`', ' ']).next().unwrap().to_string();

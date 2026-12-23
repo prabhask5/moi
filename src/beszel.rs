@@ -68,7 +68,7 @@ pub struct Standing {
     /// What is wrong with the devbox's system in the hub: down while the VM sleeps, paused while it
     /// is awake.
     pub vm: Option<String>,
-    /// What is the owner's to do: the words, and the command.
+    /// What is the user's to do: the words, and the command.
     pub waiting: Vec<(String, String)>,
 }
 
@@ -219,7 +219,7 @@ pub fn lists_systems(host: &dyn Host, found: &install::Found) -> Option<PathBuf>
 fn config_yml_waits(file: &Path) -> (String, String) {
     (
         format!(
-            "{} makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you removed it, then",
+            "{} makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you remove it, then",
             file.display()
         ),
         INIT.to_string(),
@@ -243,7 +243,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
     let h = host.as_ref();
     let devbox = devbox(h, config);
     kept.standing.devbox = devbox.is_some();
-    // the agent on moi's release first: an update never waits for the hub (H)
+    // the agent on moi's release first: an update never waits for the hub
     if agent::there(h)
         && let Err(why) = agent::keep_release(host)
     {
@@ -258,20 +258,6 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
             standing.relay.get_or_insert_with(|| format!("{} does not listen", relay::SOCKET_UNIT));
         }
     };
-    // moi's own hub answers on a port of the server itself: one installed before it did gets it now
-    let docker = Docker::new(Arc::clone(host));
-    let network = config.network.shared.as_deref();
-    if let Some(hub) = config.beszel.container.as_deref().and_then(|c| install::named(&docker, c, network)) {
-        match install::publish(host, &docker, db, &hub, network) {
-            Ok(Some(port)) => changed(h, hub_published(&hub.container, port)),
-            Ok(None) => {}
-            Err(why) => {
-                kept.standing.hub = Some(format!("moi could not give it its port on this server: {why}"));
-                services(&mut kept.standing);
-                return;
-            }
-        }
-    }
     let open = match open(host, config) {
         Ok(open) => open,
         Err(Trouble::Refused(why)) => {
@@ -344,7 +330,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                             Change::new(
                                 Place::Beszel,
                                 format!("the fingerprint of system {}", config.server.name),
-                                "the agent on this machine is not the one the hub took the token from: this server was rebuilt, or its agent made a new one",
+                                "the agent on this server is not the one the hub took the token from: this server was rebuilt, or its agent made a new one",
                             )
                             .before("another machine's")
                             .after("none: the next agent that dials with the token is taken, and its fingerprint kept")
@@ -362,12 +348,12 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
         }
     });
     // a hub that gives no token this once (it answers, but not this) is no reason to stop dialing it:
-    // the token the agent has is kept, and the unit with it (6W of QA pass 6: a look right after a
-    // boot must not write the service one way and the next look the other)
+    // the token the agent has is kept, and the unit with it, so that a look right after a boot
+    // does not write the service one way and the next look the other
     let token = token.or_else(|| {
         h.read_to_string(Path::new(agent::TOKEN)).ok().map(|kept| kept.trim().to_string()).filter(|t| !t.is_empty())
     });
-    // a hub of the owner's that publishes no port, kept as it is after the question: its address is
+    // a hub of the user's that publishes no port, kept as it is after the question: its address is
     // another after every boot, so the agent is not told to dial it and answers on its socket only
     let dialed = open.found.ours || open.found.published || !crate::fit::declined(db, "beszel", &open.found.container);
     let dial = token.as_deref().filter(|_| dialed && !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
@@ -393,7 +379,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                 Some(theirs) if theirs == key => true,
                 Some(_) => {
                     kept.standing.waiting.push((
-                        "the devbox's metrics agent lets in an old key of the hub: give it the new one with"
+                        "Beszel's agent in the devbox lets in an old key of the hub: give it the new one with"
                             .to_string(),
                         "moi devbox up".to_string(),
                     ));
@@ -401,7 +387,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                 }
                 None => {
                     kept.standing.waiting.push((
-                        "the devbox has no metrics agent yet: it gets one with".to_string(),
+                        "the devbox has no agent of Beszel's yet: it gets one with".to_string(),
                         "moi devbox up".to_string(),
                     ));
                     false
@@ -466,7 +452,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
         crate::devbox::Vm::Asleep { .. } => {
             db.unset_setting(SAID);
             // when it fell asleep is known only after a look that saw it awake; without that record,
-            // moi knows only when it found it asleep (sweep 5 of QA pass 5)
+            // moi knows only when it found it asleep
             let record = db.setting(ASLEEP);
             let (since, known) = match record.as_deref().map(|at| (at.strip_prefix(FOUND), at)) {
                 Some((Some(found), _)) => (found.parse::<i64>().unwrap_or(now), false),
@@ -482,7 +468,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
             };
             let at = crate::monitors::clock(&crate::daemon::zone::load(h), since);
             let clock =
-                if known { format!("since {at}") } else { format!("found asleep at {at}, when before is not known") };
+                if known { format!("since {at}") } else { format!("found asleep at {at}; since when is not known") };
             kept.standing.since = known.then_some(since);
             if system.status == "paused" {
                 kept.standing.asleep = true;
@@ -553,7 +539,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
         crate::devbox::Vm::Other(said) => {
             let gateway = crate::devbox::vm_now(host, config, db)
                 .map_or("the gateway does not answer".to_string(), |(vm, phase)| {
-                    format!("the gateway says vm {vm}, phase {phase}")
+                    format!("the gateway says the devbox's VM is {vm}, in the phase {phase}")
                 });
             let word = format!("{said}; {gateway}");
             if db.setting(SAID).as_deref() != Some(word.as_str()) {
@@ -676,21 +662,6 @@ pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Res
     Ok(done)
 }
 
-/// moi's own hub got its port on the server itself.
-fn hub_published(container: &str, port: u16) -> Change {
-    Change::new(
-        Place::Server,
-        format!("Beszel's hub in {}", install::DIR),
-        "the agent on this server dialed the hub at its container's address, which Docker gives anew at every start: after a boot the agent's service was written and restarted again. A port of the server itself is the same after every boot",
-    )
-    .before(format!("no port published: the container {container} was reached at its address on the Docker network"))
-    .after(format!(
-        "{}/compose.yaml publishes the hub's port as 127.0.0.1:{port}, which answers on this server only; the container {container} was made again from it, with what it recorded",
-        install::DIR
-    ))
-    .undo("none needed: the port answers on this server only, and nothing else of the hub changed")
-}
-
 /// A system moi added to the hub, as a change.
 fn system_added(name: &str, socket: &str, why: &str) -> Change {
     Change::new(Place::Beszel, format!("system {name}"), why)
@@ -709,6 +680,6 @@ fn system_removed(name: &str, why: &str) -> Change {
 /// The relay to the devbox's agent, removed, as a change.
 fn relay_removed(why: &str) -> Change {
     Change::new(Place::Server, format!("the relay {}", relay::SOCKET_UNIT), why)
-        .before("listening for the hub, and passing it on to the devbox's agent")
+        .before("listening for the hub, and passing its questions on to the devbox's agent")
         .undo("none needed: `moi devbox up` makes it again")
 }

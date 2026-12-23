@@ -1,8 +1,8 @@
-//! Sweep 5 of QA pass 5: no record is not a verdict. Every function that reads a record moi keeps in
-//! `moi.db` is named here: those that compare now with it in [`RECORDED`], each with the test of its
-//! case where the record is missing (it gives no verdict: never "came back", "changed", "gone" or
-//! "left over"), and the others in [`NO_VERDICT`], with what they read. A new reader of a record that
-//! is in neither fails [`every_reader_of_a_record_is_named_with_its_missing_record_case`].
+//! No record is not a verdict. Every function that reads a record moi keeps in `moi.db` is named here:
+//! those that compare now with it in [`RECORDED`], each with the test of its case where the record is
+//! missing (it gives no verdict: never "came back", "changed", "gone" or "left over"), and the others
+//! in [`NO_VERDICT`], with what they read. A new reader of a record that is in neither fails
+//! [`every_reader_of_a_record_is_named_with_its_missing_record_case`].
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -42,28 +42,27 @@ const RECORDED: &[(&str, &str)] = &[
 
 /// The other readers of a record: what they read is no comparison with now. Grouped by what it is.
 const NO_VERDICT: &[(&str, &str)] = &[
-    // an answer of the owner's, remembered so that it is not asked again: without it, moi asks
-    ("src/audit/etc.rs::declined", "a no of the owner's"),
-    ("src/audit/large.rs::declined", "a no of the owner's"),
-    ("src/audit.rs::rebuilt", "the containers the owner said their image makes again: without it, none"),
+    // an answer of the user's, remembered so that it is not asked again: without it, moi asks
+    ("src/audit/etc.rs::declined", "a no of the user's"),
+    ("src/audit/large.rs::declined", "a no of the user's"),
+    ("src/audit.rs::rebuilt", "the containers the user said their image makes again: without it, none"),
     ("src/audit.rs::keep_rebuilt", "the same record as it was, for the undo: without it, the undo removes it"),
-    ("src/boot.rs::kept_on_list", "the owner's yes to a stack on the boot list"),
-    ("src/boot.rs::keep_on_list", "the owner's yes to a stack on the boot list"),
-    ("src/bundle.rs::kept_off", "the owner's no to the bundle"),
-    ("src/cli.rs::names_to_take_over", "the owner's answer about a name"),
-    ("src/cloudflare/rivals.rs::left_running", "the owner's no to stopping a DDNS container"),
-    ("src/devbox.rs::hand_made", "the owner's no to a file of theirs in the proxy's folder"),
-    ("src/devbox.rs::open_pairing", "that moi opened the pairing page once: without it, it does so once"),
+    ("src/boot.rs::kept_on_list", "the user's yes to a stack on the boot list"),
+    ("src/boot.rs::keep_on_list", "the user's yes to a stack on the boot list"),
+    ("src/bundle.rs::kept_off", "the user's no to the bundle"),
+    ("src/cli.rs::names_to_take_over", "the user's answer about a name"),
+    ("src/cloudflare/rivals.rs::left_running", "the user's no to stopping a DDNS container"),
+    ("src/devbox.rs::hand_made", "the user's no to a file of theirs in the proxy's folder"),
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
-    ("src/fit.rs::kept", "a no of the owner's to replacing an app of theirs: without it, asked"),
+    ("src/fit.rs::kept", "a no of the user's to replacing an app of theirs: without it, asked"),
     (
         "src/fit.rs::replacing",
         "the containers the command that replaces an app marked, each until a time: without it, none is being replaced",
     ),
     (
         "src/fit.rs::waiting",
-        "the apps of the owner's that do not fit, for moi's screen: without it, no line until the daemon's next look",
+        "the apps of the user's that do not fit, for moi's screen: without it, no line until the daemon's next look",
     ),
     ("src/init/monitors.rs::replace", "what was decided about the watchdog and the status page: without one, asked"),
     (
@@ -80,10 +79,10 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/init/homepage.rs::answer", "an answer to init"),
     ("src/init/monitors.rs::decided", "an answer to init"),
     ("src/init/monitors.rs::look", "an answer to init"),
-    ("src/routes/doubles.rs::kept", "the owner's choice between two routes"),
-    ("src/routes/doubles.rs::keep_theirs", "the owner's choice between two routes"),
-    ("src/routes/recheck.rs::kept", "the owner's choice about a route"),
-    ("src/secret.rs::remove_unused", "the owner's no to an unused secret, and the ones the cleanup removed before"),
+    ("src/routes/doubles.rs::kept", "the user's choice between two routes"),
+    ("src/routes/doubles.rs::keep_theirs", "the user's choice between two routes"),
+    ("src/routes/recheck.rs::kept", "the user's choice about a route"),
+    ("src/secret.rs::remove_unused", "the user's no to an unused secret, and the ones the cleanup removed before"),
     // what the last look found, said as of its time: without it, nothing is said
     ("src/beszel.rs::standing", "the last look"),
     ("src/clean.rs::standing", "the last look"),
@@ -106,6 +105,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/devbox.rs::health_kept", "devbox's answer, asked again without it"),
     ("src/devbox.rs::status_kept", "devbox's answer, asked again without it"),
     ("src/devbox.rs::now_kept", "devbox's answer, asked again without it"),
+    ("src/devbox.rs::seen", "when the gateway last said the devbox went to sleep: without it, the gateway is asked"),
     // when moi last did something, so that it does it again in time: without it, it is done now
     ("src/monitors.rs::keep_in_sync", "when the sync last ran: without it, it runs"),
     ("src/daemon.rs::note_update", "the last release noted"),
@@ -120,7 +120,10 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/ssh.rs::pending", "a change of ssh's waiting for its confirmation"),
     // what moi made, to know its own: without it, moi makes nothing of it its own, and names it so
     ("src/boot.rs::policies", "the restart policies moi set, to put them back"),
-    ("src/clean/docker.rs::survey", "the containers moi replaced"),
+    (
+        "src/clean/replaced.rs::all",
+        "the containers moi's own replaced, with where their data was: without it, what they left is nobody's like any other",
+    ),
     ("src/certificate.rs::kept", "the certificates moi made"),
     ("src/cloudflare/r2.rs::load", "the buckets moi made"),
     ("src/cloudflare/reach.rs::kept", "how moi reached the zone"),
@@ -258,7 +261,7 @@ fn devbox_updates_with_no_record_of_the_last_look_are_none_since() {
     let server = server::Build::debian().open("records-devbox-updates");
     let (_, db) = state(&server);
     let change =
-        devbox_core::kept::update(Some("v2.0.0"), "v2.1.0", "devbox's daily update found a newer release", "devbox");
+        devbox_core::kept::update(Some("v1.2.0"), "v1.3.0", "devbox's daily update found a newer release", "devbox");
     let line = serde_json::to_string(&devbox_core::talk::Kept { time: "2026-01-02T00:00:00Z".into(), change }).unwrap();
     server.host.create_dir_all(Path::new("/var/lib/devbox"), 0o755).unwrap();
     server.host.write(Path::new("/var/lib/devbox/changes.jsonl"), format!("{line}\n").as_bytes(), 0o600).unwrap();

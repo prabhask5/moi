@@ -1,18 +1,18 @@
 moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-12-09 12:00 UTC)
 
-==> phase: preflight — compare the old machine with this one; install base tools
-  Source machine : fedora  captured 2026-12-09T12:00:00Z
+==> phase: preflight — compare the old server with this machine; install base tools
+  Source machine : fedora  captured 2026-12-09 12:00 UTC
   Source OS      : Fedora Linux 45 (Container Image)
   This machine   : fedora — Fedora Linux 45 (Container Image)
   Containers: 0  stacks: 0  custom units: 0
     [dry-run] dnf install -y -q curl restic
-  would change restore phase preflight: before `dnf install -y -q curl restic` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old machine with this one; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase preflight: before `dnf install -y -q curl restic` → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old server with this machine; install base tools); undo: `moi restore --undo preflight` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
+==> phase: packages — the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm
     installing 1 dnf packages
     [dry-run] dnf install -y -q tree
     [dry-run] dnf versionlock add bash
-  would change restore phase packages: before `dnf install -y -q tree` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase packages: before `dnf install -y -q tree` and 1 more command → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
   restore phase users: nothing to change
@@ -38,7 +38,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   would change restore phase docker-engine: before `systemctl daemon-reload` and 2 more commands → 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (install Docker and the compose plugin; /etc/docker and its drop-ins); undo: `moi restore --undo docker-engine` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
 ==> phase: data — restore the backed-up data from the off-site repository
-WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
+WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with `moi restore --from config`
   restore phase data: nothing to change
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
@@ -52,7 +52,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
   would change restore phase config: this machine's own files (/etc/dnf/dnf.conf, /etc/myapp.conf), which the old server's replace; before `sysctl --system` → 2 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
+==> phase: ssh — the tunnel connector for SSH from anywhere, its rule and DNS record confirmed; SSH tried through the public name
     the old server had no [ssh]
   restore phase ssh: nothing to change
 
@@ -79,7 +79,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 ==> phase: cron — crontabs and /etc/cron.*
   restore phase cron: nothing to change
 
-==> phase: devbox — the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along
+==> phase: devbox — the devbox's VM rebuilt from the restored /etc/devbox, or used again when its disk came along
     no /etc/devbox on this machine: the old server had no devbox, or its configuration was not in the backup
   restore phase devbox: nothing to change
 
@@ -88,7 +88,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
   restore phase metrics: nothing to change
 
 ==> phase: firewall — the managed firewall chains, with the way back arranged first
-    rules may name the old machine's interfaces: 
+    rules may name the old server's interfaces: 
     the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (firewalld, ufw, nftables, iptables-persistent) by hand after checking the interface names
   restore phase firewall: nothing to change
 

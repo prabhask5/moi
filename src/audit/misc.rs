@@ -70,9 +70,9 @@ pub(super) fn devbox(
         }
     }
     match identity.coverage("/var/lib/incus") {
-        Coverage::Fungible(reason) => s.finding(Level::Fungible, format!("`/var/lib/incus` (the VM's disk and saved memory){}", if reason.is_empty() { String::new() } else { format!(" — {reason}") })),
-        Coverage::Covered(_) => s.gap("`/var/lib/incus` is in the backup: the VM's disk is large and `moi devbox up` rebuilds it — `moi data fungible /var/lib/incus` takes it out".to_string()),
-        _ => s.gap("`/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: `moi data fungible /var/lib/incus --why \"devbox VM, rebuilt by moi devbox up\"` says that it is rebuilt".to_string()),
+        Coverage::Fungible(reason) => s.finding(Level::Fungible, format!("`/var/lib/incus` (the disk and saved memory of the devbox's VM){}", if reason.is_empty() { String::new() } else { format!(" — {reason}") })),
+        Coverage::Covered(_) => s.gap("`/var/lib/incus` is in the backup: the disk of the devbox's VM is large and `moi devbox up` rebuilds it — `moi data fungible /var/lib/incus` takes it out".to_string()),
+        _ => s.gap("`/var/lib/incus` (the disk of the devbox's VM) is neither backed up nor declared data that can be had again: `moi data fungible /var/lib/incus --why \"the devbox's VM, rebuilt by moi devbox up\"` says that it is rebuilt".to_string()),
     }
     // moi keeps the SSH host's record (ARCHITECTURE.md § devbox (DNS)): a DDNS tool writing it too fights moi
     if let Some(kept) = kept_dns {
@@ -110,7 +110,7 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     let keys = access["authorized_keys"].as_array().map_or(0, Vec::len);
     if keys == 0 {
         s.gap(format!(
-            "no key may log in as {} yet: `moi ssh connect` prints the lines for your computer; run them there, and the line they end with here",
+            "no key may log in as {} yet: `moi ssh connect` prints the lines for your computer; run them there, then run their last line, a `moi ssh authorize '…'`, on this server",
             access["user"].as_str().unwrap_or("the ssh user")
         ));
     }
@@ -129,7 +129,7 @@ fn incus_bridge<'a>(program: &str, address: &'a str) -> Option<&'a str> {
 }
 
 pub(super) fn listeners(view: &View<'_>) -> Section {
-    let mut s = Section::new("listeners", "Programs listening on the host outside Docker");
+    let mut s = Section::new("listeners", "Programs listening on the server outside Docker");
     const EXPECTED: [&str; 6] = ["docker-proxy", "systemd-resolve", "sshd", "systemd", "chronyd", "dockerd"];
     let containers = view.containers();
     let units = view.custom_units();
@@ -161,10 +161,10 @@ pub(super) fn listeners(view: &View<'_>) -> Section {
             if !seen.insert(format!("{proto} {address} {program}")) {
                 continue;
             }
-            // 5H of QA pass 5: incus's own dnsmasq, serving the VMs of one of its bridges
+            // incus's own dnsmasq, serving the VMs of one of its bridges
             if let Some(bridge) = incus_bridge(program, address) {
                 s.ok(format!(
-                    "{proto} {address} — {program}: incus's, for the network {bridge}, which incus makes with it again (for devbox's VM, `moi devbox up`)"
+                    "{proto} {address} — {program}: incus's, for the network {bridge}, which incus makes with it again (for the devbox's VM, `moi devbox up`)"
                 ));
                 continue;
             }
@@ -298,7 +298,7 @@ pub(super) fn pieces(
                 s.ok(format!("{name}: `{dir}` is in the backup ({why}); a rebuild starts it again"))
             }
             Coverage::Fungible(why) => {
-                s.info(format!("{name}: `{dir}` is declared fungible ({why}): a rebuild starts it empty"))
+                s.info(format!("{name}: `{dir}` is declared data that can be had again ({why}): a rebuild starts it empty"))
             }
             _ => s.gap(format!(
                 "{name}: `{dir}` is not in the backup, and a rebuild starts it empty — `moi data keep {dir}` keeps it in the backup"
@@ -318,7 +318,7 @@ pub(super) fn pieces(
         s.info("the certificate for the names at home: not restored; the daemon asks Let's Encrypt for a new one after a rebuild");
     }
     if !crate::house::kept(db).rewrites.is_empty() {
-        s.info("AdGuard Home's rewrites: the daemon gives them this machine's address within 5 minutes");
+        s.info("AdGuard Home's rewrites: the daemon gives them this server's address within 5 minutes");
     }
     if crate::devbox::router::kept(db).made.is_some() {
         s.info("the router's port for devbox (UPnP): lost when the router restarts or the lease runs out; the daemon maps it again within 10 minutes");
@@ -328,11 +328,11 @@ pub(super) fn pieces(
     }
     if config.beszel.enabled {
         s.info(
-            "Beszel's agent and relay: host services made again by `moi restore` (phase `metrics`) with the hub's key",
+            "Beszel's agent and relay: services of the server made again by `moi restore` (phase `metrics`) with the hub's key",
         );
     }
     if crate::screen::login::installed(host) {
-        s.info("the screen at login: set up again by `moi restore` for that machine's own text");
+        s.info("the screen at login: set up again by `moi restore` for the new server's own text");
     }
     (!s.blocks.is_empty()).then_some(s)
 }

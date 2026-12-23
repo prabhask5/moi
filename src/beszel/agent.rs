@@ -50,7 +50,7 @@ const DISK_KINDS: [&str; 9] = ["ext4", "ext3", "ext2", "xfs", "btrfs", "f2fs", "
 
 /// The drives besides the root disk, by where they are mounted, for the agent's `EXTRA_FILESYSTEMS`:
 /// Beszel shows only the root disk by itself. One entry for each device, and nothing of Docker's, of
-/// the boot loader's or of a snap. The same after every boot of the same machine (6W of QA pass 6):
+/// the boot loader's or of a snap. The same after every boot of the same machine:
 /// named by where they are mounted, never by the kernel's name for the device, and a device mounted
 /// in two places is named by the first of them in the alphabet, not by the first the kernel lists,
 /// which is the order they came up in this time.
@@ -189,8 +189,8 @@ fn differences(before: &str, wanted: &str) -> Vec<(String, Option<String>, Optio
     if out.is_empty() {
         out.push((
             "the unit's text".to_string(),
-            Some("as an earlier moi wrote it".to_string()),
-            Some("as this moi writes it".to_string()),
+            Some("as it was written".to_string()),
+            Some("as moi writes it".to_string()),
         ));
     }
     out
@@ -233,10 +233,12 @@ fn why_it_differs(differences: &[(String, Option<String>, Option<String>)]) -> S
             ("EXTRA_FILESYSTEMS", ..) => {
                 "the drives mounted on this server besides its own disk are not the ones the service named"
             }
-            ("SupplementaryGroups", ..) => "the groups for Docker's socket and the journal on this system are others",
+            ("SupplementaryGroups", ..) => {
+                "the groups for Docker's socket and the journal on this system are not the ones the service named"
+            }
             ("LISTEN" | "ReadWritePaths", ..) => "the folder the hub shares with this server is another",
             ("ExecStart", ..) => "this release of moi brings another release of Beszel's agent",
-            _ => "this release of moi writes the service otherwise",
+            _ => "this release of moi writes the service's unit file differently",
         };
         if !why.contains(&reason) {
             why.push(reason);
@@ -256,7 +258,7 @@ pub fn started(host: &dyn Host) -> Option<String> {
     text.lines().find_map(|line| line.strip_prefix("ExecStart=")).map(str::to_string)
 }
 
-/// The agent onto moi's release of it, whatever the hub says (H of QA pass 3): a unit that starts an
+/// The agent onto moi's release of it, whatever the hub says: a unit that starts an
 /// older program gets the pinned one in its place, and the service is started again, so that no update
 /// leaves the old release running while the hub cannot be reached or refuses moi's login. Nothing else
 /// of the unit changes; that is [`up`]'s, with the hub's answers. Nothing to do: `Ok(false)`.
@@ -287,7 +289,7 @@ pub fn keep_release(host: &Arc<dyn Host>) -> Result<bool, String> {
         )
         .before(format!("running {was}"))
         .after(format!("running release {} ({want})", PROGRAM.version))
-        .undo("none needed: moi keeps the agent on the release it was built with, and installing the moi before brings its own back"),
+        .undo("none needed: moi keeps the agent on the release it was built with, and installing another release of moi brings its own back"),
     );
     Ok(true)
 }
@@ -361,15 +363,14 @@ fn ensure_user(host: &dyn Host) -> Result<(u32, u32, bool), String> {
 }
 
 /// The directory moi's two sockets are in: one of moi's own inside the folder the hub shares, so
-/// that the owner's folder keeps its owner and its mode.
+/// that the user's folder keeps its owner and its mode.
 pub fn socket_dir(shared: &Path) -> PathBuf {
     shared.join("moi")
 }
 
 /// A folder on the way to the agent's sockets that its user cannot pass through: the agent cannot
-/// make its socket behind it, and the hub has no reading (seen on a real server: the folder the hub
-/// shares was `drwx------ root root`, and the agent said "permission denied" every 10 seconds for 21
-/// hours).
+/// make its socket behind it, and the hub has no reading (behind a folder the hub shares that is
+/// `drwx------ root root`, the agent says "permission denied" every 10 seconds).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blocked {
     pub dir: PathBuf,
@@ -452,7 +453,7 @@ pub fn blocked(host: &dyn Host, shared: &Path) -> Vec<Blocked> {
 }
 
 /// Let the agent through `blocked`: `o+x` added to each folder and nothing else, recorded as a change.
-/// Only after the owner said yes (`moi init beszel`, `moi doctor --fix`).
+/// Only after the user said yes (`moi init beszel`, `moi doctor --fix`).
 ///
 /// # Errors
 /// A folder whose mode could not be changed.
@@ -516,7 +517,7 @@ fn said(line: &str) -> String {
 /// are what is left to say (none today).
 ///
 /// # Errors
-/// What stands in the way, in words for the owner.
+/// What stands in the way, in words for the user.
 /// The agent, its user and its service, answering on the socket in `shared` and, with `dial` (the
 /// hub's address and the system's token), dialing the hub.
 pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &str)>) -> Result<Vec<String>, String> {
@@ -609,7 +610,7 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
             },
         )
         .after(match (&before, dial) {
-            // exactly what differs, setting by setting (6W of QA pass 6)
+            // exactly what differs, setting by setting
             (Some(before), _) => format!("{}; restarted with it", side(&differences(before, &wanted), false)),
             (None, dial) => match dial {
                 Some((hub, _)) => format!(
@@ -657,7 +658,7 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
                 old.display().to_string(),
                 format!("the agent runs release {} now", PROGRAM.version),
             )
-            .before("an older release of Beszel's agent")
+            .before("another release of Beszel's agent")
             .undo("none needed: nothing uses it"),
         );
     }

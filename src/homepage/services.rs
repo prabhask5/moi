@@ -10,7 +10,7 @@ use std::fmt;
 use std::ops::Range;
 
 /// The comment on the line of a group moi made. A group that carries it goes with its last card; take
-/// the comment away and the group is the owner's.
+/// the comment away and the group is the user's.
 pub const MARK: &str = "made by moi: goes when its last card goes";
 
 /// A card: what Homepage calls a service.

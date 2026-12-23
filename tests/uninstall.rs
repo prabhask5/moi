@@ -86,7 +86,7 @@ fn what_moi_made_in_kuma_goes_after_a_yes_and_nothing_else_does() {
     s.kuma_as_init_leaves_it();
     let ours = s.ours_in_kuma();
     let all = s.kuma.state().monitors.len();
-    assert!(ours > 0 && all > ours, "moi's monitors stand beside the owner's: {ours} of {all}");
+    assert!(ours > 0 && all > ours, "moi's monitors stand beside the user's: {ours} of {all}");
     let notifications = s.kuma.state().notifications.len();
     let before = s.fixture.asked().len();
 
@@ -104,7 +104,7 @@ fn what_moi_made_in_kuma_goes_after_a_yes_and_nothing_else_does() {
     assert!(asked[2].contains("/status/moi"), "{asked:#?}");
     assert!(asked[3].starts_with(STATE_QUESTION), "{asked:#?}");
     assert_eq!(s.ours_in_kuma(), 0, "{out}");
-    assert_eq!(s.kuma.state().monitors.len(), all - ours, "the owner's monitors stay: {out}");
+    assert_eq!(s.kuma.state().monitors.len(), all - ours, "the user's monitors stay: {out}");
     assert_eq!(s.kuma.state().notifications.len(), notifications - 1, "only moi's notification goes");
     assert!(s.kuma.state().pages.contains_key("moi"), "a no keeps the page");
     // each deletion is a change of its own, in the summary at the end (and kept for `moi log`)
@@ -136,7 +136,7 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
         .write(Path::new(&format!("{dir}/compose.yaml")), monitors::install::compose("moi", 3001).as_bytes(), 0o644)
         .unwrap();
     s.host.write(Path::new(&format!("{dir}/data/kuma.db")), b"history", 0o644).unwrap();
-    // a project of the owner's beside it, with a compose file moi did not write
+    // a project of the user's beside it, with a compose file moi did not write
     s.host.create_dir_all(Path::new("/opt/services/notes"), 0o755).unwrap();
     s.host.write(Path::new("/opt/services/notes/compose.yaml"), b"services: {}\n", 0o644).unwrap();
     s.fixture.add_command(&format!("docker compose --project-directory {dir} down --remove-orphans"), 0, "");
@@ -153,7 +153,7 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
     assert!(out.contains(&format!("kept: {dir} (the data of Uptime Kuma)\n")), "{out}");
     assert!(s.host.exists(Path::new(&format!("{dir}/data/kuma.db"))));
 
-    // its name typed: gone; the owner's project was never asked about
+    // its name typed: gone; the user's project was never asked about
     for answer in ["y", "uptime-kuma", ""] {
         s.fixture.answer(answer);
     }

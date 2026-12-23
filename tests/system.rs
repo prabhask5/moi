@@ -501,7 +501,7 @@ fn init_stops_with_one_sentence_where_systemd_does_not_run() {
 }
 
 /// apt writes a package that has no architecture of its own (`Architecture: all`) into its record of
-/// what came along under the machine's architecture: such a dependency is not the owner's choice.
+/// what came along under the machine's architecture: such a dependency is not the user's choice.
 #[test]
 fn a_dependency_without_an_architecture_of_its_own_was_not_chosen_by_the_owner() {
     let host = machine("system-apt-all", DEBIAN);
@@ -521,8 +521,8 @@ fn a_dependency_without_an_architecture_of_its_own_was_not_chosen_by_the_owner()
     assert_eq!(chosen, ["git", "tree"]);
 }
 
-/// 4T of QA pass 4: Ubuntu's server installer keeps no record of what it installed, and its own sets
-/// (`ubuntu-server`, `ubuntu-standard`, …) were listed as packages the owner chose.
+/// Ubuntu's server installer keeps no record of what it installed: its own sets (`ubuntu-server`,
+/// `ubuntu-standard`, …) are the system's, never packages the user chose.
 #[test]
 fn the_distributions_own_package_sets_are_the_systems_not_the_owners() {
     let host = machine("system-apt-metapackages", DEBIAN);
@@ -537,7 +537,7 @@ fn the_distributions_own_package_sets_are_the_systems_not_the_owners() {
         stanza("ubuntu-standard", "metapackages"),
         stanza("task-ssh-server", "metapackages"),
         stanza("htop", "utils"),
-        // a set of somebody else's the owner chose stays the owner's
+        // a set of somebody else's the user chose stays the user's
         stanza("texlive-full", "metapackages"),
     ];
     write(&host, "/var/lib/dpkg/status", &status.concat());

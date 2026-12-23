@@ -73,8 +73,7 @@ jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage check
 JSON layout key for key, as its `ataprint.cpp`, `nvmeprint.cpp` and `smartctl.cpp` write it: a SATA HDD behind a
 USB bridge (`-d sat`) and an NVMe SSD; a disk in standby (exit 3, only `device` and the information message
 `Device is in STANDBY mode, exit(3)`); a self-test running; a failed extended test (`Completed: read failure`,
-exit 128). Serials are `FAKESERIAL…`. They were written from the source, not captured from a disk: what a real
-disk says is verified on the server.
+exit 128). Serials are `FAKESERIAL…`. They were written from the source, not captured from a disk.
 
 ## Servers made by a test
 
@@ -103,7 +102,7 @@ No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`,
 ## `atlas`
 
 An invented homelab, the server of `examples/homelab.toml`, with the legacy scripts a server grows before moi.
-Nothing in it is anybody's: the user (`alex`), the owner's own apps (`shelfmark`, `stencil`, `compass-ui`,
+Nothing in it is anybody's: the user (`alex`), the user's own apps (`shelfmark`, `stencil`, `compass-ui`,
 `dokploy-beacon`), the addresses and the disks are made up, and every token, key, password and domain is fake
 (`FAKE…`, `example.com`). The apps anybody can run (Jellyfin, Outline, Supabase and the rest) keep their names:
 they are what the tests are about. A new fixture, case or test does the same (ARCHITECTURE.md § Testing).
@@ -145,7 +144,7 @@ Nginx Proxy Manager. A real Traefik 3 and a real Nginx Proxy Manager take these 
 
 ## `expected/devbox/`
 
-Golden files of devbox itself, copied from its `crates-v0.9.12` tag (`tests/fixtures/setup/` there): `moi devbox`
+Golden files of devbox itself, copied from its repository (`tests/fixtures/setup/` there): `moi devbox`
 must print what `devbox` prints. `expected/devbox/moi/` holds what is moi's own (the plan with moi's firewall step,
 `doctor` with the firewall check that a moi host runs, the snapshot, context and audit pieces). The tests put
 devbox's own fakes (`devbox_core::fake`: programs and an Incus in memory) behind a fixture host with

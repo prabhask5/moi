@@ -137,10 +137,10 @@ fn whose_a_name_is() {
         of("wiki.home"),
         (Owner::Moi("route:wiki.home".into()), "http://outline:3000".into(), format!("{DYNAMIC}/{FILE}"))
     );
-    // another tool's (moi 0.9.14, `deployers`): a route that leads to an app the tool deploys, by its
-    // labels or by the container or service its file names, and a file in the tool's directory that
-    // names a bare Docker name with nothing of that name here (the tool's app, stopped) or no server
-    // at all (the tool's own panel, whose service is defined elsewhere)
+    // another tool's (`deployers`): a route that leads to an app the tool deploys, by its labels or by
+    // the container or service its file names, and a file in the tool's directory that names a bare
+    // Docker name with nothing of that name here (the tool's app, stopped) or no server at all (the
+    // tool's own panel, whose service is defined elsewhere)
     let dokploy = || Owner::Tool("the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy)".into());
     assert_eq!(of("dokploy.home").0, dokploy());
     s.write(
@@ -150,9 +150,9 @@ fn whose_a_name_is() {
     let again = traefik.list().unwrap();
     let gone = again.iter().find(|n| n.host == "gone.example.com").unwrap();
     assert_eq!(gone.owner, dokploy());
-    // somebody else's, though the file lies in the tool's directory: it leads to the owner's own
+    // somebody else's, though the file lies in the tool's directory: it leads to the user's own
     // stack (`/opt/yams`, `/opt/services/database`), or to an address outside Docker (a file a person
-    // wrote: the name answered twice is still asked about, V of QA pass 3)
+    // wrote: the name answered twice is still asked about)
     assert_eq!(of("books.example.com"), (Owner::Other, "bookorbit".into(), format!("{DYNAMIC}/bookorbit.yml")));
     assert_eq!(of("studio.home"), (Owner::Other, "supabase-studio".into(), format!("{DYNAMIC}/database.yml")));
     assert_eq!(of("printer.home"), (Owner::Other, "192.168.7.9".into(), format!("{DYNAMIC}/printer.yml")));
@@ -164,7 +164,7 @@ fn whose_a_name_is() {
             "label of service stencil-planner-x7k2".into()
         )
     );
-    // somebody else's: labels on a compose container of the owner's own stack
+    // somebody else's: labels on a compose container of the user's own stack
     assert_eq!(of("notes.example.com"), (Owner::Other, "container outline".into(), "label of outline".into()));
     assert_eq!(of("tv.example.com").0, Owner::Other);
     let mut sorted = names.clone();

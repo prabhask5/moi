@@ -341,7 +341,7 @@ fn etc_is_copied_verbatim_minus_exclusions() {
     let s = server("snap-etc");
     s.snapshot();
     assert_eq!(s.read("snapshot/files/etc/systemd/resolved.conf"), "[Resolve]\nDNSStubListener=no\nDNS=127.0.0.1\n");
-    // /etc/dokploy is Dokploy's data, kept by the backup and not the history (5G of QA pass 5)
+    // /etc/dokploy is Dokploy's data, kept by the backup and not the history
     for excluded in ["etc/dokploy", "etc/ssl/certs", "etc/ld.so.cache"] {
         assert!(!s.has(&format!("snapshot/files/{excluded}")), "{excluded}");
     }
@@ -448,7 +448,7 @@ fn firewall_stable_rules_drop_counters_docker_chains_and_bans() {
             "-A FORWARD -j DOCKER-USER",
             "-A DOCKER-USER -m comment --comment \"Intra-network container traffic\" -j RETURN",
             "-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN",
-            // the owner's bridge rules are kept: DOCKER-USER is not Docker's
+            // the user's bridge rules are kept: DOCKER-USER is not Docker's
             "-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT",
             "-A DOCKER-USER -s 192.168.7.0/24 -o br-c9bdfd92fd91 -j ACCEPT",
             "-A DOCKER-USER -i br-+ -o eno1 -m comment --comment \"Docker outbound Internet (all bridges)\" -j ACCEPT",
@@ -594,7 +594,7 @@ fn scripts_include_what_cron_and_units_run_and_what_those_scripts_use() {
     let index = lines(&index);
     assert!(index.contains(&"/opt/scripts/backup.sh") && index.contains(&"/opt/scripts/offsite-backup.sh"));
     assert!(index.contains(&"/usr/local/bin/serverstate"));
-    assert!(!index.contains(&"/usr/local/bin/yt-dlp"), "generated console-script stubs are not the owner's scripts");
+    assert!(!index.contains(&"/usr/local/bin/yt-dlp"), "generated console-script stubs are not the user's scripts");
     assert!(!index.contains(&"/usr/local/bin/ctop"), "binaries are not scripts");
     assert!(!index.contains(&"/opt/scripts/README.md"));
     // the files themselves are captured, also outside the listed script dirs
@@ -872,30 +872,6 @@ fn a_host_without_docker_or_incus_is_not_an_error() {
 }
 
 #[test]
-fn portainer_stacks_are_mapped_to_their_host_path() {
-    let s = server("snap-docker-portainer");
-    s.host.create_dir_all(Path::new("/opt/yams/config/portainer/compose/3"), 0o755).unwrap();
-    s.write(
-        "/opt/yams/config/portainer/compose/3/docker-compose.yml",
-        "services:\n  whoami:\n    image: traefik/whoami\n",
-    );
-    change_container(&s, "seerr", |c| {
-        let labels = &mut c["Config"]["Labels"];
-        labels["com.docker.compose.project"] = serde_json::json!("whoami");
-        labels["com.docker.compose.project.working_dir"] = serde_json::json!("/data/compose/3");
-        labels["com.docker.compose.project.config_files"] = serde_json::json!("/data/compose/3/docker-compose.yml");
-    });
-    s.snapshot();
-    let projects = json(&s, "snapshot/docker/compose-projects.json");
-    let whoami = projects.as_array().unwrap().iter().find(|p| p["project"] == "whoami").unwrap();
-    assert_eq!(whoami["workdir"], "/opt/yams/config/portainer/compose/3");
-    assert_eq!(whoami["config_files"], serde_json::json!(["/opt/yams/config/portainer/compose/3/docker-compose.yml"]));
-    assert_eq!(whoami["defined_services"], serde_json::json!(["whoami"]));
-}
-
-// ------------------------------------------------------------------ incus, monitoring
-
-#[test]
 fn incus_instances_without_runtime_keys() {
     let s = server("snap-incus");
     s.snapshot();
@@ -1109,7 +1085,7 @@ fn a_snapshot_a_minute_later_on_an_idle_server_records_no_change_though_its_coun
 }
 
 /// A package Ubuntu's installer recorded (`/var/log/installer/initial-status.gz`) came with the system,
-/// not by the owner's choice, and is not installed again from the list by `moi restore`.
+/// not by the user's choice, and is not installed again from the list by `moi restore`.
 #[test]
 fn what_the_installer_put_there_is_not_the_owners_choice() {
     use std::io::Write as _;
@@ -1128,11 +1104,11 @@ fn what_the_installer_put_there_is_not_the_owners_choice() {
     );
 }
 
-/// 6C of QA pass 6, elsewhere: "changed: incus, network, storage" at every sleep and wake of the
-/// devbox, all day. A virtual machine of Incus that stops and starts is the same server: its
-/// network card on the host (`tap` and eight hex digits, another at every start), whether its
-/// bridge has anything plugged in, the mount of its configuration (and the btrfs subvolumes listed
-/// through it), and whether Incus holds its memory on disk are how it runs, not what the server is.
+/// A virtual machine of Incus that stops and starts is the same server, so a devbox that sleeps and
+/// wakes is no "changed: incus, network, storage": its network card on the host (`tap` and eight hex
+/// digits, another at every start), whether its bridge has anything plugged in, the mount of its
+/// configuration (and the btrfs subvolumes listed through it), and whether Incus holds its memory on
+/// disk are how it runs, not what the server is.
 #[test]
 fn a_virtual_machine_that_sleeps_and_wakes_changes_nothing_of_the_server() {
     let s = server("snap-vm-sleeps");

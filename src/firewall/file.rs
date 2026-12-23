@@ -20,12 +20,12 @@ pub const DEVBOX: &str = "devbox";
 const DEVBOX_COMMENT: &str = "devbox: gateway";
 const DEVBOX_MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
 
-/// The comment that marks an owner's rules.
+/// The comment that marks a user's rules.
 pub(super) fn comment(owner: &str) -> String {
     if owner == DEVBOX { DEVBOX_COMMENT.to_string() } else { format!("moi: {owner}") }
 }
 
-/// The owner a comment names, if it is one of moi's marks.
+/// The user a comment names, if it is one of moi's marks.
 pub(super) fn owner_of(comment: &str) -> Option<String> {
     if comment == DEVBOX_COMMENT {
         return Some(DEVBOX.to_string());
@@ -85,7 +85,7 @@ fn parse(line: &str) -> Option<(String, Port)> {
 
 /// A rules file with exactly these ports of `owner` in it: its marker line and one line per port, in
 /// front of the first `INPUT` rule, where they are reached before whatever ends the chain (else at
-/// the end). Every rule of the owner's that is there goes, by its comment; every other line stays
+/// the end). Every rule of the user's that is there goes, by its comment; every other line stays
 /// where it is.
 pub fn with_ports(existing: &str, owner: &str, ports: &[Port]) -> String {
     let marker = marker(owner);

@@ -65,7 +65,7 @@ _arguments "${_arguments_options[@]}" : \
 '--beszel-remove=[When turning Beszel off\: \`systems\` removes this server and the devbox from the hub with their history, \`all\` the hub moi installed too]:WHAT:(systems all)' \
 '--adguard-user=[The user moi makes in a new AdGuard Home, or signs in as at one that is there \[default\: admin\]]:NAME:_default' \
 '--adguard-password-file=[A file that holds the password of an AdGuard Home that is there and nothing else]:FILE:_files' \
-'--adguard-devices=[How the devices in the house come to use AdGuard Home\: the router hands out this server as DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)]:HOW:(router dhcp none)' \
+'--adguard-devices=[How the devices at home come to use AdGuard Home\: the router hands out this server as DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)]:HOW:(router dhcp none)' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what was found and the configuration; write nothing]' \
@@ -96,7 +96,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
-'*::groups -- Groups to set up, and nothing else (also what is set is asked again)\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing:_default' \
+'*::groups -- Set up only these groups, asking again about what is already set\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing:_default' \
 && ret=0
 ;;
 (snapshot)
@@ -1438,7 +1438,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--name=[Its public name\: a word (\`photos\` becomes photos.<your domain>) or the whole name; default\: the app'\''s usual name]:NAME:_default' \
 '--port=[The port of the app'\''s web page inside its container, when moi found none or another; default\: the port where moi found a web page]:PORT:_default' \
-'--who=[Who may open it. \`me\`\: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. \`anyone\`\: everybody on the internet; only the app'\''s own login protects it. Default\: me]:WHO:((me\:"Only the owner, after the sign-in of Cloudflare Access"
+'--who=[Who may open it. \`me\`\: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. \`anyone\`\: everybody on the internet; only the app'\''s own login protects it. Default\: me]:WHO:((me\:"Only you, after the sign-in of Cloudflare Access"
 anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--email=[With \`--who me\`\: your e-mail address, the only one the sign-in lets in; Cloudflare sends the codes there. Asked once, then remembered]:ADDRESS:_default' \
 '--health=[The path Uptime Kuma'\''s monitor opens to see whether the app is well (like /health); with \`--who me\` it is open to everybody so that the monitor reaches it. \`none\` for none; default\: the app'\''s known one]:PATH:_default' \
@@ -1447,8 +1447,8 @@ anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--only=[The only paths this public name lets through; every other is refused. \`/\` alone is the first page and nothing below it. Commas or spaces between, \`none\` for every path]:PATHS:_default' \
 '--keyword=[A word the page at the health path must hold for the monitor to say the app is well]:WORD:_default' \
 '--at-home=[How the public name is reached from your home network. \`direct\`\: AdGuard Home answers it with this server'\''s own address, and the proxy gets a certificate from Let'\''s Encrypt for it, so nothing goes through Cloudflare at home. \`cloudflare\`\: through Cloudflare, as from anywhere]:HOW:(direct cloudflare)' \
-'--health-key=[Whether the monitor sends the key the app publishes to every browser (Supabase'\''s anon key), read from the app each time and never kept by moi. \`publishable\`\: it does, at the app'\''s health path for that key; \`none\`\: it sends no key. A secret key is never sent]:KEY:(publishable none)' \
-'--video=[For an app that serves video (Jellyfin, Plex, …), which Cloudflare'\''s terms do not let through its network on the free plan\: \`public\` makes the name all the same, \`home\` keeps the app at home only. Default\: home]:VIDEO:((public\:"A public name all the same"
+'--health-key=[Whether the monitor sends the key the app publishes to every browser (an anon or publishable key), read from the app each time and never kept by moi. \`publishable\`\: it does, at the app'\''s health path for that key; \`none\`\: it sends no key. A secret key is never sent]:KEY:(publishable none)' \
+'--video=[For an app that serves video (a media server), which Cloudflare'\''s terms do not let through its network on the free plan\: \`public\` makes the name all the same, \`home\` keeps the app at home only. Default\: home]:VIDEO:((public\:"A public name all the same"
 home\:"No public name\: the app stays on the LAN"))' \
 '--domain=[Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (\`moi init domain\` sets it for good)]:DOMAIN:_default' \
 '--config=[Config file]:CONFIG:_files' \
@@ -1482,7 +1482,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--name=[Its public name\: a word (\`photos\` becomes photos.<your domain>) or the whole name; default\: the app'\''s usual name]:NAME:_default' \
 '--port=[The port of the app'\''s web page inside its container, when moi found none or another; default\: the port where moi found a web page]:PORT:_default' \
-'--who=[Who may open it. \`me\`\: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. \`anyone\`\: everybody on the internet; only the app'\''s own login protects it. Default\: me]:WHO:((me\:"Only the owner, after the sign-in of Cloudflare Access"
+'--who=[Who may open it. \`me\`\: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. \`anyone\`\: everybody on the internet; only the app'\''s own login protects it. Default\: me]:WHO:((me\:"Only you, after the sign-in of Cloudflare Access"
 anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--email=[With \`--who me\`\: your e-mail address, the only one the sign-in lets in; Cloudflare sends the codes there. Asked once, then remembered]:ADDRESS:_default' \
 '--health=[The path Uptime Kuma'\''s monitor opens to see whether the app is well (like /health); with \`--who me\` it is open to everybody so that the monitor reaches it. \`none\` for none; default\: the app'\''s known one]:PATH:_default' \
@@ -1491,7 +1491,7 @@ anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--only=[The only paths this public name lets through; every other is refused. \`/\` alone is the first page and nothing below it. Commas or spaces between, \`none\` for every path]:PATHS:_default' \
 '--keyword=[A word the page at the health path must hold for the monitor to say the app is well]:WORD:_default' \
 '--at-home=[How the public name is reached from your home network. \`direct\`\: AdGuard Home answers it with this server'\''s own address, and the proxy gets a certificate from Let'\''s Encrypt for it, so nothing goes through Cloudflare at home. \`cloudflare\`\: through Cloudflare, as from anywhere]:HOW:(direct cloudflare)' \
-'--health-key=[Whether the monitor sends the key the app publishes to every browser (Supabase'\''s anon key), read from the app each time and never kept by moi. \`publishable\`\: it does, at the app'\''s health path for that key; \`none\`\: it sends no key. A secret key is never sent]:KEY:(publishable none)' \
+'--health-key=[Whether the monitor sends the key the app publishes to every browser (an anon or publishable key), read from the app each time and never kept by moi. \`publishable\`\: it does, at the app'\''s health path for that key; \`none\`\: it sends no key. A secret key is never sent]:KEY:(publishable none)' \
 '--homepage=[A name at home\: whether Homepage shows a card for it. \`no\`\: its card goes and moi makes none again; \`yes\`\: moi makes it again]:yes|no:(yes no)' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
@@ -1706,37 +1706,37 @@ _arguments "${_arguments_options[@]}" : \
 '--code-host=[The editor'\''s host, when it is not code.<domain>]:HOST:_default' \
 '--ssh-host=[The SSH host, when it is not devbox.<domain>]:HOST:_default' \
 '--instance=[The Incus instance \[default\: devbox\]]:NAME:_default' \
-'--cpu=[vCPUs of a new VM \[default\: 3\]]:CPU:_default' \
-'--memory=[Memory of a new VM \[default\: 5GiB\]]:MEMORY:_default' \
-'--disk=[Disk of a new VM \[default\: 60GiB\]]:DISK:_default' \
-'--image=[Image of a new VM \[default\: images\:ubuntu/26.04/cloud\]]:IMAGE:_default' \
-'--user=[The user in the VM \[default\: the user who ran sudo\]]:USER:_default' \
-'--dotfiles=[Your dotfiles repository, cloned into the VM and applied]:GIT URL:_default' \
-'--idle=[Idle time before the VM sleeps \[default\: 5m\]]:DURATION:_default' \
-'*--no-agents=[Agents not to install (claude, codex, opencode)]:AGENTS:_default' \
+'--cpu=[vCPUs of a new devbox'\''s VM \[default\: 3\]]:CPU:_default' \
+'--memory=[Memory of a new devbox'\''s VM \[default\: 5GiB\]]:MEMORY:_default' \
+'--disk=[Disk of a new devbox'\''s VM \[default\: 60GiB\]]:DISK:_default' \
+'--image=[Image of a new devbox'\''s VM \[default\: images\:ubuntu/26.04/cloud\]]:IMAGE:_default' \
+'--user=[The user in the devbox \[default\: the user who ran sudo\]]:USER:_default' \
+'--dotfiles=[Your dotfiles repository, cloned into the devbox and applied]:GIT URL:_default' \
+'--idle=[Idle time before the devbox sleeps \[default\: 5m\]]:DURATION:_default' \
+'*--no-agents=[Agents not to install (claude, codex, opencode; \`none\` installs all three again)]:AGENTS:_default' \
 '--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
 '--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s "Devbox Updates" monitor\]]:URL:_default' \
 '--ntfy-url=[The ntfy server pushes to your phone go through \[default\: ntfy.sh\]]:URL:_default' \
 '--ntfy-topic=[The ntfy topic \[default\: a new unguessable one\]]:TOPIC:_default' \
 '--ntfy-token-file=[A file with an access token for the ntfy server, when it wants one]:FILE:_files' \
-'--github-token-from=[Give the VM this host'\''s GitHub token\: from gh, or from the environment]:SOURCE:(gh env)' \
-'--ssh-keys=[SSH public keys for a new VM'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
-'--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
-'--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
-'--release=[The release to install, on this host when it has none and in the VM \[default\: the newest final release\]]:TAG:_default' \
-'(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the VM for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
+'--github-token-from=[Give the devbox this server'\''s GitHub token\: from gh, or from the environment]:SOURCE:(gh env)' \
+'--ssh-keys=[SSH public keys for a new devbox'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
+'--wake-password-file=[A file with the password that wakes the devbox]:FILE:_files' \
+'--binaries=[A directory with devbox built for the devbox, instead of a release]:DIR:_files' \
+'--release=[The release to install, on this server when it has none and in the devbox \[default\: the newest final release\]]:TAG:_default' \
+'(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the devbox for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
 '--ssh-port=[The port the gateway'\''s SSH server listens on \[default\: 2222\]]:PORT:_default' \
 '--http-port=[The port the gateway'\''s HTTP listener takes \[default\: 8080\]]:PORT:_default' \
-'--cleanup=[The cleanup in the VM after closed terminals\: on or off \[default\: as it is\]]:on|off:(on off)' \
-'(--no-host-shell)*--host-shell-key=[A public key that may reach the server'\''s own shell (the Rex app'\''s\: one \`ssh-ed25519 …\` line); may be given more than once, and is used once the shell is on]:PUBLIC KEY:_default' \
+'--cleanup=[Remove what closed terminals in the devbox left, automatically \[default\: as it is; on for a new devbox\]]:on|off:(on off)' \
+'(--no-host-shell)*--host-shell-key=[A public key that may reach this server'\''s shell (repeat for more); a list apart from the devbox'\''s keys]:PUBLIC KEY:_default' \
 '--host-user=[Your own user on this server, whom the server'\''s own shell logs in as \[default\: the one it was, else the user who ran sudo\]]:USER:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
-'--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
-'--no-metrics[Remove the metrics agent from the VM]' \
-'(--no-host-shell)--host-shell[The server'\''s own shell through the gateway, as \`ssh host@<SSH host>\` (the Rex app'\''s way in)]' \
-'--no-host-shell[Turn the server'\''s own shell through the gateway off]' \
+'--keep-asleep[Leave a sleeping devbox asleep when all it lacks is this server'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
+'--no-install[Stop when devbox is not installed on this server, instead of installing a release]' \
+'--no-metrics[Remove the metrics agent from the devbox]' \
+'(--no-host-shell)--host-shell[Let the Rex app and \`ssh host@<SSH host>\` into this server'\''s own shell, through the gateway, as your user here \[default\: as it is; off at first\]]' \
+'--no-host-shell[Turn the server'\''s own shell off\: the gateway'\''s key leaves your \`authorized_keys\`]' \
 '(--no-router-port)--router-port[Open port 22 on the router through UPnP, where the router offers it, without asking]' \
 '--no-router-port[Never open the router'\''s port\: forwarding it stays with you]' \
 '--dry-run[Show what would change and change nothing]' \
@@ -1755,7 +1755,7 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Show what would be removed and change nothing]' \
-'--yes[Do not ask\: remove it, and keep the VM]' \
+'--yes[Do not ask\: remove it, and keep the devbox'\''s VM]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1767,7 +1767,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (update)
 _arguments "${_arguments_options[@]}" : \
-'--release=[Install this release (a tag such as v2.3.0) instead of the newest, or go back to it]:TAG:_default' \
+'--release=[Install this release (a tag such as v1.3.0) instead of the newest, or go back to it]:TAG:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Show what would be done and change nothing]' \
@@ -1866,7 +1866,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1889,7 +1889,7 @@ _arguments "${_arguments_options[@]}" : \
 '--name=[The computer'\''s name \[default\: the key'\''s comment\]]:NAME:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1905,7 +1905,7 @@ _arguments "${_arguments_options[@]}" : \
 '--name=[The name the key gets \[default\: phone or computer\]]:NAME:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1920,7 +1920,7 @@ _arguments "${_arguments_options[@]}" : \
 '--from=[Where to take it away from\: devbox, server or both \[asked when it is in both\]]:WHERE:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2245,7 +2245,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
 '--version[Print version]' \
-':which -- Which password to rotate:((wake\:"The password that wakes the VM"))' \
+':which -- Which password to rotate:((wake\:"The password that wakes the devbox"))' \
 && ret=0
 ;;
 (help)
@@ -3079,7 +3079,7 @@ _moi_commands() {
 'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
-'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
+'notes:Edit your notes merged into CONTEXT.md' \
 'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
 'clean:Show what is left over that is nobody'\''s and how it goes, and remove it now after a yes' \
 'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
@@ -3100,11 +3100,11 @@ _moi_commands() {
 'doctor:What this system is, and which parts of moi work on it; offers to install what is missing' \
 'daemon:Run the daemon (used by moi.service)' \
 'uninstall:Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too' \
-'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
+'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
-'certificate:The certificate for the names that are answered inside the house\: what there is, or a new one now' \
-'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
+'certificate:The certificate for the names that are answered at home\: what there is, or a new one now' \
+'devbox:Set up and run a devbox (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
@@ -3446,17 +3446,17 @@ _moi__subcmd__data__subcmd__keep_commands() {
 (( $+functions[_moi__subcmd__devbox_commands] )) ||
 _moi__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or rebuild everything on this host' \
-'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
+'up:Set up or rebuild everything on this server' \
+'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'status:Show the devbox, gateway, routing and health on one screen' \
+'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
-'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
+'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'password:Rotate the password that wakes the VM' \
+'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox commands' commands "$@"
@@ -3505,17 +3505,17 @@ _moi__subcmd__devbox__subcmd__down_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__help_commands() {
     local commands; commands=(
-'up:Set up or rebuild everything on this host' \
-'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
+'up:Set up or rebuild everything on this server' \
+'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'status:Show the devbox, gateway, routing and health on one screen' \
+'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
-'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
+'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'password:Rotate the password that wakes the VM' \
+'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox help commands' commands "$@"
@@ -3591,7 +3591,7 @@ _moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
     )
     _describe -t commands 'moi devbox help ssh commands' commands "$@"
@@ -3725,7 +3725,7 @@ _moi__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3741,7 +3741,7 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3982,7 +3982,7 @@ _moi__subcmd__help_commands() {
 'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
-'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
+'notes:Edit your notes merged into CONTEXT.md' \
 'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
 'clean:Show what is left over that is nobody'\''s and how it goes, and remove it now after a yes' \
 'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
@@ -4003,11 +4003,11 @@ _moi__subcmd__help_commands() {
 'doctor:What this system is, and which parts of moi work on it; offers to install what is missing' \
 'daemon:Run the daemon (used by moi.service)' \
 'uninstall:Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too' \
-'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
+'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
-'certificate:The certificate for the names that are answered inside the house\: what there is, or a new one now' \
-'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
+'certificate:The certificate for the names that are answered at home\: what there is, or a new one now' \
+'devbox:Set up and run a devbox (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
@@ -4174,17 +4174,17 @@ _moi__subcmd__help__subcmd__data__subcmd__keep_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
 _moi__subcmd__help__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or rebuild everything on this host' \
-'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
+'up:Set up or rebuild everything on this server' \
+'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'status:Show the devbox, gateway, routing and health on one screen' \
+'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
-'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
+'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'password:Rotate the password that wakes the VM' \
+'password:Rotate the password that wakes the devbox' \
     )
     _describe -t commands 'moi help devbox commands' commands "$@"
 }
@@ -4254,7 +4254,7 @@ _moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
     )
     _describe -t commands 'moi help devbox ssh commands' commands "$@"

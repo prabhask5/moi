@@ -1,5 +1,5 @@
 //! How moi talks (ARCHITECTURE.md § How moi talks): every question through one type, every step the
-//! owner takes outside the server in one shape, every change shown, summed up and kept for `moi log`.
+//! user takes outside the server in one shape, every change shown, summed up and kept for `moi log`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -22,7 +22,7 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
 /// Where a question may be put to the terminal directly: the type itself and the hosts that carry it.
 const ALLOWED: [&str; 4] = ["src/talk.rs", "src/host.rs", "src/host/real.rs", "src/host/fixture.rs"];
 
-/// The faults the source in `files` (path, text) has: every call that asks the owner something without
+/// The faults the source in `files` (path, text) has: every call that asks the user something without
 /// a [`Question`], and every helper that asks and takes none.
 fn bypasses(files: &[(String, String)]) -> Vec<String> {
     let raw = [".ask(", ".ask_secret(", ".yes_no(", ".removal("];
@@ -79,7 +79,7 @@ fn every_question_in_the_source_goes_through_the_question_type() {
     assert!(faults.is_empty(), "questions that bypass talk::Question:\n{}", faults.join("\n"));
 }
 
-/// A command moi names for the owner to type is typed as it is: moi starts itself again through sudo
+/// A command moi names for the user to type is typed as it is: moi starts itself again through sudo
 /// where it needs root (`src/elevate.rs`), so no text puts `sudo` before `moi` or `devbox`. What
 /// does not raise itself (`sudo systemctl …`) keeps it.
 #[test]
@@ -196,6 +196,30 @@ fn a_change_says_what_before_after_and_why_and_the_summary_groups_by_place() {
     assert!(summary.contains("\n  Cloudflare\n    - DNS record *.example.com"), "{summary}");
 }
 
+/// What was there before and what is there now read the same: nothing changed, so no change is
+/// shown, summed up or kept, whoever reports it.
+#[test]
+fn a_change_whose_before_and_after_are_the_same_is_no_change() {
+    use cestmoi::host::FixtureHost;
+    use cestmoi::talk::Terminal as _;
+    let fixture =
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch("talk-same")).unwrap();
+    let change = |after: &str| {
+        Change::new(Place::Server, "the firewall's rules", "moi keeps them as the files say")
+            .before("12 rules")
+            .after(after)
+            .undo("none needed")
+    };
+    talk::changed(&fixture, change("12 rules"));
+    assert!(fixture.changes().since(0).is_empty(), "nothing changed");
+    talk::changed(&fixture, change("13 rules"));
+    assert_eq!(fixture.changes().since(0).len(), 1);
+    // something made where nothing was is a change, and so is something removed
+    talk::changed(&fixture, Change::new(Place::Server, "a file", "made").after("there").undo("none needed"));
+    talk::changed(&fixture, Change::new(Place::Server, "a file", "removed").before("there").undo("none needed"));
+    assert_eq!(fixture.changes().since(0).len(), 3);
+}
+
 #[test]
 fn a_command_shows_what_it_changed_at_its_end_and_moi_log_keeps_it() {
     use std::sync::Arc;
@@ -301,14 +325,23 @@ fn a_choice_is_typed_as_a_number_or_a_name_where_the_arrows_cannot_be_used() {
     assert_eq!(talk::chosen("9", &options, 3), None);
     let host = common::minimal();
     host.answer("phone");
-    let question = Question::yes_no("Where alerts go", "Where?", "no alerts are sent.");
-    assert_eq!(talk::ask_choice(&host, &question, &options, 3), Some(1));
+    let choice = talk::Choice::new(
+        "Where alerts go",
+        [("Email", "through a mail service"), ("Phone", "a push"), ("Both", "the two"), ("Not now", "nobody is told")],
+        3,
+    );
+    assert_eq!(talk::ask_choice(&host, &choice), Some(1));
     let asked = host.asked().join("");
-    assert!(asked.contains("  1. Email\n  2. Phone\n  3. Both\n  4. Not now (Enter)\nWhere? [4] "), "{asked}");
+    assert!(
+        asked.contains(
+            "  1. Email      through a mail service\n  2. Phone      a push\n  3. Both       the two\n  4. Not now    nobody is told (Enter)\nNumber or name [4] "
+        ),
+        "{asked}"
+    );
 }
 
 /// Each way of a set of steps ends in its own words: a second way that took the first one's Then or
-/// If not word for word would tell the owner of a command that way has none.
+/// If not word for word would tell the user of a command that way has none.
 #[test]
 #[should_panic(expected = "shares its Then or If not word for word")]
 fn a_second_way_that_shares_the_first_ones_ending_is_refused() {
@@ -394,7 +427,7 @@ fn every_undo_in_the_source_is_one_moi_command() {
     assert!(faults.is_empty(), "undo texts that are not one moi command:\n{}", faults.join("\n"));
 }
 
-/// Every change moi makes says how to undo it (the owner's rule: before → after, why, and an undo).
+/// Every change moi makes says how to undo it (the user's rule: before → after, why, and an undo).
 /// Each `Change::new(…)` in `src/` gets its `.undo(…)` in the same statement, or, where it is kept in
 /// a variable first, before the variable is used (within the next forty lines); a change that is
 /// built from another's fields (`Step::change`) copies its undo, which the step's own check holds.
@@ -508,67 +541,6 @@ fn moi_undo_lists_a_change_and_puts_it_back_once() {
     assert!(again.unwrap_err().to_string().contains(&format!("{code} was undone")));
 }
 
-/// moi 0.9.14: an undo kept before, which gave a domain back to an application in Dokploy through its
-/// API, is of a kind moi no longer has. `moi undo` lists it as one that can no longer be run, and
-/// `moi undo CODE` says what it did, that it can no longer be run and where the domain is given back,
-/// and changes nothing.
-#[test]
-fn an_undo_that_gave_a_domain_back_to_dokploy_can_no_longer_be_run() {
-    use std::sync::Arc;
-
-    use cestmoi::cli;
-    use cestmoi::host::{FixtureHost, Host};
-    use cestmoi::state::StateDir;
-    let fixture = FixtureHost::open(&common::fixture_dir("atlas"))
-        .unwrap()
-        .with_overlay(&common::scratch("talk-undo-retired"))
-        .unwrap();
-    let host: Arc<dyn Host> = Arc::new(fixture);
-    let code = "a1b2c3d4";
-    let state = StateDir::new("/var/lib/moi");
-    state.ensure(host.as_ref()).unwrap();
-    state
-        .open_db(host.as_ref())
-        .unwrap()
-        .conn()
-        .execute(
-            "INSERT INTO undos (code, action, time) VALUES (?1, ?2, 1764000000)",
-            [
-                code,
-                r#"{"do":"dokploy-domain","name":"books.example.com","application":"bookorbit-x1y2","domain":"dom-1"}"#,
-            ],
-        )
-        .unwrap();
-    talk::changed(
-        host.as_ref(),
-        Change::new(Place::Server, "the domain books.example.com", "moi routed it")
-            .before("Dokploy's application bookorbit-x1y2")
-            .after("moi's route")
-            .undo(format!("`moi undo {code}`")),
-    );
-    let run = |args: &[&str]| {
-        let mut out = Vec::new();
-        let done = cli::execute(&cli::parse(args).unwrap(), Arc::clone(&host), &mut out);
-        (done, String::from_utf8(out).unwrap())
-    };
-    let (done, _) = run(&["config", "check"]);
-    done.unwrap();
-    let (done, list) = run(&["undo"]);
-    done.unwrap();
-    assert!(list.contains(&format!("`moi undo {code}` can no longer be run")), "{list}");
-    let before = host.changes().since(0).len();
-    let (done, out) = run(&["undo", code, "--yes"]);
-    let said = done.unwrap_err().to_string();
-    assert_eq!(
-        said,
-        format!(
-            "{code} gave the domain books.example.com back to the application bookorbit-x1y2 in Dokploy, through Dokploy's API. Since 0.9.14 moi takes nothing off another tool and gives nothing back, so it can no longer be run: the domain is given back in Dokploy's own page"
-        ),
-        "{out}"
-    );
-    assert_eq!(host.changes().since(0).len(), before);
-}
-
 /// A sample of the right kind for a `{…}` in an undo's text, by the words just before it.
 fn sample(before: &str, inside: &str) -> &'static str {
     let flag = before.split_whitespace().last().unwrap_or_default();
@@ -613,8 +585,8 @@ fn undo_commands(files: &[(String, String)]) -> Vec<(String, String)> {
     found
 }
 
-/// Sweep 8 of QA pass 4: every undo that names a `moi` command names a whole one, which moi's own
-/// parser takes: no `<placeholder>`, no `…`, no flag it does not have.
+/// Every undo that names a `moi` command names a whole one, which moi's own parser takes: no
+/// `<placeholder>`, no `…`, no flag it does not have.
 #[test]
 fn every_undo_that_names_a_moi_command_is_one_moi_parses() {
     let mut paths = Vec::new();
@@ -634,10 +606,9 @@ fn every_undo_that_names_a_moi_command_is_one_moi_parses() {
     assert!(refused.is_empty(), "undos moi would not run:\n{}", refused.join("\n"));
 }
 
-/// Sweep 1 of QA pass 5: every change says what was there before it, read and not assumed. A change
-/// without `.before(` prints "none →", which is a verdict ("nothing was there") that a read must
-/// make (5N: a secret replaced was "none →"). Each change gives its before, "none: <what was read>"
-/// for what was not there.
+/// Every change says what was there before it, read and not assumed. A change without `.before(`
+/// prints "none →", which is a verdict ("nothing was there") that a read must make (a secret replaced
+/// is never "none →"). Each change gives its before, "none: <what was read>" for what was not there.
 #[test]
 fn every_change_in_the_source_says_what_was_there_before() {
     let faults: Vec<String> = source_files()
@@ -702,7 +673,7 @@ fn every_change_in_the_source_says_what_was_there_before() {
 }
 
 /// What an undo may never say, in the code or in docs/cli-text.md: something a moi command does, typed
-/// by hand (sweep 2 of QA pass 5: 5F, 5K, 5N, 5U, 5AC).
+/// by hand.
 const BY_HAND: [&str; 7] = ["sudo ", "incus ", "iptables-restore", "`mv ", "`cp ", "`docker ", "with the value"];
 
 /// The undos docs/cli-text.md gives: the text after each `undo:` / `Undo:`, or after an `undo` / `Undo`
@@ -737,9 +708,9 @@ fn doc_undos(text: &str) -> Vec<(usize, String)> {
     found
 }
 
-/// Sweep 2 of QA pass 5: every undo, in the code and in docs/cli-text.md, is one whole command of
-/// moi's (`moi …`, `moi devbox …` on the server, `devbox …` in the VM) or says "none: …" / "none
-/// needed: …", and none tells the owner to type what a command does.
+/// Every undo, in the code and in docs/cli-text.md, is one whole command of moi's (`moi …`, `moi
+/// devbox …` on the server, `devbox …` in the VM) or says "none: …" / "none needed: …", and none tells
+/// the user to type what a command does.
 #[test]
 fn every_undo_in_the_code_and_the_text_is_a_command_or_none() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/cli-text.md")).unwrap();

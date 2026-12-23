@@ -1,6 +1,6 @@
 //! Directories the system made without a package's file list naming them: a package's install
-//! script, a unit's `StateDirectory=`, a tmpfiles.d rule, systemd itself, or a program's own default
-//! (5J of QA pass 5). They are the system's, and `moi clean` never offers them.
+//! script, a unit's `StateDirectory=`, a tmpfiles.d rule, systemd itself, or a program's own default.
+//! They are the system's, and `moi clean` never offers them.
 
 use std::collections::BTreeSet;
 use std::path::Path;

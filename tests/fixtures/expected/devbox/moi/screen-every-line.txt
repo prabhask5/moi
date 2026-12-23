@@ -27,17 +27,17 @@
   services
   ? containers  42 running             ? sites       not checked yet
   ? backup      none yet               ? drill       none yet
-  ● devbox      awake, nothing: it sleeps at 10:26 EDT (in 13 min), unless
-                you type, an agent works or a program runs; last activity
-                10:11 EDT, typing in a terminal of the VM (laptop) · 1 …
+  ● devbox      awake, nothing: it sleeps at 10:26 EDT (in 13m), unless you
+                type, an agent works or a program runs; last activity 10:11
+                EDT, typing in a terminal of the devbox (laptop) · 1 device…
   ● 2 more are fine
 
   lately
   10:13      initial snapshot of atlas
 
-  waiting for you: the monitor of the container bazarr paused, deleted on
-  Sep 26 unless it is back, see moi monitors list; the recovery card's
-  secrets to keep elsewhere, see moi recovery-card
+  waiting for you: the monitor of AdGuard Home paused, deleted on Sep 26
+  unless it is back, see moi monitors list; the recovery card's secrets to
+  keep elsewhere, see moi recovery-card
 
   moi this screen   moi log what changed   moi --help everything else
 

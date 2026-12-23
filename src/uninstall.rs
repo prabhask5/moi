@@ -77,7 +77,7 @@ struct App {
     name: &'static str,
     dir: &'static str,
     ours: fn(&dyn Host) -> bool,
-    /// What the app does for the owner now, said in the question.
+    /// What the app does for the user now, said in the question.
     does: &'static str,
     /// What goes with its data, said in the question.
     means: &'static str,
@@ -85,8 +85,8 @@ struct App {
     again: &'static str,
 }
 
-/// The directories of the apps moi installed here: its own, whoever they look unused to (sweep 6 of QA
-/// pass 5: the cleanup never offers them).
+/// The directories of the apps moi installed here: its own, whoever they look unused to, so the
+/// cleanup never offers them.
 pub fn own_stacks(host: &dyn Host) -> Vec<&'static str> {
     APPS.iter().filter(|app| (app.ours)(host)).map(|app| app.dir).collect()
 }
@@ -143,7 +143,7 @@ fn router_back() -> Steps {
     .step("Save, and wait a minute for the devices to pick it up.")
 }
 
-/// Ask about everything moi made outside itself, and remove what the owner says. `loaded` is `None`
+/// Ask about everything moi made outside itself, and remove what the user says. `loaded` is `None`
 /// when the configuration does not load: then moi cannot reach what it made, and says so.
 pub fn outside(host: &Arc<dyn Host>, loaded: Option<&Loaded>, state: &StateDir) -> Outside {
     let mut out = Outside::default();
@@ -378,7 +378,7 @@ fn worker(cx: &Cx<'_>, out: &mut Outside) {
         "Delete it?",
         "it stays in your Cloudflare account and does nothing unless asked with moi's key.",
     )
-    .now("moi tries devbox's SSH port from outside your home through it, once a day.")
+    .now("moi tries the devbox's SSH port from outside your home through it, once a day.")
     .yes("moi deletes it at Cloudflare.")
     .undo("`moi devbox up` makes it again (once moi is installed again).");
     if !ask(h, &question, None) {
@@ -738,7 +738,7 @@ fn router(cx: &Cx<'_>, out: &mut Outside) {
     }
 }
 
-/// The ports moi let in, in whichever firewall is in charge. Rules of the owner's are never touched.
+/// The ports moi let in, in whichever firewall is in charge. Rules of the user's are never touched.
 fn firewall(cx: &Cx<'_>, out: &mut Outside) {
     let h = cx.host.as_ref();
     let Ok(ports) = crate::firewall::ports::ports(cx.host, &cx.loaded.config, cx.state, true) else { return };

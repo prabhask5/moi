@@ -51,7 +51,7 @@ impl Kuma {
         // Kuma 2 listens for nothing until it has sent `info` (`await sendInfo(socket)` comes first
         // in its `connection` handler), and socket.io drops an event nobody listens for: one asked
         // earlier is never answered. Kuma 1.23 sends it too.
-        session.event("info").map_err(|e| format!("Uptime Kuma at {url} did not greet moi: {e}"))?;
+        session.event("info").map_err(|e| format!("Uptime Kuma at {url} did not answer as Uptime Kuma does: {e}"))?;
         Ok(Self { session, version: String::new() })
     }
 
@@ -72,7 +72,10 @@ impl Kuma {
         let answer =
             self.session.emit("login", &[json!({ "username": username, "password": password, "token": "" })])?;
         if answer["tokenRequired"].as_bool() == Some(true) {
-            return Err("this Uptime Kuma user has two-factor authentication, which moi cannot answer: give moi a user of its own without 2FA".to_string());
+            return Err(
+                "this Uptime Kuma user has two-factor sign-in, which moi cannot answer: give moi a user without it"
+                    .to_string(),
+            );
         }
         ok("login failed", answer)?;
         self.session.event("monitorList")?;
@@ -80,7 +83,7 @@ impl Kuma {
         Ok(())
     }
 
-    /// A Kuma of before 2.0: what it does not do, and does wrong, moi works around (6E, 6G of QA pass 6).
+    /// A Kuma of before 2.0: what it does not do, and does wrong, moi works around.
     #[must_use]
     pub fn before_2(&self) -> bool {
         self.major() < 2
@@ -180,7 +183,7 @@ impl Kuma {
     pub fn add_tag(&mut self, name: &str, color: &str) -> Result<i64, String> {
         let answer =
             ok("cannot create the tag", self.session.emit("addTag", &[json!({ "name": name, "color": color })])?)?;
-        answer["tag"]["id"].as_i64().ok_or_else(|| "Kuma created the tag without telling its id".to_string())
+        answer["tag"]["id"].as_i64().ok_or_else(|| "Uptime Kuma created the tag without telling its id".to_string())
     }
 
     pub fn tag_monitor(&mut self, tag: i64, monitor: i64) -> Result<(), String> {
@@ -220,7 +223,7 @@ impl Kuma {
         }
         let name = monitor["name"].as_str().unwrap_or_default().to_string();
         let answer = ok(&format!("cannot create monitor \"{name}\""), self.session.emit("add", &[monitor])?)?;
-        answer["monitorID"].as_i64().ok_or_else(|| "Kuma created the monitor without telling its id".to_string())
+        answer["monitorID"].as_i64().ok_or_else(|| "Uptime Kuma created the monitor without telling its id".to_string())
     }
 
     /// A monitor exactly as Kuma's edit form gets it.
@@ -286,7 +289,7 @@ impl Kuma {
             "cannot save the notification",
             self.session.emit("addNotification", &[settings.clone(), id.map_or(Value::Null, |id| json!(id))])?,
         )?;
-        answer["id"].as_i64().ok_or_else(|| "Kuma saved the notification without telling its id".to_string())
+        answer["id"].as_i64().ok_or_else(|| "Uptime Kuma saved the notification without telling its id".to_string())
     }
 
     /// Have Kuma send its test message through a notification with these settings (saved or not).

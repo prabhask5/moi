@@ -38,8 +38,8 @@ pub enum Family {
 }
 
 impl Family {
-    /// The word in a snapshot's `packages/family`. `rhel` is what moi wrote before it knew more than
-    /// two families, and a snapshot by an older moi must still restore.
+    /// The word in a snapshot's `packages/family`, which a restore reads again: `rhel` is the Red Hat
+    /// family's.
     pub fn word(self) -> &'static str {
         match self {
             Family::Debian => "debian",
@@ -73,7 +73,7 @@ impl Family {
         }
     }
 
-    /// How the owner installs, removes and upgrades on this family: what CONTEXT.md tells an assistant.
+    /// How the user installs, removes and upgrades on this family: what CONTEXT.md tells an assistant.
     pub fn commands(self) -> [&'static str; 3] {
         match self {
             Family::Debian => ["apt-get install <name>", "apt-get remove <name>", "apt-get update && apt-get upgrade"],
@@ -85,7 +85,7 @@ impl Family {
 }
 
 impl Family {
-    /// The one line that upgrades this family's system, as the owner types it on the server: what the
+    /// The one line that upgrades this family's system, as the user types it on the server: what the
     /// screen shows beside the updates that wait. moi never runs it.
     pub fn upgrade(self) -> &'static str {
         match self {
@@ -415,7 +415,7 @@ impl System {
                 self.name
             )),
             Kind::Proxmox => Some(
-                "This is a Proxmox VE host: moi works here, but a VM is the better place for it, so that the hypervisor stays as Proxmox ships it."
+                "This server runs Proxmox VE: moi works here, but a VM is the better place for it, so that the hypervisor stays as Proxmox ships it."
                     .to_string(),
             ),
         }

@@ -297,8 +297,8 @@ pub fn saving(saved: &[(Family, String)]) -> String {
         .unwrap_or_default()
 }
 
-/// The command that puts the saved rules back, for every family: one moi command (CC of QA pass 3:
-/// it was `sudo iptables-restore …` and `sudo ip6tables-restore …`).
+/// The command that puts the saved rules back, for every family: one moi command, not an
+/// `iptables-restore …` and an `ip6tables-restore …` to type.
 pub fn put_back(saved: &[(Family, String)]) -> String {
     format!("`moi firewall restore {}`", saving(saved))
 }
@@ -334,6 +334,26 @@ pub fn restore_saving(host: &dyn Host, state: &StateDir, saving: &str) -> Result
     Ok(files)
 }
 
+/// Whether the managed chains are in force as a saving has them, for every family: restoring it
+/// would change nothing. A family whose tool is not there, or a saving that cannot be read, is not
+/// taken for the same.
+#[must_use]
+pub fn in_force(host: &dyn Host, config: &Config, state: &StateDir, saving: &str) -> bool {
+    let appended = |text: &str| -> Vec<String> {
+        let managed = |line: &&str| {
+            line.strip_prefix("-A ")
+                .and_then(|rest| rest.split_whitespace().next())
+                .is_some_and(|chain| config.firewall.chains.iter().any(|c| c == chain))
+        };
+        text.lines().filter(managed).map(str::to_string).collect()
+    };
+    saved_files(state, saving).iter().all(|(family, file)| {
+        let saved = host.read_to_string(Path::new(file)).ok();
+        let now = live(host, config, *family);
+        matches!((saved, now), (Some(saved), Some(now)) if appended(&saved) == appended(&now))
+    })
+}
+
 /// The rules a diff ([`diff`]) adds or takes away, one a line (`+ rule`, `- rule`), without its headers
 /// and the rules that stay: what a change of an apply says.
 #[must_use]
@@ -350,7 +370,7 @@ pub fn changed_lines(diff: &str) -> String {
 /// Whether this command runs for someone connected over SSH: its environment says so (`SSH_CONNECTION`,
 /// kept through moi's own sudo), or one of the processes it was started from is sshd's, which also
 /// holds under a sudo that dropped the environment and through Cloudflare's tunnel, where the
-/// connection comes from 127.0.0.1 (CC of QA pass 3: an apply over the tunnel arranged no way back).
+/// connection comes from 127.0.0.1 (an apply over the tunnel needs its way back as any other does).
 pub fn over_ssh(host: &dyn Host) -> bool {
     if ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].iter().any(|name| host.env(name).is_some()) {
         return true;
@@ -375,7 +395,7 @@ pub fn over_ssh(host: &dyn Host) -> bool {
     false
 }
 
-/// The question over SSH, once the rules are in force: can the owner still reach the server?
+/// The question over SSH, once the rules are in force: can the user still reach the server?
 fn confirmation(config: &Config, saved: &[(Family, String)]) -> crate::talk::Question {
     crate::talk::Question::yes_no(
         "The firewall rules just applied, while you are connected over SSH",
@@ -484,7 +504,7 @@ pub fn apply_guarded(
                 CONFIRM.as_secs()
             )));
         }
-        // tried twice before the owner is told: it is urgent, and stopping it loses nothing
+        // tried twice before the user is told: it is urgent, and stopping it loses nothing
         if !(stop_timer().is_ok_and(|o| o.status == 0) || stop_timer().is_ok_and(|o| o.status == 0)) {
             return Err(Error::Usage(format!(
                 "the rules are applied, but the timer that would put the old ones back could not be stopped ({ROLLBACK_UNIT}.timer): the old rules come back when it fires, within a minute, and `moi firewall apply` then applies these again"

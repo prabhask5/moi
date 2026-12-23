@@ -2,7 +2,7 @@
 //! gets one question: replace it with moi's own? (ARCHITECTURE.md § An app that was there). What
 //! "fits" means is each app's own list ([`crate::beszel::install::Found::misfits`],
 //! [`crate::monitors::install::misfits`], [`crate::homepage::misfits`], [`crate::adguard::misfits`]);
-//! the question, the remembered no and the line that waits for the owner are here, the same for all.
+//! the question, the remembered no and the line that waits for the user are here, the same for all.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -21,7 +21,7 @@ use crate::talk::{Change, Place, Question};
 /// What becomes of the data of an app that keeps it in a directory or a volume of this server.
 pub const DATA_STAYS: &str = "Its data stays where it is, as data nobody uses, which the daily cleanup looks at.";
 
-/// One thing an app of the owner's lacks, and what it costs to use the app without it.
+/// One thing an app of the user's lacks, and what it costs to use the app without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Misfit {
     /// After "it ": `publishes no port on this server`.
@@ -36,14 +36,14 @@ impl Misfit {
     }
 }
 
-/// An app of the owner's that does not fit, and what replacing it with moi's own would be.
+/// An app of the user's that does not fit, and what replacing it with moi's own would be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
     /// The group of `moi init`: `beszel`.
     pub group: &'static str,
     /// `Beszel's hub`.
     pub app: &'static str,
-    /// The owner's container.
+    /// The user's container.
     pub container: String,
     pub misfits: Vec<Misfit>,
     /// What moi installs: `Beszel's hub henrygd/beszel:0.21.2 in /opt/services/beszel`.
@@ -65,9 +65,9 @@ pub struct Offer {
     pub also: &'static [&'static str],
 }
 
-/// What of the owner's goes with an app's container when moi's own replaces it: the app is more
-/// than the one container moi talks to (seen on a real server: the old hub's agent, in the same
-/// Compose project, went on reporting to a hub that was gone).
+/// What of the user's goes with an app's container when moi's own replaces it: the app is more
+/// than the one container moi talks to (a hub's agent in the same Compose project would go on
+/// reporting to a hub that is gone).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stack {
     /// The other containers that go, by name.
@@ -155,7 +155,7 @@ impl Offer {
         ))
     }
 
-    /// What waits for the owner where nobody could be asked: the text, and the command it reads on into.
+    /// What waits for the user where nobody could be asked: the text, and the command it reads on into.
     pub fn waiting(&self) -> (String, String) {
         let first = self.misfits.first().map(|m| format!(" (it {})", m.what)).unwrap_or_default();
         (
@@ -168,14 +168,14 @@ impl Offer {
     }
 }
 
-/// The apps of the owner's that stay as they are, by group: the container the no was about.
+/// The apps of the user's that stay as they are, by group: the container the no was about.
 const KEPT: &str = "apps.kept";
 
 fn kept(db: &Db) -> BTreeMap<String, String> {
     db.setting(KEPT).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-/// Whether the owner said that this container stays as it is.
+/// Whether the user said that this container stays as it is.
 pub fn declined(db: &Db, group: &str, container: &str) -> bool {
     kept(db).get(group).is_some_and(|said| said == container)
 }
@@ -197,7 +197,7 @@ pub fn forget(db: &Db, group: &str) {
 /// How the question about an app that does not fit ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
-    /// moi's own takes its place. `remove`: the owner said so at a terminal, and the old container
+    /// moi's own takes its place. `remove`: the user said so at a terminal, and the old container
     /// goes; with the flag alone it stays, for moi removes nothing it did not make without a question.
     Replace { remove: bool },
     /// A no, now or remembered.
@@ -206,7 +206,7 @@ pub enum Said {
     Nobody,
 }
 
-/// Ask about an app of the owner's that does not fit, once: a no is remembered, the flag is a yes
+/// Ask about an app of the user's that does not fit, once: a no is remembered, the flag is a yes
 /// to moi's own, and where nobody is at a terminal the question is left open with its command.
 pub fn ask(s: &mut Session<'_>, db: &Db, offer: &Offer, flagged: bool) -> Said {
     if flagged {
@@ -239,7 +239,7 @@ pub fn ask(s: &mut Session<'_>, db: &Db, offer: &Offer, flagged: bool) -> Said {
     }
 }
 
-/// The old container where moi's own takes its place: stopped and removed where the owner said so
+/// The old container where moi's own takes its place: stopped and removed where the user said so
 /// at a terminal, with what goes with it ([`Stack`]), each a change with its undo; their data is not
 /// touched, and a Compose project of which nothing is left leaves what moi brings up at boot.
 /// Otherwise it is said to stay. `Some`: the container went, with the undo that brings it back.
@@ -256,7 +256,17 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
         Ok((_, _, db)) => stack(docker, Some(&db), container, offer.also),
         Err(_) => stack(docker, None, container, offer.also),
     };
-    let dir = docker.container(container).ok().and_then(|c| Docker::compose_dir(&c));
+    let described = docker.container(container).ok();
+    let dir = described.as_ref().and_then(Docker::compose_dir);
+    // where its data is, for the cleanup to say what it was: its mounts, and the directory of its
+    // project where nothing of the project is left
+    let now = crate::host::unix_seconds(s.host.now());
+    let left = |described: Option<&Value>, dir: Option<&String>| {
+        let (mut paths, volumes) = described.map(crate::clean::replaced::data_of).unwrap_or_default();
+        paths.extend(dir.cloned());
+        crate::clean::replaced::Replaced { app: offer.app.to_string(), at: now, paths, volumes }
+    };
+    let main = left(described.as_ref(), stack.dir.as_ref());
     // from here until moi's own answers, what asks the container finds nothing: no failure
     if let Ok((_, _, db)) = s.state() {
         replacing_until(s.host.as_ref(), &db, container, REPLACING_FOR);
@@ -274,6 +284,9 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
         }
         return None;
     }
+    if let Ok((_, _, db)) = s.state() {
+        crate::clean::replaced::record(&db, container, main);
+    }
     let back = undo(&dir);
     s.changed(
         Change::new(
@@ -286,9 +299,14 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
         .undo(back.clone()),
     );
     for other in &stack.with {
-        let from = docker.container(other).ok().and_then(|c| Docker::compose_dir(&c));
+        let described = docker.container(other).ok();
+        let from = described.as_ref().and_then(Docker::compose_dir);
+        let kept = left(described.as_ref(), None);
         match docker.stop(other).and_then(|()| docker.remove_container_only(other)) {
             Ok(()) => {
+                if let Ok((_, _, db)) = s.state() {
+                    crate::clean::replaced::record(&db, other, kept);
+                }
                 s.changed(
                     Change::new(
                         Place::Server,
@@ -319,7 +337,7 @@ pub fn retire(s: &mut Session<'_>, docker: &Docker, offer: &Offer, remove: bool)
 }
 
 /// moi's own could not be installed after the old container went: said with the way back, for
-/// what the owner had runs no longer.
+/// what the user had runs no longer.
 pub fn not_installed(s: &mut Session<'_>, offer: &Offer, back: &str) {
     // an undo that is a command brings it back; otherwise the words say where it is started from
     let way = if back.starts_with('`') {
@@ -385,7 +403,7 @@ fn probes(names: &[String]) -> String {
     }
 }
 
-/// After the owner's container `old` went: what named it names `new`, moi's own in its place, each a
+/// After the user's container `old` went: what named it names `new`, moi's own in its place, each a
 /// change. A name at home stays the name it was; a public name keeps its record, its sign-in and its
 /// monitor, and only its route in the proxy is written again; the probes of the services check ask
 /// the new container. `new` is `None` where moi's own could not be installed: the probes go, for a
@@ -452,7 +470,7 @@ pub fn follow(s: &mut Session<'_>, docker: &Docker, old: &str, new: Option<&str>
             book.labels.insert(new.to_string(), first);
         }
     }
-    // a port the owner named was the old container's: moi knows where its own answers
+    // a port the user named was the old container's: moi knows where its own answers
     book.ports.remove(old);
     for list in [&mut book.off, &mut book.on, &mut book.no_card] {
         for name in list.iter_mut().filter(|name| *name == old) {
@@ -512,7 +530,7 @@ pub fn follow(s: &mut Session<'_>, docker: &Docker, old: &str, new: Option<&str>
     }
 }
 
-/// Every app in use that is the owner's and does not fit, as it stands now.
+/// Every app in use that is the user's and does not fit, as it stands now.
 pub fn offers(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<Offer> {
     let docker = Docker::new(Arc::clone(host));
     [
@@ -529,7 +547,7 @@ pub fn offers(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<Offer> {
 /// What the last look found waiting, by group: the text and the command it reads on into.
 const WAITING: &str = "apps.unfit";
 
-/// Look at the apps in use and store which of the owner's do not fit and were not decided about
+/// Look at the apps in use and store which of the user's do not fit and were not decided about
 /// (the daemon, with its look at the names; `moi init` and `moi doctor` after their questions).
 /// Returns them, each with the command that asks.
 pub fn look(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<(String, String)> {
@@ -546,7 +564,7 @@ pub fn look(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<(String, Stri
     found.into_values().collect()
 }
 
-/// What waits for the owner's answer, as the last look stored it (moi's screen: it asks nothing).
+/// What waits for the user's answer, as the last look stored it (moi's screen: it asks nothing).
 pub fn waiting(db: &Db) -> Vec<(String, String)> {
     let stored: BTreeMap<String, (String, String)> =
         db.setting(WAITING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();

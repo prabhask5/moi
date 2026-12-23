@@ -264,7 +264,7 @@ fn an_account_without_r2_is_shown_the_page_and_asked_again_afterwards() {
     );
     assert!(!refused.to_lowercase().contains("free of charge") && !refused.contains('$'), "no price in moi's words");
     assert!(s.api.buckets().is_empty() && s.text(CONFIG) == before && s.record() == Buckets::default());
-    // at a terminal moi waits for the owner and looks again
+    // at a terminal moi waits for the user and looks again
     s.api.state().r2_on_after = Some(1);
     s.answers(&["", KEY, SECRET]);
     s.moi(&["cloudflare", "r2", "--context"]).unwrap();
@@ -423,13 +423,6 @@ fn the_guard_fails_closed_without_the_token() {
     let overlay = common::scratch("r2-guard-no-token");
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server::with(fixture, "FAKE-cf_api_token-value");
-    // the fixture still names the token the guard once had of its own: it loads, and is not used
-    let loaded = cestmoi::config::load(s.host.as_ref(), &cli::parse(&["status"]).unwrap().paths()).unwrap();
-    let warnings: Vec<String> = loaded.warnings.iter().map(ToString::to_string).collect();
-    assert!(
-        warnings.iter().any(|w| w.contains("backup.offsite.r2_guard.api_token") && w.contains("is not used any more")),
-        "{warnings:?}"
-    );
     let out = s.moi(&["backup"]).unwrap_err();
     assert!(
         out.contains("ERROR: the R2 guard has no Cloudflare API token to ask with (refusing to upload): `moi cloudflare r2` asks for it"),
@@ -469,12 +462,11 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
         config.ends_with("[backup.offsite.previous]\nrepository = \"secret:restic_repository\"\npassword = \"secret:restic_password\"\nenv = { AWS_ACCESS_KEY_ID = \"secret:r2_access_key_id\", AWS_SECRET_ACCESS_KEY = \"secret:r2_secret_access_key\" }\n"),
         "{config}"
     );
-    assert!(!config.contains("cf_account_id"), "the guard's own token is taken out of the file");
     let secrets = s.text("/etc/moi/secrets.toml");
     assert!(
         secrets.contains("r2_access_key_id = \"FAKE-r2_access_key_id-value\"")
             && secrets.contains("restic_password = \"FAKE-restic_password-value\""),
-        "the owner's secrets stay"
+        "the user's secrets stay"
     );
     // the whole backup went into moi's bucket, with moi's keys, and all of it was read back
     let env = s.fixture.environment_of("restic backup --quiet --tag nightly");
@@ -497,7 +489,7 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let mut asked = s.fixture.asked();
     // a wrong answer is asked about once more, saying what was typed and what was asked for
     let again = asked.pop().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(again.contains("you typed \"yes\", which is not what goes on: only \"old-backups\""), "{again}");
+    assert!(again.contains("you typed \"yes\", and only \"old-backups\", typed exactly so, goes on"), "{again}");
     let question = asked.pop().unwrap();
     assert!(
         question.starts_with("\nThe old bucket old-backups\n  Now:      old-backups holds 3.0 GB")
@@ -513,7 +505,7 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     s.answers(&["old-backups"]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     assert!(flat(&out).contains("R2 bucket old-backups: 3.0 GB in 3 objects"), "{out}");
-    // its keys are left to the daily cleanup of unused secrets, never a command to fill in (sweep 8)
+    // its keys are left to the daily cleanup of unused secrets, never a command to fill in
     assert!(
         flat(&out).contains("`moi secret list` shows them as unused, and the daily cleanup removes them, their values kept in moi's archive."),
         "{out}"
@@ -602,9 +594,8 @@ fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// 4R of QA pass 4: the links bucket refuses its keys, and the owner says yes to setting it up again.
-/// moi did nothing ("nothing is left to set up") and failed the same way; now it asks for keys that
-/// work, puts them in place of [context.share]'s (one section, never two), and shares.
+/// The links bucket refuses its keys, and the user says yes to setting it up again: moi asks for keys
+/// that work, puts them in place of [context.share]'s (one section, never two), and shares.
 #[test]
 fn a_yes_to_setting_the_links_bucket_up_again_asks_for_keys_that_work_and_shares() {
     let s = Server::small("r2-context-repair");
@@ -633,8 +624,8 @@ fn a_yes_to_setting_the_links_bucket_up_again_asks_for_keys_that_work_and_shares
     assert!(err.contains("asks whether to set the links bucket up again"), "{err}");
 }
 
-/// 4I of QA pass 4: `moi doctor --fix` said the links bucket refuses its keys and sent the owner to
-/// `moi context share`. At a terminal it asks the same question itself, and sets it up again.
+/// `moi doctor --fix` says the links bucket refuses its keys. At a terminal it asks itself whether to
+/// set it up again, as `moi context share` does, and sets it up.
 #[test]
 fn doctor_fix_asks_to_set_the_links_bucket_up_again_itself() {
     let s = Server::small("r2-context-doctor");

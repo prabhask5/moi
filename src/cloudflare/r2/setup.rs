@@ -1,10 +1,10 @@
 //! Setting moi's buckets up: the two questions of `moi init` and `moi cloudflare r2`, the buckets
-//! made with the one token, the S3 keys the owner makes by hand once, their trial, and what is then
+//! made with the one token, the S3 keys the user makes by hand once, their trial, and what is then
 //! written down (ARCHITECTURE.md § Buckets).
 //!
 //! Nothing is written into `moi.toml` before the keys wrote and deleted a file in every bucket of
 //! moi's. A server that backs up to a bucket moi did not make keeps that bucket untouched and
-//! readable until a whole backup is in moi's own and the owner said what becomes of the old one.
+//! readable until a whole backup is in moi's own and the user said what becomes of the old one.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ use crate::state::db::Db;
 use crate::talk::{Change, Place, Question};
 
 /// The secrets moi keeps for its buckets. Their names begin with `moi_`, so that none is a name the
-/// owner gave the keys of a bucket of their own: those stay what they are.
+/// user gave the keys of a bucket of their own: those stay what they are.
 pub const KEY_ID: &str = "moi_r2_access_key_id";
 pub const KEY_SECRET: &str = "moi_r2_secret_access_key";
 const ENDPOINT: &str = "moi_r2_endpoint";
@@ -51,8 +51,8 @@ pub struct Answers {
     pub yes: bool,
     /// Asked by `moi init`, which says one sentence where a command would ask for the token.
     pub from_init: bool,
-    /// `moi context share`'s bucket refused its keys and the owner said yes to setting it up again:
-    /// the links bucket is set up whatever `[context.share]` says now (4R of QA pass 4).
+    /// `moi context share`'s bucket refused its keys and the user said yes to setting it up again:
+    /// the links bucket is set up whatever `[context.share]` says now.
     pub repair_context: bool,
 }
 
@@ -116,7 +116,7 @@ impl Setup<'_> {
         crate::talk::ask_line(self.host.as_ref(), question)
     }
 
-    /// The flag's answer, else the owner's at a terminal; nobody there is a no.
+    /// The flag's answer, else the user's at a terminal; nobody there is a no.
     fn agreed(&self, flag: Option<bool>, question: &Question) -> bool {
         flag.unwrap_or_else(|| {
             self.asking() && crate::talk::ask_yes_no(self.host.as_ref(), question, false) == Some(true)
@@ -252,7 +252,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         }
         Offsite::Elsewhere if answers.backup == Some(true) => {
             return Err(usage(
-                "this server already copies its backups off-site, to a repository that is not on Cloudflare R2 ([backup.offsite] in moi.toml): moi leaves it as it is, and nothing was changed",
+                "this server already copies its backups off this server, to a repository that is not on Cloudflare R2 ([backup.offsite] in moi.toml): moi leaves it as it is, and nothing was changed",
             ));
         }
         _ => false,
@@ -314,13 +314,13 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         let before = host
             .read_to_string(&paths.config)
             .map_err(|e| Error::host(format!("read {}", paths.config.display()), e))?;
-        let mut after = without_guard_token(&before);
-        // what [context.share] held before this run, read before anything is written (5N of QA pass 5:
-        // the before was read after the write, and named the new bucket)
+        let mut after = before.clone();
+        // what [context.share] held before this run, read before anything is written: read after
+        // the write, it would name the new bucket
         let share_before =
             (!loaded.config.context.share.bucket.is_empty()).then(|| loaded.config.context.share.bucket.clone());
         // each key replaced is kept in the archive, its undo the `moi secret set --from-file` that puts
-        // it back (5N: the old keys the backup used were lost, and the undo would have unset them)
+        // it back, so that the keys the backup used are not lost and the undo does not unset them
         let keys_why = "the S3 keys you made wrote and deleted a file in every bucket of moi's";
         secret::set(host.as_ref(), paths, KEY_ID, key_id.expose(), keys_why)?;
         secret::set(host.as_ref(), paths, KEY_SECRET, key_secret.expose(), keys_why)?;
@@ -967,14 +967,6 @@ fn write_config(host: &dyn Host, paths: &Paths, before: &str, after: &str) -> Re
     })
 }
 
-fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |i| i + 1)
-}
-
-fn line_end(text: &str, at: usize) -> usize {
-    text[at..].find('\n').map_or(text.len(), |i| at + i + 1)
-}
-
 /// The table at a dotted path.
 fn table_at<'a, 'i>(doc: &'a DeTable<'i>, path: &[&str]) -> Option<&'a DeTable<'i>> {
     let mut table = doc;
@@ -985,27 +977,6 @@ fn table_at<'a, 'i>(doc: &'a DeTable<'i>, path: &[&str]) -> Option<&'a DeTable<'
         }
     }
     Some(table)
-}
-
-/// `moi.toml` without the token the guard once had of its own: each on a line of its own is taken
-/// out; written any other way it stays, and loading goes on saying that it is not used.
-fn without_guard_token(text: &str) -> String {
-    let Ok(doc) = DeTable::parse(text) else { return text.to_string() };
-    let Some(guard) = table_at(doc.get_ref(), &["backup", "offsite", "r2_guard"]) else { return text.to_string() };
-    let mut cuts: Vec<(usize, usize)> = Vec::new();
-    for (key, value) in guard {
-        let (start, end) = (line_start(text, key.span().start), line_end(text, value.span().end));
-        let alone = text[start..key.span().start].trim().is_empty() && !text[start..end].trim_end().contains('\n');
-        if matches!(key.get_ref().as_ref(), "account_id" | "api_token") && alone {
-            cuts.push((start, end));
-        }
-    }
-    cuts.sort_unstable();
-    let mut out = text.to_string();
-    for (start, end) in cuts.into_iter().rev() {
-        out.replace_range(start..end, "");
-    }
-    out
 }
 
 /// `[backup.offsite]` pointed at moi's bucket, in place: only the repository, its password and its

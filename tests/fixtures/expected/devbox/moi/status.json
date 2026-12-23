@@ -7,7 +7,7 @@
       "node vite"
     ],
     "sleepsAt": null,
-    "text": "running: claude on pts/3, node vite; it sleeps 5 min after that stops"
+    "text": "running: claude on pts/3, node vite; it sleeps 5m after that stops"
   },
   "domain": "example.com",
   "dotfiles": null,
@@ -57,7 +57,7 @@
     "totalBytes": 107374182400,
     "usedBytes": 42949672960
   },
-  "release": "v2.0.0",
+  "release": "v1.2.0",
   "routing": {
     "by": "moi",
     "file": null,

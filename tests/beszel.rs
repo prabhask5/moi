@@ -337,13 +337,12 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
     let (server, hub) = without_hub("beszel-install");
     let flags = Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() };
     let (out, open) = run(&server, flags.clone(), true, false);
-    // a compose project of one pinned release, on the shared network, kept from Watchtower, with
+    // a compose project of one pinned release, on the shared network, with
     // the folder it shares with the server; its port on the server itself only, no password in the file
     let compose = read(&server, "/opt/services/beszel/compose.yaml");
     assert_eq!(compose, install::compose("web", "beszel", 8090));
     for line in [
         "image: henrygd/beszel:0.21.2\n",
-        "com.centurylinklabs.watchtower.enable: \"false\"\n",
         "moi.made: \"beszel\"\n",
         "    name: web\n    external: true\n",
         "./beszel_socket:/beszel_socket\n",
@@ -512,13 +511,13 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     );
     assert!(first.contains("moi uses that hub where it is"), "{first}");
     // the way to a forgotten password is asked about before the login (Enter: no), and is never a
-    // command for the owner to type
+    // command for the user to type
     assert!(asked[1].starts_with("\nIf you do not have your login to Beszel's hub at hand\n"), "{asked:?}");
     assert!(!flat(&out).contains("docker exec") && !asked.iter().any(|q| q.contains("docker exec")), "{out}");
     assert!(asked[2].starts_with("\nYour login to Beszel's hub\n"), "{asked:?}");
     assert!(asked[2].contains("has users already"), "{asked:?}");
     assert_eq!(server.fixture.asked_secret().len(), 1);
-    // nothing installed, no first user made, nothing of the owner's written
+    // nothing installed, no first user made, nothing of the user's written
     assert!(!server.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")), "{out}");
     assert!(!server.host.exists(Path::new(install::DIR)));
     assert_eq!(hub.asked("POST /api/beszel/create-user"), 0);
@@ -526,7 +525,7 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     let config = config(&server);
     assert_eq!(config.beszel.container.as_deref(), Some("metrics-hub"));
     assert_eq!(config.beszel.password.unwrap().expose(), "FAKE-owner-pw");
-    // moi's socket is in a directory of its own inside the owner's folder
+    // moi's socket is in a directory of its own inside the user's folder
     assert!(read(&server, agent::UNIT).contains("Environment=LISTEN=/srv/beszel/sockets/moi/moi-server.sock\n"));
     assert_eq!(
         hub.systems(),
@@ -549,10 +548,10 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     assert!(!read(&wrong, "/etc/moi/secrets.toml").contains("FAKE-wrong-pw"));
 }
 
-// ------------------------------------------------------------- a hub of the owner's that does not fit
+// ------------------------------------------------------------- a hub of the user's that does not fit
 
-/// A hub of the owner's as it stood on a real server: the shared folder, and no port published, so
-/// the agent dialed its container's address and was rewritten and restarted after every boot.
+/// A hub of the user's that does not fit: the shared folder, and no port published, so the agent would
+/// dial its container's address, which a boot may change.
 fn owners_hub_without_a_port() -> server::Container {
     server::container("metrics-hub", "henrygd/beszel:0.21.2")
         .exposes(8090)
@@ -562,7 +561,7 @@ fn owners_hub_without_a_port() -> server::Container {
         .on("web")
 }
 
-/// Beszel on, with that hub and the owner's login to it. `UP` brings moi's own beside it.
+/// Beszel on, with that hub and the user's login to it. `UP` brings moi's own beside it.
 fn on_with_a_hub_that_does_not_fit(test: &str) -> (Server, FakeHub, FakeHub) {
     let mut build = server::named("shared");
     build.container(owners_hub_without_a_port());
@@ -610,7 +609,7 @@ fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois
     assert!(q.contains("the agent answers on its socket in the shared folder only, and no longer dials the hub. moi does not ask again"), "{q}");
     assert!(q.contains("`moi init beszel --no-beszel` takes moi's own away again; the container metrics-hub does not come back by itself"), "{q}");
     assert!(open.is_empty(), "{open:?}\n{out}");
-    // moi's own, with the owner's address as its first user, this server in it, and the agent dialing its port
+    // moi's own, with the user's address as its first user, this server in it, and the agent dialing its port
     assert_eq!(config(&server).beszel.container.as_deref(), Some("beszel"));
     assert_eq!(config(&server).beszel.email.as_deref(), Some(EMAIL));
     assert!(read(&server, "/opt/services/beszel/compose.yaml").contains("127.0.0.1:8090:8090"));
@@ -621,7 +620,7 @@ fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois
     let requests = server.fixture.docker_requests();
     assert!(requests.iter().any(|r| r.starts_with("POST /containers/metrics-hub/stop")), "{requests:?}");
     assert!(requests.iter().any(|r| r == "DELETE /containers/metrics-hub?force=true"), "{requests:?}");
-    assert_eq!(theirs.systems().len(), 1, "the owner's own system is still the only one in the old hub");
+    assert_eq!(theirs.systems().len(), 1, "the user's own system is still the only one in the old hub");
     let changes = server.host.changes().take();
     let gone = changes.iter().find(|c| c.what == "the container metrics-hub").expect("said");
     assert_eq!(
@@ -629,6 +628,25 @@ fn a_hub_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_mois
         Some("stopped and removed. Its data stays where it is, as data nobody uses, which the daily cleanup looks at.")
     );
     assert!(gone.undo.as_deref().unwrap_or_default().starts_with("`moi undo "), "{gone:?}");
+    // where its data was is kept, for the cleanup to say what it finds there: its mounts, and the
+    // directory of its project, of which nothing is left
+    let replaced = cestmoi::clean::replaced::all(&db(&server));
+    let old = replaced.get("metrics-hub").expect("recorded");
+    assert_eq!(old.app, "Beszel's hub");
+    assert_eq!(old.paths, ["/srv/beszel/data", "/srv/beszel/sockets", "/opt/metrics"]);
+}
+
+/// Where Beszel is set up with a hub that does not fit, a run that changes the group asks about the
+/// replacement first, and only after a no whether Beszel is turned off.
+#[test]
+fn the_replacement_is_asked_about_before_turning_beszel_off() {
+    let (server, _theirs, _ours) = on_with_a_hub_that_does_not_fit("beszel-replace-first");
+    answers(&server, &["n", "n"]);
+    run(&server, Answers::default(), false, true);
+    let asked: Vec<String> = server.fixture.asked().iter().map(|q| flat(q)).collect();
+    let replace = asked.iter().position(|q| q.contains("Replace it with moi's own?")).expect("asked");
+    let off = asked.iter().position(|q| q.ends_with("Turn it off? [y/N]")).expect("asked");
+    assert!(replace < off, "{asked:#?}");
 }
 
 /// A name of moi's that leads to a container: at home or public.
@@ -660,12 +678,11 @@ fn services_check(server: &Server) -> cestmoi::checks::CheckResult {
     cestmoi::checks::run(&server.host, &config, &db(server), &check, cestmoi::checks::Mode::Dry).unwrap()
 }
 
-/// Seen on a real server: the owner's hub was the container `beszel`, in a Compose project with
-/// its own agent, with a public name, a name at home and a probe of the services check. After the
-/// yes moi's own was made while the old one still had the name, so it became `moi-beszel`; the
-/// public name and the probe went on naming a container that was gone ("beszel (no IP)", by
-/// email), the name at home changed, and the old agent went on running. The old one goes first
-/// now, with what belongs to it, and moi's own takes its name: nothing that names it changes.
+/// The user's hub is the container `beszel`, in a Compose project with its own agent, with a public name,
+/// a name at home and a probe of the services check. After the yes the old one goes first, with what
+/// belongs to it, and moi's own takes its name, so nothing that names it changes: made while the old one
+/// still had the name, moi's own would be `moi-beszel`, and the public name and the probe would go on
+/// naming a container that is gone.
 #[test]
 fn mois_own_hub_takes_the_name_of_the_one_it_replaces_and_everything_that_names_it_stays_right() {
     let project = "/opt/services/monitoring/beszel";
@@ -940,10 +957,10 @@ fn a_config_yml_in_the_hubs_data_keeps_moi_from_adding_a_system() {
         .unwrap();
     let (out, open) = run(&server, Answers::default(), true, false);
     assert!(hub.systems().is_empty(), "{:?}", hub.systems());
-    let said = "/opt/services/beszel/beszel_data/config.yml makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you removed it, then `moi init beszel`";
+    let said = "/opt/services/beszel/beszel_data/config.yml makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you remove it, then `moi init beszel`";
     assert!(flat(&out).contains(said), "{out}");
     assert_eq!(open, [said]);
-    // the file is the owner's: moi neither writes nor removes it
+    // the file is the user's: moi neither writes nor removes it
     assert_eq!(read(&server, "/opt/services/beszel/beszel_data/config.yml"), "systems:\n  - name: nas\n");
     // the same where the hub keeps its data in a named volume
     let mut build = server::named("shared");
@@ -999,9 +1016,9 @@ fn a_hub_that_refuses_the_login_is_said_and_the_new_one_is_asked_for() {
     assert_eq!(hub.systems().len(), 1);
 }
 
-/// The owner's rule (QA pass 4): moi runs what it can. Without the login at hand, a yes makes the
-/// superuser that sets a new one: the address, and the password typed hidden twice, go to the hub
-/// through Docker, and the password is never shown, kept or recorded.
+/// moi runs what it can. Without the login at hand, a yes makes the superuser that sets a new one: the
+/// address, and the password typed hidden twice, go to the hub through Docker, and the password is never
+/// shown, kept or recorded.
 #[test]
 fn without_the_login_at_hand_moi_makes_the_superuser_and_never_shows_its_password() {
     let (server, hub) = set_up("beszel-superuser", &|_| {});
@@ -1013,7 +1030,7 @@ fn without_the_login_at_hand_moi_makes_the_superuser_and_never_shows_its_passwor
         .join(format!("{}.out", cestmoi::host::FixtureHost::command_key(&line)));
     std::fs::create_dir_all(canned.parent().unwrap()).unwrap();
     std::fs::write(&canned, "Successfully saved superuser\n").unwrap();
-    // yes; the address; the password twice; then the owner's login with the new password
+    // yes; the address; the password twice; then the user's login with the new password
     answers(&server, &["y", EMAIL, password, password, EMAIL, "FAKE-new-pw", ""]);
     let (out, open) = run(&server, Answers::default(), false, false);
     let asked = server.fixture.asked();
@@ -1047,9 +1064,8 @@ fn without_the_login_at_hand_moi_makes_the_superuser_and_never_shows_its_passwor
 
 // ------------------------------------------------------------------------------------- the devbox
 
-/// Sweep 5 of QA pass 5: a devbox moi first finds asleep, with no record of a look that saw it awake,
-/// has no "since": moi says when it found it asleep, and that before is not known (`tests/records.rs`
-/// names this case).
+/// A devbox moi first finds asleep, with no record of a look that saw it awake, has no "since": moi says
+/// when it found it asleep, and that before is not known (`tests/records.rs` names this case).
 #[test]
 fn a_devbox_found_asleep_with_no_record_has_no_since() {
     let (server, _hub) = set_up("beszel-devbox-found-asleep", &|_| {});
@@ -1062,7 +1078,7 @@ fn a_devbox_found_asleep_with_no_record_has_no_since() {
     assert_eq!(asleep.standing.since, None, "{asleep:?}");
     assert!(
         asleep.done.iter().any(|line| line.starts_with("the devbox sleeps (found asleep at ")
-            && line.contains(", when before is not known)")),
+            && line.contains("; since when is not known)")),
         "{asleep:?}"
     );
     assert!(!asleep.done.iter().any(|line| line.contains("(since ")), "{asleep:?}");
@@ -1127,8 +1143,8 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     let again = look();
     assert!(server.host.changes().take().is_empty());
     assert!(again.done.is_empty(), "said once: {again:?}");
-    // asleep is devbox's own word, whatever the gateway calls it: stopped with its memory saved and
-    // the gateway still saying it runs, as seen on a real server
+    // asleep is devbox's own word, whatever the gateway calls it: stopped with its memory saved and the
+    // gateway still saying it runs
     *vm.lock().unwrap() = "stopped running";
     look();
     assert_eq!(devbox_status(), "paused");
@@ -1139,7 +1155,7 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     assert_eq!(
         frozen.done,
         [
-            "the devbox's system is neither paused nor resumed: Incus says the VM devbox is frozen; the gateway says vm Frozen, phase idle"
+            "the devbox's system is neither paused nor resumed: Incus says the VM devbox is frozen; the gateway says the devbox's VM is Frozen, in the phase idle"
         ]
     );
     assert!(look().done.is_empty());
@@ -1177,7 +1193,7 @@ fn a_devbox_without_the_agent_or_with_an_old_key_waits_for_devbox_up() {
     let kept = beszel::keep(&server.host, &config(&server), &db(&server));
     assert_eq!(
         kept.standing.waiting,
-        [("the devbox has no metrics agent yet: it gets one with".to_string(), "moi devbox up".to_string())]
+        [("the devbox has no agent of Beszel's yet: it gets one with".to_string(), "moi devbox up".to_string())]
     );
     // the relay is there for it; the system comes with the agent
     assert!(server.host.exists(Path::new("/etc/systemd/system/moi-metrics-relay.socket")));
@@ -1186,7 +1202,7 @@ fn a_devbox_without_the_agent_or_with_an_old_key_waits_for_devbox_up() {
     // `moi status` says it, from what the look stored
     let (_, status) = moi(&server, &["status"]);
     assert!(
-        status.contains("metrics: the devbox has no metrics agent yet: it gets one with `moi devbox up`"),
+        status.contains("metrics: the devbox has no agent of Beszel's yet: it gets one with `moi devbox up`"),
         "{status}"
     );
     // an agent that lets in another key than the hub's
@@ -1277,8 +1293,8 @@ fn what_does_not_work_is_one_line_named_by_its_part_and_the_check_says_it_too() 
 
 #[test]
 fn a_shared_folder_only_root_may_pass_is_said_asked_about_and_let_through_after_a_yes() {
-    // seen on a real server: the folder the hub shares was `drwx------ root root`, so the agent could
-    // not make its socket inside moi's own folder, and the hub had no reading all day
+    // the folder the hub shares is `drwx------ root root`: the agent cannot make its socket inside moi's
+    // own folder, and the hub would have no reading
     let (server, hub) = set_up("beszel-root-only", &|_| {});
     let shared = Path::new("/opt/services/beszel/beszel_socket");
     server.host.create_dir_all(shared.parent().unwrap(), 0o755).unwrap();
@@ -1383,7 +1399,7 @@ fn a_server_with_a_btrfs_or_zfs_pool_is_told_what_the_agent_asks_of_it() {
         flat(&out).contains("Beszel's agent asks about its ZFS pools and its btrfs file systems every minute"),
         "{out}"
     );
-    assert!(flat(&out).contains("whether disks that are spun down stay asleep was not proven"), "{out}");
+    assert!(flat(&out).contains("it is not known whether disks that are spun down stay asleep"), "{out}");
 }
 
 #[test]
@@ -1406,12 +1422,10 @@ fn the_other_drives_are_named_to_the_agent_and_nothing_of_dockers_is() {
     assert!(read(&server, agent::UNIT).contains("Environment=EXTRA_FILESYSTEMS=/mnt/backup,/mnt/media\n"));
 }
 
-/// 6W of QA pass 6: at every boot "the daemon's job metrics changed the service
-/// moi-metrics-agent.service: running with other settings → enabled at boot and running … because the
-/// hub's key, or the drives and groups the agent reads, are not what the service had". The same
-/// machine after a reboot, its disks under other kernel names and its mounts listed in another order,
-/// is the same machine: nothing is written, nothing restarted, nothing said. What does differ is said
-/// key by key.
+/// The same machine after a reboot, its disks under other kernel names and its mounts listed in another
+/// order, is the same machine: nothing is written, nothing restarted, nothing said, so no boot ends with
+/// a change of the service "because the hub's key, or the drives and groups the agent reads, are not what
+/// the service had". What does differ is said key by key.
 #[test]
 fn a_reboot_that_changed_nothing_changes_nothing_of_the_agents_service() {
     let (server, _) = set_up("beszel-boot-same", &|_| {});
@@ -1468,9 +1482,9 @@ fn a_reboot_that_changed_nothing_changes_nothing_of_the_agents_service() {
     assert_eq!(change.why, "the drives mounted on this server besides its own disk are not the ones the service named");
 }
 
-/// 6W: a hub that publishes its port on the server is dialed there, where it is after every boot;
-/// its address on the Docker network is whichever was free when it started. One that publishes
-/// none is dialed at that address.
+/// A hub that publishes its port on the server is dialed there, where it is after every boot; its address
+/// on the Docker network is whichever was free when it started. One that publishes none is dialed at that
+/// address.
 #[test]
 fn the_hub_is_dialed_where_it_is_after_every_boot() {
     let (server, _) = set_up("beszel-hub-published", &|build| {
@@ -1484,9 +1498,8 @@ fn the_hub_is_dialed_where_it_is_after_every_boot() {
     assert_eq!(url("inside"), Some(format!("http://{HUB_INSIDE}")));
 }
 
-/// Seen on a real server: after a boot Docker gave the hub's container another address, and moi
-/// wrote the agent's service again ("HUB_URL=http://172.20.0.9:8090 → HUB_URL=http://172.20.0.7:8090")
-/// and restarted it. moi's own hub answers on a port of the server itself, which no boot moves.
+/// After a boot Docker may give the hub's container another address. moi's own hub answers on a port of
+/// the server itself, which no boot moves, so the agent's service is neither written again nor restarted.
 #[test]
 fn a_boot_that_gives_the_hubs_container_another_address_changes_nothing_of_the_agents_service() {
     let (server, _) = set_up("beszel-boot-address", &|_| {});
@@ -1510,57 +1523,6 @@ fn a_boot_that_gives_the_hubs_container_another_address_changes_nothing_of_the_a
     assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts);
     let said: Vec<String> = server.host.changes().take().iter().map(|c| c.what.clone()).collect();
     assert_eq!(said, Vec::<String>::new());
-}
-
-/// A hub moi installed before its port was published gets the port at the daemon's next look: two
-/// lines in moi's compose file, the container made again once, said as a change, and the agent
-/// dialing the port from then on. The port is the first that is free on this server, and kept.
-#[test]
-fn a_hub_moi_installed_before_gets_its_port_on_the_server_once_as_a_change() {
-    let mut build = server::named("shared");
-    build.container(made_before());
-    let old = install::compose("web", "beszel", 8090).replace("    ports:\n      - \"127.0.0.1:8090:8090\"\n", "");
-    assert!(!old.contains("ports"), "{old}");
-    build.file("/opt/services/beszel/compose.yaml", &old);
-    let server = build.open("beszel-port-later");
-    let text = format!(
-        "{BASE}\n[beszel]\nenabled = true\ncontainer = \"beszel\"\nemail = \"{EMAIL}\"\npassword = \"secret:beszel_password\"\n"
-    );
-    common::write_config(&server.fixture, &text, Some("[secrets]\nbeszel_password = \"FAKE-beszel-pw\"\n"));
-    machine(&server);
-    let hub = FakeHub::with_user(EMAIL, "FAKE-beszel-pw");
-    hub.serve(&server.fixture, HUB_INSIDE);
-    hub.serve(&server.fixture, "127.0.0.1:8091");
-    // something else on this server listens on 8090 already
-    server.fixture.add_command(
-        "ss -tulpnH",
-        0,
-        "tcp LISTEN 0 4096 0.0.0.0:8090 0.0.0.0:* users:((\"wiki\",pid=411,fd=3))\n",
-    );
-    let mut after = server::named("shared");
-    after.container(made_before().publishes_on("127.0.0.1", 8091, 8090));
-    let fixture = server.fixture.clone();
-    server.fixture.add_command(UP, 0, "");
-    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
-
-    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
-    assert_eq!(kept.standing.problem(), None, "{kept:?}");
-    let now = read(&server, "/opt/services/beszel/compose.yaml");
-    assert_eq!(now, install::compose("web", "beszel", 8091), "nothing else of the file changed");
-    assert_eq!(ran(&server, UP), 1);
-    assert_eq!(db(&server).setting(install::PORT_KEPT).as_deref(), Some("8091"));
-    let changes = server.host.changes().take();
-    let change = changes.iter().find(|c| c.what == "Beszel's hub in /opt/services/beszel").expect("said");
-    assert!(change.after.as_deref().unwrap_or_default().contains("127.0.0.1:8091"), "{change:?}");
-    assert!(change.why.contains("which Docker gives anew at every start"), "{change:?}");
-    assert!(read(&server, agent::UNIT).contains("Environment=HUB_URL=http://127.0.0.1:8091\n"));
-    // once: the next look changes nothing, and the port is the kept one whatever listens by then
-    let restarts = ran(&server, "systemctl restart moi-metrics-agent.service");
-    beszel::keep(&server.host, &config(&server), &db(&server));
-    assert_eq!(ran(&server, UP), 1);
-    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts);
-    assert_eq!(server.host.changes().take().len(), 0);
-    assert_eq!(install::port(server.host.as_ref(), &db(&server)), 8091);
 }
 
 // ---------------------------------------------------------------------------------- outside, and off
@@ -1622,7 +1584,7 @@ fn turning_it_off_removes_what_moi_runs_and_asks_about_what_holds_history() {
     assert!(!config(&server).beszel.enabled);
     assert!(!server.fixture.commands_run().iter().any(|c| c.contains("compose") && c.contains("down")));
     assert_eq!(look(&server).set, ["no Beszel, as you chose"]);
-    // at a terminal both are asked, the hub last; moi's systems go, the owner's stays
+    // at a terminal both are asked, the hub last; moi's systems go, the user's stays
     let (other, hub) = set_up("beszel-off-asked", &|_| {});
     other.host.create_dir_all(Path::new(install::DIR), 0o755).unwrap();
     other
@@ -1683,8 +1645,8 @@ fn a_public_name_beszel_has_is_said_on_a_named_run_and_enter_never_takes_it_away
     assert_eq!(db(&server).setting("init.beszel_outside").as_deref(), Some("metrics.example.com"));
 }
 
-/// H of QA pass 3: a release of moi that brings another release of Beszel's agent starts it even while
-/// the hub does not answer, says it as a new release, and leaves the rest of the unit as it was.
+/// A release of moi that brings another release of Beszel's agent starts it even while the hub does not
+/// answer, says it as a new release, and leaves the rest of the unit as it was.
 #[test]
 fn a_new_release_of_the_agent_runs_at_the_next_look_even_while_the_hub_does_not_answer() {
     let (server, hub) = set_up("beszel-new-release", &|_| {});
@@ -1692,7 +1654,7 @@ fn a_new_release_of_the_agent_runs_at_the_next_look_even_while_the_hub_does_not_
     let current = agent::PROGRAM.path().display().to_string();
     let unit = read(&server, agent::UNIT);
     assert!(unit.contains(&format!("ExecStart={current}\n")), "{unit}");
-    // the unit an older moi wrote: the release before
+    // the unit as the release before wrote it
     let old = current.replace(agent::PROGRAM.version, "0.0.1");
     let before = unit.replace(&format!("ExecStart={current}\n"), &format!("ExecStart={old}\n"));
     server.host.write(Path::new(agent::UNIT), before.as_bytes(), 0o644).unwrap();

@@ -1,4 +1,4 @@
-//! § 6 — Storage placement: is each container's data on the right kind of disk? A port of the owner's
+//! § 6 — Storage placement: is each container's data on the right kind of disk? A port of the user's
 //! `disk-audit.sh`: the flags are keyword-based, exactly as there, and meant to be read with judgment.
 
 use std::path::Path;
@@ -134,7 +134,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             let mut flag = "";
             // where the container mounts it says what it is before where it comes from, and a
             // database or configuration word before a bulk one: `/var/lib/postgresql/data` is a
-            // database and `/config` ← `…/qbittorrent` configuration, while `/var/lib/storage` ←
+            // database and `/config` ← `…/downloader` configuration, while `/var/lib/storage` ←
             // `…/database/storage` is bulk (ARCHITECTURE.md § Audit)
             let target = destination.to_lowercase();
             let hot = if matches(&placement.hot, &target) {

@@ -1,5 +1,5 @@
 # Coverage & reboot audit — atlas
-_Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; fungible = declared not worth backing up; a line without a mark is worth knowing and nothing to do. `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._
+_Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = a gap, with the command that closes it; ✓ = checked and fine; can be had again = data declared so, never backed up; a line without a mark is worth knowing and nothing to do. `moi audit` prints the gaps only, and at a terminal asks about the directories outside the backup and the custom files in /etc it can keep._
 
 ## Would it survive a reboot?
 - ✓ service **ssh.service** is disabled but started on demand by ssh.socket
@@ -15,23 +15,23 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = a gap, with the comma
 - ✗ `/home/alex/projects` (1.2 GB) is not in the backup: `moi data keep /home/alex/projects` keeps it in the backup, `moi data fungible /home/alex/projects` says it is data that can be had again
 | Size | Path | Note |
 |---|---|---|
-| 650 GB | /mnt/storage/media | fungible (media library — temporary, re-downloadable) |
-| 38.0 GB | /var/lib/docker/overlay2 | regenerable (images/packages/cache) |
-| 21.0 GB | /var/lib/incus | fungible (devbox VM — rebuilt from github.com/example/dotfiles) |
+| 650 GB | /mnt/storage/media | can be had again (media library — temporary, re-downloadable) |
+| 38.0 GB | /var/lib/docker/overlay2 | made again by itself (images/packages/cache) |
+| 21.0 GB | /var/lib/incus | can be had again (devbox VM — rebuilt from github.com/example/dotfiles) |
 | 9.0 GB | /mnt/storage/backups/2026-11-26_0330 | local backup copies |
 | 1.2 GB | /home/alex/projects | ✗ not backed up |
-| 700 MB | /home/alex/.cache | regenerable (cache) |
-| 600 MB | /var/lib/docker/image | regenerable (images/packages/cache) |
-| 300 MB | /var/lib/apt/lists | regenerable (images/packages/cache) |
+| 700 MB | /home/alex/.cache | made again by itself (cache) |
+| 600 MB | /var/lib/docker/image | made again by itself (images/packages/cache) |
+| 300 MB | /var/lib/apt/lists | made again by itself (images/packages/cache) |
 | 250 MB | /var/lib/private-app/data | ✗ not backed up |
 
 ## Docker data a rebuild could lose
 - ✓ `/mnt/storage/database/db-data` — bind mount → supabase-db:/var/lib/postgresql/data: raw database files, covered by the dump of supabase-db
-- fungible `/mnt/storage/media`: media library — temporary, re-downloadable
+- can be had again: `/mnt/storage/media`: media library — temporary, re-downloadable
 - ✓ `/opt/services/outline/pgdata` — bind mount → outline-postgres:/var/lib/postgresql: raw database files, covered by the dump of outline-postgres
 - ✓ `/opt/yams/config/bookorbit-db` — bind mount → bookorbit-db:/var/lib/postgresql: raw database files, covered by the dump of bookorbit-db
 - ✓ `/var/lib/docker/volumes/dokploy-postgres-database/_data` — volume dokploy-postgres-database → swarm service dokploy-postgres: raw database files, covered by the dump of dokploy-postgres
-- fungible `/var/lib/incus`: devbox VM — rebuilt from github.com/example/dotfiles
+- can be had again: `/var/lib/incus`: devbox VM — rebuilt from github.com/example/dotfiles
 - ✗ container **supabase-pooler** has 350 MB written inside the container itself (not in a volume), mostly under `/app/tmp`, `/var/log`: lost when it is recreated. `moi keep supabase-pooler` says its image makes it again and nothing of it is to keep; if it is worth keeping, a volume mounted at `/app/tmp` would hold it
 - ✓ image **compass-ui-a5b6:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy
 - ✓ image **dokploy-beacon-c7d8:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy
@@ -99,7 +99,7 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 ## Secrets written into scripts
 - `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)
 
-## Programs listening on the host outside Docker
+## Programs listening on the server outside Docker
 - ✓ tcp *:53 — AdGuardHome: provided by container adguard (host network)
 - ✓ tcp *:8085 — AdGuardHome: provided by container adguard (host network)
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)

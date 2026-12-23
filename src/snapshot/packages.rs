@@ -24,7 +24,7 @@ impl Collector for Packages {
         let mut out = Output::default();
         let names = |dir: &str| host.read_dir(Path::new(dir)).unwrap_or_default();
 
-        // the package manager: what is installed, what the owner chose, what is held
+        // the package manager: what is installed, what the user chose, what is held
         let system = crate::system::detect(host);
         let scratch = Path::new(&cx.config.state.dir).join("tmp");
         let read = Read { host, scratch: Some(&scratch) };

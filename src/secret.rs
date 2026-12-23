@@ -2,7 +2,7 @@
 //! missing one at the terminal.
 //!
 //! Spec: ARCHITECTURE.md § Config (Secrets from the command line). The file is edited as text, so
-//! its comments, order and layout stay as the owner wrote them; it is written whole to a temporary file
+//! its comments, order and layout stay as the user wrote them; it is written whole to a temporary file
 //! next to it and renamed (`Host::write`), mode 0600, owned by root.
 
 use std::collections::BTreeMap;
@@ -42,8 +42,7 @@ pub struct Reference {
 }
 
 /// Every `secret:` reference in `moi.toml`, in file order, whatever section it is in (switched off or
-/// not), but those of settings moi no longer reads. A missing file has none; one that does not parse
-/// is an error.
+/// not). A missing file has none; one that does not parse is an error.
 pub fn references(host: &dyn Host, paths: &Paths) -> Result<Vec<Reference>, Error> {
     let src = match host.read_to_string(&paths.config) {
         Ok(src) => src,
@@ -56,13 +55,7 @@ pub fn references(host: &dyn Host, paths: &Paths) -> Result<Vec<Reference>, Erro
     let mut found = Vec::new();
     walk_table(doc.get_ref(), "", &mut found);
     found.sort_by_key(|(offset, _)| *offset);
-    Ok(found.into_iter().map(|(_, r)| r).filter(|r| !retired_key(&r.key)).collect())
-}
-
-/// Whether a reference's key (`routes.dokploy_api_key`) is a setting moi no longer reads: a secret only
-/// such settings name is unused.
-fn retired_key(key: &str) -> bool {
-    key.rsplit_once('.').is_some_and(|(section, key)| crate::config::retired::is_retired(section, key))
+    Ok(found.into_iter().map(|(_, r)| r).collect())
 }
 
 fn walk_table(table: &DeTable<'_>, prefix: &str, found: &mut Vec<(usize, Reference)>) {
@@ -204,9 +197,9 @@ fn write(host: &dyn Host, paths: &Paths, text: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Store a secret, the one way moi writes one (5N of QA pass 5): the value there before, read first, is
-/// kept in moi's archive (a file only root reads, as [`kept_file`] names it), and the change is said
-/// and kept with `why`: "the old value (not shown) → the value typed (not shown)", undone by
+/// Store a secret, the one way moi writes one: the value there before, read first, is kept in moi's
+/// archive (a file only root reads, as [`kept_file`] names it), and the change is said and kept with
+/// `why`: "the old value (not shown) → the value typed (not shown)", undone by
 /// `moi secret set NAME --from-file <that file>`; where there was none, "none", undone by
 /// `moi secret unset NAME`. `false`: it had that value already, and nothing changed.
 ///
@@ -239,8 +232,8 @@ pub fn set(host: &dyn Host, paths: &Paths, name: &str, value: &str, why: &str) -
     Ok(true)
 }
 
-/// Remove a secret, the one way moi removes one (5N of QA pass 5): its value is kept in moi's archive
-/// first, as [`set`] keeps a value it replaces, and the change is said and kept with `why`, undone by
+/// Remove a secret, the one way moi removes one: its value is kept in moi's archive first, as [`set`]
+/// keeps a value it replaces, and the change is said and kept with `why`, undone by
 /// `moi secret set NAME --from-file <that file>`. `None` when it was not there.
 ///
 /// # Errors
@@ -336,15 +329,15 @@ pub fn retire_to(host: &dyn Host, paths: &Paths, file: &Path, name: &str) -> Res
     Ok(file.to_path_buf())
 }
 
-/// The secrets the owner kept when asked whether to remove them (`moi doctor`).
+/// The secrets the user kept when asked whether to remove them (`moi doctor`).
 const UNUSED_KEPT: &str = "secrets.unused.kept";
 
-/// The secrets the daily cleanup removed: one the owner set again is theirs, and stays.
+/// The secrets the daily cleanup removed: one the user set again is theirs, and stays.
 const UNUSED_REMOVED: &str = "secrets.unused.removed";
 
 /// The daily cleanup: each secret nothing in the configuration uses has its value kept in the
 /// archive, in a file only root reads, and is removed from `secrets.toml`, a change whose undo puts
-/// it back. One the owner said no about before (`secrets.unused.kept`), or set again after moi
+/// it back. One the user said no about before (`secrets.unused.kept`), or set again after moi
 /// removed it, stays. Returns how many went, and what could not be removed.
 pub fn remove_unused(
     host: &dyn Host,
@@ -498,12 +491,6 @@ pub fn howto(key: &str) -> Option<String> {
         }
         "backup.offsite.env.AWS_ACCESS_KEY_ID" | "backup.offsite.env.AWS_SECRET_ACCESS_KEY" => {
             format!("The repository's access keys. For Cloudflare R2: {r2_keys}")
-        }
-        "backup.offsite.r2_guard.account_id" => {
-            "Your Cloudflare account ID: Cloudflare dashboard → Account Home → the account's ⋯ menu → Copy account ID (it is also the part after dash.cloudflare.com/ in the address).".to_string()
-        }
-        "backup.offsite.r2_guard.api_token" => {
-            "Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Account Analytics → Read (moi reads R2's usage to stay inside the free tier)".to_string()
         }
         "context.share.endpoint" => {
             "The bucket's S3 address. For Cloudflare R2: https:// followed by your account ID and .r2.cloudflarestorage.com (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
@@ -751,7 +738,7 @@ pub(crate) fn keep_kuma_login(host: &dyn Host, paths: &Paths, username: &str, pa
     let kept_password = name_of("monitors.kuma.password");
     let password_name = kept_password.unwrap_or("kuma_password");
     set(host, paths, password_name, password, "the Uptime Kuma login, which Uptime Kuma accepted")?;
-    // the username belongs in moi.toml; one the owner refers to as a secret stays where it is
+    // the username belongs in moi.toml; one the user refers to as a secret stays where it is
     let (username_line, kept_username) = match name_of("monitors.kuma.username") {
         Some(name) => {
             set(host, paths, name, username, "the Uptime Kuma login, which Uptime Kuma accepted")?;

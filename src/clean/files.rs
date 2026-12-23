@@ -2,7 +2,7 @@
 //! services somebody wrote, packages nothing needs, large logs, and directories nothing owns
 //! (ARCHITECTURE.md § Cleanup (Whose it is)).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +16,7 @@ use crate::config::Config;
 use crate::host::{self, Cmd, FileKind, Host};
 use crate::snapshot::run_tool;
 use crate::state::StateDir;
+use crate::state::db::Db;
 use crate::system::packages::{Aliases, Owned, Read, nobodys};
 
 /// A log from this size on is shown.
@@ -27,6 +28,11 @@ const JOURNAL_DROP_IN: &str = "/etc/systemd/journald.conf.d/moi.conf";
 /// A directory in `/var/lib` that changed within this time is somebody's who is still at work.
 const QUIET: i64 = 90 * 86_400;
 const UNITS: &str = "/etc/systemd/system";
+/// How far below an entry of `/opt`, `/srv` or `/var/lib` the look for directories nothing owns goes.
+const DEEPEST: usize = 4;
+/// How many directories that look reads below those entries, on one server: a directory that would
+/// take it past this counts as in use, as a whole.
+const MOST: usize = 1000;
 
 /// What a job does to the machine, as far as it decides whether it may ever be offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,7 +363,7 @@ fn days(seconds: i64) -> String {
     super::count(usize::try_from(seconds / 86_400).unwrap_or(0), "day", "days")
 }
 
-/// The paths that are somebody's because something that runs, or the owner, names them.
+/// The paths that are somebody's because something that runs, or the user, names them.
 fn claimed(
     host: &dyn Host,
     config: &Config,
@@ -417,6 +423,7 @@ pub(super) fn survey(
     config: &Config,
     state: &StateDir,
     containers: &[Value],
+    db: Option<&Db>,
     survey: &mut Survey,
 ) {
     let h = host.as_ref();
@@ -745,7 +752,7 @@ pub(super) fn survey(
     }
 
     // ---- packages nothing needs, but for those of the programs moi runs or installs, devbox's Incus
-    // among them, which only another package brought (sweep 6 of QA pass 5)
+    // among them, which only another package brought
     let needs = needed(&system);
     let unneeded = system.manager().and_then(|m| m.unneeded(h)).map(|all| {
         let (kept, rest): (Vec<String>, Vec<String>) =
@@ -865,7 +872,7 @@ pub(super) fn survey(
         system.manager().and_then(|m| m.installed(&cx)).map(|packages| packages.into_iter().map(|p| p.name).collect());
     names.extend(installed.iter().flatten().cloned());
     let made = crate::system::made::Made::read(h, installed);
-    // moi's and devbox's own, whatever uses them now (sweep 6 of QA pass 5)
+    // moi's and devbox's own, whatever uses them now
     let stacks = crate::uninstall::own_stacks(h);
     let devbox = devbox_core::setup::Paths::from_env(&crate::devbox::DevboxHost(h));
     let devboxs = [devbox.state.to_string_lossy().into_owned(), devbox.lib.to_string_lossy().into_owned()];
@@ -876,49 +883,86 @@ pub(super) fn survey(
             devboxs.iter().any(|dir| under(dir, path) || under(path, dir)).then(|| "devbox's own".to_string())
         }
     };
+    // a directory that is itself somebody's, or inside what is: in use as a whole
+    let whole = |path: &str| {
+        stacks.iter().any(|dir| under(path, dir))
+            || devboxs.iter().any(|dir| under(path, dir))
+            || claims.iter().any(|claim| under(path, claim))
+    };
+    let replaced = db.map(super::replaced::all).unwrap_or_default();
+    let mut looked = 0;
     for root in ["/opt", "/srv", "/var/lib"] {
-        let mut entries = h.read_dir(Path::new(root)).unwrap_or_default();
-        entries.sort();
-        for entry in entries {
-            let path = format!("{root}/{entry}");
-            let Ok(meta) = h.symlink_metadata(Path::new(&path)) else { continue };
-            if meta.kind != FileKind::Dir {
-                continue;
+        // a directory, with how far below the root's own entries it is
+        let mut walk: VecDeque<(String, usize)> = VecDeque::from([(root.to_string(), 0)]);
+        while let Some((dir, depth)) = walk.pop_front() {
+            let mut entries = h.read_dir(Path::new(&dir)).unwrap_or_default();
+            entries.sort();
+            for entry in entries {
+                let path = format!("{dir}/{entry}");
+                let Ok(meta) = h.symlink_metadata(Path::new(&path)) else { continue };
+                if meta.kind != FileKind::Dir {
+                    continue;
+                }
+                let made = made.why(&path);
+                let own = own(&path);
+                let system = !nobodys(Some(&owned), h, &path) || owned.owns_below(&path);
+                let named = claims.iter().any(|c| under(c, &path) || under(&path, c));
+                let called = root == "/var/lib"
+                    && (names.contains(&entry) || h.exists(Path::new(&format!("{UNITS}/{entry}.service"))));
+                let fresh = root == "/var/lib" && now - latest_change(h, &path) < QUIET;
+                let why = if system {
+                    Some("the system's: a package owns it or something in it")
+                } else if let Some(own) = &own {
+                    Some(own.as_str())
+                } else if let Some(made) = &made {
+                    Some(made.as_str())
+                } else if named {
+                    Some("in use: a container, a job, a mount, a user or moi's configuration names it")
+                } else if called {
+                    Some("the system's: a package, user, group or service is called like it")
+                } else if fresh {
+                    Some("in use: something in it changed in the last 90 days")
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    never(survey, &path, why);
+                    // only something below it is somebody's: the rest of it is looked at, each
+                    // directory by the same rules, as far down as that stays so
+                    let below = !system && (own.is_some() || named) && !whole(&path);
+                    if below && made.is_none() && !called && !fresh && depth < DEEPEST {
+                        let holds = h.read_dir(Path::new(&path)).map_or(0, |entries| entries.len());
+                        if looked + holds <= MOST {
+                            looked += holds;
+                            walk.push_back((path, depth + 1));
+                        }
+                    }
+                    continue;
+                }
+                let mut item = Item::new(
+                    format!("dir:{path}"),
+                    Class::Data,
+                    "directories nothing owns",
+                    path.clone(),
+                    Action::Tree(path.clone()),
+                );
+                item.size = Some(crate::backup::run::tree_size(h, Path::new(&path)));
+                item.note = format!("last changed {}", super::when(survey.zone.as_ref(), latest_change(h, &path)));
+                if let Some((container, one)) = super::replaced::of_path(&replaced, &path) {
+                    item.note = format!("{}; {}", super::left_by(survey.zone.as_ref(), container, one), item.note);
+                }
+                survey.items.push(item);
             }
-            let made = made.why(&path);
-            let own = own(&path);
-            let why = if !nobodys(Some(&owned), h, &path) || owned.owns_below(&path) {
-                Some("the system's: a package owns it or something in it")
-            } else if let Some(own) = &own {
-                Some(own.as_str())
-            } else if let Some(made) = &made {
-                Some(made.as_str())
-            } else if claims.iter().any(|c| under(c, &path) || under(&path, c)) {
-                Some("in use: a container, a job, a mount, a user or moi's configuration names it")
-            } else if root == "/var/lib"
-                && (names.contains(&entry) || h.exists(Path::new(&format!("{UNITS}/{entry}.service"))))
-            {
-                Some("the system's: a package, user, group or service is called like it")
-            } else if root == "/var/lib" && now - latest_change(h, &path) < QUIET {
-                Some("in use: something in it changed in the last 90 days")
-            } else {
-                None
-            };
-            if let Some(why) = why {
-                never(survey, &path, why);
-                continue;
-            }
-            let mut item = Item::new(
-                format!("dir:{path}"),
-                Class::Data,
-                "directories nothing owns",
-                path.clone(),
-                Action::Tree(path.clone()),
-            );
-            item.size = Some(crate::backup::run::tree_size(h, Path::new(&path)));
-            item.note = format!("last changed {}", super::when(survey.zone.as_ref(), latest_change(h, &path)));
-            survey.items.push(item);
         }
+    }
+    // what a replaced app kept its data in and something names again, or that is gone, is nothing
+    // moi replaced
+    if let Some(db) = db {
+        super::replaced::settle(
+            db,
+            &|path| h.exists(Path::new(path)) && !claims.iter().any(|c| under(c, path) || under(path, c)),
+            &|_| true,
+        );
     }
 
     // ---- virtual machines that are stopped (devbox's own is moi's)
@@ -962,7 +1006,7 @@ fn latest_change(host: &dyn Host, dir: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// The packages of the programs moi runs or installs for the owner on this system, with the program.
+/// The packages of the programs moi runs or installs for the user on this system, with the program.
 fn needed(system: &crate::system::System) -> Vec<(String, &'static str)> {
     crate::system::names::Tool::ALL
         .iter()

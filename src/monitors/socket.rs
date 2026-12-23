@@ -231,11 +231,6 @@ impl Session {
         }
     }
 
-    /// The latest `event` if the server has sent one already (no waiting).
-    pub fn seen(&self, event: &str) -> Option<Value> {
-        self.events.get(event).map(|args| args.get(0).cloned().unwrap_or(Value::Null))
-    }
-
     /// Forget an event, so that [`Session::event`] waits for the next one.
     pub fn forget(&mut self, event: &str) {
         self.events.remove(event);

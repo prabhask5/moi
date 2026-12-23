@@ -37,7 +37,7 @@ const CATCH_ALL: &str = "http_status:404";
 type Edit<'a> = &'a dyn Fn(&[Value]) -> (Vec<Value>, bool);
 
 thread_local! {
-    /// Why the pieces are being changed on this thread: the owner's answer, the command, the job.
+    /// Why the pieces are being changed on this thread: the user's answer, the command, the job.
     static BECAUSE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -148,10 +148,10 @@ pub struct Wildcard {
     pub zone: String,
     /// moi's record.
     pub record: Option<String>,
-    /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
+    /// A wildcard record somebody else made stands there, and the user did not have it replaced.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub theirs: bool,
-    /// When the owner said, at a terminal, that it stays theirs (Unix seconds): not asked again until
+    /// When the user said, at a terminal, that it stays theirs (Unix seconds): not asked again until
     /// `moi init domain --ask-catch-all`. `None`: nobody was there to answer, so it is asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<i64>,
@@ -165,7 +165,7 @@ pub struct Wildcard {
 pub struct Pieces {
     pub account: String,
     pub tunnel: Option<String>,
-    /// The owner's address, which "Only me" lets in.
+    /// The user's address, which "Only me" lets in.
     pub email: Option<String>,
     pub only_me: Option<String>,
     /// The one-time PIN, when moi switched it on.
@@ -187,7 +187,7 @@ impl Pieces {
         crate::state::record::load(db, KEY, |pieces: &Self| &pieces.base)
     }
 
-    /// The daemon's look at Cloudflare and the owner's commands both save it: what another saved
+    /// The daemon's look at Cloudflare and the user's commands both save it: what another saved
     /// since this one was loaded stays (`state::record::save`).
     pub fn save(&self, db: &Db) {
         crate::state::record::save(db, KEY, self, &self.base);
@@ -272,7 +272,7 @@ impl Account<'_> {
         let list = self.api.access(self.id, kind).map_err(said)?;
         if list.is_empty() && !self.api.may_write(&format!("/accounts/{}/access/{kind}", self.id)).map_err(said)? {
             return Err(format!(
-                "Cloudflare shows this token no Access {}, as it does a token that may not see them: nothing is made on that word (`moi cloudflare status` says what the token lacks)",
+                "Cloudflare shows this token no Access {}, as it does a token that may not see them: moi makes nothing when it cannot see what is there (`moi cloudflare status` says what the token lacks)",
                 kind.replace('_', " ")
             ));
         }
@@ -333,7 +333,7 @@ impl Account<'_> {
             host.sleep(Duration::from_secs(1));
         }
         if act && guard.is_none() {
-            return Err("another moi is changing the tunnel's rules and did not finish within 30 s".to_string());
+            return Err("another moi is changing the tunnel's rules and did not finish within 30 seconds".to_string());
         }
         let cannot = |e: ApiError| format!("the tunnel's rules cannot be read: {e}");
         let mut written = false;
@@ -386,11 +386,18 @@ impl Account<'_> {
                 format!("rule for {label} in the tunnel {tunnel} (where the tunnel sends a visitor of that name)"),
                 reason("moi's names need it"),
             );
+            // two rules that read the same differ in a setting the words leave out: said, so that
+            // what changed is not shown as nothing
+            let same = matches!((&before, &after), (Some(b), Some(a)) if describe_rule(b) == describe_rule(a));
             if let Some(before) = &before {
-                change = change.before(describe_rule(before));
+                let was = describe_rule(before);
+                change =
+                    change.before(if same { format!("{was}, with other settings for the connection") } else { was });
             }
             if let Some(after) = &after {
-                change = change.after(describe_rule(after));
+                let is = describe_rule(after);
+                change =
+                    change.after(if same { format!("{is}, with the settings moi gives the connection") } else { is });
             }
             let ssh = before.iter().chain(after.iter()).any(|r| text(&r["service"]).starts_with("ssh://"));
             change = change.undo(match (&before, name.is_empty()) {
@@ -536,7 +543,7 @@ impl Account<'_> {
             .map(str::to_string))
     }
 
-    /// The reusable policy "Only me": allow the owner's address, for a month.
+    /// The reusable policy "Only me": allow the user's address, for a month.
     pub fn ensure_only_me(&self, pieces: &mut Pieces, act: bool) -> Result<Was, String> {
         let email = pieces.email.clone().unwrap_or_default();
         let want = json!({ "name": ONLY_ME, "decision": "allow", "include": [{ "email": { "email": email } }], "session_duration": SESSION });
@@ -714,14 +721,23 @@ impl Account<'_> {
                 .map_err(|e| format!("cannot change the Access application \"{name}\": {e}"))?;
             let mut was = app_addresses(mine);
             was.sort();
+            // the same addresses before and after: what else was wrong is what changed, and is said
+            let mut now = open.addresses.clone();
+            now.sort();
+            let other = if was == now {
+                let what = wrong.join(", ");
+                (format!("; its {what} not as moi makes them"), format!("; its {what} as moi makes them"))
+            } else {
+                (String::new(), String::new())
+            };
             self.changed(
                 Change::new(
                     Place::Cloudflare,
                     format!("Access application \"{name}\""),
                     wrong_reason(&wrong.join(", ")),
                 )
-                .before(format!("no sign-in for {}", was.join(", ")))
-                .after(format!("no sign-in for {}", open.addresses.join(", ")))
+                .before(format!("no sign-in for {}{}", was.join(", "), other.0))
+                .after(format!("no sign-in for {}{}", open.addresses.join(", "), other.1))
                 .undo(PUT_RIGHT),
             );
         }

@@ -225,7 +225,7 @@ fn log_show_and_changelog() {
 
     assert_eq!(
         s.host.read_to_string(&s.state.volatile().join("changelog.txt")).unwrap(),
-        // local, with the zone's name (sweep 8 of QA pass 5)
+        // local, with the zone's name
         "### 2026-11-26 12:02 EST — changed: /etc/motd\nA\t/etc/motd\n\
          ### 2026-11-26 12:01 EST — changed: /etc/hosts\nM\t/etc/hosts\n\
          ### 2026-11-26 12:00 EST — initial snapshot of atlas\n"
@@ -331,13 +331,12 @@ fn unified_diff_applies_cleanly() {
 
 // ---------------------------------------------------------------- a file that changes by itself
 
-/// 6C of QA pass 6. Seen on a real server: a snapshot about every 15 minutes, all day, that said
-/// only "changed: <an app's file it writes while it runs>", each one a line in "lately" and now and
-/// then a new state bundle off-site. A file that changed in three snapshots in a row, with nothing
-/// else and no command in between, changes by itself: from the fourth on its copy is in the volatile
-/// tree, and no entry is made (the daemon uploads the bundle only after an entry:
-/// `daemon::jobs::snapshot`). A command in between records it again, once; the audit names it; and
-/// `moi audit --forget` takes it back.
+/// A file an app writes while it runs would be a snapshot about every 15 minutes, all day, that says only
+/// "changed: <that file>", each one a line in "lately" and now and then a new state bundle off-site. A
+/// file that changed in three snapshots in a row, with nothing else and no command in between, changes by
+/// itself: from the fourth on its copy is in the volatile tree, and no entry is made (the daemon uploads
+/// the bundle only after an entry: `daemon::jobs::snapshot`). A command in between records it again,
+/// once; the audit names it; and `moi audit --forget` takes it back.
 #[test]
 fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() {
     const FILE: &str = "/opt/services/cloudflared/config.yml";
@@ -417,7 +416,7 @@ fn a_file_that_changes_in_four_snapshots_with_nothing_else_leaves_the_history() 
     );
     assert!(said.contains(&format!("`moi audit --forget {FILE}`")), "{said}");
 
-    // a command of the owner's that names the file: what it holds then is recorded
+    // a command of the user's that names the file: what it holds then is recorded
     let db = s.state.open_db(s.host.as_ref()).unwrap();
     let mut change =
         cestmoi::talk::Change::new(cestmoi::talk::Place::Server, format!("the tunnel's rules in {FILE}"), "asked for");
@@ -463,10 +462,10 @@ fn a_file_edited_now_and_then_or_together_with_something_else_stays_in_the_histo
     }
 }
 
-/// Seen on a real server: files an app rewrites once a day (an indexer's definitions, a list of
-/// releases) were an entry every day, and never "in a row". A file that changed alone three times in
-/// seven days, each time with no command in the hour before, changes by itself too; a change within
-/// the hour after a command does not count, and neither does a file in moi's own directory.
+/// Files an app rewrites once a day (an indexer's definitions, a list of releases) would be an entry
+/// every day, and never "in a row". A file that changed alone three times in seven days, each time with
+/// no command in the hour before, changes by itself too; a change within the hour after a command does
+/// not count, and neither does a file in moi's own directory.
 #[test]
 fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
     const FILE: &str = "/opt/services/cloudflared/config.yml";
@@ -474,7 +473,7 @@ fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
     let state = s.state.state();
     let day = Duration::from_secs(86_400);
     s.snapshot();
-    // a command of the owner's, then the file within the hour: that change is the command's
+    // a command of the user's, then the file within the hour: that change is the command's
     let db = s.state.open_db(s.host.as_ref()).unwrap();
     let mut change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "the tunnel's rules", "asked for");
     change.by = "moi route add".to_string();
@@ -512,14 +511,11 @@ fn a_file_an_app_rewrites_once_a_day_leaves_the_history_after_three_days() {
     }
 }
 
-/// Seen on a real server, the day after the release that learnt which files change by themselves:
-/// files an app rewrites once a day were entries again, because the count began with that release.
-/// The history holds what changed before: the first snapshot of a moi that has not looked at it
-/// counts the entries of the last seven days in which a file changed alone, with no command in the
-/// hour before, so a file that did so three times is out of the history at its next change, not
-/// three days later.
+/// The history holds what changed before a database's first snapshot: that snapshot counts the
+/// entries of the last seven days in which a file changed alone, with no command in the hour before,
+/// so a file that did so three times is out of the history at its next change, not three days later.
 #[test]
-fn what_changed_alone_before_this_moi_was_installed_counts_from_the_history() {
+fn what_changed_alone_before_the_first_snapshot_counts_from_the_history() {
     const FILE: &str = "/opt/services/cloudflared/config.yml";
     let s = server("hist-learnt-from-before");
     let state = s.state.state();
@@ -570,9 +566,9 @@ fn what_changed_alone_before_this_moi_was_installed_counts_from_the_history() {
     assert_eq!(s.snapshot().expect("recorded").subject, format!("changed: {EDITED}"));
 }
 
-/// Seen on a real server: an app's `lockfile` in its configuration folder was among the changes of
-/// a snapshot. A lock says that a program runs, not how the server is set up: none is recorded,
-/// whatever it holds. A file that pins versions (`flake.lock`) is configuration and stays.
+/// An app's `lockfile` in its configuration folder is never among the changes of a snapshot. A lock says
+/// that a program runs, not how the server is set up: none is recorded, whatever it holds. A file that
+/// pins versions (`flake.lock`) is configuration and stays.
 #[test]
 fn a_lock_file_is_never_recorded() {
     let s = server("hist-lockfile");
@@ -596,9 +592,9 @@ fn a_lock_file_is_never_recorded() {
     assert_eq!(s.snapshot(), None);
 }
 
-/// The files a cron job, a unit or a script of theirs names are recorded wherever they are, and
-/// that way left out nothing: a script that removes an app's stale `lockfile` had the lock itself
-/// recorded, and a job that writes a log had the log. Both go by the one list now.
+/// The files a cron job, a unit or a script of theirs names are recorded wherever they are, but for what
+/// the one list leaves out everywhere: a script that removes an app's stale `lockfile` does not have the
+/// lock itself recorded, and a job that writes a log does not have the log.
 #[test]
 fn a_lock_file_a_script_names_is_never_recorded() {
     let s = server("hist-lockfile-named");
@@ -620,36 +616,5 @@ fn a_lock_file_a_script_names_is_never_recorded() {
     s.fixture.advance(Duration::from_secs(900));
     s.write(&format!("{dir}/lockfile"), "5151\nqbittorrent\natlas\n");
     s.write(&format!("{dir}/watch.log"), "started\nstarted\n");
-    assert_eq!(s.snapshot(), None);
-}
-
-/// A lock file an earlier moi recorded leaves the history with the first snapshot that leaves it
-/// out. That is no change of the server: it makes no entry by itself, and the subject of the next
-/// real change does not name it (its list of files says that it went).
-#[test]
-fn a_lock_file_recorded_before_leaves_without_an_entry() {
-    let s = server("hist-lockfile-before");
-    let state = s.state.state();
-    let dir = "/opt/yams/config/qbittorrent/qBittorrent";
-    s.host.create_dir_all(Path::new(dir), 0o755).unwrap();
-    s.write(&format!("{dir}/lockfile"), "4242\n");
-    s.snapshot();
-    // as an earlier moi left it: the lock in the history
-    let held = state.join(format!("snapshot/files{dir}/lockfile"));
-    s.host.create_dir_all(held.parent().unwrap(), 0o700).unwrap();
-    s.host.write(&held, b"4242\n", 0o600).unwrap();
-    let before = history::record(s.host.as_ref(), &s.state).unwrap().expect("the earlier moi's entry");
-    assert!(before.subject.contains("lockfile"), "{}", before.subject);
-    // this moi's first snapshot takes it out, and says nothing
-    s.fixture.advance(Duration::from_secs(900));
-    assert_eq!(s.snapshot(), None);
-    assert!(!s.host.exists(&held));
-    assert_eq!(s.snapshot(), None, "and none the time after");
-    // the next real change is an entry that names what changed, and not the lock
-    s.write("/etc/hosts", "127.0.0.1 localhost atlas\n");
-    let entry = s.snapshot().expect("recorded");
-    assert_eq!(entry.subject, "changed: /etc/hosts");
-    // what the entry holds is the whole truth: the lock left the history with it
-    assert!(entry.body.contains(&format!("D\t{dir}/lockfile")), "{}", entry.body);
     assert_eq!(s.snapshot(), None);
 }

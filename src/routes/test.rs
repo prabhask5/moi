@@ -185,7 +185,7 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
         }
     });
     // the health path from outside, exactly as the monitor asks it: with the key it sends and the word
-    // it looks for (O of QA pass 3: asked without the key, it was down where the monitor was up)
+    // it looks for, so that the test and the monitor agree on whether it is up
     if entry.public && !entry.health.is_empty() {
         let shared = cx.loaded.config.network.shared.as_deref();
         run("health", &mut || {

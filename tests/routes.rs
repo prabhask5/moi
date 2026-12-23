@@ -240,7 +240,7 @@ fn two_containers_on_one_port_of_one_network_get_no_name() {
         );
         assert!(list.contains(&why), "{list}");
     }
-    // the owner says which port is one's: both are clear now
+    // the user says which port is one's: both are clear now
     let (code, out) = s.moi(&["route", "edit", "qbittorrent", "--port", "8081"]);
     assert_eq!(code, 0, "{out}");
     let file = s.file();
@@ -282,7 +282,7 @@ fn a_container_its_author_hid_gets_a_name_only_after_the_owners_word() {
     let s = Server::open("routes-lan-hidden");
     s.keep();
     assert!(!s.file().contains("supabase-rest"));
-    // the shared network `moi init` chose is the one it joins, as one of the containers the owner named
+    // the shared network `moi init` chose is the one it joins, as one of the containers the user named
     let config = s.read("/etc/moi/moi.toml");
     s.write("/etc/moi/moi.toml", &format!("{config}\n[network]\nshared = \"homelab\"\n"), 0o644);
     let (code, out) = s.moi(&["route", "edit", "supabase-rest", "--on", "--port", "3000"]);
@@ -413,7 +413,7 @@ fn the_ending_is_the_one_the_owner_chose() {
     let changes: Vec<String> = s.host.changes().take().iter().map(cestmoi::talk::Change::line).collect();
     assert!(
         changes.iter().any(|c| c.starts_with(
-            "the ending of names at home (routes.ending in /etc/moi/moi.toml): .home → .lan: like jellyfin.lan;"
+            "the ending of names at home (routes.ending in /etc/moi/moi.toml): .home → .lan: like photos.lan;"
         )),
         "{changes:#?}"
     );
@@ -559,9 +559,16 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
 
     // a public name comes and goes: the wildcard record keeps the tunnel and the domain's rules
     assert_eq!(s.add().0, 0);
-    let (code, out) = s.moi(&["route", "remove", NAME]);
+    // … taken away by what `add` was given, the container: it has this one public name
+    let (code, out) = s.moi(&["route", "remove", "seerr"]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("delete the tunnel") && !out.contains("rules for example.com"), "{out}");
+    let (code, out) = s.moi(&["route", "remove", "seerr"]);
+    assert_eq!(code, 2, "{out}");
+    assert_eq!(
+        out,
+        "seerr is not a public name of moi's, and the container seerr has none (`moi route list` shows them)"
+    );
     assert!(!s.api.tunnel("moi-atlas").unwrap().deleted);
     assert!(s.api.rules("moi-atlas").iter().any(|r| r["hostname"] == WILDCARD));
     assert_eq!(s.api.records_of(WILDCARD).len(), 1);
@@ -654,7 +661,7 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
             )),
         "{standing:?}"
     );
-    // and so does the command itself, run as the owner runs it
+    // and so does the command itself, run as the user runs it
     let asked = s.fixture.asked().len();
     let (code, out) = s.moi(&["init", "domain"]);
     assert_eq!(code, 0, "{out}");
@@ -827,7 +834,7 @@ impl Server {
         (tunnel, record, app)
     }
 
-    /// `route add` by the owner at a terminal, every value said by a flag: what is left to ask is
+    /// `route add` by the user at a terminal, every value said by a flag: what is left to ask is
     /// whether what is there is replaced, and whether to go.
     fn add_at_a_terminal(&self, answers: &[&str]) -> (u8, String) {
         for answer in answers {
@@ -1085,9 +1092,9 @@ fn tool_route(s: &Server) {
     );
 }
 
-/// moi 0.9.14, rule C: moi takes no domain off another tool's apps. On a name another tool's route
-/// answers, `moi route add` says which route and which tool, and at a terminal shows the steps to take
-/// in that tool; it makes nothing until the name is free, and goes on once it is.
+/// moi takes no domain off another tool's apps. On a name another tool's route answers, `moi route
+/// add` says which route and which tool, and at a terminal shows the steps to take in that tool; it
+/// makes nothing until the name is free, and goes on once it is.
 #[test]
 fn a_name_another_tools_route_answers_is_left_to_it_with_the_steps_and_taken_once_it_is_free() {
     let add = ["route", "add", "compass-ui-a5b6", "--name", "maps", "--port", "8080", "--email", EMAIL, "--yes"];
@@ -1115,7 +1122,7 @@ fn a_name_another_tools_route_answers_is_left_to_it_with_the_steps_and_taken_onc
     assert!(!asked[0].to_lowercase().contains("dokploy's"), "no tool is named from moi's code: {asked:?}");
     assert!(!s.file().contains("maps.example.com"));
     assert_eq!(s.api.changes(), Vec::<String>::new());
-    // Enter once the owner took the domain off in the tool: the name is free, and moi goes on
+    // Enter once the user took the domain off in the tool: the name is free, and moi goes on
     let s = Server::open("routes-public-tool-freed");
     s.public();
     tool_route(&s);
@@ -1192,7 +1199,7 @@ fn an_app_that_serves_video_gets_a_public_name_only_after_cloudflares_terms_were
     assert!(asked[0].contains("A public name for BookOrbit, which serves video\n"), "{asked:#?}");
     assert!(
         asked[0].contains("Cloudflare's terms")
-            && asked[0].contains("1. Home only: no public name (Enter)\n  2. Public name all the same\n"),
+            && asked[0].contains("  1. Home only                   BookOrbit is reached only at home: no public name is made, and nothing changes (Enter)\n  2. Public name all the same    BookOrbit gets a public name through Cloudflare, at your own risk\n"),
         "{asked:#?}"
     );
     assert_eq!(s.api.changes(), Vec::<String>::new());
@@ -1280,14 +1287,14 @@ fn todays_public_names_are_made_again_by_route_add() {
     let s = Server::open("routes-public-repro");
     s.public();
     s.api.state().two_on_a_domain = true;
-    // the owner took these domains off their Dokploy applications first: a name Dokploy serves is refused
+    // the user took these domains off their Dokploy applications first: a name Dokploy serves is refused
     for app in ["bookorbit", "database"] {
         s.gone(&format!("{DYNAMIC}/{app}.yml"));
     }
     s.keep();
     let seven = "/auth/v1/,/rest/v1/,/graphql/v1/,/realtime/v1/,/storage/v1/,/functions/v1/,/analytics/v1/";
     let only = "/status/,/assets/,/api/status-page/,/upload/,/icon.svg";
-    // (container, the flags, what the owner answers at the terminal)
+    // (container, the flags, what the user answers at the terminal)
     #[rustfmt::skip]
     let apps: [(&str, &[&str], &[&str]); 9] = [
         // served by a label today: moi's route answers in its place after a yes
@@ -1367,79 +1374,13 @@ fn todays_public_names_are_made_again_by_route_add() {
     common::assert_golden(&golden("monitors.txt"), &format!("{}\n", rows.join("\n")));
 }
 
-/// 6J of QA pass 6: a computer that pairs with devbox POSTs to `https://code.<domain>/__devbox/pair/<token>`
-/// and got a 302 to Cloudflare's sign-in, because only `/__devbox/health` was open on the editor's name.
-/// An editor's name made by a moi from before gets the pairing page opened by the daemon's daily look
-/// at Cloudflare, once: `moi route list` shows it, and taken away again it stays away.
-#[test]
-fn the_editors_name_lets_devboxs_pairing_page_through_on_a_server_that_has_it_already() {
-    let s = Server::open("routes-devbox-pairing");
-    s.public();
-    s.keep();
-    s.write("/etc/devbox/devbox.toml", "[hosts]\ncode = \"code.example.com\"\n", 0o644);
-    let loaded = s.loaded();
-    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
-    let db = s.db();
-    let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
-    let docker = Docker::new(s.host.clone());
-    // as a moi before this one made it: the health address alone is open
-    let code = routes::public::Asked {
-        name: Some("code.example.com".to_string()),
-        on_host: Some((8080, "devbox".to_string())),
-        who: Some(routes::Who::Me),
-        health: Some("/__devbox/health".to_string()),
-        open: Some("none".to_string()),
-        email: Some(EMAIL.to_string()),
-        yes: true,
-        ..routes::public::Asked::default()
-    };
-    let routes::public::Planned::Go(plan) = routes::public::plan(&cx, &docker, &code).unwrap() else {
-        panic!("the editor's name was not planned: {:?}", s.fixture.asked())
-    };
-    routes::public::apply(&cx, &routes::open(&cx, &docker, false).unwrap(), &plan).unwrap();
-    let open_at_cloudflare = |s: &Server| -> Vec<String> {
-        let mut uris: Vec<String> = s
-            .api
-            .state()
-            .apps
-            .iter()
-            .filter(|app| app["name"].as_str().is_some_and(|name| name.starts_with("devbox ")))
-            .flat_map(|app| app["destinations"].as_array().cloned().unwrap_or_default())
-            .filter_map(|d| d["uri"].as_str().map(str::to_string))
-            .collect();
-        uris.sort();
-        uris
-    };
-    assert_eq!(open_at_cloudflare(&s), ["code.example.com/__devbox/health"]);
-    s.host.changes().take();
-    // the daily look
-    let report = cestmoi::cloudflare::keep(&s.host, &loaded, &db, true);
-    assert!(report.problems.is_empty(), "{:?}", report.problems);
-    assert_eq!(open_at_cloudflare(&s), ["code.example.com/__devbox/health", "code.example.com/__devbox/pair/*"]);
-    assert_eq!(Book::load(&db).entry("code.example.com").unwrap().open, ["/__devbox/pair/*"]);
-    let changes = s.host.changes().take();
-    let setting = changes.iter().find(|c| c.what == "the settings of the public name code.example.com").unwrap();
-    assert_eq!(setting.before.as_deref(), Some("open to everybody: /__devbox/health"));
-    assert_eq!(setting.after.as_deref(), Some("open to everybody: /__devbox/health, /__devbox/pair/*"));
-    let (_, list) = s.moi(&["route", "list"]);
-    assert!(list.contains("https://code.example.com/__devbox/pair/*"), "{list}");
-    // the next look changes nothing
-    cestmoi::cloudflare::keep(&s.host, &loaded, &db, true);
-    assert!(s.host.changes().take().is_empty());
-    // the owner puts the sign-in back in front of it: it stays so
-    let (code, out) = s.moi(&["route", "edit", "code.example.com", "--public", "none", "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    cestmoi::cloudflare::keep(&s.host, &s.loaded(), &db, true);
-    assert_eq!(open_at_cloudflare(&s), ["code.example.com/__devbox/health"]);
-}
-
 /// Cloudflare's edge for a name: the sign-in in front of everything but the open paths, when there is
 /// an application.
 fn played_edge(behind_access: bool, open: &'static str) -> HttpHandler {
     Arc::new(move |_, raw| {
         let (_, path) = asked_for(raw);
         // what gets through answers as the app does: Outline's health path says "OK", the keyword its
-        // monitor looks for (O of QA pass 3: `moi route test` checks it)
+        // monitor looks for (`moi route test` checks it)
         let (status, more, body) = if behind_access && path != open {
             (302, "Location: https://FAKEteam.cloudflareaccess.com/cdn-cgi/access/login/x\r\n", "")
         } else {
@@ -1603,7 +1544,7 @@ fn nginx_proxy_manager_s_login_is_asked_once_tried_and_stored_as_a_secret() {
 const SERVICES: &str = "/opt/services/homepage/config/services.yaml";
 
 impl Server {
-    /// The owner said yes to Homepage.
+    /// The user said yes to Homepage.
     fn with_homepage(&self) {
         let config = self.read("/etc/moi/moi.toml");
         self.write("/etc/moi/moi.toml", &format!("{config}\n[homepage]\nenabled = true\n"), 0o644);
@@ -1627,7 +1568,7 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     let kept = s.keep();
     let synced = s.cards();
     assert_eq!(synced.problem, None);
-    // one for every name moi keeps, but not for Homepage itself; what the owner wrote stands as it stood
+    // one for every name moi keeps, but not for Homepage itself; what the user wrote stands as it stood
     let home = s.book().names.iter().filter(|e| !e.public).count();
     assert_eq!((synced.cards, synced.added.len(), kept.names), (home - 1, home - 1, home), "{synced:?}");
     let text = s.read(SERVICES);
@@ -1672,11 +1613,11 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
 const SWARM_APPS: [&str; 5] =
     ["compass-ui-a5b6", "dokploy-beacon-c7d8", "dokploy-postgres", "shelfmark-app-p9q1", "stencil-planner-x7k2"];
 
-/// moi 0.9.14, rule A corrected (the owner, 2026-12-17: "if container X has a UI, it gets a .home
-/// name and a Homepage card; if X manages containers Y and Z, they are X's"). On atlas dokploy runs as
-/// a Swarm task with the Docker socket and /etc/dokploy: a deployer. With the name free (its own route
-/// file gone), dokploy gets dokploy.home and a card by the daemon's look alone, with no command of the
-/// owner's; the services it deploys, its database included, get neither.
+/// A container with a web page gets a name at home and a Homepage card, and the containers it manages
+/// are its own. On atlas dokploy runs as a Swarm task with the Docker socket and /etc/dokploy: a
+/// deployer. With the name free (its own route file gone), dokploy gets dokploy.home and a card by the
+/// daemon's look alone, with no command of the user's; the services it deploys, its database included,
+/// get neither.
 #[test]
 fn a_deployer_in_the_swarm_gets_its_name_and_card_and_what_it_deploys_gets_none() {
     let s = Server::open("routes-deployer-named");
@@ -1688,7 +1629,7 @@ fn a_deployer_in_the_swarm_gets_its_name_and_card_and_what_it_deploys_gets_none(
     let book = s.book();
     let dokploy = book.names.iter().find(|e| e.name == "dokploy.home").expect("dokploy's name");
     assert!(dokploy.task, "{dokploy:?}");
-    // no command of the owner's made it
+    // no command of the user's made it
     let chosen = |c: &str| book.on.iter().any(|o| o.starts_with(c)) || book.labels.keys().any(|k| k.starts_with(c));
     assert!(!chosen("dokploy"), "{book:?}");
     for app in SWARM_APPS {
@@ -1715,7 +1656,7 @@ fn edit_task(s: &Server, task: &str, edit: impl FnOnce(&mut Value)) {
 }
 
 /// Atlas with no deployer in its Swarm: dokploy's task mounts no Docker socket, so nothing there
-/// deploys the other services, and they are the owner's (`docker stack deploy` by hand). compass-ui's
+/// deploys the other services, and they are the user's (`docker stack deploy` by hand). compass-ui's
 /// task says its page is on port 8080, where it answers, and is on the shared network too.
 fn without_a_deployer(s: &Server) {
     edit_task(s, "dokploy.1.95aca2b6ec54770bef3e7fc04", |c| {
@@ -1730,9 +1671,9 @@ fn without_a_deployer(s: &Server) {
     }
 }
 
-/// moi 0.9.14, rule A corrected: with no deployer in the Swarm, every Swarm service is the owner's and
-/// treated like any container: each with a web page gets a name at home keyed by its service (never
-/// by its task, whose name changes with every update), and a card; a database gets none.
+/// With no deployer in the Swarm, every Swarm service is the user's and treated like any container:
+/// each with a web page gets a name at home keyed by its service (never by its task, whose name
+/// changes with every update), and a card; a database gets none.
 #[test]
 fn a_swarm_with_no_deployer_is_the_owners_and_each_service_with_a_page_gets_a_name_and_a_card() {
     let s = Server::open("routes-swarm-no-deployer");
@@ -1838,7 +1779,7 @@ fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_po
     s.with_homepage();
     // the hub as moi installs it (beszel::install::compose): on the shared network, no port published
     let image = format!("{}:{}", cestmoi::beszel::install::IMAGE, cestmoi::beszel::install::VERSION);
-    let labels = json!({ "com.docker.compose.project": "beszel", "moi.made": "beszel", "com.centurylinklabs.watchtower.enable": "false" });
+    let labels = json!({ "com.docker.compose.project": "beszel", "moi.made": "beszel" });
     let mut list: Value = serde_json::from_str(&s.fixture_docker("containers/json.json")).unwrap();
     list.as_array_mut()
         .unwrap()
@@ -1882,7 +1823,7 @@ fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_po
 const JOURNAL: &str = "Dec 11 03:00:01 atlas cloudflared[901]: ERR Failed to serve tunnel connection error=\"connection refused\"\nDec 11 03:00:06 atlas cloudflared[901]: INF Retrying connection in up to 2s";
 
 impl Server {
-    /// The owner's own cloudflared, installed the usual way, on cloudflared's usual metrics port: it
+    /// The user's own cloudflared, installed the usual way, on cloudflared's usual metrics port: it
     /// answers there with connections of its own tunnel.
     fn another_cloudflared(&self) {
         self.fixture.add_command(
@@ -1927,7 +1868,7 @@ fn another_cloudflared_on_the_usual_port_moves_moi_s_connector_to_the_next_free_
             "127.0.0.1:20241 → 127.0.0.1:20242: the next free port".to_string()
         )
     );
-    // what `moi check ssh` reads is that port: the owner's connector on 20241 is not taken for moi's
+    // what `moi check ssh` reads is that port: the user's connector on 20241 is not taken for moi's
     let config = format!("{}\n[ssh]\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
     s.write("/etc/moi/moi.toml", &config, 0o644);
     let settings = cestmoi::ssh::settings_of(s.host.as_ref(), &s.loaded().config).unwrap();
@@ -1944,7 +1885,7 @@ fn another_cloudflared_on_the_usual_port_moves_moi_s_connector_to_the_next_free_
 fn a_connector_whose_port_another_cloudflared_holds_changes_no_record() {
     let s = Server::open("routes-tunnel-port-taken-later");
     s.public();
-    // moi's connector reported on 20241 before the owner's cloudflared took it
+    // moi's connector reported on 20241 before the user's cloudflared took it
     let unit = tunnel::unit(&tunnel::PROGRAM.path(), METRICS);
     s.write(tunnel::UNIT, &unit, 0o644);
     s.another_cloudflared();
@@ -1974,7 +1915,7 @@ fn a_connector_whose_port_another_cloudflared_holds_changes_no_record() {
 fn doctor_says_the_connector_is_not_connected_and_fix_moves_it_to_a_free_port() {
     let s = Server::open("routes-tunnel-doctor");
     s.public();
-    // moi's connector was set up on 20241, and the owner's cloudflared took that port since
+    // moi's connector was set up on 20241, and the user's cloudflared took that port since
     let unit = tunnel::unit(&tunnel::PROGRAM.path(), METRICS);
     s.write(tunnel::UNIT, &unit, 0o644);
     s.write(tunnel::TOKEN_FILE, "FAKEtunnelsecret-of-doctor", 0o600);
@@ -2018,7 +1959,7 @@ fn a_connector_that_never_connects_changes_no_record_and_route_add_makes_nothing
 
 // ------------------------------------------------------------------------------------------------ the health path
 
-/// The app answers only its own health path; a hand-made router of the owner's rewrites `/status` to it.
+/// The app answers only its own health path; a hand-made router of the user's rewrites `/status` to it.
 fn seerr_with_a_rewrite(s: &Server) {
     s.fixture.set_http_at(
         "172.19.0.20:5055",
@@ -2097,15 +2038,15 @@ fn dokploy_unpublished(s: &Server) {
 fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
     let s = Server::open("routes-swarm-service");
     dokploy_unpublished(&s);
-    // a deployer is an app like any other: its name at home by itself (moi 0.9.14)
+    // a deployer is an app like any other: its name at home by itself
     s.keep();
     let file = s.file();
     assert!(file.contains(r#""host":"dokploy.home","to":{"container":{"name":"dokploy","port":3000}}"#), "{file}");
     assert!(!file.contains(DOKPLOY_TASK), "a task's name changes with every update: {file}");
 }
 
-/// 4A of QA pass 4: a route keyed by a swarm service's name is its tasks' route. moi looked for a
-/// container of that name, found none, and took the route away ten minutes later, every time.
+/// A route keyed by a swarm service's name is its tasks' route: no container has that name, and the
+/// route stays while a task of the service runs.
 #[test]
 fn a_route_to_a_swarm_service_stays_while_a_task_of_it_runs() {
     let s = Server::open("routes-swarm-service-stays");
@@ -2204,9 +2145,9 @@ fn an_app_that_lists_no_name_of_the_house_gets_none_and_the_owner_is_shown_the_l
     ] {
         assert!(flat.contains(said), "{said}\n{list}");
     }
-    // the file is the owner's: moi never writes it
+    // the file is the user's: moi never writes it
     assert!(!s.host.changes().take().iter().any(|c| c.what.contains("docker-compose.yml")));
-    // listed by the owner, at the next look the name is made
+    // listed by the user, at the next look the name is made
     homepage_allows(&s, "dashboard.lan,homepage.home");
     s.keep();
     assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
@@ -2219,7 +2160,7 @@ fn a_name_an_app_no_longer_lists_is_said_as_the_reason_of_its_400() {
     s.keep();
     let docker = Docker::new(s.host.clone());
     assert_eq!(lan::refused(&s.db(), &docker, "homepage.home"), None, "listed: a 400 has another reason");
-    // the owner made the container again without it
+    // the user made the container again without it
     homepage_allows(&s, "dashboard.lan");
     assert_eq!(
         lan::refused(&s.db(), &docker, "homepage.home").as_deref(),
@@ -2266,7 +2207,7 @@ fn the_daemon_puts_back_a_record_somebody_else_changed_and_twice_in_an_hour_is_a
 // ------------------------------------------------------------------------------------------------ the container's address
 
 /// Uptime Kuma's container on the overlay network `dokploy-network` first and the shared network
-/// `homelab` second, as Docker lists them on a real server that runs Dokploy.
+/// `homelab` second, as Docker lists them on a server that runs Dokploy.
 fn kuma_on_two_networks(s: &Server) {
     let id = s.id_of("uptime-kuma");
     let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
@@ -2448,7 +2389,7 @@ fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
     assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(
-        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit adguard.home --port` with that port, on this server, leads the name there"),
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the server's own network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit adguard.home --port` with that port, on this server, leads the name there"),
         "{list}"
     );
 }
@@ -2482,10 +2423,10 @@ fn a_name_on_the_lan_that_does_not_answer_is_a_problem_on_the_screen_with_why() 
 
 // ------------------------------------------------------------------------------------------------ names saved before their checks
 
-/// Seen on a real server: a name at home saved with AdGuard Home's usual port, while it listens on
-/// another, and a public name saved with a health path its app answers only with a key. The checks
-/// of `route add` and `edit` came later: the daemon's look and `moi doctor` ask every saved name
-/// again, and `moi doctor --fix` puts each right after a question.
+/// A name at home saved with AdGuard Home's usual port, while it listens on another, and a public
+/// name saved with a health path its app answers only with a key, passed no check of `route add` or
+/// `edit`: the daemon's look and `moi doctor` ask every saved name again, and `moi doctor --fix` puts
+/// each right after a question.
 #[test]
 fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_question() {
     let s = Server::open("routes-recheck");
@@ -2501,7 +2442,7 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
             b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 15\r\n\r\n<html>ok</html>".to_vec()
         }),
     );
-    // what an older moi saved
+    // saved without the checks of `route add` and `edit`
     let db = s.db();
     let mut book = Book::load(&db);
     book.ports.insert("adguard".to_string(), 80);
@@ -2527,7 +2468,7 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
     s.fixture.answer("y");
     let (_, fixed) = s.moi(&["doctor", "--fix"]);
     assert!(s.fixture.asked().iter().any(|q| q.contains("Put it right?")), "{fixed}");
-    // each undo is the whole command with the value it has now (sweep 8 of QA pass 4)
+    // each undo is the whole command with the value it has now
     let asked = s.fixture.asked().join("\n");
     assert!(asked.contains("`moi route edit adguard.home --port 80`"), "{asked}");
     assert!(asked.contains(&format!("`moi route edit {NAME} --health /status`")), "{asked}");
@@ -2559,8 +2500,8 @@ fn a_name_the_daemons_look_takes_away_is_in_moi_log_under_its_job() {
     assert!(log.contains("outline is to have no name at home"), "{log}");
 }
 
-/// 4AO of QA pass 4: a question that waits for the owner is no failure of the routes job, is said in
-/// the journal once, and is on the screen as a question.
+/// A question that waits for the user is no failure of the routes job, is said in the journal once,
+/// and is on the screen as a question.
 #[test]
 fn a_question_waiting_for_the_owner_is_no_failure_and_is_said_once() {
     let s = Server::open("routes-daemon-waiting");
@@ -2600,8 +2541,8 @@ fn a_question_waiting_for_the_owner_is_no_failure_and_is_said_once() {
     );
 }
 
-/// Supabase's gateway as seen on a real server without its storage service: every path the gateway
-/// keeps for storage answers 503, the auth service's health answers only with the key the app publishes.
+/// Supabase's gateway without its storage service: every path the gateway keeps for storage answers
+/// 503, the auth service's health answers only with the key the app publishes.
 fn supabase_without_storage(s: &Server, publishable: &'static str) {
     s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
     for (container, running, env) in [
@@ -2707,8 +2648,8 @@ fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_a
     assert!(!out.contains("sb_publishable_FAKE0000example"), "{out}");
     // and the name is judged again at once: nothing wrong is left to show
     assert!(cestmoi::routes::recheck::kept(&s.db()).is_empty(), "{out}");
-    // O of QA pass 3: `moi route test` asks the health path as the monitor does, with the key, and
-    // passes where the monitor is up; it never says the monitor holds no key
+    // `moi route test` asks the health path as the monitor does, with the key, and passes where the
+    // monitor is up; it never says the monitor holds no key
     s.fixture.set_http_at(
         "supa.example.com:443",
         Arc::new(|_, raw| {
@@ -2815,12 +2756,12 @@ fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothi
     assert!(health < who, "{asked}");
 }
 
-/// A route the owner wrote by hand in Traefik's directory, answering `hosts`, on a server where no
+/// A route the user wrote by hand in Traefik's directory, answering `hosts`, on a server where no
 /// container that deploys apps mounts that directory. Where one does, as Dokploy mounts /etc/dokploy on
-/// atlas, every file in it is that tool's route, which moi leaves alone (moi 0.9.14, `deployers`):
+/// atlas, every file in it is that tool's route, which moi leaves alone (`deployers`):
 /// `a_hand_made_route_in_a_tools_directory_is_the_tools` holds that.
 fn hand_made(s: &Server, hosts: &[&str]) {
-    // atlas's own file for uptime.home leads to the owner's Uptime Kuma, so it would be asked about
+    // atlas's own file for uptime.home leads to the user's Uptime Kuma, so it would be asked about
     // too: without it, the name these tests write is the only one
     s.gone(&format!("{DYNAMIC}/uptime-kuma.yml"));
     let mut text = String::from("http:\n  routers:\n");
@@ -2833,9 +2774,9 @@ fn hand_made(s: &Server, hosts: &[&str]) {
     s.write("/etc/dokploy/traefik/dynamic/homelab.yml", &text, 0o644);
 }
 
-/// moi 0.9.14: a file a person wrote in a directory a deploying tool mounts (the proxy's folder lies
-/// inside the tool's, as on a real server) leads to an address outside Docker, so it is not the tool's:
-/// the name it answers is still said and asked about (V of QA pass 3), never left to the tool.
+/// A file a person wrote in a directory a deploying tool mounts (the proxy's folder lies inside the
+/// tool's) leads to an address outside Docker, so it is not the tool's: the name it answers is still
+/// said and asked about, never left to the tool.
 #[test]
 fn a_hand_made_route_in_a_tools_directory_is_still_asked_about() {
     let s = Server::open("routes-hand-made-tools");
@@ -2874,7 +2815,7 @@ fn a_name_an_app_lists_is_kept_and_never_given_up_for_one_another_route_answers(
     let kept = s.keep();
     assert!(kept.removed.is_empty(), "{kept:?}");
     assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
-    // a note on the name, never a failure of the job (5X of QA pass 5)
+    // a note on the name, never a failure of the job
     let said: Vec<&String> =
         kept.waiting.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
     assert_eq!(said.len(), 1, "{kept:?}");
@@ -2903,7 +2844,7 @@ fn a_name_whose_page_one_look_does_not_find_stays_while_its_container_runs() {
     s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| Vec::new()));
     let kept = s.keep();
     assert!(kept.removed.is_empty() && s.file().contains("Host(`glances.home`)"), "{kept:?}");
-    // a note on the name, never a failure of the job (5X of QA pass 5)
+    // a note on the name, never a failure of the job
     assert!(kept.waiting.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
     assert!(kept.problems.is_empty(), "{kept:?}");
 }
@@ -2949,8 +2890,8 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     hand_made(&s, &["seerr.home"]);
     let kept = s.keep();
     assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
-    // the daemon never asks: what waits for the owner names the command that does, and is no
-    // problem: the routes job does not fail on it (4AO of QA pass 4)
+    // the daemon never asks: what waits for the user names the command that does, and is no
+    // problem: the routes job does not fail on it
     assert!(
         kept.waiting.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
         "{kept:?}"
@@ -2960,7 +2901,7 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     // without a terminal nothing is taken
     let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
     assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");
-    // at a terminal, the owner's yes
+    // at a terminal, the user's yes
     s.fixture.answer("y");
     let (code, out) = s.moi(&["route", "edit", "seerr.home"]);
     assert_eq!(code, 0, "{out}");
@@ -2981,17 +2922,17 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     );
     let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
     assert!(archive.iter().any(|d| d.ends_with("-seerr")), "{archive:?}");
-    // K of QA pass 3: the owner's old rule is replaced for good. Even where moi's route is not found
-    // under the key it was put with (a swarm task answers under a new name, or the file was lost), the
-    // old rule is never in the way again, and moi's route is put back over it
+    // the user's old rule is replaced for good. Even where moi's route is not found under the key it
+    // was put with (a swarm task answers under a new name, or the file was lost), the old rule is never
+    // in the way again, and moi's route is put back over it
     s.host.remove_file(&Path::new(DYNAMIC).join(FILE)).unwrap();
     let kept = s.keep();
     assert!(!kept.waiting.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
     assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
 }
 
-/// 4C of QA pass 4: a name another route answers is asked about once by `moi doctor` at a terminal
-/// (dokploy.home was lost, and only `moi route edit` would ask); without one it is said, with where.
+/// A name another route answers is asked about once by `moi doctor` at a terminal, as `moi route edit`
+/// asks; without one it is said, with where.
 #[test]
 fn moi_doctor_asks_once_whether_mois_route_takes_a_names_place() {
     let s = Server::open("routes-doctor-take-over");
@@ -3022,12 +2963,11 @@ fn moi_doctor_asks_once_whether_mois_route_takes_a_names_place() {
     assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
 }
 
-/// L of QA pass 3, judged by one general rule in moi 0.9.14 (`deployers::Deployers`): what another tool
-/// deploys is left to it, found by the signs any orchestrator leaves, never by a tool's name. On atlas
-/// the Swarm task dokploy mounts the Docker socket and /etc/dokploy, so it is a deployer that runs in
-/// the Swarm: every other Swarm task and service is its, while dokploy itself is nobody's (an app like
-/// any other), and the owner's own stacks are not deployed by anyone, also where a container of theirs
-/// mounts the Docker socket.
+/// One general rule (`deployers::Deployers`): what another tool deploys is left to it, found by the
+/// signs any orchestrator leaves, never by a tool's name. On atlas the Swarm task dokploy mounts the
+/// Docker socket and /etc/dokploy, so it is a deployer that runs in the Swarm: every other Swarm task
+/// and service is its, while dokploy itself is nobody's (an app like any other), and the user's own
+/// stacks are not deployed by anyone, also where a container of theirs mounts the Docker socket.
 #[test]
 fn what_another_tool_deploys_on_atlas_is_found_by_its_signs() {
     use cestmoi::deployers::{By, Deployers};
@@ -3106,13 +3046,13 @@ fn listed(name: &str, working_dir: &str, mounts: &[&str]) -> Value {
     json!({ "Names": [format!("/{name}")], "State": "running", "Labels": labels, "Mounts": mounts })
 }
 
-/// moi 0.9.14, rule B: what another tool deploys is judged by the signs any orchestrator leaves, never
-/// by a tool's name. A Dokploy-like server (a tool container mounting the socket and /etc/dokploy, Swarm
-/// services, a compose project under its directory) and a Coolify-like one with other names (a tool
-/// mounting the socket and /data/coolify, a project under /data/coolify/applications) are judged the
-/// same, in the form Docker inspects containers and in the form it lists them. The owner's own stack
-/// under /opt/services is nobody's, even beside a container of his that mounts the socket and a
-/// directory of its own (a dashboard reading Docker).
+/// What another tool deploys is judged by the signs any orchestrator leaves, never by a tool's name. A
+/// Dokploy-like server (a tool container mounting the socket and /etc/dokploy, Swarm services, a
+/// compose project under its directory) and a Coolify-like one with other names (a tool mounting the
+/// socket and /data/coolify, a project under /data/coolify/applications) are judged the same, in the
+/// form Docker inspects containers and in the form it lists them. The user's own stack under
+/// /opt/services is nobody's, even beside a container of theirs that mounts the socket and a directory
+/// of its own (a dashboard reading Docker).
 #[test]
 fn what_a_tool_deploys_is_judged_the_same_whatever_the_tool_is_called() {
     use cestmoi::deployers::{By, Deployers};
@@ -3147,7 +3087,7 @@ fn what_a_tool_deploys_is_judged_the_same_whatever_the_tool_is_called() {
                 by.reason(),
                 format!("deployed by the container {tool} (it mounts /var/run/docker.sock and {dir}): left to it")
             );
-            // the tool itself, and the owner's own stack, are nobody's
+            // the tool itself, and the user's own stack, are nobody's
             for own in [0, 2, 3, 4, 5] {
                 assert_eq!(deployers.by(&containers[own]), None, "{}", containers[own]);
             }
@@ -3162,7 +3102,7 @@ fn what_a_tool_deploys_is_judged_the_same_whatever_the_tool_is_called() {
             assert_eq!(Deployers::of(&stopped).by(&containers[1]), None);
         }
     }
-    // with a plain container as the deployer, Swarm services stay the owner's
+    // with a plain container as the deployer, Swarm services stay the user's
     let deployers = Deployers::of(&[
         inspected("coolify", "", &["/var/run/docker.sock", "/data/coolify"]),
         inspected("blog-x1-web-1", "/data/coolify/applications/k3j4", &[]),
@@ -3182,11 +3122,11 @@ fn task(service: &str, mounts: &[&str]) -> Value {
         "Mounts": mounts })
 }
 
-/// moi 0.9.14, rule A corrected (the owner, 2026-12-17): a deployer that runs as a Swarm task (Dokploy
-/// does) is never itself "deployed by another tool"; every other Swarm service and its tasks are its,
-/// with the reason that names it. A Dokploy-like and a Coolify-like Swarm with other names are judged
-/// the same, in every form Docker and the snapshot give a service or a task. With no deployer in the
-/// Swarm, every Swarm service is the owner's (`docker stack deploy` by hand).
+/// A deployer that runs as a Swarm task (Dokploy does) is never itself "deployed by another tool";
+/// every other Swarm service and its tasks are its, with the reason that names it. A Dokploy-like and
+/// a Coolify-like Swarm with other names are judged the same, in every form Docker and the snapshot
+/// give a service or a task. With no deployer in the Swarm, every Swarm service is the user's (`docker
+/// stack deploy` by hand).
 #[test]
 fn a_deployer_in_the_swarm_deploys_the_other_services_and_is_nobodys_itself() {
     use cestmoi::deployers::{By, Deployers};
@@ -3229,10 +3169,10 @@ fn a_deployer_in_the_swarm_deploys_the_other_services_and_is_nobodys_itself() {
             format!("deployed in the Swarm by {tool}, which runs there with the Docker socket: left to it")
         );
         assert_eq!(by.who(), format!("{tool}, which runs in the Swarm with the Docker socket"));
-        // a container outside the Swarm, of the owner's own stack, is nobody's
+        // a container outside the Swarm, of the user's own stack, is nobody's
         assert_eq!(deployers.by(&inspected("jellyfin", "/opt/services/media", &["/mnt/storage/media"])), None);
     }
-    // no deployer in the Swarm (a task with the socket alone, or deploying nothing): the owner's
+    // no deployer in the Swarm (a task with the socket alone, or deploying nothing): the user's
     for items in [
         vec![task("blog-x1", &[]), task("shop-x1", &[])],
         vec![task("viewer", &["/var/run/docker.sock"]), task("shop-x1", &[])],
@@ -3246,8 +3186,8 @@ fn a_deployer_in_the_swarm_deploys_the_other_services_and_is_nobodys_itself() {
     }
 }
 
-/// moi 0.9.14: a name the owner gives an app another tool deploys is his choice, and stays: moi gives
-/// it none by itself, `moi route edit … --port` (or `--on`) gives it one, and the daemon's looks keep it.
+/// A name the user gives an app another tool deploys is their choice, and stays: moi gives it none by
+/// itself, `moi route edit … --port` (or `--on`) gives it one, and the daemon's looks keep it.
 #[test]
 fn a_name_the_owner_gives_an_app_another_tool_deploys_stays() {
     let s = Server::open("routes-deployed-chosen");
@@ -3263,8 +3203,8 @@ fn a_name_the_owner_gives_an_app_another_tool_deploys_stays() {
     }
 }
 
-/// 4A of QA pass 4, the one-time repair: a route of moi's to an app another tool deploys (a swarm
-/// service's name, as moi wrote it before) goes once, with the reason, and is never written again.
+/// A route of moi's to an app another tool deploys (a swarm service's name) goes once, with the
+/// reason, and is never written again.
 #[test]
 fn a_route_of_mois_to_an_app_another_tool_deploys_goes_once_with_the_reason() {
     let s = Server::open("routes-dokploy-app-goes");
@@ -3299,9 +3239,9 @@ fn a_route_of_mois_to_an_app_another_tool_deploys_goes_once_with_the_reason() {
     }
 }
 
-/// V of QA pass 3, for a label: a container's label that answers a name moi routes, leading
-/// elsewhere, is said with the command that asks; moi never changes a label, so a yes lets moi's route
-/// go first (asked no more), and a no switches moi's name at home off.
+/// A container's label that answers a name moi routes, leading elsewhere, is said with the command
+/// that asks; moi never changes a label, so a yes lets moi's route go first (asked no more), and a no
+/// switches moi's name at home off.
 #[test]
 fn a_label_that_answers_a_name_moi_routes_is_asked_about_and_a_yes_puts_mois_route_first() {
     let labelled = |s: &Server| {
@@ -3357,8 +3297,8 @@ fn a_label_that_answers_a_name_moi_routes_is_asked_about_and_a_yes_puts_mois_rou
     assert!(s.book().off.contains(&"seerr".to_string()));
 }
 
-/// Sweep 8 of QA pass 4: `route edit` of a public name with `--homepage` said "`moi route edit <that
-/// name> --homepage yes|no`". It names the app's own name at home, written out.
+/// `route edit` of a public name with `--homepage` names the command that works, with the app's own
+/// name at home written out, never a placeholder to fill in.
 #[test]
 fn homepage_on_a_public_name_names_the_apps_name_at_home() {
     let s = Server::open("routes-public-homepage");
@@ -3377,8 +3317,8 @@ fn homepage_on_a_public_name_names_the_apps_name_at_home() {
     assert!(!out.contains('<'), "{out}");
 }
 
-/// Sweep 8 of QA pass 4: without a terminal, `route add` with no container said "`moi route add
-/// <container>`". It names each command whole, for the containers with a page.
+/// Without a terminal, `route add` with no container names each command whole, for the containers
+/// with a page, never a placeholder to fill in.
 #[test]
 fn route_add_without_a_container_names_each_command_whole() {
     let s = Server::open("routes-add-which");
@@ -3389,11 +3329,10 @@ fn route_add_without_a_container_names_each_command_whole() {
     assert!(!out.contains("<container>"), "{out}");
 }
 
-/// 5X of QA pass 5: dokploy runs as a Swarm task, and after the owner's yes moi's route answers
-/// dokploy.home in the place of dokploy's own file, keyed by the service (`lan:dokploy`). The key the
-/// look compared it with was built from the task's name, so moi's own route was taken for somebody
-/// else's: the routes job failed at every look and `moi route list` had dokploy without a name. Ten
-/// looks later the job is ok, with nothing to say, and the list names the service.
+/// dokploy runs as a Swarm task, and after the user's yes moi's route answers dokploy.home in the
+/// place of dokploy's own file, keyed by the service (`lan:dokploy`), never by the task's name, so
+/// every look knows it as moi's own. Ten looks later the job is ok, with nothing to say, and the list
+/// names the service.
 #[test]
 fn mois_route_for_a_swarm_service_in_anothers_place_is_its_own_at_every_look() {
     let s = Server::open("routes-swarm-over");
@@ -3420,9 +3359,9 @@ fn mois_route_for_a_swarm_service_in_anothers_place_is_its_own_at_every_look() {
     assert!(!list.contains("without a name:\n  dokploy"), "{list}");
 }
 
-/// 5U of QA pass 5: `route remove`'s undo is the one `moi route add` that makes the name again as it
-/// was: the container and every setting a flag gave it. Run as printed, it gives the same route in the
-/// proxy, the same sign-in (none, for `--who anyone`), the same record and the same kind of monitor.
+/// `route remove`'s undo is the one `moi route add` that makes the name again as it was: the container
+/// and every setting a flag gave it. Run as printed, it gives the same route in the proxy, the same
+/// sign-in (none, for `--who anyone`), the same record and the same kind of monitor.
 #[test]
 fn route_removes_undo_run_as_printed_makes_the_same_name_again() {
     let s = Server::open("routes-remove-undo");
@@ -3474,9 +3413,9 @@ fn route_removes_undo_run_as_printed_makes_the_same_name_again() {
     assert!(s.api.app(NAME).is_none(), "no sign-in for a name anyone may open");
 }
 
-/// 5T of QA pass 5: a public name of moi's has its own monitor, which asks it from outside; the
-/// services check leaves it out of its edge section, so one problem gives one alert, and says how many
-/// it left to their own monitors.
+/// A public name of moi's has its own monitor, which asks it from outside; the services check leaves
+/// it out of its edge section, so one problem gives one alert, and says how many it left to their own
+/// monitors.
 #[test]
 fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section() {
     let s = Server::open("routes-own-monitor-edge");

@@ -1,9 +1,9 @@
   ✓ Incus answers — Incus 6.0.5
-  ✓ The host config is valid — /etc/devbox/devbox.toml
+  ✓ The server's config is valid — /etc/devbox/devbox.toml
   ✓ The secrets are valid and private — /etc/devbox/secrets.toml
-  ✓ The VM exists — devbox, running
+  ✓ The devbox's VM exists — devbox, running
   ✓ Its memory is saved when it sleeps — migration.stateful = true
-  ✓ It does not start with the host — boot.autostart = false
+  ✓ It does not start with the server — boot.autostart = false
   ✓ There is room on disk for its memory — size.state = 6GiB for 5GiB of memory
   ✓ Its snapshots — none, none scheduled
   ✓ The firewall lets in the gateway's SSH port, and Traefik to the gateway — moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt, applied with `moi firewall apply`
@@ -13,7 +13,7 @@
   ✓ The gateway is healthy, asked through the public host — ok
   ✓ devbox.example.com points at this server's public address — 203.0.113.7
   ✓ devbox.example.com port 22 is the gateway, from the internet — 203.0.113.7:22 answers with the gateway's host key
-  ✓ The key devbox up may reach the devbox (dev@) — the gateway takes this key and lets it reach where it should; a login needs its private half, which only the device holds, and was not tried
+  ✓ The key dev@laptop may reach the devbox (dev@) — the gateway takes this key and lets it reach where it should; a login needs its private half, which only the device holds, and was not tried
   ✓ code-server runs — active
   ✓ The developer context is refreshed on a timer — active
   ✓ claude runs — yes, 2.1.332 (Claude Code)
@@ -24,9 +24,9 @@
   ✓ Commits have an author — set
   ✓ Docker runs, without sudo — yes
   ✓ Agents can open and look at web pages — playwright-cli is installed
-  ✓ The VM lets the gateway's SSH key in — from the bridge only
-  ✓ The VM's SSH host key is the one the gateway connects to — recorded in the host config
-  ✓ The VM runs the devbox this host runs — devbox 2.0.0
+  ✓ The devbox lets the gateway's SSH key in — from the bridge only
+  ✓ The devbox's SSH host key is the one the gateway connects to — recorded in the server's config
+  ✓ The devbox runs the release of devbox this server runs — devbox 1.2.0
   ✓ The repositories have been synced — 10:00 EDT
   ✓ The developer context has been written — 08:00 EDT
   ✓ ~/dotfiles is the dotfiles repository's default branch — on main, as on GitHub

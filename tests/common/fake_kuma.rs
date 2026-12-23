@@ -51,7 +51,7 @@ pub struct State {
     /// The status pages by slug: `{config, groups}` as they were saved.
     pub pages: BTreeMap<String, Value>,
     /// The time, where a test gives one: with it a 1.x keeps a copy of a push monitor that is stopped
-    /// within its interval of its start, as Kuma 1.23.17 was seen to (6G of QA pass 6; not 2.5.13).
+    /// within its interval of its start, as Kuma 1.23.17 does (2.5.13 does not).
     pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
     /// monitor id → when it last started, and the name it had then.
     started: BTreeMap<i64, (i64, String)>,
@@ -538,14 +538,14 @@ impl State {
 }
 
 /// What Uptime Kuma does with a push monitor, by its own rules (server/model/monitor.js and
-/// api-router.js, read in 1.23.17 and 2.0.2), from the monitor's fields as moi left them: each beat,
+/// api-router.js, versions 1.23.17 and 2.0.2), from the monitor's fields as moi left them: each beat,
 /// as `(second, status, told)`. `two`: Kuma 2, whose handler for a pushed beat counts the downs in a
 /// row and tells again after `resendInterval` of them; 1.23's tells of a pushed beat only when the
 /// status changes ("DOWN -> DOWN = not important") and never reads `resendInterval` there.
 /// Kuma 2's own look runs on its own timer, which a pushed beat does not start again (2.5.13: the
 /// handler of `/api/push/:pushToken` stores the beat and arms nothing), so while a monitor is down
 /// its looks write their "No heartbeat in the time window" beats between moi's reports, and both
-/// count towards the repeat: seen on a real server as a repeat every 13 minutes where 30 was set.
+/// count towards the repeat: it can come every 13 minutes where 30 is set.
 /// `pushes` are moi's reports, `(second, up)`, in order. A pushed status is the beat's, as sent; the
 /// monitor's own look, `interval` after an up and `retryInterval` after
 /// anything else, finds "no heartbeat in the time window" when the last beat was not up, and is then

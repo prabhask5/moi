@@ -1,7 +1,7 @@
 //! The package manager, as far as moi uses one: one small interface that apt, dnf, pacman and zypper
 //! implement (ARCHITECTURE.md § The system, Package managers).
 //!
-//! Reading never leaves a trace: what is installed, what the owner chose and which files packages own
+//! Reading never leaves a trace: what is installed, what the user chose and which files packages own
 //! come from the managers' own state files. Only the methods that say so run the manager.
 
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ pub struct Read<'a> {
 pub struct Package {
     pub name: String,
     pub version: String,
-    /// The owner asked for it; it did not come along as a dependency.
+    /// The user asked for it; it did not come along as a dependency.
     pub chosen: bool,
 }
 
@@ -60,7 +60,7 @@ pub trait PackageManager: fmt::Debug + Send + Sync {
         None
     }
 
-    /// What to tell the owner when an installation failed for a reason that is theirs to settle.
+    /// What to tell the user when an installation failed for a reason that is theirs to settle.
     fn when_install_fails(&self) -> Option<&'static str> {
         None
     }

@@ -20,7 +20,7 @@ use crate::talk::{self, Change, Place, Question};
 pub enum State {
     #[serde(rename = "works")]
     Works,
-    /// The owner does not use it.
+    /// The user does not use it.
     #[serde(rename = "off")]
     Off,
     /// A program is not installed; the finding says which package has it.
@@ -65,7 +65,7 @@ enum Use {
     /// A capability of the machine, shown with its state. Nobody turns it on, so it never counts as a
     /// part in use that does not work.
     Shown,
-    /// The configuration; before there is one, the owner is about to decide, and it is looked at as if
+    /// The configuration; before there is one, the user is about to decide, and it is looked at as if
     /// in use when `before` says so.
     Config {
         on: fn(&dyn Host, &Config) -> bool,
@@ -162,7 +162,7 @@ pub struct Finding {
     pub state: State,
     /// What would help (`missing`), or why not (`not here`).
     pub why: Option<String>,
-    /// The owner uses this part (or, before there is a configuration, is about to).
+    /// The user uses this part (or, before there is a configuration, is about to).
     pub in_use: bool,
     /// What moi can install to make it work.
     #[serde(skip)]
@@ -201,7 +201,7 @@ fn virtualization(host: &dyn Host) -> bool {
             .any(|line| line.split_whitespace().any(|flag| flag == "vmx" || flag == "svm"))
 }
 
-/// Look at every part. Without a configuration (before `moi init`) the parts the owner is about to
+/// Look at every part. Without a configuration (before `moi init`) the parts the user is about to
 /// decide on are looked at as if in use, and none counts as broken.
 pub fn survey(host: &dyn Host, system: &System, config: Option<&Config>) -> Vec<Finding> {
     survey_knowing(host, system, config, None)
@@ -312,7 +312,7 @@ pub fn survey_knowing(
                     };
                 }
             }
-            // the service is there and works here: whether it runs is what the owner needs to know
+            // the service is there and works here: whether it runs is what the user needs to know
             if part.key == "service"
                 && state == State::Works
                 && let crate::init::Daemon::Stopped(since) = crate::init::daemon(host)
@@ -345,9 +345,9 @@ const LINES: [(&str, &[&str]); 7] = [
     ("docker", &["containers"]),
 ];
 
-/// A part that works but whose checks fail says so (4J of QA pass 4: "works  Names of the apps" while
-/// five names failed): from the daemon's last look, the screen's lines, which `moi verify` reads too,
-/// and `extra` (the part's key and what fails, such as the links bucket).
+/// A part that works but whose checks fail says so, never a bare "works" while names of the apps
+/// fail: from the daemon's last look, the screen's lines, which `moi verify` reads too, and `extra`
+/// (the part's key and what fails, such as the links bucket).
 pub fn with_problems(findings: &mut [Finding], facts: Option<&crate::screen::Facts>, extra: &[(&str, String)]) {
     for finding in findings.iter_mut().filter(|f| f.state == State::Works) {
         let mut problems: Vec<String> = LINES
@@ -465,11 +465,11 @@ pub fn json(host: &dyn Host, system: &System, findings: &[Finding]) -> serde_jso
 }
 
 /// At a terminal, offer to install what the parts in use are missing (before there is a configuration:
-/// the parts the owner is about to decide on). The exact commands are shown first. Without a terminal,
+/// the parts the user is about to decide on). The exact commands are shown first. Without a terminal,
 /// or with nothing to install, nothing is asked. Returns whether something was installed.
 ///
 /// With `fix` (`moi doctor --fix`), what a part in use lacks is installed without a question, at a
-/// terminal or not: it loses nothing and decides nothing the owner has not decided by using the part.
+/// terminal or not: it loses nothing and decides nothing the user has not decided by using the part.
 pub fn offer(
     host: &dyn Host,
     system: &System,

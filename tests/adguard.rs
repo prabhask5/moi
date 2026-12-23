@@ -234,7 +234,7 @@ fn port_holders_name_who_listens_on_a_port() {
 // ------------------------------------------------------------------------------------------ moi's own
 
 #[test]
-fn the_compose_file_pins_the_release_marks_the_container_and_keeps_watchtower_away() {
+fn the_compose_file_pins_the_release_and_marks_the_container() {
     let compose = adguard::compose();
     for line in [
         "name: moi-adguard",
@@ -246,7 +246,6 @@ fn the_compose_file_pins_the_release_marks_the_container_and_keeps_watchtower_aw
         "      - ./conf:/opt/adguardhome/conf",
         "      - ./work:/opt/adguardhome/work",
         "      moi.adguard: \"true\"",
-        "      com.centurylinklabs.watchtower.enable: \"false\"",
     ] {
         assert!(compose.contains(line), "no `{line}` in:\n{compose}");
     }
@@ -387,7 +386,7 @@ fn a_wrong_login_is_tried_once_and_told_apart_from_the_other_failures() {
     assert!(matches!(failed, Error::LockedOut { seconds: Some(899) }), "{failed}");
     assert_eq!(
         failed.to_string(),
-        "AdGuard Home has locked this address out after too many wrong logins (for another 15 min); nothing was tried"
+        "AdGuard Home has locked this address out after too many wrong logins (for another 15 minutes); nothing was tried"
     );
     assert_eq!(fake.state().logins, 2);
 }
@@ -491,7 +490,7 @@ fn a_rewrite_is_added_once_and_a_name_that_goes_elsewhere_is_reported_and_left()
     // again: the real one would list it twice
     assert_eq!(client.add_rewrite("nas.home", ip("192.168.7.20")).unwrap(), Added::Already);
     assert_eq!(client.add_rewrite("NAS.home.", ip("192.168.7.20")).unwrap(), Added::Already);
-    // the owner's printer is not moved
+    // the user's printer is not moved
     assert_eq!(
         client.add_rewrite("printer.home", ip("192.168.7.10")).unwrap(),
         Added::Elsewhere(vec!["192.168.7.77".to_string()])

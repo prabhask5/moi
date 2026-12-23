@@ -22,11 +22,11 @@ pub enum User {
     Fixed(&'static str),
     /// The address mail is sent from.
     Sender,
-    /// Something of the owner's account, asked for under this name.
+    /// Something of the user's account, asked for under this name.
     Asked(&'static str),
 }
 
-/// A mail service moi knows: where its SMTP server is, and what the owner has to bring from it.
+/// A mail service moi knows: where its SMTP server is, and what the user has to bring from it.
 #[derive(Debug, Clone, Copy)]
 pub struct Provider {
     /// What `--email-provider` and the question take.
@@ -255,7 +255,7 @@ pub fn save(kuma: &mut Kuma, db: &Db, own: Own, mut settings: Value) -> Result<S
         }
     };
     settings["name"] = json!(name);
-    // whether Kuma's form ticks it on new monitors is the owner's decision, made elsewhere
+    // whether Kuma's form ticks it on new monitors is the user's decision, made elsewhere
     settings["isDefault"] = json!(mine.is_some_and(|m| m.is_default));
     let id = kuma.save_notification(&settings, mine.map(|m| m.id))?;
     *slot = Some(id);
@@ -329,6 +329,25 @@ pub struct Tested {
     pub error: Option<String>,
 }
 
+/// What a test through moi's alerts is titled, where the place has a title moi can give.
+pub const TEST_TITLE: &str = "moi: test of where alerts go";
+
+/// A notification's settings for one test, titled as moi's: Kuma's test fills a subject of its own
+/// with words for a monitor that is not there. An email's subject and a push through ntfy's title can
+/// be given (the settings Kuma keeps are not changed: these go with the test only).
+fn titled(kind: &str, settings: &Value) -> Value {
+    let mut settings = settings.clone();
+    match kind {
+        "smtp" => settings["customSubject"] = json!(TEST_TITLE),
+        "ntfy" => {
+            settings["ntfyUseTemplate"] = json!(true);
+            settings["ntfyCustomTitle"] = json!(TEST_TITLE);
+        }
+        _ => {}
+    }
+    settings
+}
+
 /// Send Kuma's test message through each of these notifications, by name. A name Kuma does not have
 /// is a failed test, not a skipped one.
 pub fn test(kuma: &mut Kuma, names: &[String]) -> Result<Vec<Tested>, String> {
@@ -344,7 +363,7 @@ pub fn test(kuma: &mut Kuma, names: &[String]) -> Result<Vec<Tested>, String> {
             });
             continue;
         };
-        let result = kuma.test_notification(&notification.config);
+        let result = kuma.test_notification(&titled(&notification.kind, &notification.config));
         out.push(Tested {
             notification: name.clone(),
             place: place(&notification.kind, name),
@@ -358,7 +377,7 @@ pub fn test(kuma: &mut Kuma, names: &[String]) -> Result<Vec<Tested>, String> {
 /// The address a watchdog monitor pings, tried once: `None` when it answers as a ping address does.
 pub fn try_ping(host: &Arc<dyn Host>, url: &str) -> Option<String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Some("it is not an address (it starts with https://)".to_string());
+        return Some("it is not an address (one starts with https://)".to_string());
     }
     let client = crate::net::Client::new(Arc::clone(host)).with_timeout(std::time::Duration::from_secs(20));
     match client.send("GET", url, &[], None) {

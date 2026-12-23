@@ -1,5 +1,5 @@
 //! Homepage's cards against the real things (ARCHITECTURE.md § Homepage): a Homepage that runs from the
-//! first configuration, one that has only its `services.yaml` mounted, one of an owner's that was there
+//! first configuration, one that has only its `services.yaml` mounted, one of a user's that was there
 //! before moi and gets moi's cards (§ Homepage cards), and a full YAML reader as the judge of what a
 //! change means. `scripts/it-services.sh` starts the three and names them in `MOI_IT_*`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -211,7 +211,7 @@ fn others(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 #[test]
-#[ignore = "needs MOI_IT services (a Homepage of an owner's at MOI_IT_HOMEPAGE_OWNER_URL, its directory in MOI_IT_HOMEPAGE_OWNER_DIR)"]
+#[ignore = "needs MOI_IT services (a Homepage of a user's at MOI_IT_HOMEPAGE_OWNER_URL, its directory in MOI_IT_HOMEPAGE_OWNER_DIR)"]
 fn in_a_homepage_that_was_there_before_moi_nothing_changes_but_moi_s_cards() {
     use cestmoi::homepage::cards::{self, Want};
     let url = std::env::var("MOI_IT_HOMEPAGE_OWNER_URL").expect("MOI_IT_HOMEPAGE_OWNER_URL");
@@ -250,7 +250,7 @@ fn in_a_homepage_that_was_there_before_moi_nothing_changes_but_moi_s_cards() {
     homepage.replace(&host, &first, &plan.text).unwrap();
     let now = shown(&url);
     let groups = now.as_array().unwrap();
-    // every group and card of the owner's is what it was, in its place; moi's group stands behind them
+    // every group and card of the user's is what it was, in its place; moi's group stands behind them
     assert_eq!(groups[..theirs], before.as_array().unwrap()[..], "{now}");
     assert_eq!((groups.len(), &groups[theirs]["name"]), (theirs + 1, &json!(homepage::GROUP)), "{now}");
     let mine = groups[theirs]["services"].as_array().unwrap();
@@ -280,7 +280,7 @@ fn in_a_homepage_that_was_there_before_moi_nothing_changes_but_moi_s_cards() {
     let again = cards::plan(&plan.text, &wants, &plan.kept, Some("my-docker")).unwrap();
     assert_eq!(again.text, plan.text);
 
-    // both names go: the file is the owner's again byte for byte, and so is the page
+    // both names go: the file is the user's again byte for byte, and so is the page
     let gone = cards::plan(&plan.text, &[], &plan.kept, Some("my-docker")).unwrap();
     homepage.replace(&host, &plan.text, &gone.text).unwrap();
     assert_eq!(homepage.text(&host).unwrap(), first);

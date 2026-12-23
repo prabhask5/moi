@@ -34,9 +34,9 @@ pub struct Seen {
     pub app: Option<&'static App>,
     /// Why it gets no name.
     pub why_not: Option<String>,
-    /// Nothing the owner would look for in a list: a database, a stopped container, the proxy.
+    /// Nothing the user would look for in a list: a database, a stopped container, the proxy.
     pub quiet: bool,
-    /// The network to connect it to first: the owner switched a hidden container on.
+    /// The network to connect it to first: the user switched a hidden container on.
     pub connect: Option<String>,
     /// The path that says whether what answers is well, where the table knows one.
     pub health: Option<&'static str>,
@@ -44,15 +44,15 @@ pub struct Seen {
     pub task: bool,
     /// The swarm service it is a task of; empty when it is none.
     pub service: String,
-    /// What the owner does first, where only they can make the name work (an app that answers only
+    /// What the user does first, where only they can make the name work (an app that answers only
     /// to the names it lists).
     pub steps: Option<crate::talk::Steps>,
-    /// It gets no new name for a reason that is not the owner's (the name it would get is answered by
+    /// It gets no new name for a reason that is not the user's (the name it would get is answered by
     /// another, or refused by the app): a name of moi's it has stays (ARCHITECTURE.md § Routes, "A name
     /// that works is never given up").
     pub stands: bool,
     /// The route of somebody else's that answers the name it would get, where moi may take it over
-    /// after the owner's yes (`moi route edit <name>` at a terminal): its file or label.
+    /// after the user's yes (`moi route edit <name>` at a terminal): its file or label.
     pub over: Option<String>,
 }
 
@@ -68,9 +68,8 @@ pub(crate) fn service_of(container: &Value) -> String {
 
 /// Who a container is to a person and to a route: its swarm service for a task (whose own name
 /// changes with every boot and update), else its own name. The one answer, used for every `lan:` key
-/// of moi's, the book's entries, `moi route list` and every line a person reads (5X and 5E of QA pass
-/// 5: the key was built from the task's name, so moi's own route `lan:<service>` was taken for
-/// somebody else's).
+/// of moi's, the book's entries, `moi route list` and every line a person reads: a key built from the
+/// task's name would have moi's own route `lan:<service>` taken for somebody else's.
 pub fn owner_name<'a>(name: &'a str, service: &'a str) -> &'a str {
     if service.is_empty() { name } else { service }
 }
@@ -93,9 +92,9 @@ impl Seen {
 }
 
 /// Whether a route's container is this one: its own name, or for a swarm task its service's, which a
-/// route of a service is keyed by (4A of QA pass 4: a route keyed `lan:<service>` was looked for among
-/// the tasks' names, taken for gone, and removed ten minutes later). The one test of it, wherever a
-/// route's container is compared with Docker's.
+/// route of a service is keyed by: looked for among the tasks' names alone, a route keyed
+/// `lan:<service>` would be taken for gone and removed. The one test of it, wherever a route's
+/// container is compared with Docker's.
 pub fn container_matches(route: &str, name: &str, service: &str) -> bool {
     !route.is_empty() && (route == name || route == service)
 }
@@ -216,7 +215,7 @@ pub(crate) fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -
     }
 }
 
-/// What the owner does so that an app that answers only to the names it lists answers to `name`:
+/// What the user does so that an app that answers only to the names it lists answers to `name`:
 /// the line to change in its compose file, and the command that makes the container again. moi never
 /// edits that file itself.
 fn allow_steps(c: &Value, app: &str, key: &str, listed: &[String], name: &str) -> crate::talk::Steps {
@@ -271,16 +270,26 @@ pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option
 fn routed_port(taken: &[crate::proxy::Name], c: &Value) -> Option<u16> {
     let names = [name_of(c), service_of(c)];
     taken.iter().filter(|route| !matches!(route.owner, Owner::Moi(_))).find_map(|route| {
-        // `bookorbit`, `container bookorbit`, `service bookorbit`
+        // `photos`, `container photos`, `service photos`
         let target = route.to.rsplit(' ').next().unwrap_or_default();
         names.iter().any(|n| !n.is_empty() && n == target).then_some(route.port).flatten()
     })
 }
 
+/// What a route of moi's is for, in words, from its key: `for the container notes`, `for the public
+/// name notes.example.com`.
+pub(crate) fn for_what(key: &str) -> String {
+    match key.split_once(':') {
+        Some(("lan", container)) => format!("for the container {container}"),
+        Some(("public", name)) => format!("for the public name {name}"),
+        _ => key.to_string(),
+    }
+}
+
 /// Whose a route in the proxy is, in words.
 fn whose(owner: &Owner, source: &str) -> String {
     match owner {
-        Owner::Moi(key) => format!("moi's route {key} ({source})"),
+        Owner::Moi(key) => format!("moi's route {} ({source})", for_what(key)),
         Owner::Tool(by) => format!("a route of {by} ({source})"),
         Owner::Other => format!("a route moi did not make ({source})"),
     }
@@ -319,7 +328,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     let proxy = opened.and_then(|o| containers.iter().find(|c| name_of(c) == o.found.container));
     let taken = opened.and_then(|o| o.proxy.list().ok()).unwrap_or_default();
     let deployers = crate::deployers::Deployers::on(host.as_ref(), &containers);
-    // a name the owner asked for himself (`moi route add`, `moi route edit`) is his choice and stays
+    // a name the user asked for himself (`moi route add`, `moi route edit`) is his choice and stays
     let chosen = |container: &str| {
         book.on.iter().any(|c| c == container)
             || book.labels.contains_key(container)
@@ -360,7 +369,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             (name_of(c), host_ports(host.as_ref(), &sockets, c, app))
         })
         .collect();
-    // the ports each container says are its own: by the owner's word, the table, or its image
+    // the ports each container says are its own: by the user's word, the table, or its image
     let claims = |c: &Value| -> Vec<u16> {
         if let Some(port) = book.ports.get(&owner_of(c)) {
             return vec![*port];
@@ -383,7 +392,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     let mut asked: BTreeMap<String, Option<u16>> = BTreeMap::new();
     for c in &containers {
         let container = name_of(c);
-        // what the owner said of it is kept by its service, for a swarm task
+        // what the user said of it is kept by its service, for a swarm task
         let owner = owner_of(c);
         let mut one = Seen {
             container: container.clone(),
@@ -414,7 +423,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             continue;
         }
         // what another tool deploys is that tool's to route: moi gives it no name, no card, no rewrite
-        // by itself (L)
+        // by itself
         let service = service_of(c);
         if let Some(by) = deployers.by(c).filter(|_| !chosen_of(c)) {
             seen.push(no(one, false, by.reason()));
@@ -600,7 +609,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 .any(|e| !e.public && container_matches(&e.container, &container, &service) && e.problem.is_none());
             let why = match (guessed, one.app) {
                 (true, Some(app)) => format!(
-                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit {name} --port` with that port, on this server, leads the name there",
+                    "{}'s page answers on none of the ports moi tried ({}): it is on the server's own network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit {name} --port` with that port, on this server, leads the name there",
                     app.name,
                     free.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
                 ),
@@ -652,7 +661,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         } else if shared.is_some() {
             one.to = Some(To::Container { name: target, port });
         } else if hidden {
-            // switched on by the owner: the shared network where one is chosen and the proxy is on it
+            // switched on by the user: the shared network where one is chosen and the proxy is on it
             // (§ The shared network), else the proxy's first network by name that has names
             let networks = docker.networks().unwrap_or_default();
             let shared = cx.loaded.config.network.shared.clone();
@@ -690,10 +699,10 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         }
         // somebody else's route answers for the name already
         let key = route_key(owner_name(&container, &service));
-        // (moi's own route that answers in its place, after the owner's yes, settles it)
+        // (moi's own route that answers in its place, after the user's yes, settles it)
         let ours = taken.iter().any(|n| n.host == name && n.owner == Owner::Moi(key.clone()));
         // a route of somebody else's that moi's took the place of after a yes is replaced, and never in
-        // the way again, whichever task answers the name now (K of QA pass 3)
+        // the way again, whichever task answers the name now
         let replaced = book.names.iter().any(|e| !e.public && e.over && e.name.eq_ignore_ascii_case(&name));
         if !ours
             && let Some(other) = taken.iter().find(|n| {
@@ -730,7 +739,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     Ok(Looked { seen, containers: containers.iter().map(|c| (name_of(c), service_of(c), running(c))).collect() })
 }
 
-/// The setting with what the routes job last found waiting for the owner ([`Kept::waiting`]): each
+/// The setting with what the routes job last found waiting for the user ([`Kept::waiting`]): each
 /// is logged once, and the screen counts them.
 pub const WAITING: &str = "routes-waiting";
 
@@ -742,10 +751,10 @@ pub struct Kept {
     /// Files of Traefik's that stopped every reload and were put right.
     pub repaired: Vec<String>,
     pub problems: Vec<String>,
-    /// What waits for the owner's word, not for a repair: a question `moi doctor` or `moi route edit`
-    /// asks at a terminal, or a line in an app's settings (4AO of QA pass 4: never a failure).
+    /// What waits for the user's word, not for a repair: a question `moi doctor` or `moi route edit`
+    /// asks at a terminal, or a line in an app's settings. Never a failure.
     pub waiting: Vec<String>,
-    /// Containers the owner's word put on a network of the proxy's in this look, and the network.
+    /// Containers the user's word put on a network of the proxy's in this look, and the network.
     pub connected: Vec<(String, String)>,
     /// Names in force, at home and public.
     pub names: usize,
@@ -805,7 +814,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     };
     // A deploying tool's empty sections (`routers: {}`) stop every reload of Traefik, and with it every route written below
     if opened.found.kind == Kind::Traefik {
-        let keep = cx.state.archive().join("routes").join(format!("{now}-traefik"));
+        let keep = cx.state.archive().join("routes").join(format!("{}-traefik", crate::archive::stamp_at(now)));
         for broken in proxy::traefik::broken(host.as_ref(), docker) {
             let file = broken.file.display().to_string();
             let text = host.read_to_string(&broken.file).unwrap_or_default();
@@ -841,9 +850,9 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             }
         }
     }
-    // a name of moi's that another route answers too: said at every look, asked in `moi doctor` (V)
+    // a name of moi's that another route answers too: said at every look, asked in `moi doctor`
     kept.waiting.extend(super::doubles::look(cx, &opened).iter().map(super::doubles::Double::line));
-    // an app that refuses the name it would get waits for the owner's line in its settings
+    // an app that refuses the name it would get waits for the user's line in its settings
     for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
         kept.waiting.extend(one.why_not.clone());
     }
@@ -903,7 +912,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         let new = booked.is_none();
         let mut written = false;
         // a route that took another's place after a yes is put over it again (the copy was kept then).
-        // Traefik's precedence removes nothing; Nginx Proxy Manager's would delete a host the owner
+        // Traefik's precedence removes nothing; Nginx Proxy Manager's would delete a host the user
         // made since, which only a question may do
         let put = if entry.over && opened.found.kind == crate::proxy::Kind::Traefik {
             opened.proxy.put_over(&entry.route(), &cx.state.archive().join("routes"))
@@ -986,7 +995,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             && !looked.seen.iter().filter(is).any(|s| s.why_not.is_none())
         {
             kept.names += 1;
-            // a note on the name, said once, never a failure of the job (5X of QA pass 5)
+            // a note on the name, said once, never a failure of the job
             kept.waiting.push(format!(
                 "{name} stays the name of {container}, though {}",
                 one.why_not.clone().unwrap_or_default()
@@ -1105,7 +1114,7 @@ pub(crate) fn to_words(to: &To) -> String {
     }
 }
 
-/// What the owner changes about a name on the LAN.
+/// What the user changes about a name on the LAN.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Change {
     /// The first part of the name.
@@ -1135,7 +1144,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
         .ok_or_else(|| {
             format!("no container has the name {name}, and nothing was changed: `moi route list --all` shows every container and its name")
         })?;
-    // a swarm task is known by its service, whose name outlives it (5X of QA pass 5)
+    // a swarm task is known by its service, whose name outlives it
     let container = one.owner().to_string();
     let ending = super::ending(&cx.loaded.config).to_string();
     // one moi gives no name by itself (another tool deploys it) has the one it would have
@@ -1152,7 +1161,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
     // a route moi did not make answers the name: taken over only after a yes, a copy kept
     if let (Some(source), true, Some(opened), Some(to)) = (&one.over, change.ask, &opened, &one.to) {
         let now = unix(cx.host.as_ref());
-        let kept = cx.state.archive().join("routes").join(format!("{now}-{container}"));
+        let kept = cx.state.archive().join("routes").join(format!("{}-{container}", crate::archive::stamp_at(now)));
         let question = talk::Question::yes_no(
             format!("{full} in the reverse proxy {}", opened.found.container),
             "Let moi's route answer in its place?",
@@ -1274,7 +1283,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
         }
         Some(true) if was_off || (!book.on.contains(&container) && one.why_not.is_some()) => {
             book.off.retain(|c| *c != container);
-            // a container its author kept to itself, or another tool deploys: the owner's word connects
+            // a container its author kept to itself, or another tool deploys: the user's word connects
             // it (a swarm task by its service, whose tasks are replaced at every update)
             let chosen = if one.task && !one.service.is_empty() { one.service.clone() } else { container.clone() };
             if !book.on.contains(&chosen) {
@@ -1300,7 +1309,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
     Ok((container, said))
 }
 
-/// The owner's word about a name's card in Homepage (ARCHITECTURE.md § Homepage cards): `show`
+/// The user's word about a name's card in Homepage (ARCHITECTURE.md § Homepage cards): `show`
 /// false, the card goes at the next look at the cards and none comes back; true, moi keeps one
 /// again. `name` is the name, its first part or the container; devbox's editor is `code.<ending>`.
 pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {

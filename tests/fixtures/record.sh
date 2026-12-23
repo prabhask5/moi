@@ -36,15 +36,15 @@ if command -v dnf >/dev/null; then
   dnf install -y -q tree >/dev/null
   if ! dnf versionlock --help >/dev/null 2>&1; then dnf install -y -q python3-dnf-plugin-versionlock >/dev/null; fi
   dnf versionlock add -q bash >/dev/null
-  echo '# the owner: keep three kernels' >> /etc/dnf/dnf.conf
+  echo '# the user: keep three kernels' >> /etc/dnf/dnf.conf
 elif command -v zypper >/dev/null; then
   zypper --non-interactive --quiet install tree >/dev/null
   zypper --non-interactive --quiet addlock bash >/dev/null
-  echo '# the owner: this one needs no reboot' >> /etc/zypp/needreboot
+  echo '# the user: this one needs no reboot' >> /etc/zypp/needreboot
 elif command -v pacman >/dev/null; then
   # nothing is installed here: that would take an upgrade of the whole system first
   sed -i 's/^#IgnorePkg.*/IgnorePkg = bash/' /etc/pacman.conf
-  echo '# the owner: build with eight jobs' >> /etc/makepkg.conf
+  echo '# the user: build with eight jobs' >> /etc/makepkg.conf
 fi
 
 # ---- the package manager's records, cut down
@@ -75,7 +75,7 @@ else
   copy /var/lib/pacman/local/ALPM_DB_VERSION
 fi
 
-# ---- the files: what the kept packages own in /etc, what the owner left, what says which system this is
+# ---- the files: what the kept packages own in /etc, what the user left, what says which system this is
 # (not what Docker writes into a container, nor the password files: they say nothing about the system)
 grep -vxE '/etc/(resolv\.conf|hosts|hostname|mtab|shadow|gshadow)' /out/owned > /out/wanted
 # A file over 16 KB (/etc/services, mime.types) is left out, a repository's key excepted: no test reads

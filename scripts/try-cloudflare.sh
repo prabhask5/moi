@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Try `moi ssh up` against a real Cloudflare account, under a name made for the trial, and take it
-# away again. For the owner, by hand, on a server that runs this moi and has no `[ssh]` in its
+# away again. For the user, by hand, on a server that runs this moi and has no `[ssh]` in its
 # moi.toml; CI never runs it (ARCHITECTURE.md § Cloudflare, Tested). Each step is shown and waits
 # for Enter; Ctrl-C stops, and `sudo moi ssh down` removes what was made up to then.
 #

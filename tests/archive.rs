@@ -1,6 +1,6 @@
-//! `moi archive` and `moi archive clean` (ARCHITECTURE.md § The archive; 4N of QA pass 4): what
-//! moi kept, grouped, with its date, size and the undo that needs it; a dry run; a removal limited
-//! by age; `delete` typed for the whole of it; and an undo whose copy is gone saying why.
+//! `moi archive` and `moi archive clean` (ARCHITECTURE.md § The archive): what moi kept, grouped, with
+//! its date, size and the undo that needs it; a dry run; a removal limited by age; `delete` typed for the
+//! whole of it; and an undo whose copy is gone saying why.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -26,7 +26,7 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     );
     let host: Arc<dyn Host> = fixture.clone();
     // a route file moi replaced on Nov 1, and a file a change rewrote on Nov 20, kept for its undo
-    let route = Path::new("/var/lib/moi/archive/routes/1793528100-dokploy");
+    let route = Path::new("/var/lib/moi/archive/routes/2026-11-01T101500Z-dokploy");
     host.create_dir_all(route, 0o700).unwrap();
     host.write(&route.join("homelab.yml"), &[b'x'; 3000], 0o600).unwrap();
     let copy = Path::new("/var/lib/moi/archive/undo/2026-11-20T101500Z/etc/example.conf");
@@ -47,7 +47,7 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     let (done, list) = run(&host, &["archive"]);
     done.unwrap();
     assert!(list.starts_with("moi's archive holds 3 KiB in 2 things:\n"), "{list}");
-    assert!(list.contains("\nRoute files and proxy rules moi replaced:\n  /var/lib/moi/archive/routes/1793528100-dokploy (3 KiB, 2026-11-01 05:15 EST)\n    needed by no undo of moi's\n"), "{list}");
+    assert!(list.contains("\nRoute files and proxy rules moi replaced:\n  /var/lib/moi/archive/routes/2026-11-01T101500Z-dokploy (3 KiB, 2026-11-01 05:15 EST)\n    needed by no undo of moi's\n"), "{list}");
     assert!(list.contains(&format!("\nFiles a change of moi's rewrote, kept for `moi undo`:\n  /var/lib/moi/archive/undo/2026-11-20T101500Z (1 KiB, 2026-11-20 05:15 EST)\n    needed by `moi undo {code}`\n")), "{list}");
     assert!(!list.contains("UTC"), "{list}");
     // moi status shows its size, with the commands that list and empty it
@@ -80,10 +80,7 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     // the word to type is quoted, and a wrong one is asked about once more, saying what was asked for
     assert!(asked.iter().all(|q| q.contains("Type \"delete\" to remove them")), "{asked:?}");
     let again = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        again.contains("you typed \"yes\", which is not what goes on: only \"delete\", typed as it stands, does"),
-        "{again}"
-    );
+    assert!(again.contains("you typed \"yes\", and only \"delete\", typed exactly so, goes on"), "{again}");
 
     // without delete typed, nothing goes
     let (_, out) = run(&host, &["archive", "clean"]);
@@ -109,6 +106,51 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     assert!(why.contains("there is nothing to put back"), "{why}");
 }
 
+/// Many things of one kind are one line of the list, with their count, their size and the undos
+/// they end, and one change, so that a long removal is read once and not three times. Asked for
+/// everything by an age of nothing, the list says so without an age.
+#[test]
+fn many_of_one_kind_are_removed_as_one_group_with_one_change() {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("archive-groups"))
+            .unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    for name in ["2026-11-01T101500Z", "2026-11-02T101500Z", "2026-11-03T101500Z"] {
+        let dir = Path::new("/var/lib/moi/archive/homepage").join(name);
+        host.create_dir_all(&dir, 0o700).unwrap();
+        host.write(&dir.join("services.yaml"), &[b'x'; 2048], 0o600).unwrap();
+    }
+    let route = Path::new("/var/lib/moi/archive/routes/2026-11-01T101500Z-wiki");
+    host.create_dir_all(route, 0o700).unwrap();
+    host.write(&route.join("wiki.yml"), &[b'x'; 3000], 0o600).unwrap();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    state.ensure(host.as_ref()).unwrap();
+    state.open_db(host.as_ref()).unwrap();
+
+    fixture.answer("delete");
+    let (done, out) = run(&host, &["archive", "clean", "--older-than", "0d"]);
+    done.unwrap();
+    assert!(out.contains("To remove from moi's archive, 9 KiB:\n"), "{out}");
+    assert!(
+        out.contains(
+            "  Homepage's cards and files moi replaced: 3, 6 KiB (`moi archive` lists each)\n    stops working: no undo of moi's\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("/var/lib/moi/archive/homepage/2026-11-02T101500Z"), "{out}");
+    assert!(out.contains("  /var/lib/moi/archive/routes/2026-11-01T101500Z-wiki (3 KiB, "), "{out}");
+    assert!(out.contains("✓ removed 4 of 4 from moi's archive, freeing 9 KiB\n"), "{out}");
+    // one change for the three, one for the one
+    let (_, log) = run(&host, &["log", "archive"]);
+    assert_eq!(log.matches("moi's archive: ").count(), 2, "{log}");
+    assert!(log.contains("moi's archive: Homepage's cards and files moi replaced"), "{log}");
+    assert!(log.contains("kept: 3, 6 KiB"), "{log}");
+    assert!(log.contains("moi's archive: /var/lib/moi/archive/routes/2026-11-01T101500Z-wiki"), "{log}");
+}
+
 /// Before moi kept anything there is no state directory: the archive is empty, said so, and never an
 /// error about a database (seen running `moi archive` against the atlas fixture).
 #[test]
@@ -128,9 +170,9 @@ fn a_server_without_moi_s_state_has_an_empty_archive() {
     assert!(done.is_ok() && out.contains("\"entries\""), "{done:?} {out}");
 }
 
-/// 5F and 5AC of QA pass 5: a saving of the firewall's rules is needed by the one command that puts it
-/// back, built from its own file, both families' files naming their saving; never a stored text with
-/// another tool in it. A file a change names without an undo of moi's is needed by no undo of moi's.
+/// A saving of the firewall's rules is needed by the one command that puts it back, built from its own
+/// file, both families' files naming their saving; never a stored text with another tool in it. A file a
+/// change names without an undo of moi's is needed by no undo of moi's.
 #[test]
 fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
     let fixture = Arc::new(
@@ -145,7 +187,7 @@ fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
     for family in ["v4", "v6"] {
         host.write(&dir.join(format!("2026-12-14T221322Z.{family}.rules")), b"*filter\nCOMMIT\n", 0o600).unwrap();
     }
-    let kept = Path::new("/var/lib/moi/archive/clean/1793528100-notes");
+    let kept = Path::new("/var/lib/moi/archive/clean/2026-11-01T101500Z-notes");
     host.create_dir_all(kept, 0o700).unwrap();
     host.write(&kept.join("x"), b"x", 0o600).unwrap();
     // a change that names the kept folder without a command of moi's
@@ -166,7 +208,7 @@ fn a_firewall_saving_names_its_restore_and_a_file_without_an_undo_names_none() {
         assert!(list[at..].lines().nth(1).is_some_and(|l| l.trim() == back), "{family}: {list}");
     }
     assert!(!list.contains("sudo") && !list.contains("iptables-restore"), "{list}");
-    let at = list.find("1793528100-notes").unwrap();
+    let at = list.find("2026-11-01T101500Z-notes").unwrap();
     assert_eq!(list[at..].lines().nth(1).map(str::trim), Some("needed by no undo of moi's"), "{list}");
 }
 
@@ -185,7 +227,7 @@ fn the_archive_drops_what_is_older_than_it_keeps_and_stays_under_its_size() {
     );
     let host: Arc<dyn Host> = fixture.clone();
     // kept on Nov 1, Nov 20 and Nov 25; the clock says Nov 26
-    let old = Path::new("/var/lib/moi/archive/routes/1793528100-dokploy");
+    let old = Path::new("/var/lib/moi/archive/routes/2026-11-01T101500Z-dokploy");
     host.create_dir_all(old, 0o700).unwrap();
     host.write(&old.join("homelab.yml"), &[b'x'; 3000], 0o600).unwrap();
     let copy = Path::new("/var/lib/moi/archive/undo/2026-11-20T101500Z/etc/example.conf");
@@ -205,7 +247,7 @@ fn the_archive_drops_what_is_older_than_it_keeps_and_stays_under_its_size() {
     assert!(!host.exists(old) && host.exists(copy) && host.exists(new));
     assert!(fixture.asked().is_empty(), "nothing is asked, nothing is typed: {:?}", fixture.asked());
     let changes = host.changes().since(0);
-    let change = changes.iter().find(|c| c.what.ends_with("routes/1793528100-dokploy")).expect("a change");
+    let change = changes.iter().find(|c| c.what.ends_with("routes/2026-11-01T101500Z-dokploy")).expect("a change");
     assert!(change.why.contains("more than 2 weeks ago (`archive.keep`)"), "{change:#?}");
     assert!(change.undo.as_deref().is_some_and(|u| u.starts_with("none: removed for good")), "{change:#?}");
 

@@ -53,7 +53,7 @@ fi
 containers_reach
 systemctl is-active moi.service
 # the daemon verified this boot by itself, and whoever logs in next is told: by moi's screen where
-# the owner chose it at login (the choice came back with /etc), else by the login message
+# the user chose it at login (the choice came back with /etc), else by the login message
 if [ -e /etc/profile.d/moi.sh ]; then
   for _ in $(seq 30); do journalctl -u moi.service --no-pager > /root/moi-journal.txt; grep -q 'verify OK' /root/moi-journal.txt && break; sleep 10; done
   grep 'verify' /root/moi-journal.txt

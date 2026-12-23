@@ -492,6 +492,12 @@ impl crate::talk::Terminal for RealHost {
     fn changes(&self) -> &crate::talk::Record {
         &self.changes
     }
+
+    fn changed(&self, change: crate::talk::Change) {
+        if !super::changes_nothing(&change) {
+            self.changes.add(change);
+        }
+    }
 }
 
 /// Bind a unix stream socket, replacing a stale socket file.

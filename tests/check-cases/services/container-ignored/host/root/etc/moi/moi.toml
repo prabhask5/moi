@@ -152,8 +152,6 @@ check_subset = "2%"
 max_repo = "8GB"
 
 [backup.offsite.r2_guard]
-account_id = "secret:cf_account_id"
-api_token = "secret:cf_api_token"
 max_class_a = 500000
 max_class_b = 5000000
 max_storage = "8GB"

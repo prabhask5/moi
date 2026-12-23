@@ -1,4 +1,4 @@
-//! Outbound HTTP(S): the share bucket now; Uptime Kuma pushes, probes and the R2 guard later.
+//! Outbound HTTP(S), for everything moi asks over the network.
 //!
 //! A blocking client over connections from `host::Host` (so tests answer requests themselves), with
 //! TLS by rustls. Trust anchors are the system's CA bundle, read through the host — no certificates

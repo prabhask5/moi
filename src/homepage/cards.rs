@@ -4,7 +4,7 @@
 //! Spec: ARCHITECTURE.md § Homepage cards. Whose card it is: one with a `container:` line for a
 //! container that has a name on the LAN is moi's, wherever it stands; for what is not a container
 //! (devbox's editor, a swarm service's task) one whose address is the name moi made. Every other
-//! card is the owner's and is never added, changed or brought back.
+//! card is the user's and is never added, changed or brought back.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -54,8 +54,8 @@ pub struct Record {
     pub since: i64,
     #[serde(default)]
     pub looked: i64,
-    /// The names whose card of the owner's names another container, which the owner was asked about
-    /// once (5O of QA pass 5): asked again only when the card changes.
+    /// The names whose card of the user's names another container, which the user was asked about
+    /// once: asked again only when the card changes.
     #[serde(default)]
     pub asked: Vec<String>,
     /// By a name at home: where Homepage's own container was last asked to reach what answers it.
@@ -111,7 +111,7 @@ impl Record {
         crate::state::record::load(db, KEY, |record: &Self| &record.base)
     }
 
-    /// The daemon's look and the owner's answers both save it: what another saved since this one
+    /// The daemon's look and the user's answers both save it: what another saved since this one
     /// was loaded stays (`state::record::save`).
     pub fn save(&self, db: &Db) {
         crate::state::record::save(db, KEY, self, &self.base);
@@ -129,7 +129,7 @@ pub struct Want {
     pub icon: Option<String>,
     /// What Homepage asks instead of Docker, for what is not a container.
     pub monitor: Option<String>,
-    /// The other containers of the same app (its Compose project): a card of the owner's that names
+    /// The other containers of the same app (its Compose project): a card of the user's that names
     /// one of them is the app's card already.
     pub siblings: Vec<String>,
 }
@@ -163,15 +163,15 @@ pub struct Plan {
     pub added: Vec<String>,
     pub removed: Vec<String>,
     pub addressed: Vec<String>,
-    /// moi's own cards taken out because a card of the owner's is the app's already (N of QA pass 3).
+    /// moi's own cards taken out because a card of the user's is the app's already.
     pub doubled: Vec<String>,
     pub kept: Vec<Kept>,
-    /// Cards of the owner's that moi counts as one of its names' but whose `container:` is another
-    /// one's, so their status dot shows that container's state (5O of QA pass 5).
+    /// Cards of the user's that moi counts as one of its names' but whose `container:` is another
+    /// one's, so their status dot shows that container's state.
     pub wrong: Vec<Wrong>,
 }
 
-/// A card of the owner's whose `container:` is not its name's container.
+/// A card of the user's whose `container:` is not its name's container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wrong {
     /// The name on the LAN it opens.
@@ -225,10 +225,10 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
         let was = before.iter().find(|kept| want.is(kept));
         let read = services::parse(&plan.text)?;
         let there: Vec<usize> = cards_of(&read, &want.container, &want.name).iter().map(|card| card.line).collect();
-        // a card of the owner's that opens the same name, or names another container of the same app,
+        // a card of the user's that opens the same name, or names another container of the same app,
         // is the app's card: moi adds none, takes its own out where it added one, and changes nothing of
-        // the owner's (N of QA pass 3: Supabase twice, the owner's naming its database, moi's its gateway)
-        // (only the owner's: a card moi added, before or in this plan, for a sibling is not one)
+        // the user's (else an app is there twice: the user's card naming its database, moi's its gateway)
+        // (only the user's: a card moi added, before or in this plan, for a sibling is not one)
         let mine: Vec<usize> = before
             .iter()
             .chain(plan.kept.iter())
@@ -242,9 +242,9 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
                     || card.container.as_ref().is_some_and(|c| want.siblings.contains(c)))
         });
         if theirs {
-            // the owner's card that opens the name, naming another container than the name's
-            // (a swarm task's name too, which has no container to name: 6F of QA pass 6, the owner's
-            // card for Dokploy's name said `container: dokploy-traefik` and was never asked about).
+            // the user's card that opens the name, naming another container than the name's
+            // (a swarm task's name too, which has no container to name: a card for such a name
+            // that says another `container:` is asked about as well).
             // Whatever Homepage can reach: the question is which container the card shows, and what
             // it can be set to is found when it is asked ([`Fix`])
             for card in read.cards() {
@@ -288,7 +288,7 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
             plan.kept.push(Kept { container: want.container.clone(), name: want.name.clone(), added: true });
             continue;
         }
-        // its address, and nothing else of it: name, icon, place and text are the owner's once it is
+        // its address, and nothing else of it: name, icon, place and text are the user's once it is
         // there. From the last card up: an address that becomes a card's first line moves the lines
         // below it, and those are done by then
         for line in there.into_iter().rev() {
@@ -337,7 +337,7 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
     let mut by_name = Vec::new();
     let before = record.cards.clone();
     let ending = &cx.loaded.config.routes.ending;
-    // the containers of each Compose project: a card of the owner's for one of them is the app's
+    // the containers of each Compose project: a card of the user's for one of them is the app's
     let listed = docker.containers(true).unwrap_or_default();
     let project = |c: &serde_json::Value| c["Labels"]["com.docker.compose.project"].as_str().map(str::to_string);
     let name_of =
@@ -382,7 +382,7 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
                 // a task its route reaches by its service's name publishes no port of the server:
                 // it is asked by that name where Homepage's container is on its network, else by
                 // its name at home, whichever answers from inside that container (seen on a real
-                // server: without an address, a card of the owner's for it was never compared)
+                // server: without an address, a card of the user's for it was never compared)
                 proxy::To::Container { name: service, port } if entry.task => {
                     let health = if entry.health.is_empty() { "/" } else { &entry.health };
                     let addresses =
@@ -470,7 +470,7 @@ impl Synced {
 
 /// Keep the file as it was, where nobody but root reads it: widget keys stand in it.
 fn archive(cx: &Cx<'_>, now: i64, text: &str) -> Result<PathBuf, String> {
-    let dir = cx.state.archive().join("homepage").join(now.to_string());
+    let dir = cx.state.archive().join("homepage").join(crate::archive::stamp_at(now));
     let file = dir.join("services.yaml");
     cx.host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     cx.host.write(&file, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
@@ -563,7 +563,7 @@ fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now:
         ..Synced::default()
     };
     if plan.text != text {
-        // a card that goes may hold what the owner wrote into it: the file as it was is kept
+        // a card that goes may hold what the user wrote into it: the file as it was is kept
         if !synced.removed.is_empty() || !synced.doubled.is_empty() {
             synced.archived = Some(archive(cx, now, &text)?);
         }
@@ -581,7 +581,7 @@ fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now:
     Ok(synced)
 }
 
-/// What a card of the owner's that names another container than its name's can be set to.
+/// What a card of the user's that names another container than its name's can be set to.
 enum Fix {
     /// The container of the name; for a swarm service its service's name, where this Homepage's
     /// `docker.yaml` asks the swarm.
@@ -592,7 +592,7 @@ enum Fix {
     Off,
 }
 
-/// Ask once, at a terminal, whether a card of the owner's that names another container than its
+/// Ask once, at a terminal, whether a card of the user's that names another container than its
 /// name's is set right; a yes changes that one line, with the file kept. Returns the names asked
 /// about, which are not asked about again.
 fn set_right(cx: &Cx<'_>, homepage: &Homepage, plan: &mut Plan, now: i64) -> Vec<String> {
@@ -719,7 +719,7 @@ fn set_right(cx: &Cx<'_>, homepage: &Homepage, plan: &mut Plan, now: i64) -> Vec
 }
 
 /// Put moi's cards right: one for every name on the LAN the book has, none for a name that went.
-/// `None`: the owner wants no Homepage, and nothing is read or touched. What it found is in the
+/// `None`: the user wants no Homepage, and nothing is read or touched. What it found is in the
 /// record, for the screen.
 pub fn keep(cx: &Cx<'_>, docker: &Docker) -> Option<Synced> {
     if !cx.loaded.config.homepage.on() {
@@ -740,7 +740,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker) -> Option<Synced> {
         // an error is not "none": nothing is concluded from it
         Err(_) => return Some(Synced { homepage: record.homepage, cards: record.cards.len(), ..Synced::default() }),
     };
-    // one of the owner's that moi cannot write into, which stays as it is after the owner's no:
+    // one of the user's that moi cannot write into, which stays as it is after the user's no:
     // nothing is tried, and nothing is a problem
     if !homepage.misfits().is_empty() && crate::fit::declined(cx.db, "homepage", &homepage.container) {
         record.homepage = Some(homepage.container.clone());
@@ -786,7 +786,7 @@ pub fn written(db: &Db) -> Vec<String> {
 }
 
 /// Take the cards moi wrote out of the Homepage that runs, and forget every card: from here on they
-/// are all the owner's. `remove`: false only forgets. Returns the names whose cards went.
+/// are all the user's. `remove`: false only forgets. Returns the names whose cards went.
 ///
 /// # Errors
 /// The file could not be read or written; nothing is forgotten then.

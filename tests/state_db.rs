@@ -83,16 +83,18 @@ fn a_new_database_gets_the_current_schema() {
     // history records when each migration ran, on the host's clock
     let (name, at): (String, i64) = db
         .conn()
-        .query_row("SELECT name, applied_at FROM schema_history WHERE version = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row("SELECT name, applied_at FROM schema_history WHERE version = ?1", [MIGRATIONS[0].version], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .unwrap();
     assert_eq!(name, MIGRATIONS[0].name);
     assert_eq!(at, 1_772_366_400, "2026-03-01T12:00:00Z from the fixture clock");
 }
 
 #[test]
-fn shipped_migrations_are_numbered_from_one_without_gaps() {
-    for (i, m) in MIGRATIONS.iter().enumerate() {
-        assert_eq!(m.version as usize, i + 1, "{}", m.name);
+fn shipped_migrations_are_numbered_without_gaps() {
+    for pair in MIGRATIONS.windows(2) {
+        assert_eq!(pair[1].version, pair[0].version + 1, "{}", pair[1].name);
     }
 }
 
@@ -130,97 +132,6 @@ fn migrations_run_forward_once_and_keep_data() {
     assert_eq!(applied, [(1, 1_772_366_400), (2, 1_772_366_460)]);
 }
 
-#[test]
-fn the_monitors_a_server_has_bound_keep_their_id_and_push_token() {
-    let host = common::minimal_rw("db-bindings-kept");
-    let path = Path::new("/moi.db");
-    {
-        // a database as 0.3.10 left it
-        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..5]).unwrap();
-        db.conn()
-            .execute_batch(
-                "INSERT INTO monitor_bindings (owner, monitor_name, kuma_id, push_token, created_by_moi, updated_at) VALUES
-                 ('check:resources', 'Server Resources', 1, 'FAKEresourcesTok01', 0, 5),
-                 ('devbox:updates', 'Devbox updates', 41, 'FAKEupdatesToken02', 1, 6),
-                 ('container:jellyfin', 'atlas: jellyfin', 17, NULL, 1, 7);",
-            )
-            .unwrap();
-    }
-    let db = Db::open_with(host.as_ref(), path, MIGRATIONS).unwrap();
-    let kept: Vec<(String, Option<i64>, Option<String>)> = {
-        let mut st =
-            db.conn().prepare("SELECT owner, kuma_id, push_token FROM monitor_bindings ORDER BY updated_at").unwrap();
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
-    };
-    assert_eq!(
-        kept,
-        [
-            ("check:resources".to_string(), Some(1), Some("FAKEresourcesTok01".to_string())),
-            ("devbox:updates".to_string(), Some(41), Some("FAKEupdatesToken02".to_string())),
-            ("container:jellyfin".to_string(), Some(17), None),
-        ]
-    );
-    // moi has paused none of them
-    let paused: i64 =
-        db.conn().query_row("SELECT COUNT(*) FROM monitor_bindings WHERE paused_by_moi", [], |r| r.get(0)).unwrap();
-    assert_eq!(paused, 0);
-}
-
-#[test]
-fn the_settings_of_the_removed_migrate_command_are_deleted_and_the_others_kept() {
-    let host = common::minimal_rw("db-migrate-settings");
-    let path = Path::new("/moi.db");
-    // a database as 0.3.10 left it in the middle of a migration
-    {
-        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..4]).unwrap();
-        for (key, value) in [
-            ("migrate.active", "1"),
-            ("migrate.items", "resources\nbackup"),
-            ("migrate.switched", "resources"),
-            ("migrate.item.resources", "{}"),
-            ("migrate.undo.resources", "[]"),
-            ("migrate.bound.resources", "1"),
-            ("migrate.switched_at.resources", "1772366400"),
-            ("migrate.history_imported", "12"),
-            ("offsite.last_upload", "1772366400"),
-            ("daemon.boot_id", "FAKE-boot"),
-        ] {
-            db.conn().execute("INSERT INTO settings (key, value) VALUES (?1, ?2)", (key, value)).unwrap();
-        }
-    }
-    let db = Db::open(host.as_ref(), path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), MIGRATIONS.last().unwrap().version);
-    let left: Vec<String> = {
-        let mut st = db.conn().prepare("SELECT key FROM settings ORDER BY key").unwrap();
-        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
-    };
-    assert_eq!(left, ["daemon.boot_id", "offsite.last_upload"]);
-}
-
-/// The record of what moi sent to its monitors was one value in which reports were lost, and a
-/// monitor was called one that "gets reports moi did not send" because of it: both go with the
-/// upgrade, and the record starts again as rows.
-#[test]
-fn the_record_of_sent_reports_that_lost_some_goes_with_what_was_concluded_from_it() {
-    let host = common::minimal_rw("db-migrate-sent");
-    let path = Path::new("/moi.db");
-    {
-        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..12]).unwrap();
-        for (key, value) in [
-            ("monitors.sent", r#"{"check:resources":[1795711200,["OK: RAM 38%, swap 2%, CPU 48C"]]}"#),
-            ("monitors.foreign", r#"["the push monitor \"Server Resources\" gets reports moi did not send"]"#),
-            ("monitors.synced", "1795711200"),
-        ] {
-            db.set_setting(key, value);
-        }
-    }
-    let db = Db::open(host.as_ref(), path).unwrap();
-    assert_eq!((db.setting("monitors.sent"), db.setting("monitors.foreign")), (None, None));
-    assert_eq!(db.setting("monitors.synced").as_deref(), Some("1795711200"));
-    assert_eq!(cestmoi::monitors::foreign(&db), Vec::<String>::new());
-    assert_eq!(cestmoi::monitors::sent(&db, "check:resources"), None);
-}
-
 /// Eight threads, each with its own connection, add to one list at once: every entry is in it.
 #[test]
 fn a_list_changed_by_eight_threads_at_once_keeps_every_entry() {
@@ -248,7 +159,7 @@ fn a_list_changed_by_eight_threads_at_once_keeps_every_entry() {
     assert_eq!(list.len(), 40, "{list:?}");
 }
 
-/// The daemon's look at the names and a `moi route edit` of the owner's each load the book, work on
+/// The daemon's look at the names and a `moi route edit` of the user's each load the book, work on
 /// it and save it: the one that saves last keeps what the other changed meanwhile.
 #[test]
 fn a_record_saved_by_two_writers_keeps_what_each_changed() {
@@ -355,6 +266,6 @@ fn a_database_from_a_newer_moi_is_refused_untouched() {
 #[test]
 fn a_misnumbered_migration_list_is_rejected() {
     let host = common::minimal_rw("db-misnumbered");
-    let err = Db::open_with(host.as_ref(), Path::new("/moi.db"), &[V2]).unwrap_err();
-    assert!(err.to_string().contains("migrations must be numbered 1, 2, 3"), "{err}");
+    let err = Db::open_with(host.as_ref(), Path::new("/moi.db"), &[V1, V3_BROKEN]).unwrap_err();
+    assert!(err.to_string().contains("without gaps (found version 3 after 1)"), "{err}");
 }

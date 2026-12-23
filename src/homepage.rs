@@ -127,7 +127,7 @@ fn config_of(container: &Value) -> Config {
 }
 
 impl Homepage {
-    /// What a Homepage of the owner's lacks for moi to use it where it is
+    /// What a Homepage of the user's lacks for moi to use it where it is
     /// (ARCHITECTURE.md § An app that was there): its configuration in a directory of this server.
     pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
         match self.config {
@@ -163,7 +163,7 @@ impl Homepage {
 
     /// Put `new` in the place of `old`, in the way of writing that this container sees: several
     /// changes worked out on the text in one write. Refused when the file no longer holds `old`,
-    /// because the owner may edit it at any moment.
+    /// because the user may edit it at any moment.
     pub fn replace(&self, host: &dyn Host, old: &str, new: &str) -> Result<(), Error> {
         self.change(host, |services, path| {
             if services.text() != old {
@@ -251,7 +251,7 @@ impl Homepage {
     }
 }
 
-/// The card stands where it was read: the file is the owner's to edit at any time.
+/// The card stands where it was read: the file is the user's to edit at any time.
 fn still_there(groups: &[Group], card: &Card, path: &Path) -> Result<(), Error> {
     fn has(groups: &[Group], card: &Card) -> bool {
         groups

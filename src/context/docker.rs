@@ -35,22 +35,9 @@ const IMAGE_ENV: [&str; 16] = [
     "XDG_",
 ];
 
-/// Labels that configure other tools (proxies, updaters, dashboards).
-const TOOL_LABELS: [&str; 13] = [
-    "traefik.",
-    "caddy",
-    "homepage.",
-    "com.centurylinklabs.watchtower",
-    "diun.",
-    "autoheal",
-    "swag",
-    "tsdproxy",
-    "glance",
-    "kuma",
-    "wud.",
-    "dockflare",
-    "cloudflare",
-];
+/// Labels Docker, Compose and the image standards write by themselves: every other label is one
+/// somebody set to tell a program something, and is shown.
+const OWN_LABELS: [&str; 3] = ["com.docker.", "org.opencontainers.", "org.label-schema."];
 
 fn container_block(doc: &mut Doc<'_>, c: &Value, states: &BTreeMap<String, String>) {
     let name = text(&c["name"]);
@@ -133,7 +120,7 @@ fn container_block(doc: &mut Doc<'_>, c: &Value, states: &BTreeMap<String, Strin
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| TOOL_LABELS.iter().any(|p| key.starts_with(p)))
+        .filter(|(key, _)| !OWN_LABELS.iter().any(|p| key.starts_with(p)))
         .map(|(key, value)| format!("`` {} ``", clip(&shown(&format!("{key}={}", text(value))), 160)))
         .collect();
     if !labels.is_empty() {
@@ -573,7 +560,7 @@ fn devbox(doc: &mut Doc<'_>) {
     let text = |value: &Value| value.as_str().unwrap_or("?").to_string();
     doc.heading(3, "devbox");
     doc.line(format!(
-        "The instance **{instance}** is a devbox: the owner's development machine (VS Code in the browser, coding agents, their repositories), user `{}`. It sleeps when idle and wakes when someone opens it or logs in over SSH; the gateway, a host service on this server (`devbox-gateway.service`), does the waking.",
+        "The instance **{instance}** is a devbox: the user's development machine (VS Code in the browser, coding agents, their repositories), user `{}`. It sleeps when idle and wakes when someone opens it or logs in over SSH; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.",
         text(&status["vm"]["user"])
     ));
     doc.line(format!("- **Editor:** `https://{}`.", text(&status["hosts"]["code"])));
@@ -586,12 +573,12 @@ fn devbox(doc: &mut Doc<'_>) {
             .map(|key| format!("{} ({} {})", text(&key["name"]), text(&key["kind"]), text(&key["fingerprint"])))
             .collect();
         doc.line(format!(
-            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this host, which wakes the VM; the Rex app on the phone comes the same way. Keys let in: {}. `moi devbox ssh keys` lists them, adds and removes one (`pair` lets the phone in by a QR code); `moi devbox ssh connect` prints the block that sets up a computer; `moi devbox ssh status` shows the host key computers pin.",
+            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this server, which wakes the devbox; the Rex app on the phone comes the same way. Keys let in: {}. `moi devbox ssh keys` lists them, adds and removes one (`pair` lets the phone in by a QR code); `moi devbox ssh connect` prints the block that sets up a computer; `moi devbox ssh status` shows the host key computers pin.",
             text(&status["gateway_ssh"]).trim_start_matches(':'),
             if keys.is_empty() { "none yet".to_string() } else { keys.join("; ") }
         ));
         if ssh["vm_accepts_gateway"] == false {
-            doc.warn("devbox: the VM does not let the gateway's SSH key in (`moi devbox up`)".to_string());
+            doc.warn("devbox: the devbox does not let the gateway's SSH key in (`moi devbox up`)".to_string());
         }
     }
     doc.line(format!(
@@ -605,7 +592,11 @@ fn devbox(doc: &mut Doc<'_>) {
         }
     ));
     if state["asked"] == true {
-        let mut now = format!("- **Now:** VM {} (gateway phase {})", text(&state["vm_state"]), text(&state["phase"]));
+        let mut now = format!(
+            "- **Now:** the devbox's VM is {} (gateway phase {})",
+            text(&state["vm_state"]),
+            text(&state["phase"])
+        );
         let stop = &state["last_stop"];
         if let Some(at) = stop["at"].as_i64() {
             let when = crate::host::format_rfc3339(
@@ -661,11 +652,11 @@ fn devbox(doc: &mut Doc<'_>) {
         ));
     }
     match status["dotfiles"].as_str() {
-        Some(repo) => doc.line(format!("- **The owner's developer context** (shell, editor and agent setup, and what agents should know about how they work) lives in the dotfiles repository `{repo}`, cloned into the VM.")),
-        None => doc.line("- **The owner's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one)."),
+        Some(repo) => doc.line(format!("- **The user's developer context** (shell, editor and agent setup, and what agents should know about how they work) lives in the dotfiles repository `{repo}`, cloned into the devbox.")),
+        None => doc.line("- **The user's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one)."),
     }
     doc.line(format!(
-        "- **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",
+        "- **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",
         text(&status["firewall"])
     ));
     doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox ssh keys|connect|status`, `moi devbox ntfy show|test|rotate`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");

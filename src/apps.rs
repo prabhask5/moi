@@ -1,7 +1,7 @@
 //! The apps moi knows: one table, and the lookup by image. For an app that many people run, the table
 //! supplies what moi would otherwise guess: its name, the port its page is on, a health address that
 //! says more than "a page came". An app that is not here works as any container does, and whatever the
-//! owner wrote in `moi.toml` wins over the table.
+//! user wrote in `moi.toml` wins over the table.
 //!
 //! Spec: ARCHITECTURE.md § Config (The apps moi knows), which also says how to add one. Used by
 //! `moi init` for the probes of `[checks.services]`. The same table knows the stores of data
@@ -24,7 +24,7 @@ pub struct App {
     pub icon: &'static str,
     /// The port of the web page inside the container.
     pub port: u16,
-    /// The other ports its page is commonly on, where the owner chooses the port (AdGuard Home's setup
+    /// The other ports its page is commonly on, where the user chooses the port (AdGuard Home's setup
     /// page asks for it). Such an app has an `answer`: a port is taken only if it holds it.
     pub ports: &'static [u16],
     /// Where the app's own configuration says the port, for an app whose owner chooses it.
@@ -55,6 +55,10 @@ pub struct App {
     pub serves: &'static [(&'static str, &'static [&'static str])],
     /// The key the app publishes to every browser, where its health needs one ([`Keys`]).
     pub keys: Option<Keys>,
+    /// The logs the app keeps among its data, by their path inside the container; a file whose name
+    /// starts with one's is a generation of it (`querylog.json.1`). They are written again as the app
+    /// runs, so no backup takes them.
+    pub logs: &'static [&'static str],
 }
 
 /// The keys of an app with a key it gives to every browser that talks to it, as a part of every page
@@ -119,6 +123,7 @@ const APP: App = App {
     front: None,
     serves: &[],
     keys: None,
+    logs: &[],
 };
 
 /// The table, by name. Every health address was asked of a fresh container of the app; the pull
@@ -129,13 +134,15 @@ pub static APPS: &[App] = &[
         name: "AdGuard Home",
         lan: Some("adguard"),
         icon: "adguard-home",
-        // the owner picks the port in the setup page, which is on 3000 and offers 80; the page has no
+        // the user picks the port in the setup page, which is on 3000 and offers 80; the page has no
         // word of AdGuard's in it, its title is all there is
         port: 80,
         ports: &[3000, 8080],
         port_file: Some(PortFile { dir: "/opt/adguardhome/conf", file: "AdGuardHome.yaml", key: "http.address" }),
         health: "/login.html",
         answer: Some("<title>Login</title>"),
+        // every DNS question the house asked, 90 days of them by default
+        logs: &["/opt/adguardhome/work/data/querylog.json"],
         ..APP
     },
     App {
@@ -442,8 +449,8 @@ pub static APPS: &[App] = &[
             keyed: &["/auth/v1/", "/rest/v1/", "/graphql/v1/", "/realtime/v1/", "/analytics/v1/", "/pg/"],
         }),
         // each path of the gateway leads to one of Supabase's services, and a Supabase need not run them
-        // all (seen on a real server: no storage, no edge functions, where `/storage/v1/` and
-        // `/functions/v1/` answer 503 "no healthy upstream"); the services as Supabase's docker/
+        // all (without storage and edge functions, `/storage/v1/` and `/functions/v1/` answer 503
+        // "no healthy upstream"); the services as Supabase's docker/
         // docker-compose.yml names their images
         serves: &[
             ("/auth/v1/", &["supabase/gotrue"]),
@@ -509,7 +516,7 @@ pub struct Store {
     pub images: &'static [&'static str],
     /// Its name for people.
     pub name: &'static str,
-    /// What it is, in a few words, for the owner who does not know the name.
+    /// What it is, in a few words, for the user who does not know the name.
     pub what: &'static str,
 }
 
@@ -555,7 +562,7 @@ pub fn kind(image: &str, env: &Value) -> Option<Kind> {
     lookup(image).map(Kind::App).or_else(|| store(image, env).map(Kind::Store))
 }
 
-/// What a container is, in a few words for the owner: the app's name, the store's name and what it
+/// What a container is, in a few words for the user: the app's name, the store's name and what it
 /// is, else its image as Docker names it.
 pub fn described(image: &str, env: &Value) -> String {
     match kind(image, env) {
@@ -563,37 +570,6 @@ pub fn described(image: &str, env: &Value) -> String {
         Some(Kind::Store(store)) => format!("{}, {}", store.name, store.what),
         None => format!("image {}", repository(image)),
     }
-}
-
-/// The parts of an app that runs as several containers, by image, as the app itself names them: a
-/// monitor of such a container is called after the part ("Supabase Database"), not after the
-/// container. `(images, app, part, only in the app's own containers)`: an image that other apps use
-/// too (PostgREST, Envoy) tells the part only in a container whose name or compose project starts with
-/// the app's name.
-pub static PARTS: &[(&[&str], &str, &str, bool)] = &[
-    (&["supabase/postgres"], "Supabase", "Database", false),
-    (&["supabase/gotrue"], "Supabase", "Auth", false),
-    (&["supabase/storage-api"], "Supabase", "Storage", false),
-    (&["supabase/realtime"], "Supabase", "Realtime", false),
-    (&["supabase/studio"], "Supabase", "Studio", false),
-    (&["supabase/supavisor"], "Supabase", "Pooler", false),
-    (&["supabase/postgres-meta"], "Supabase", "Meta", false),
-    (&["supabase/edge-runtime"], "Supabase", "Edge Functions", false),
-    (&["supabase/logflare"], "Supabase", "Analytics", false),
-    (&["postgrest/postgrest"], "Supabase", "REST", true),
-    (&["kong", "envoyproxy/envoy"], "Supabase", "API Gateway", true),
-    (&["darthsim/imgproxy"], "Supabase", "Image Proxy", true),
-    (&["timberio/vector"], "Supabase", "Vector", true),
-];
-
-/// The name of the part a container is (`Supabase Database`), where its image tells: `container`
-/// and `project` (its compose project, empty for none) decide for an image other apps use too.
-pub fn part(image: &str, container: &str, project: &str) -> Option<String> {
-    let image = repository(image);
-    PARTS.iter().find_map(|(images, app, part, own)| {
-        let app_s = |name: &str| name.to_lowercase().starts_with(&app.to_lowercase());
-        (images.contains(&image) && (!own || app_s(container) || app_s(project))).then(|| format!("{app} {part}"))
-    })
 }
 
 /// An image without what does not say which app it is: the registry, the tag and the digest go, and
@@ -765,7 +741,7 @@ impl App {
     }
 
     /// The port of its page in a container with this environment (`Config.Env` of the Docker API):
-    /// the table's, unless the owner moved it through one of the app's own variables.
+    /// the table's, unless the user moved it through one of the app's own variables.
     pub fn port_in(&self, env: &Value) -> u16 {
         let set = |key: &str| {
             env.as_array()

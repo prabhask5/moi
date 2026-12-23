@@ -6,7 +6,7 @@ databases (dumped through docker exec, compressed):
 paths:
   /etc/docker                                               86 B       1 files  backup.paths
   /etc/dokploy                                            2.5 KB       6 files  backup.paths
-  /etc/moi                                                8.1 KB       4 files  backup.paths
+  /etc/moi                                                8.0 KB       4 files  backup.paths
   /etc/ssh/sshd_config.d                                    26 B       1 files  backup.paths
   /etc/systemd/system                                     3.1 KB      17 files  backup.paths
   /mnt/storage/database/db-config                            0 B       0 files  backup.paths
@@ -23,7 +23,7 @@ the biggest in them:
   /var/lib/moi/moi.db                                     116 KB
   /opt/services/monitoring                               28.5 KB
   /opt/scripts/service-check.sh                           9.7 KB
-  /etc/moi/moi.toml                                       7.2 KB
+  /etc/moi/moi.toml                                       7.1 KB
 not on this machine (skipped):
   /etc/iptables
   /mnt/storage/database/storage
@@ -37,12 +37,12 @@ left out:
   /etc/dokploy/compose                                 backup.exclude
   /etc/dokploy/logs                                    backup.exclude
   /mnt/storage/database/db-data                        raw files of supabase-db (dumped instead)
-  /mnt/storage/media                                   fungible: media library — temporary, re-downloadable
+  /mnt/storage/media                                   can be had again: media library — temporary, re-downloadable
   /opt/services/outline/pgdata                         raw files of outline-postgres (dumped instead)
   /opt/yams/config/bookorbit-db                        raw files of bookorbit-db (dumped instead)
-  /opt/yams/config/sonarr/logs                         fungible: logs of sonarr: written again as it runs
+  /opt/yams/config/sonarr/logs                         can be had again: logs of sonarr: written again as it runs
   /var/lib/docker/volumes/dokploy-postgres-database/_data raw files of dokploy-postgres (dumped instead)
-  /var/lib/incus                                       fungible: devbox VM — rebuilt from github.com/example/dotfiles
+  /var/lib/incus                                       can be had again: devbox VM — rebuilt from github.com/example/dotfiles
 guards:
   ok   /mnt/storage is mounted
   ok   local backups use 0 B of 20.0 GB allowed

@@ -62,7 +62,7 @@ pub fn port(host: &dyn Host, db: &crate::state::db::Db) -> u16 {
 /// reaches it and where what reports to it by address pushes (devbox's update report, whose
 /// address stands in devbox's own file), the same after every boot, which its container's address
 /// on a Docker network is not. People reach it through the name it gets on the proxy. SQLite is chosen up front, so Kuma 2 shows no page asking for a
-/// database. Docker's socket is mounted read-only, because moi's container monitors ask Docker through it.
+/// database. Docker's socket is not mounted: moi makes no docker monitors, so its Kuma asks Docker nothing.
 pub fn compose(network: &str, port: u16) -> String {
     let mark = crate::network::MARK;
     let ports = ports(port);
@@ -82,7 +82,6 @@ services:
       - shared
     labels:
       {mark}: "uptime-kuma"
-      com.centurylinklabs.watchtower.enable: "false"
 networks:
   shared:
     name: {network}
@@ -123,7 +122,7 @@ fn fixed(inspected: &Value) -> bool {
     })
 }
 
-/// What an Uptime Kuma of the owner's lacks for moi to use it where it is
+/// What an Uptime Kuma of the user's lacks for moi to use it where it is
 /// (ARCHITECTURE.md § An app that was there): an address on this server that is the same after every boot, which is a
 /// port it publishes or an address its compose file fixes.
 pub fn misfits(docker: &Docker, container: &str) -> Vec<crate::fit::Misfit> {
@@ -179,7 +178,7 @@ pub fn in_the_way(host: &dyn Host) -> Option<String> {
 /// Install moi's own Uptime Kuma on `network` and wait until it answers. Returns its address.
 ///
 /// # Errors
-/// What stands in the way, in words for the owner: a directory that holds something moi did not
+/// What stands in the way, in words for the user: a directory that holds something moi did not
 /// write, Compose failing, or a Kuma that does not answer in time. Nothing that was there is changed.
 pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, port: u16) -> Result<String, String> {
     let dir = Path::new(DIR);
@@ -229,44 +228,4 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, port: u16) 
         host.sleep(Duration::from_secs(3));
     }
     Err(format!("Uptime Kuma was started and does not answer yet ({last}): `moi init` goes on from here once it does"))
-}
-
-/// Give an Uptime Kuma moi installed before its port was published that port, on the server itself:
-/// the two lines in moi's compose file, and the container made again from it, once, said as a
-/// change. `None`: nothing to do (not moi's, or it has the lines). Returns the port.
-///
-/// # Errors
-/// A file that cannot be written, or Compose failing.
-pub fn publish(host: &Arc<dyn Host>, db: &crate::state::db::Db) -> Result<Option<u16>, String> {
-    let h = host.as_ref();
-    let file = Path::new(DIR).join("compose.yaml");
-    let Some(text) = h.read_to_string(&file).ok().filter(|text| text.starts_with(BY_MOI)) else { return Ok(None) };
-    let before = "    environment:\n";
-    if text.contains("\n    ports:\n") || !text.contains(before) {
-        return Ok(None);
-    }
-    let port = port(h, db);
-    let with = text.replacen(before, &format!("{}{before}", ports(port)), 1);
-    h.write(&file, with.as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-    let up = Cmd::new("docker")
-        .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
-        .timeout(UP_TIMEOUT);
-    let out = h.run(&up).map_err(|e| format!("cannot run docker compose: {e}"))?;
-    if out.status != 0 {
-        return Err(format!("docker compose up in {DIR} failed: {}", out.stderr_str().trim()));
-    }
-    crate::talk::changed(
-        h,
-        crate::talk::Change::new(
-            crate::talk::Place::Server,
-            format!("Uptime Kuma in {DIR}"),
-            "moi reached it at its container's address, which Docker gives anew at every start: what reports to it by address reported to nowhere after a boot. A port of the server itself is the same after every boot",
-        )
-        .before(format!("no port published: the container {CONTAINER} was reached at its address on the Docker network"))
-        .after(format!(
-            "{DIR}/compose.yaml publishes its port as 127.0.0.1:{port}, which answers on this server only; the container {CONTAINER} was made again from it, with its monitors and their history"
-        ))
-        .undo("none needed: the port answers on this server only, and nothing else of Uptime Kuma changed"),
-    );
-    Ok(Some(port))
 }

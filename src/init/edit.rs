@@ -1,7 +1,7 @@
 //! `moi.toml` changed as text: one setting put in its place, everything else left byte for byte as it
 //! was, comments included (ARCHITECTURE.md § Init (Changing a setting)).
 //!
-//! The file is the owner's to read, so it is never written out again from what was parsed: a value
+//! The file is the user's to read, so it is never written out again from what was parsed: a value
 //! is replaced where it stands, a new one goes under its section's header, and a section that is not
 //! there is added at the end.
 
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn an_entry_is_taken_out_of_a_list_and_the_rest_stays() {
         let out = remove(TEXT, "network", "connect", "\"one\"");
-        // a comment after the entry stays: it is the owner's
+        // a comment after the entry stays: it is the user's
         assert!(out.contains("connect = [\n  # first\n  \"two\"\n]"), "{out}");
         let out = remove(TEXT, "network", "connect", "\"two\"");
         assert!(out.contains("connect = [\n  \"one\", # first\n]"), "{out}");

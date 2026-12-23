@@ -48,7 +48,7 @@ pub struct Known {
     pub path: &'static str,
     /// The `Host` to ask under, where the app refuses the address.
     pub host: Option<String>,
-    /// The owner chooses this app's port and nothing on the machine says which: `port` is a guess.
+    /// The user chooses this app's port and nothing on the machine says which: `port` is a guess.
     pub port_guessed: bool,
 }
 
@@ -375,7 +375,7 @@ impl Change {
 }
 
 /// What the existing configuration lacks of what the machine shows, where moi can add it without
-/// deciding anything for the owner: checks that are off, disks and mounts that are not checked.
+/// deciding anything for the user: checks that are off, disks and mounts that are not checked.
 /// Backups and Uptime Kuma have groups of their own.
 pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String, Change)> {
     let mut out = Vec::new();
@@ -417,6 +417,19 @@ pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String
     out
 }
 
+/// Why a path `discover` found is data that can be had again.
+pub fn fungible_why(found: &Found, path: &str) -> String {
+    if found.devbox && path == "/var/lib/incus" {
+        "the devbox's VM, rebuilt by `moi devbox up`".to_string()
+    } else {
+        let word = path.split('/').find(|part| FUNGIBLE.contains(&part.to_lowercase().as_str()));
+        format!(
+            "a container mounts it, and `{}` in its path says media or downloads, which can be had again",
+            word.unwrap_or_default()
+        )
+    }
+}
+
 /// The configuration for what was found.
 pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Option<&str>) -> String {
     let mut out = String::from(
@@ -430,15 +443,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         out.push_str("# These look like media or downloads. Declared data that can be had again, they are never backed up,\n# never reported as unprotected and never cleaned up. `moi data forget <path>` takes one out,\n# `moi data` lists them.\n");
         out.push_str(&format!("[data]\nfungible = {}\n\n[data.fungible_reason]\n", list(&found.fungible)));
         for path in &found.fungible {
-            let why = if found.devbox && path == "/var/lib/incus" {
-                "devbox VM, rebuilt by `moi devbox up`".to_string()
-            } else {
-                let word = path.split('/').find(|part| FUNGIBLE.contains(&part.to_lowercase().as_str()));
-                format!(
-                    "a container mounts it, and `{}` in its path says media or downloads, which can be had again",
-                    word.unwrap_or_default()
-                )
-            };
+            let why = fungible_why(found, path);
             out.push_str(&format!("{path:?} = {why:?}\n"));
         }
         out.push('\n');
@@ -516,7 +521,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         }
     }
     if !found.backup_paths.is_empty() {
-        // a proposal, not a decision: where archives go and what is worth keeping is the owner's call
+        // a proposal, not a decision: where archives go and what is worth keeping is the user's call
         let local_dir = backup_dir(found);
         out.push_str("\n# ------------------------------------------------------------------ backup\n# A proposal from the compose stacks and the directories containers keep their data in. Remove the\n# leading `# ` to switch backups on; `moi audit` shows what is and is not covered either way.\n");
         out.push_str(&format!(
@@ -568,7 +573,7 @@ pub enum Daemon {
     Runs,
     /// Installed and not running; since when, as the local time systemd gives.
     Stopped(Option<String>),
-    /// The owner masked it: nothing starts it.
+    /// The user masked it: nothing starts it.
     Masked,
     /// No unit, or systemd could not be asked.
     Unknown,
@@ -589,11 +594,15 @@ pub fn daemon(host: &dyn Host) -> Daemon {
         ("masked", _) => Daemon::Masked,
         ("loaded", "active" | "activating" | "reloading") => Daemon::Runs,
         ("loaded", _) => {
-            // `Thu 2026-12-10 23:37:01 UTC`: the time of day, with the day when it is not today's
+            // `Thu 2026-12-10 23:37:01 UTC`: the time of day with its zone, and the day when it is not
+            // today's
             let stamp: Vec<&str> = prop("InactiveEnterTimestamp").split_whitespace().collect();
             let since = match stamp.as_slice() {
-                [_, day, time, ..] => {
-                    let clock: String = time.chars().take(5).collect();
+                [_, day, time, zone @ ..] => {
+                    let mut clock: String = time.chars().take(5).collect();
+                    if let Some(zone) = zone.first() {
+                        clock = format!("{clock} {zone}");
+                    }
                     let today = crate::daemon::zone::load(host);
                     let now = crate::host::unix_seconds(host.now());
                     let (y, m, d) = crate::host::civil_from_days(today.to_local(now).div_euclid(86_400));
@@ -607,7 +616,7 @@ pub fn daemon(host: &dyn Host) -> Daemon {
     }
 }
 
-/// What a stopped daemon means, in the owner's words.
+/// What a stopped daemon means, in the user's words.
 pub const STOPPED_MEANS: &str = "nothing reports to Uptime Kuma, and no backups run";
 
 /// The end of `moi init`: the daemon runs, or init says why not and what stays undone.
@@ -615,8 +624,8 @@ pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
     let host = s.host.as_ref();
     match daemon(host) {
         Daemon::Runs | Daemon::Unknown => {}
-        // masking is the owner's decision: asked at a terminal, never answered by --yes (sweep 2 of QA
-        // pass 4: init told the owner to unmask and start it themselves)
+        // masking is the user's decision: asked at a terminal, never answered by --yes, and init does
+        // the unmasking and the starting itself after a yes
         Daemon::Masked if no_start => s.leave_open(format!(
             "moi's daemon is masked and stays stopped, as --no-start said: {STOPPED_MEANS}. `moi init` without --no-start asks whether to start it"
         )),
@@ -687,12 +696,28 @@ pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
     }
 }
 
+/// Whether systemd says moi's service is neither switched on nor running: there is nothing to switch
+/// off. A systemd that cannot be asked does not say so.
+fn off(host: &dyn Host) -> bool {
+    let no = |what: &str| {
+        host.run(&Cmd::new("systemctl").args([what, "--quiet", "moi.service"])).is_ok_and(|done| !done.success())
+    };
+    no("is-enabled") && no("is-active")
+}
+
 /// Write the unit and start the service, and record it.
 pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     let binary = binary(host)?;
     // a package brought the unit with it: it is the package's file, only switched on here
     let packaged = host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi";
     let unit = if packaged { PACKAGED_UNIT } else { UNIT_PATH };
+    // the package's unit, switched on and running: there is nothing to do, and nothing changed
+    let asks = |what: &str| {
+        host.run(&Cmd::new("systemctl").args([what, "--quiet", "moi.service"])).is_ok_and(|done| done.success())
+    };
+    if packaged && asks("is-enabled") && asks("is-active") {
+        return Ok(binary.to_string());
+    }
     let before = host.exists(Path::new(unit)).then_some("there, not running");
     if !packaged {
         host.write(Path::new(UNIT_PATH), unit_text(binary).as_bytes(), 0o644)
@@ -744,7 +769,7 @@ pub fn suggestions(found: &Found, existing: &crate::config::Config) -> Vec<Strin
     }
     let covered: Vec<String> = existing.backup.paths.iter().chain(&existing.data.fungible).cloned().collect();
     for path in missing(&covered, &found.backup_paths) {
-        out.push(format!("backup.paths: {path:?} is neither backed up nor declared fungible"));
+        out.push(format!("backup.paths: {path:?} is neither backed up nor declared data that can be had again"));
     }
     for path in missing(&covered, &found.fungible) {
         out.push(format!("data.fungible: {path:?} looks replaceable and is not declared"));
@@ -769,7 +794,7 @@ pub fn remove_tree(host: &dyn Host, dir: &Path) -> std::io::Result<()> {
 pub struct Uninstalled {
     /// What was removed (also a change recorded for each, which the summary shows).
     pub removed: Vec<String>,
-    /// What went wrong and the owner must hear, with what to do.
+    /// What went wrong and the user must hear, with what to do.
     pub said: Vec<String>,
 }
 
@@ -799,7 +824,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
             );
         }
         let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
-    } else if host.exists(Path::new(PACKAGED_UNIT)) {
+    } else if host.exists(Path::new(PACKAGED_UNIT)) && !off(host) {
         // the unit is the package's: switched off, removed with the package
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
         changed(

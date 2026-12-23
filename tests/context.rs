@@ -224,7 +224,7 @@ fn a_description_that_stopped_being_refreshed_says_so() {
     let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let doc = context::generate(s.host.as_ref(), &loaded.config, &s.state, &loaded.masker);
     assert!(
-        doc.contains("- ⚠ this description is 5 days old: the last snapshot was taken at 2026-11-26T17:00:00Z"),
+        doc.contains("- ⚠ this description is 5 days old: the last snapshot was taken at 2026-11-26 12:00 EST"),
         "{}",
         section(&doc, "## ⚠ Attention")
     );
@@ -263,7 +263,7 @@ fn notes_appear_next_to_what_they_describe_and_leftovers_at_the_end() {
         owner.contains("### Overview\nHome server in the closet.\nServes the family; reached at `*.example.com`."),
         "{owner}"
     );
-    assert!(owner.contains("### Power\nUPS on the left, 20 minutes."), "the owner's own headings are general notes");
+    assert!(owner.contains("### Power\nUPS on the left, 20 minutes."), "the user's own headings are general notes");
     assert!(!owner.contains("Gotchas"), "sections still holding their placeholder are not shown");
 
     let yams = section(&doc, "#### Stack `yams`");
@@ -359,7 +359,7 @@ fn what_the_document_says_about_the_server() {
     let backups = section(&doc, "## Backups & rebuild");
     assert!(backups.contains("- **Databases dumped:** bookorbit-db, outline-postgres, supabase-db, dokploy-postgres"));
     assert!(backups.contains(
-        "| /mnt/storage/media | bind mount → jellyfin:/data | fungible (media library — temporary, re-downloadable) |"
+        "| /mnt/storage/media | bind mount → jellyfin:/data | can be had again (media library — temporary, re-downloadable) |"
     ));
     assert!(backups.contains("| /opt/services/outline/pgdata | bind mount → outline-postgres:/var/lib/postgresql | ✓ dump of outline-postgres |"));
     assert!(backups.contains(
@@ -391,7 +391,7 @@ fn copies_belong_to_the_owner_of_their_directory_and_claude_code_gets_a_pointer(
             .contains("read `/var/lib/moi/state/CONTEXT.md`")
     );
 
-    // the owner's own instructions around the block are never touched, and the block is updated in place
+    // the user's own instructions around the block are never touched, and the block is updated in place
     let own = format!(
         "# My rules\nAlways answer in French.\n\n{}\n## More\nUse tabs.\n",
         text.replace("SERVER_CONTEXT.md", "OLD.md")

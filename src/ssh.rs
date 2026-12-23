@@ -25,7 +25,7 @@ use crate::talk::{Change, Place, Question, Steps};
 
 /// Where the rule sends connections: the host's own sshd.
 pub const SERVICE: &str = "ssh://localhost:22";
-/// How long the owner has to confirm a change made over the tunnel.
+/// How long the user has to confirm a change made over the tunnel.
 pub const CONFIRM: Duration = Duration::from_secs(300);
 pub const ROLLBACK_UNIT: &str = "moi-ssh-rollback";
 pub const APPLY_UNIT: &str = "moi-ssh-apply";
@@ -39,50 +39,10 @@ pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
 const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
 
 /// Whether an account's comment (`/etc/passwd`'s fifth field) marks it as moi's second name for the
-/// owner's account, for Cloudflare Access's sign-in: it is moi's, made again by `moi ssh up`, and no
-/// account of the owner's (EE of QA pass 3: restore listed it as a second user with the same home).
+/// user's account, for Cloudflare Access's sign-in: it is moi's, made again by `moi ssh up`, and no
+/// account of the user's, so a restore does not list it as a second user with the same home.
 pub fn is_access_alias(comment: &str) -> bool {
     comment.ends_with(ALIAS_MARK)
-}
-/// One-time work of QA pass 4 (4G): an older moi made the second name Cloudflare's sign-in logs in
-/// as without its mark, so `ssh status` took it for another name of the account and `moi ssh down`
-/// left it. An account named as that sign-in's address (`pieces.email`), with the owner's id and home
-/// and no mark, is moi's: it gets the mark, as a change. Whether it marked one.
-pub fn mark_old_alias(host: &dyn Host, db: &Db, user: &str) -> bool {
-    let Some(email) = Pieces::load(db).email else { return false };
-    let name = email.split('@').next().unwrap_or_default();
-    let Some((uid, _, home, _)) = passwd_entry(host, user) else { return false };
-    if name.is_empty() || name == user {
-        return false;
-    }
-    let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
-    let Some(comment) = passwd.lines().find_map(|line| {
-        let f: Vec<&str> = line.split(':').collect();
-        (f.len() >= 7 && f[0] == name && f[2] == uid && f[5] == home).then(|| f[4].to_string())
-    }) else {
-        return false;
-    };
-    if is_access_alias(&comment) {
-        return false;
-    }
-    let marked = format!("{user}, {ALIAS_MARK}");
-    if !host.run(&Cmd::new("usermod").args(["-c", marked.as_str(), name])).is_ok_and(|out| out.status == 0) {
-        return false;
-    }
-    crate::talk::changed(
-        host,
-        crate::talk::Change::new(
-            crate::talk::Place::Server,
-            format!("the account {name}'s comment"),
-            format!(
-                "{name} is the second name of {user}'s account that Cloudflare's sign-in logs in as, made by an older moi without its mark: marked, `moi ssh down` knows it as moi's"
-            ),
-        )
-        .before(if comment.is_empty() { "none".to_string() } else { format!("\"{comment}\"") })
-        .after(format!("\"{marked}\""))
-        .undo("none needed: the mark is only the account's comment, and `moi ssh down` removes the name with it"),
-    );
-    true
 }
 
 const BLOCK_BEGIN: &str = "# >>> moi ssh up (managed block: `moi ssh down` removes it)";
@@ -144,7 +104,7 @@ pub enum Action {
     Ok,
     /// Will be made, changed or replaced.
     Change,
-    /// Said, not done: something for the owner.
+    /// Said, not done: something for the user.
     Note,
     /// The run cannot go on.
     Stop,
@@ -176,13 +136,13 @@ pub struct Plan {
     token: Option<Secret>,
     zone: Zone,
     email: String,
-    /// What sits on the name, is not moi's, and goes: the owner said yes.
+    /// What sits on the name, is not moi's, and goes: the user said yes.
     replace: Vec<Foreign>,
     /// The application's type: `ssh` with the terminal in a browser, else `self_hosted`.
     app_kind: &'static str,
     /// Second names to create for the user: Cloudflare's terminal logs in as the name before `@`.
     alias_user: Option<String>,
-    /// Password logins are on and can be turned off without locking the owner out.
+    /// Password logins are on and can be turned off without locking the user out.
     close_passwords: bool,
     /// The name answers already (somebody's record, or moi's) and this run changes the way to it.
     touches_the_path: bool,
@@ -520,7 +480,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
             "connector",
             Action::Ok,
             format!(
-                "{} runs cloudflared {} on the host, metrics on {}",
+                "{} runs cloudflared {} on the server, metrics on {}",
                 tunnel::SERVICE,
                 tunnel::PROGRAM.version,
                 tunnel::metrics(host.as_ref())
@@ -597,7 +557,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     let sshd_trusts = kind != "ssh"
         || (ca.as_deref().is_some_and(|key| on_disk(ACCESS_CA).trim() == key)
             && same_settings(&on_disk(ACCESS_DROP_IN), &access_drop_in()));
-    // 5W of QA pass 5: the second name that is there already, as moi makes it, is right
+    // the second name that is there already, as moi makes it, is right
     let alias_right =
         alias_user.as_deref().is_none_or(|alias| alias_is_right(host.as_ref(), alias, &plan.settings.user));
     let who = format!("only {email} passes, with a code Cloudflare e-mails there at each sign-in (once a month)");
@@ -708,7 +668,7 @@ fn browser(host: &dyn Host, settings: &Settings, email: &str) -> Result<Option<S
     }
     let user = &settings.user;
     let Some((uid, ..)) = passwd_entry(host, user) else {
-        return Err(format!("there is no user {user} on this machine: no terminal in the browser"));
+        return Err(format!("there is no user {user} on this server: no terminal in the browser"));
     };
     if let Some(sshd) = Sshd::ask(host) {
         let ca = sshd.value("trustedusercakeys");
@@ -730,7 +690,7 @@ fn browser(host: &dyn Host, settings: &Settings, email: &str) -> Result<Option<S
         _ if name == user => Ok(None),
         Some((their_uid, ..)) if their_uid == uid => Ok(None),
         Some(_) => Err(format!(
-            "{email} would sign in as the user {name}, who is someone else on this machine: no terminal in the browser"
+            "{email} would sign in as the user {name}, who is someone else on this server: no terminal in the browser"
         )),
         None if plain => Ok(Some(name.to_string())),
         None => Err(format!("the name before @ of {email} cannot be a user name: no terminal in the browser")),
@@ -746,7 +706,7 @@ pub fn access_drop_in() -> String {
 
 /// Whether two sshd configuration texts say the same: their settings, in order, without comments,
 /// blank lines, or how the words are spaced or the keywords written (sshd reads keywords in any case).
-/// A drop-in an older moi wrote with other comments is right (5W of QA pass 5).
+/// A drop-in that differs from moi's only in its comments is right.
 #[must_use]
 pub fn same_settings(a: &str, b: &str) -> bool {
     let said = |text: &str| -> Vec<String> {
@@ -811,7 +771,7 @@ impl Sshd {
         self.value("passwordauthentication") != "no" || self.value("kbdinteractiveauthentication") == "yes"
     }
 
-    /// Why turning password logins off could lock the owner out, if it could.
+    /// Why turning password logins off could lock the user out, if it could.
     fn needs_passwords(&self, host: &dyn Host, user: &str) -> Option<String> {
         if !matches!(self.value("authenticationmethods"), "" | "any") {
             return Some("AuthenticationMethods asks for a combination of its own".to_string());
@@ -892,7 +852,7 @@ fn sshd_step(host: &dyn Host, plan: &mut Plan) {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     pub hostname: String,
-    /// The owner said yes to replacing what sat on the name.
+    /// The user said yes to replacing what sat on the name.
     pub agreed: bool,
     /// The name was not moi's before this run.
     pub made_route: bool,
@@ -1074,7 +1034,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
     if let Some(alias) = plan.alias_user.as_deref().filter(|a| passwd_entry(host, a).is_none()) {
         let user = &plan.settings.user;
         let Some((uid, gid, home, shell)) = passwd_entry(host, user) else {
-            return Err(format!("there is no user {user} on this machine"));
+            return Err(format!("there is no user {user} on this server"));
         };
         let groups = groups_of(host, user).join(",");
         let comment = format!("{user}, {ALIAS_MARK}");
@@ -1161,8 +1121,8 @@ fn alias_users(host: &dyn Host) -> Vec<String> {
 }
 
 /// The other names of `owner`'s account, for `moi ssh status`: moi's (marked), and any other name with
-/// the same id and home, which is how Cloudflare's sign-in may reach the account (4G of QA pass 4: an
-/// alias made before moi marked them was not named). Whether each is moi's.
+/// the same id and home, which is how Cloudflare's sign-in may reach the account: one without moi's
+/// mark is named too. Whether each is moi's.
 fn account_aliases(host: &dyn Host, owner: &str) -> Vec<(String, bool)> {
     let Some((uid, _, home, _)) = passwd_entry(host, owner) else { return Vec::new() };
     let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
@@ -1176,7 +1136,7 @@ fn account_aliases(host: &dyn Host, owner: &str) -> Vec<(String, bool)> {
 }
 
 /// `[cloudflare]` and `[ssh]` in `moi.toml`: the first once, the second as a marked block that
-/// `down` removes. A `[ssh]` the owner wrote by hand is never rewritten.
+/// `down` removes. A `[ssh]` the user wrote by hand is never rewritten.
 pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
     let settings = &plan.settings;
@@ -1190,7 +1150,7 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
     let mut text = remove_block(&existing);
     if cx.loaded.config.ssh.enabled && text == existing {
         return Err(format!(
-            "{config_path} has an [ssh] section you wrote, which names another host: moi does not rewrite a section it did not write. Change `hostname` there to the new name, then `moi ssh up` again"
+            "{config_path} has an [ssh] section you wrote, which has another `hostname`: moi does not rewrite a section it did not write. Change `hostname` there to the new name, then `moi ssh up` again"
         ));
     }
     if !text.is_empty() && !text.ends_with('\n') {
@@ -1344,7 +1304,7 @@ pub fn confirm(cx: &Cx<'_>) -> Result<String, Error> {
     let Some(archive) = pending(cx.db) else {
         return Ok("nothing waits for confirmation: no change made over SSH is pending".to_string());
     };
-    // tried twice before the owner is told: it is urgent, and stopping it loses nothing
+    // tried twice before the user is told: it is urgent, and stopping it loses nothing
     let stop = || {
         cx.host
             .run(&Cmd::new("systemctl").args(["stop", &format!("{ROLLBACK_UNIT}.timer")]))
@@ -1556,7 +1516,7 @@ pub fn hostname_of(cx: &Cx<'_>) -> Option<String> {
 }
 
 /// `moi ssh down`: what moi made for the name goes, and nothing is put back. sshd stays on keys
-/// only unless the owner says otherwise: turning passwords on again is not a cleanup.
+/// only unless the user says otherwise: turning passwords on again is not a cleanup.
 pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
     let Some(hostname) = hostname_of(cx) else { return Ok(Vec::new()) };
@@ -1637,7 +1597,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
                     .and_then(|()| reload_sshd(cx))
             })?;
         } else if dry_run {
-            // 4P of QA pass 4: the dry run told the owner to delete the file and reload sshd themselves
+            // the dry run names the command that asks, never a file to delete or a reload by hand
             say.said.push(
                 "sshd is on keys only: `moi ssh down` at a terminal asks whether to turn password logins on again"
                     .to_string(),
@@ -1781,7 +1741,7 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
         .and_then(|()| cx.run("sshd", &["-t"]))
         .and_then(|()| match Sshd::ask(host) {
             Some(sshd) if !sshd.takes_passwords() => Ok(()),
-            // `sshd -T` is the truth; the file it starts from is the system's own where the owner
+            // `sshd -T` is the truth; the file it starts from is the system's own where the user
             // wrote none (openSUSE ships it under /usr/etc)
             _ => Err(format!(
                 "another setting of sshd's wins (does {} include /etc/ssh/sshd_config.d/*.conf at its top?)",
@@ -1860,13 +1820,13 @@ fn quoted(value: &str) -> String {
 /// Every option of the block is one portable OpenSSH has (nothing of Apple's ssh alone, like
 /// `UseKeychain`, so no `IgnoreUnknown` is needed for it), and the command asks ssh itself whether it
 /// still reads the file (`ssh -G`): when it does not, the file is put back as it was and ssh's own
-/// words are shown (6I of QA pass 6).
+/// words are shown.
 /// The block names cloudflared by its full path, for programs that start `ssh` without the shell's `PATH`.
 pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     let key_file = "/etc/ssh/ssh_host_ed25519_key.pub";
     let key = host
         .read_to_string(Path::new(key_file))
-        .map_err(|e| Error::host(format!("cannot read the host key {key_file} (is sshd installed?)"), e))?;
+        .map_err(|e| Error::host(format!("cannot read the server's SSH key {key_file} (is sshd installed?)"), e))?;
     // type and key, without the comment (it names the machine, not the key)
     let host_key: Vec<&str> = key.split_whitespace().take(2).collect();
     if host_key.len() != 2 {
@@ -1937,7 +1897,7 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     ))
 }
 
-/// What the owner does on each computer, around the command [`connect`] prints: install cloudflared,
+/// What the user does on each computer, around the command [`connect`] prints: install cloudflared,
 /// run the command, let the computer's key in (Cloudflare's documentation, "SSH with client-side
 /// cloudflared" and "Downloads"; macOS and Linux first, Windows through WSL as the other way).
 fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str, host_key: &str) -> Steps {
@@ -2071,7 +2031,7 @@ pub fn authorize(host: &dyn Host, user: &str, key: &str, name: Option<&str>) -> 
         account.get(5),
     ) else {
         return Err(Error::Usage(format!(
-            "there is no user {user} on this machine: `moi ssh up --user` with the name of a user here says who logs in"
+            "there is no user {user} on this server: `moi ssh up --user` with the name of a user here says who logs in"
         )));
     };
     let dir = Path::new(home).join(".ssh");
@@ -2201,9 +2161,9 @@ pub struct Status {
     pub keys: Vec<(String, String)>,
     /// A change made over the tunnel waits for `moi ssh confirm`.
     pub awaiting_confirmation: bool,
-    /// The second names moi gave the owner's account, for Cloudflare Access's sign-in (EE).
+    /// The second names moi gave the user's account, for Cloudflare Access's sign-in.
     pub aliases: Vec<String>,
-    /// Other names of the owner's account (the same id and home) that moi did not make (4G).
+    /// Other names of the user's account (the same id and home) that moi did not make.
     pub other_names: Vec<String>,
 }
 
@@ -2273,7 +2233,7 @@ pub fn render_status(status: &Status) -> String {
     }
     for alias in &status.aliases {
         out.push_str(&format!(
-            "  account    Cloudflare's sign-in logs in as {alias}, an alias moi made for your account (the same user); `moi ssh down` removes it\n"
+            "  account    Cloudflare's sign-in logs in as {alias}, a second name moi made for your account (the same user); `moi ssh down` removes it\n"
         ));
     }
     for name in &status.other_names {

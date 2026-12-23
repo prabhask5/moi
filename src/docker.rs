@@ -40,12 +40,6 @@ pub enum DockerError {
 }
 
 impl DockerError {
-    /// True for "no such container/network/…" answers.
-    /// True if the engine refused because the object is in use (409).
-    pub fn is_conflict(&self) -> bool {
-        matches!(self, DockerError::Api { status: 409, .. })
-    }
-
     pub fn is_not_found(&self) -> bool {
         matches!(self, DockerError::Api { status: 404, .. })
     }
@@ -718,7 +712,7 @@ pub fn labels(c: &Value) -> &Value {
 }
 
 /// The Swarm service a container is a task of; empty for a container that is no task. The one reading
-/// of Docker's Swarm labels (sweep 3 of QA pass 5): every key, owner and card of a container that is
+/// of Docker's Swarm labels: every key, owner and card of a container that is
 /// a task goes by its service, whose name outlives the task.
 pub fn service_of(c: &Value) -> &str {
     labels(c)["com.docker.swarm.service.name"].as_str().unwrap_or_default()

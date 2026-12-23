@@ -1,4 +1,4 @@
-//! The group "Homepage" of `moi init` (ARCHITECTURE.md § Homepage cards): whether the owner wants a
+//! The group "Homepage" of `moi init` (ARCHITECTURE.md § Homepage cards): whether the user wants a
 //! page that shows the apps. A Homepage that runs is used where it is; where none runs, moi's own is
 //! installed; a no means moi reads and touches none. Turning it off asks about the cards moi wrote
 //! and, where moi installed it, about Homepage itself.
@@ -42,7 +42,7 @@ pub struct Answers {
 /// The setting of `moi.db` that says the question was answered: a no is not asked again.
 pub const ASKED: &str = "homepage.asked";
 
-/// The owner's answer so far: `None` before the question was ever answered.
+/// The user's answer so far: `None` before the question was ever answered.
 pub fn answer(config: &crate::config::Config, db: &crate::state::db::Db) -> Option<bool> {
     if config.homepage.on() { Some(true) } else { db.setting(ASKED).map(|_| false) }
 }
@@ -58,14 +58,14 @@ fn because(s: &Session<'_>, flag: Option<&str>) -> String {
     }
 }
 
-/// The question whether the owner wants Homepage, in the words of what runs here.
+/// The question whether the user wants Homepage, in the words of what runs here.
 fn question(s: &Session<'_>, was: Option<bool>) -> Question {
     let docker = Docker::new(Arc::clone(s.host));
     let ending = s.loaded().map(|l| routes::ending(&l.config).to_string()).unwrap_or_else(|_| "home".to_string());
     let running = cards::find(&docker).ok().flatten();
     let stopped = homepage::existing(&docker);
     let cards = format!(
-        "a card for each app with a name at home (like jellyfin.{ending}), in a group called {}, that comes and goes with its app's name; a copy of the file is kept in moi's archive before a card is taken out",
+        "a card for each app with a name at home (like photos.{ending}), in a group called {}, that comes and goes with its app's name; a copy of the file is kept in moi's archive before a card is taken out",
         homepage::GROUP
     );
     let (now, yes) = match (&running, &stopped) {
@@ -162,7 +162,7 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
         Some(false)
     } else if was.is_none() || s.change {
         // no default that is right on any server: a dashboard is a matter of taste, and with a
-        // Homepage that is there a yes means writing into a file of the owner's. `--yes` leaves it open
+        // Homepage that is there a yes means writing into a file of the user's. `--yes` leaves it open
         let question = question(s, was);
         s.remove(&question, was.unwrap_or(true))
     } else {
@@ -188,7 +188,7 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         return Ok(());
     }
     let running = cards::find(&docker).map_err(Error::Usage)?;
-    // one of the owner's that does not fit, or the flag: the one question, and moi's own after a yes
+    // one of the user's that does not fit, or the flag: the one question, and moi's own after a yes
     let theirs = running
         .as_ref()
         .filter(|found| !(found.container == homepage::CONTAINER && install::installed(s.host.as_ref())));
@@ -225,7 +225,7 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
             }
         }
         (None, Some(container)) => {
-            // one that is there is used, never installed a second time: stopped, it is the owner's to start
+            // one that is there is used, never installed a second time: stopped, it is the user's to start
             s.tell(&format!(
                 "A Homepage is here (the container {container}) and does not run, so moi installs no second one. Your apps' cards come once you start it (`docker start {container}`)."
             ));
@@ -250,13 +250,13 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         db.set_setting(ASKED, "yes");
     }
     if kept_as_it_is {
-        // said once in the question; nothing is left open about what the owner decided
+        // said once in the question; nothing is left open about what the user decided
         return Ok(());
     }
     sync(s, &docker)
 }
 
-/// What replacing a Homepage of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+/// What replacing a Homepage of the user's with moi's own would be (ARCHITECTURE.md § An app that was there).
 fn offer(found: &homepage::Homepage) -> crate::fit::Offer {
     let container = &found.container;
     let inside = matches!(found.config, homepage::Config::Inside);
@@ -290,7 +290,7 @@ fn offer(found: &homepage::Homepage) -> crate::fit::Offer {
     }
 }
 
-/// The Homepage in use, where it is the owner's and does not fit.
+/// The Homepage in use, where it is the user's and does not fit.
 pub fn unfit(
     host: &Arc<dyn crate::host::Host>,
     config: &crate::config::Config,
@@ -304,8 +304,8 @@ pub fn unfit(
     (theirs && !found.misfits().is_empty()).then(|| offer(&found))
 }
 
-/// moi's own Homepage in the place of the owner's. moi's container is called `homepage`: where the
-/// owner's has that name it goes first, which only a yes at a terminal allows. `false`: not done,
+/// moi's own Homepage in the place of the user's. moi's container is called `homepage`: where the
+/// user's has that name it goes first, which only a yes at a terminal allows. `false`: not done,
 /// and why is said and left open.
 fn replace(s: &mut Session<'_>, docker: &Docker, offer: &crate::fit::Offer, remove: bool) -> Result<bool, Error> {
     let same_name = offer.container == homepage::CONTAINER;
@@ -316,7 +316,7 @@ fn replace(s: &mut Session<'_>, docker: &Docker, offer: &crate::fit::Offer, remo
         ));
         return Ok(false);
     }
-    // what is known to stand in the way is said before anything of the owner's goes
+    // what is known to stand in the way is said before anything of the user's goes
     if s.loaded()?.config.network.shared.is_none()
         || (!install::installed(s.host.as_ref())
             && !s.host.read_dir(Path::new(homepage::DIR)).unwrap_or_default().is_empty())
@@ -541,8 +541,8 @@ fn sync(s: &mut Session<'_>, docker: &Docker) -> Result<(), Error> {
         }
         (None, None) => {}
         (None, Some(container)) => {
-            // the cards moi keeps, which are not all Homepage shows (4Q of QA pass 4: "9 apps" of 20), and a
-            // name of this server's written out: never one to fill in
+            // the cards moi keeps, which are not all Homepage shows, and a name of this server's written
+            // out: never one to fill in
             let away = routes::Book::load(&db).names.iter().find(|e| !e.public).map_or_else(String::new, |e| {
                 format!(
                     " `moi route edit {} --homepage no` takes its card away for good, and so on for each name.",
@@ -558,7 +558,7 @@ fn sync(s: &mut Session<'_>, docker: &Docker) -> Result<(), Error> {
     Ok(())
 }
 
-/// A no. Where Homepage was on, the owner is asked about the cards moi wrote, and about Homepage
+/// A no. Where Homepage was on, the user is asked about the cards moi wrote, and about Homepage
 /// itself where moi installed it; both are moi's own, so `--yes` takes the defaults.
 fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
     let flags = s.flags.homepage_flags.clone();
@@ -615,7 +615,10 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                 }
             };
             if gone == Some(true) {
-                let keep = state.archive().join("homepage").join(format!("{}-install", routes::unix(s.host.as_ref())));
+                let keep = state
+                    .archive()
+                    .join("homepage")
+                    .join(format!("{}-install", crate::archive::stamp_at(routes::unix(s.host.as_ref()))));
                 install::remove(s.host.as_ref(), &keep).map_err(Error::Usage)?;
                 let why = because(s, flags.homepage_install.as_ref().map(|_| "--homepage-install remove"));
                 s.changed(

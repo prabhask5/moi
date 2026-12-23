@@ -1,8 +1,8 @@
-//! The owner's notes (`NOTES.md`): free text under stable `## ` headings that moi merges into the
+//! The user's notes (`NOTES.md`): free text under stable `## ` headings that moi merges into the
 //! context file next to the thing each heading names.
 //!
 //! Spec: ARCHITECTURE.md § Context (Owner notes). moi only ever *appends* a stub heading for something
-//! new; what the owner wrote is never modified, reordered or deleted.
+//! new; what the user wrote is never modified, reordered or deleted.
 
 use crate::error::Error;
 use crate::host::Host;

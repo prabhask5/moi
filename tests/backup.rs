@@ -128,8 +128,8 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
     // never the fungible, never raw database files
     let left_out = out.split("left out:\n").nth(1).unwrap();
     for (path, why) in [
-        ("/mnt/storage/media", "fungible: media library"),
-        ("/var/lib/incus", "fungible: devbox VM"),
+        ("/mnt/storage/media", "can be had again: media library"),
+        ("/var/lib/incus", "can be had again: devbox VM"),
         ("/opt/services/outline/pgdata", "raw files of outline-postgres (dumped instead)"),
         ("/mnt/storage/database/db-data", "raw files of supabase-db (dumped instead)"),
         ("/var/lib/docker/volumes/dokploy-postgres-database/_data", "raw files of dokploy-postgres (dumped instead)"),
@@ -152,6 +152,27 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
         assert!(!out.contains(secret) && !json.contains(secret), "a secret is shown: {secret}");
     }
     assert!(!json.contains("PGPASSWORD"));
+}
+
+/// A log an app of the table keeps among its data is a log, not what makes the server itself: it is
+/// left out like every app's logs folder, each generation named with its reason, and what it took is
+/// no longer counted among the biggest things in the backup.
+#[test]
+fn an_apps_own_log_among_its_data_is_left_out() {
+    let s = server("backup-app-log");
+    let data = "/opt/services/adguard/work/data";
+    s.host.create_dir_all(Path::new(data), 0o755).unwrap();
+    for name in ["querylog.json", "querylog.json.1", "stats.db"] {
+        s.host.write(&Path::new(data).join(name), &vec![b'x'; 400 * 1024], 0o644).unwrap();
+    }
+    let (code, out) = s.moi(&["backup", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    let left_out = out.split("left out:\n").nth(1).unwrap_or_else(|| panic!("{out}"));
+    for name in ["querylog.json", "querylog.json.1"] {
+        let line = format!("  {data}/{name:<20} can be had again: a log of adguard: written again as it runs\n");
+        assert!(left_out.contains(&line), "{line:?}\n{out}");
+    }
+    assert!(!left_out.contains("stats.db"), "{out}");
 }
 
 #[test]
@@ -218,7 +239,7 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
         assert!(has(path), "{path} should be archived");
     }
     for (prefix, why) in [
-        ("mnt/storage/media", "fungible"),
+        ("mnt/storage/media", "can be had again"),
         ("opt/services/outline/pgdata", "raw database files"),
         ("opt/yams/config/jellyfin/cache", "backup.exclude */cache"),
         ("opt/yams/config/sonarr/MediaCover", "tagged as a cache directory"),
@@ -400,8 +421,8 @@ fn old_runs_are_removed_and_too_much_backup_is_an_error() {
     assert!(dry.contains(" allowed, and the last one alone is "), "{dry}");
 }
 
-/// What `moi pull` brought is a copy of what the backups hold (seen on a real server: 374 MB of it
-/// in every night's archive). No backup takes it; the way back of a rebuild beside it stays.
+/// What `moi pull` brought is a copy of what the backups hold, and can be hundreds of megabytes. No
+/// backup takes it; the way back of a rebuild beside it stays.
 #[test]
 fn a_copy_moi_pull_brought_is_in_no_backup() {
     let s = server("backup-pulled");

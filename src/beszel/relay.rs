@@ -73,10 +73,10 @@ pub fn listening(host: &dyn Host) -> bool {
 /// is recorded (`crate::talk`) as it happens; the lines it returns are what is left to say (none today).
 ///
 /// # Errors
-/// What stands in the way, in words for the owner.
+/// What stands in the way, in words for the user.
 pub fn up(host: &dyn Host, socket: &Path, address: &str) -> Result<Vec<String>, String> {
     if address.parse::<std::net::Ipv4Addr>().is_err() {
-        return Err(format!("devbox's configuration gives no address of the VM ({address:?}): `moi devbox up`"));
+        return Err(format!("devbox's configuration gives no address of the devbox ({address:?}): `moi devbox up`"));
     }
     if !host.exists(Path::new(PROXY)) {
         return Err(format!("{PROXY} is not on this system: the relay to the devbox's agent cannot run"));

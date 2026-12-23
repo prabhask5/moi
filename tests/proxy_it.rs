@@ -478,7 +478,7 @@ fn the_life_of_a_route_in_a_real_nginx_proxy_manager() {
 }
 
 // ---- a public name of moi's (ARCHITECTURE.md § Routes): over HTTPS only, and in the place of a route
-// of another's after the owner's yes
+// of another's after the user's yes
 
 fn public_name(host: &str) -> Route {
     Route {
@@ -501,7 +501,7 @@ fn moi_s_route_answers_in_the_place_of_another_s_in_a_real_traefik_and_only_over
     until("Traefik has read the other file", || TRAEFIK.https("over.test", "/").0 == 502);
     let traefik = proxy::open(&host, &docker, Kind::Traefik, None).unwrap();
     let route = public_name("over.test");
-    // without the owner's yes the name is theirs
+    // without the user's yes the name is theirs
     assert!(matches!(traefik.put(&route), Err(Error::Taken { .. })), "a name of another's was taken");
     let keep = common::scratch("proxy-it-over-traefik");
     assert_eq!(traefik.put_over(&route, &keep).unwrap(), DONE);

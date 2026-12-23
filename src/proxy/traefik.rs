@@ -430,7 +430,11 @@ pub fn repair(host: &dyn Host, file: &Path, keep: &Path) -> Result<bool> {
     }
     host.create_dir_all(keep, 0o700)?;
     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or(FILE);
-    host.write(&keep.join(format!("{name}.{}", unix_seconds(host.now()))), before.as_bytes(), 0o600)?;
+    host.write(
+        &keep.join(format!("{name}.{}", crate::archive::stamp_at(unix_seconds(host.now())))),
+        before.as_bytes(),
+        0o600,
+    )?;
     host.write(file, after.as_bytes(), host.metadata(file).map_or(0o644, |m| m.mode))?;
     Ok(true)
 }
@@ -440,8 +444,8 @@ pub fn repair(host: &dyn Host, file: &Path, keep: &Path) -> Result<bool> {
 /// file, by the container or service its server URL names. A file whose URL names no container here
 /// (the app is stopped) is the tool's when it lies in a directory the tool mounts and names a bare
 /// Docker name; one that leads to an address or a host with dots goes outside Docker, so a person
-/// wrote it, wherever it lies (seen on a real server: the proxy's folder inside a tool's, and a file
-/// written by hand there for another machine). The proxy is never the tool of its own folder.
+/// wrote it, wherever it lies (the proxy's folder may lie inside a tool's, with a file written by
+/// hand there for another machine). The proxy is never the tool of its own folder.
 fn owner(router: &Router, proxy: &str, containers: &[Value]) -> Owner {
     use crate::deployers::{By, Deployers, name_of};
     let deployers = Deployers::of(containers);
@@ -491,7 +495,7 @@ impl Traefik {
     /// The Traefik that runs here, when moi can write to it.
     pub fn open(host: &Arc<dyn Host>, docker: &Docker) -> Result<Self> {
         let running = Running::find(host.as_ref(), docker)
-            .ok_or_else(|| Error::Missing("no Traefik container runs on this machine".into()))?;
+            .ok_or_else(|| Error::Missing("no Traefik container runs on this server".into()))?;
         let directory = directory(host.as_ref(), &running).map_err(Error::Missing)?;
         Ok(Self { host: Arc::clone(host), docker: docker.clone(), running, directory })
     }
@@ -717,7 +721,7 @@ impl super::Proxy for Traefik {
 }
 
 impl Traefik {
-    /// `over`: the owner said that this route answers in place of somebody else's. A route that was
+    /// `over`: the user said that this route answers in place of somebody else's. A route that was
     /// put so stays so.
     fn put_with(&self, route: &Route, over: bool) -> Result<Applied> {
         route.check()?;

@@ -76,12 +76,12 @@ pub(super) fn docker_engine(run: &mut Run<'_>) {
 
 pub(super) fn data(run: &mut Run<'_>) {
     let Some(old) = &run.old else {
-        run.warn("the bundle holds no moi.toml, so moi does not know where the backup is: restore the data yourself, then go on with --from config");
+        run.warn("the bundle holds no moi.toml, so moi does not know where the backup is: restore the data yourself, then go on with `moi restore --from config`");
         return;
     };
     let config = old.config.clone();
     if !config.backup.offsite.enabled {
-        run.warn("the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config");
+        run.warn("the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with `moi restore --from config`");
         return;
     }
     let bucket = config.backup.offsite.repository.as_ref().and_then(|r| crate::cloudflare::r2::bucket_of(r.expose()));
@@ -95,7 +95,12 @@ pub(super) fn data(run: &mut Run<'_>) {
         run.info(path);
     }
     for path in &config.data.fungible {
-        let why = config.data.fungible_reason.get(path).cloned().unwrap_or_else(|| "declared replaceable".to_string());
+        let why = config
+            .data
+            .fungible_reason
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| "declared data that can be had again".to_string());
         run.info(&format!("not in the backup: {path} — {why}"));
     }
     let mut restic = match Restic::new(run.host, &config.backup.offsite) {
@@ -165,7 +170,7 @@ pub(super) fn data(run: &mut Run<'_>) {
                     run.info(&format!(
                         "latest `{tag}` snapshot: {} from {}",
                         text(&latest["short_id"]),
-                        // restic's time, as this server's clock reads it (5Z of QA pass 5)
+                        // restic's time, as this server's clock reads it
                         crate::state::history::local(run.host.as_ref(), text(&latest["time"]))
                     ));
                     text(&latest["id"]).to_string()
@@ -242,7 +247,7 @@ pub(super) fn data(run: &mut Run<'_>) {
 }
 
 /// A live SQLite database is not uploaded as it lies but as its consistent copy, which the backup
-/// stages under `<state>/staging/sqlite/<its path>` with the owner and mode of the original
+/// stages under `<state>/staging/sqlite/<its path>` with the user and mode of the original
 /// (`backup::archive`). The repository brings the copies back there; each goes to its own path, in
 /// place of whatever lies there with its write-ahead files, before any application starts: the
 /// apps' and moi's own `moi.db`, whose state directory the backup takes without its being among the
@@ -410,7 +415,7 @@ pub(super) fn incus(run: &mut Run<'_>) {
         .0
         .iter()
         .find(|p| p.contains("incus"))
-        .map(|p| fungible.1.get(p).cloned().unwrap_or_else(|| "declared replaceable".to_string()));
+        .map(|p| fungible.1.get(p).cloned().unwrap_or_else(|| "declared data that can be had again".to_string()));
     for file in run.host.read_dir(&run.snap.join("incus/instances")).unwrap_or_default() {
         let Some(name) = file.strip_suffix(".yaml") else { continue };
         match &note {
@@ -953,7 +958,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
         return;
     }
     let Some(loaded) = restored_config(run) else {
-        run.warn("moi's configuration is not in place (run the moi phase first): devbox was not rebuilt — `moi devbox up` afterwards");
+        run.warn("moi's configuration is not in place (run the moi phase first): the devbox was not rebuilt — `moi devbox up` afterwards");
         return;
     };
     let instance = run
@@ -983,7 +988,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                     run.ok("devbox answers: health ok. Repositories come back with its own sync on the first wake")
                 }
                 Some(other) => {
-                    run.warn(&format!("devbox is back but reports its health as {other}: `moi devbox doctor`"))
+                    run.warn(&format!("the devbox is back but reports its health as {other}: `moi devbox doctor`"))
                 }
                 None if run.dry() => run.step(
                     if exists {
@@ -992,10 +997,11 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                         format!("no instance {instance} on this machine")
                     },
                     "moi devbox up, as devbox plans it above",
-                    Some("`moi devbox down` removes the VM and what devbox set up on this server"),
+                    Some("`moi devbox down` removes the devbox and what devbox set up on this server"),
                 ),
-                None => run
-                    .warn("devbox was set up but its health could not be asked: `moi devbox status` after the restore"),
+                None => run.warn(
+                    "the devbox was set up but its health could not be asked: `moi devbox status` after the restore",
+                ),
             }
             // the server's own shell, when the old server had it on: devbox.toml came back with it, the keys
             // that may use it (/etc/devbox/host_authorized_keys) and the gateway's key with the backup
@@ -1005,7 +1011,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                 ));
             }
         }
-        Err(why) => run.warn(&format!("devbox was not rebuilt: {why}")),
+        Err(why) => run.warn(&format!("the devbox was not rebuilt: {why}")),
     }
 }
 
@@ -1270,9 +1276,12 @@ fn login(run: &mut Run<'_>) {
         );
         return;
     }
+    // shown already, by a run of this phase before: set up again for this machine, and no change
+    let shown = crate::screen::login::installed(run.host.as_ref());
     let done = crate::init::binary(run.host.as_ref())
         .and_then(|binary| crate::screen::login::install(run.host.as_ref(), binary));
     match done {
+        Ok(()) if shown => {}
         Ok(()) => crate::talk::changed(
             run.host.as_ref(),
             crate::talk::Change::new(
@@ -1288,7 +1297,7 @@ fn login(run: &mut Run<'_>) {
     }
 }
 
-/// What only the owner can do, at the router, for this machine (ARCHITECTURE.md § The whole
+/// What only the user can do, at the router, for this machine (ARCHITECTURE.md § The whole
 /// (Restore)): said again at every rebuild, because the router still knows the old server's address.
 fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
     let Some(address) = crate::lan::look(run.host.as_ref()).map(|lan| lan.address) else { return };
@@ -1315,7 +1324,7 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
 }
 
 /// The restored configuration of this machine, once the moi phase has put it in place.
-/// The ports the old server's own rules let in, opened in the firewall in charge here once the owner
+/// The ports the old server's own rules let in, opened in the firewall in charge here once the user
 /// says so (never by `--yes`: no port is opened that nobody asked for), as `moi firewall open` would;
 /// without an answer each one's command, written out.
 /// The undo of what the firewall phase opens in a firewall that is in charge.
@@ -1494,7 +1503,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
         .filter_map(|l| l.split_whitespace().next().map(str::to_string))
         .filter(|i| i != "lo")
         .collect();
-    run.info(&format!("rules may name the old machine's interfaces: {}", old.join(" ")));
+    run.info(&format!("rules may name the old server's interfaces: {}", old.join(" ")));
     let Some(loaded) = restored_config(run) else {
         run.warn("moi's configuration is not in place (run the moi phase first): the firewall was not touched");
         return;

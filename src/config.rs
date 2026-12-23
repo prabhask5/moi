@@ -5,7 +5,6 @@
 //! with a [`Masker`] for every secret value it saw.
 
 mod reader;
-pub mod retired;
 mod schema;
 mod units;
 
@@ -102,7 +101,7 @@ pub fn load(host: &dyn Host, paths: &Paths) -> Result<Loaded, Error> {
     match config {
         Some(config) if config_errors.is_empty() => {
             // the Kuma username is no secret, also where secrets.toml has it: masking it would take the
-            // owner's name out of every path and domain
+            // user's name out of every path and domain
             let username = config.monitors.kuma.username.as_deref();
             let masked = store
                 .file

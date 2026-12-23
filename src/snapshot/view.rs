@@ -156,7 +156,7 @@ impl<'a> View<'a> {
             .collect()
     }
 
-    /// The owner's unit files (`/etc/systemd/system/x.service`, drop-ins included).
+    /// The user's unit files (`/etc/systemd/system/x.service`, drop-ins included).
     pub fn custom_units(&self) -> Vec<String> {
         self.lines("systemd/custom-units.txt")
     }
@@ -214,7 +214,7 @@ impl<'a> View<'a> {
         out
     }
 
-    /// Scripts from the index that a cron job or one of the owner's units actually runs.
+    /// Scripts from the index that a cron job or one of the user's units actually runs.
     pub fn scheduled_scripts(&self) -> Vec<String> {
         let mut text: String = self.cron_jobs().iter().map(|j| format!("{}\n", j.command)).collect();
         for unit in self.custom_units() {

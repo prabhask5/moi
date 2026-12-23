@@ -51,9 +51,10 @@ if command -v restorecon >/dev/null 2>&1; then $SUDO restorecon "$PREFIX/bin/moi
 echo "installed $PREFIX/bin/moi ($("$PREFIX/bin/moi" --version))"
 # a daemon that runs goes on with the old binary until it starts again: it is restarted, and it writes
 # the update into `moi log` when it starts
+RESTARTED=""
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet moi.service 2>/dev/null; then
   if [ "$(id -u)" -eq 0 ]; then systemctl restart moi.service; else sudo systemctl restart moi.service; fi \
-    && echo "moi's daemon restarted: it runs $VERSION now"
+    && RESTARTED="moi's daemon restarted: it runs $VERSION now"
 fi
 # off-site backups need restic: offered, never installed unasked
 if ! command -v restic >/dev/null 2>&1; then
@@ -73,4 +74,8 @@ if ! command -v restic >/dev/null 2>&1; then
     *) echo "note: restic is not installed; off-site backups need it${GET:+ ($GET)}" ;;
   esac
 fi
-echo "next: moi init"
+# a server that is set up ends with what changed, and nothing else; a new one with what to do next
+[ -z "$RESTARTED" ] || echo "$RESTARTED"
+if [ ! -e "${MOI_CONFIG:-/etc/moi/moi.toml}" ]; then
+  echo "Then run \`moi init\`: it finds what the server has and asks for the rest."
+fi

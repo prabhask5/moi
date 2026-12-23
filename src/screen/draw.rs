@@ -207,7 +207,7 @@ fn sentence(facts: &Facts, live: &Live, zone: &Zone) -> (Tone, String) {
     } else if !facts.problems.is_empty() {
         (Tone::Bad, format!("I need you for {} things.", facts.problems.len()))
     } else if let Some(starting) = &facts.starting {
-        // never "All is well" while a boot still settles (6V of QA pass 6)
+        // never "All is well" while a boot still settles
         let said =
             format!("Starting after a reboot ({})", took(u64::try_from(live.now - starting.since).unwrap_or(0) * 1000));
         let still = starting.still.join(if starting.total == 0 { ", " } else { "; " });

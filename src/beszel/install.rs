@@ -84,7 +84,6 @@ services:
       - shared
     labels:
       {mark}: "beszel"
-      com.centurylinklabs.watchtower.enable: "false"
 networks:
   shared:
     name: {network}
@@ -120,7 +119,7 @@ pub struct Found {
 }
 
 impl Found {
-    /// What a hub of the owner's lacks for moi to use it where it is
+    /// What a hub of the user's lacks for moi to use it where it is
     /// (ARCHITECTURE.md § An app that was there): the folder it shares with the server, and a port published on the server.
     pub fn misfits(&self) -> Vec<crate::fit::Misfit> {
         let mut misfits = Vec::new();
@@ -156,7 +155,7 @@ fn found(container: &Value, network: Option<&str>) -> Found {
         network.and_then(|name| networks.get(name)).and_then(ip).or_else(|| networks.values().find_map(ip))
     });
     // a port the hub publishes on this server is where it is after every boot; its address on a
-    // Docker network is whichever was free when it started this time (6W of QA pass 6)
+    // Docker network is whichever was free when it started this time
     let published = container["NetworkSettings"]["Ports"][format!("{PORT}/tcp")].as_array().and_then(|bound| {
         bound.iter().find_map(|at| {
             let port = at["HostPort"].as_str().filter(|port| !port.is_empty())?;
@@ -230,7 +229,7 @@ pub fn installed(host: &dyn Host) -> bool {
 /// Install moi's own hub on `network` and wait until it answers. Returns its address.
 ///
 /// # Errors
-/// What stands in the way, in words for the owner: a directory that holds something moi did not
+/// What stands in the way, in words for the user: a directory that holds something moi did not
 /// write, Compose failing, or a hub that does not answer in time. Nothing that was there is changed.
 pub fn install(
     host: &Arc<dyn Host>,
@@ -277,35 +276,6 @@ fn up(host: &Arc<dyn Host>, docker: &Docker, container: &str, network: Option<&s
         h.sleep(Duration::from_secs(2));
     }
     Err(format!("the hub was started and is not ready yet ({last}): `moi init beszel` goes on from here once it is"))
-}
-
-/// Give a hub moi installed before its port was published that port, on the server itself: the two
-/// lines in moi's compose file, and the container made again from it, once. `None`: nothing to do
-/// (not moi's hub, or it has the lines). Returns the port.
-///
-/// # Errors
-/// A file that cannot be written, Compose failing, or a hub that does not answer afterwards.
-pub fn publish(
-    host: &Arc<dyn Host>,
-    docker: &Docker,
-    db: &crate::state::db::Db,
-    hub: &Found,
-    network: Option<&str>,
-) -> Result<Option<u16>, String> {
-    let h = host.as_ref();
-    let file = Path::new(DIR).join("compose.yaml");
-    let Some(text) = h.read_to_string(&file).ok().filter(|text| hub.ours && text.starts_with(BY_MOI)) else {
-        return Ok(None);
-    };
-    let before = "    volumes:\n";
-    if text.contains("\n    ports:\n") || !text.contains(before) {
-        return Ok(None);
-    }
-    let port = port(h, db);
-    let with = text.replacen(before, &format!("{}{before}", ports(port)), 1);
-    h.write(&file, with.as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-    up(host, docker, &hub.container, network)?;
-    Ok(Some(port))
 }
 
 /// Take moi's own hub away: the container, then the directory with everything the hub recorded.

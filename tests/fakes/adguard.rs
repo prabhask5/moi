@@ -1,5 +1,5 @@
 //! A fake AdGuard Home for `FixtureHost`: its web API as the real one answers it (v1.0.2, and with
-//! `legacy` the status codes and fields of v0.107.43), and its DNS server over TCP, answering from the
+//! `legacy` the status codes and fields v0.107.43 has), and its DNS server over TCP, answering from the
 //! rewrites. Everything a test wants to assert afterwards is in its state: the rewrites, the settings
 //! it was sent, how many logins were tried, every request in order.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]

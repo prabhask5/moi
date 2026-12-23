@@ -44,7 +44,7 @@ fn run_case(check: &str, case: &str) -> (String, String) {
     let host: Arc<dyn Host> = Arc::new(fixture);
     let loaded = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let mut config = loaded.config;
-    // how the owner chose to be told of each rule's repairs: rule → "always" or "unfixed"
+    // how the user chose to be told of each rule's repairs: rule → "always" or "unfixed"
     let told: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("prev.json")).unwrap()).unwrap();
     for (rule, tell) in told["tell"].as_object().into_iter().flatten() {

@@ -1,5 +1,5 @@
-//! Files a container writes again each time it starts: seen, not named in code (the owner's decision,
-//! 2026-12-17). ARCHITECTURE.md § Backup (Written again when a container starts).
+//! Files a container writes again each time it starts: seen, not named in code.
+//! ARCHITECTURE.md § Backup (Written again when a container starts).
 //!
 //! After each boot the daemon notes, for every container that started in it, the files in `/etc`
 //! below a folder it mounts whose change time follows its start by at most [`AFTER`]. A file noted

@@ -25,7 +25,17 @@ echo "--- a release whose checksum matches is installed"
 out=$(sh "$here/install.sh" --version 9.9.9 --prefix "$work/good" 2>&1)
 echo "$out"
 "$work/good/bin/moi" --version
-grep -q "next: moi init" <<<"$out"
+grep -qF 'Then run `moi init`: it finds what the server has and asks for the rest.' <<<"$out"
+
+echo "--- on a server that is set up, the installer does not say to run moi init"
+mkdir -p "$work/again"
+: > "$work/moi.toml"
+out=$(MOI_CONFIG="$work/moi.toml" sh "$here/install.sh" --version 9.9.9 --prefix "$work/again" 2>&1)
+echo "$out"
+grep -qF "installed $work/again/bin/moi" <<<"$out"
+if grep -qF 'moi init' <<<"$out"; then
+  echo "the installer names moi init on a server that is set up" >&2; exit 1
+fi
 
 echo "--- a tarball that is not the one the checksums name is refused"
 echo tampered >> "$work/release/$name.tar.gz"

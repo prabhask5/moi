@@ -2,7 +2,7 @@
 # A fresh server, and `moi init` with every group answered yes (tests/e2e/whole.sh): the shared
 # network, backups, Uptime Kuma (moi's own), alerts by email and phone with the status page, Homepage
 # (moi's own) with its cards, AdGuard Home (moi's own, port 53 made free) with the names at home in
-# the owner's Traefik, a public domain at Cloudflare, Beszel (moi's own hub, the agent), the screen at
+# the user's Traefik, a public domain at Cloudflare, Beszel (moi's own hub, the agent), the screen at
 # login. Then every piece is looked at, and the server is backed up.
 # Runs as root inside a throwaway VM; never on a machine anyone cares about.
 set -euxo pipefail
@@ -20,7 +20,7 @@ systemctl reset-failed motd-news.service 2>/dev/null || true
 command -v script > /dev/null || native util-linux-script || native util-linux
 versions
 
-# ---- what was there before moi: the outside services, and the owner's proxy with an app behind it
+# ---- what was there before moi: the outside services, and the user's proxy with an app behind it
 start_cloudflare
 owners_record
 start_fakes
@@ -90,7 +90,7 @@ if grep -q 'does not answer yet' /root/init.txt; then
     echo "== docker logs $container"; docker logs --tail 40 "$container" 2>&1 || true
   done
 fi
-# the public domain: its token as the owner gives it, then the group named again
+# the public domain: its token as the user gives it, then the group named again
 printf 'FAKEe2eapitoken' | moi secret set cloudflare_api_token --stdin
 # the tunnel, its connector (the stand-in, checked as cloudflared is, connected through the fake's
 # edge), and the wildcard record that leads every name to it
@@ -150,9 +150,9 @@ grep -q 'notes' /opt/services/homepage/config/services.yaml
 # Beszel: the hub knows this server, and the agent answers it
 for _ in $(seq 30); do moi status > /root/status.txt 2>&1 && grep -qi 'beszel' /root/status.txt && break; sleep 5; done
 cat /root/status.txt
-# Beszel: the folder the hub shares made root-only, as on a real server, before `moi init beszel`.
+# Beszel: the folder the hub shares made root-only, as its container can leave it, before `moi init beszel`.
 # Without a terminal it is said with its owner and mode, and left as it is (--yes never answers);
-# the owner's own chmod lets the agent through again
+# the user's own chmod lets the agent through again
 shared=/opt/services/beszel/beszel_socket
 chmod 0700 "$shared"
 moi init beszel --yes 2>&1 | tee /root/init-beszel-0700.txt
@@ -171,7 +171,7 @@ for _ in $(seq 36); do
 done
 cat /root/status-0711.txt
 grep -qE '^ *metrics +ok' /root/status-0711.txt
-# Cloudflare: what the domain group made, and the owner's record untouched
+# Cloudflare: what the domain group made, and the user's record untouched
 cloudflare_state | tee /root/cf-state-old.json
 cloudflare_state | python3 -c 'import json, sys; records = json.load(sys.stdin)["result"]["records"]; assert [r for r in records if r["type"] == "CNAME" and r["name"] == "*.'"$zone"'"], records'
 moi cloudflare status | tee /root/cloudflare-status.txt

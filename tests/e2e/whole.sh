@@ -4,7 +4,7 @@
 #   tests/e2e/whole.sh path/to/static/moi [ubuntu | fedora]
 #
 # The first machine gets the outside services faked on it (Cloudflare, a mail server, ntfy), an app of
-# the owner's behind Traefik, and `moi init` with every group answered yes; every piece is looked at,
+# the user's behind Traefik, and `moi init` with every group answered yes; every piece is looked at,
 # and the server is backed up (tests/e2e/whole-server.sh). The second has only its system, the
 # binary, the repository and the same Cloudflare account: `moi restore` rebuilds it
 # (tests/e2e/whole-rebuild.sh), it is rebooted, verified, and then `moi uninstall` is run with every

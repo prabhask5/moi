@@ -251,7 +251,7 @@ impl<'a> Bucket<'a> {
     }
 
     /// An error of this bucket with what it means and what helps, where its keys or its name are not
-    /// right (BB of QA pass 3: "HTTP 401 Unauthorized Unauthorized", and nothing else).
+    /// right: a bare "HTTP 401 Unauthorized" says neither.
     #[must_use]
     pub fn explained(&self, error: Error) -> Error {
         let Error::Share(why) = &error else { return error };
@@ -485,7 +485,7 @@ pub fn share(
 pub fn list(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<Vec<Active>, Error> {
     let bucket = Bucket::new(host, &config.context.share)?;
     expire(host, config, db)?;
-    // the bucket is read too: "no active shares" is said only when it could be (BB of QA pass 3)
+    // the bucket is read too: "no active shares" is said only when it could be
     bucket.list().map_err(|e| bucket.explained(e))?;
     let mut stmt = db
         .conn()

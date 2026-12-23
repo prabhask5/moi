@@ -40,11 +40,11 @@ fn only(test: &str, config: &str) -> String {
     l.into_iter().next().unwrap()
 }
 
-// ------------------------------------------------------------------ keys this moi does not have
+// ------------------------------------------------------------------ keys moi does not have
 
 #[test]
-fn a_configuration_of_0_3_10_names_each_removed_key_and_its_line() {
-    // the keys the first deployment's file had, each where it stood
+fn a_file_with_keys_moi_does_not_have_names_each_key_and_its_line() {
+    // keys moi does not have, each where it stands
     let old = r#"[checks.resources]
 journal_tag = "resource-check"
 
@@ -68,7 +68,7 @@ mode = "live"
 [migrate]
 remove = ["/opt/scripts/disk-audit.sh"]
 "#;
-    let mut found = lines(load("cfg-0-3-10", old, None));
+    let mut found = lines(load("cfg-keys-moi-does-not-have", old, None));
     found.sort();
     let mut expected = [
         "/etc/moi/moi.toml:2:1: checks.resources.journal_tag: unknown key",
@@ -613,16 +613,7 @@ fn the_cloudflare_section_holds_the_domain_and_the_one_token_and_ssh_no_token_of
     let l = load("cfg-cloudflare", text, Some("[secrets]\ncloudflare_api_token = \"FAKE-token\"\n")).unwrap();
     assert_eq!(l.config.cloudflare.domain.as_deref(), Some("example.com"));
     assert!(l.config.cloudflare.api_token.is_some() && l.config.ssh.enabled);
-    // the connector's port was a setting once: moi picks it now, and a file that still names it loads
-    let old = load("cfg-cloudflare-metrics", "[cloudflare]\nmetrics = \"127.0.0.1:20241\"\n", None).unwrap();
-    let warned: Vec<String> = old.warnings.iter().map(ToString::to_string).collect();
-    assert_eq!(
-        warned,
-        [
-            "/etc/moi/moi.toml:2:11: cloudflare.metrics: is not used any more: moi picks a free port for its tunnel connector by itself (this line can go)"
-        ]
-    );
-    // a key of an older `[ssh]` is an unknown key like any other
+    // `[ssh]` holds no token and no tunnel setting of its own: each is an unknown key like any other
     for gone in [
         "provider = \"cloudflare\"",
         "api_token = \"secret:x\"",

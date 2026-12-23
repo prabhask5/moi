@@ -50,7 +50,7 @@ pub struct State {
     pub cas: Vec<(String, String)>,
     /// R2 is switched on for the account. `false`: every R2 call is answered "Please enable R2".
     pub r2: bool,
-    /// The owner switches R2 on after this many calls were refused for it.
+    /// The user switches R2 on after this many calls were refused for it.
     pub r2_on_after: Option<u32>,
     /// The account's buckets (`name`, `creation_date`).
     pub buckets: Vec<Value>,

@@ -1,5 +1,5 @@
 family: arch
-chosen by the owner:
+chosen by the user:
 base
 held:
 bash

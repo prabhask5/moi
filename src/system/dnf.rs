@@ -81,7 +81,7 @@ impl PackageManager for Dnf {
         let all = rpm::packages(cx)?;
         let reasons = reasons(cx);
         let system = rpm::with_the_system(&all);
-        // the owner's: asked for by name (or installed with `rpm`, where dnf has no record), and not
+        // the user's: asked for by name (or installed with `rpm`, where dnf has no record), and not
         // with the system: the installer's own picks are on dnf's record as a user's too
         Some(
             all.into_iter()
@@ -137,7 +137,7 @@ impl PackageManager for Dnf {
         rpm::owned(cx, aliases, want)
     }
 
-    /// The system's own repository files stay; the owner's are added, with their keys.
+    /// The system's own repository files stay; the user's are added, with their keys.
     fn repositories(&self) -> Repositories {
         Repositories { replace: &[], add: &["/etc/yum.repos.d", "/etc/pki/rpm-gpg"], same_release: &[] }
     }

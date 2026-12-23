@@ -2,7 +2,7 @@
 //! installed where none runs, its login, where alerts go, the watchdog, the first sync and the status
 //! page. Every question has a flag in [`Answers`].
 //!
-//! Uptime Kuma drops a session that is silent for half a minute, and the owner takes longer than that
+//! Uptime Kuma drops a session that is silent for half a minute, and the user takes longer than that
 //! over a question: every step signs in for itself.
 
 use std::path::PathBuf;
@@ -91,7 +91,7 @@ pub struct Answers {
     pub kuma_own: bool,
 }
 
-/// What the owner decided that no key of `moi.toml` holds (the `settings` table): `declined`, or what
+/// What the user decided that no key of `moi.toml` holds (the `settings` table): `declined`, or what
 /// was done.
 const KUMA: &str = "init.kuma";
 const WATCHDOG: &str = "init.watchdog";
@@ -228,7 +228,7 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
 }
 
 /// How long a session with Kuma may sit unused and still be used again. Kuma drops one that was
-/// silent for about 45 seconds; a question to the owner takes longer than this, a `--yes` run less.
+/// silent for about 45 seconds; a question to the user takes longer than this, a `--yes` run less.
 const SESSION_KEEPS: Duration = Duration::from_secs(15);
 
 thread_local! {
@@ -295,8 +295,8 @@ fn connect(s: &Session<'_>) -> Result<Kept, String> {
     Ok(Kept { whose, kuma: Some(kuma) })
 }
 
-/// What a yes to Uptime Kuma means for the owner's server: the monitors moi makes there.
-const MONITORS_MADE: &str = "a monitor for each of moi's checks (resources, storage, services), for the backups, for each container that is set to keep running, and for each public name; each carries the tag `moi`, and moi keeps them right from then on";
+/// What a yes to Uptime Kuma means for the user's server: the monitors moi makes there.
+const MONITORS_MADE: &str = "a monitor for each of moi's checks (resources, storage, services), for the backups, and for each public name; each carries the tag `moi`, and moi keeps them right from then on";
 
 /// Step one: an Uptime Kuma to use. One that is configured or runs here is used where it is; where
 /// none runs, moi's own is installed after a yes. `false`: there is none to go on with.
@@ -306,7 +306,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
     let docker = Docker::new(Arc::clone(s.host));
     let there = if s.found.docker { install::existing(&docker) } else { None };
     if kuma.enabled {
-        // the one in use, where it is the owner's and does not fit (or the flag asks for moi's own)
+        // the one in use, where it is the user's and does not fit (or the flag asks for moi's own)
         let mine = install::installed(s.host.as_ref());
         let theirs = match (&kuma.container, &there) {
             (Some(container), _) if !(mine && container == install::CONTAINER) => Some(container.clone()),
@@ -323,7 +323,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
     let own = install::installed(s.host.as_ref())
         && there.as_ref().is_none_or(|(container, _)| container == install::CONTAINER);
     if let Some((container, false)) = there.as_ref().filter(|_| !own) {
-        // one that is there is used, never installed a second time: stopped, it is the owner's to start
+        // one that is there is used, never installed a second time: stopped, it is the user's to start
         s.say(&format!(
             "Uptime Kuma is installed here (the container {container}) but is not running. moi uses the one you have and installs no second one."
         ));
@@ -332,7 +332,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         ));
         return Ok(false);
     }
-    // one of the owner's that runs and does not fit: the one question first
+    // one of the user's that runs and does not fit: the one question first
     if let Some((container, true)) = there.as_ref().filter(|_| !own) {
         match replace(s, &docker, container)? {
             Replaced::Yes => return Ok(true),
@@ -503,7 +503,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker, network: &str, why: &str) -
     Ok(true)
 }
 
-/// What replacing an Uptime Kuma of the owner's with moi's own would be (ARCHITECTURE.md § An app that was there).
+/// What replacing an Uptime Kuma of the user's with moi's own would be (ARCHITECTURE.md § An app that was there).
 fn offer(docker: &Docker, container: &str) -> crate::fit::Offer {
     crate::fit::Offer {
         group: "monitors",
@@ -526,7 +526,7 @@ fn offer(docker: &Docker, container: &str) -> crate::fit::Offer {
     }
 }
 
-/// The Uptime Kuma in use, where it is the owner's and does not fit.
+/// The Uptime Kuma in use, where it is the user's and does not fit.
 pub fn unfit(
     host: &Arc<dyn crate::host::Host>,
     config: &crate::config::Config,
@@ -538,7 +538,7 @@ pub fn unfit(
     (!own && !install::misfits(docker, container).is_empty()).then(|| offer(docker, container))
 }
 
-/// How the question about an Uptime Kuma of the owner's ended.
+/// How the question about an Uptime Kuma of the user's ended.
 enum Replaced {
     /// moi's own is installed and named in the configuration.
     Yes,
@@ -548,8 +548,8 @@ enum Replaced {
     Failed,
 }
 
-/// An Uptime Kuma of the owner's that does not fit, or the flag: the one question, and after a yes
-/// moi's own in its place. moi's container is called `uptime-kuma`: where the owner's has that name
+/// An Uptime Kuma of the user's that does not fit, or the flag: the one question, and after a yes
+/// moi's own in its place. moi's container is called `uptime-kuma`: where the user's has that name
 /// it goes first, which only a yes at a terminal allows. What moi knew of the old one (where alerts
 /// go, the status page, the watchdog) is forgotten, so the steps after this one ask as for a new one.
 fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Replaced, Error> {
@@ -576,7 +576,7 @@ fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Repl
         ));
         return Ok(Replaced::Failed);
     }
-    // what is known to stand in the way is said before anything of the owner's goes
+    // what is known to stand in the way is said before anything of the user's goes
     if let Some(why) = install::in_the_way(s.host.as_ref()) {
         s.tell(&why);
         s.leave_open(format!("moi's own Uptime Kuma is not installed: {why}"));
@@ -610,7 +610,7 @@ fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Repl
 }
 
 /// Step two: a login. A new Kuma gets its first user here, with a password moi makes; one that has
-/// users is asked for the owner's. `false`: no login, so nothing more can be done.
+/// users is asked for the user's. `false`: no login, so nothing more can be done.
 fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let config = &loaded.config;
@@ -720,7 +720,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     }
 }
 
-/// What the owner chose in the first question.
+/// What the user chose in the first question.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Choice {
     email: bool,
@@ -768,39 +768,43 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                 existing: flags.notification.clone(),
             })
         } else if s.flags.yes {
-            // who is told is the owner's to say: no default is right on any server
+            // who is told is the user's to say: no default is right on any server
             None
         } else {
             // what moi's monitors alert through now and still works is kept by Enter
             let keep = !working.is_empty();
-            let mut options: Vec<String> = Vec::new();
+            let mut offers: Vec<(String, String)> = Vec::new();
             if keep {
-                options.push(format!("Keep them as they are: {}", working.join(", ")));
+                offers.push((
+                    "Keep them".to_string(),
+                    format!("they keep going through {}, which work: nothing new is made", working.join(", ")),
+                ));
             }
-            options.extend(["Email", "Phone", "Both: email and phone", "Not now"].iter().map(|o| (*o).to_string()));
-            options.extend(others.iter().map(|(name, kind)| format!("\"{name}\" ({kind}), as it is in Uptime Kuma")));
-            let question = Question::text(
-                "Where this server's alerts go",
-                "How should this server tell you when something is wrong?",
-                if keep {
-                    format!("they keep going through {}, which work: nothing new is made", working.join(", "))
-                } else {
-                    "both: email and the phone".to_string()
-                },
-            )
-            .now(format!(
-                "{}.\nEmail: moi sets up sending through a mail service you have (Resend, Brevo, SMTP2GO, Mailjet, Gmail or another), and tests it.\nPhone: a push to the free ntfy app, on a topic moi makes for this server, tested too.\nA notification Uptime Kuma has already: moi's monitors use it as it is, and moi never changes it.",
-                if before.is_empty() {
+            offers.extend(
+                [
+                    ("Email", "moi sets up sending through a mail service you have (Resend, Brevo, SMTP2GO, Mailjet, Gmail or another), and tests it"),
+                    ("Phone", "a push to the free ntfy app, on a topic moi makes for this server, tested too"),
+                    ("Both", "email and the phone"),
+                    ("Not now", "nobody is told for now, and `moi init monitors` asks again"),
+                ]
+                .iter()
+                .map(|(name, does)| ((*name).to_string(), (*does).to_string())),
+            );
+            offers.extend(others.iter().map(|(name, kind)| {
+                (
+                    format!("\"{name}\""),
+                    format!("the {kind} notification Uptime Kuma has already: moi's monitors use it as it is, and moi never changes it"),
+                )
+            }));
+            let default = if keep { 0 } else { 2 };
+            let question = crate::talk::Choice::new("Where this server's alerts go", offers, default)
+                .now(if before.is_empty() {
                     format!("Uptime Kuma watches this server, and {}", monitors::NOBODY)
                 } else {
                     format!("moi's monitors alert through {}", before.join(", "))
-                }
-            ))
-            .undo("`moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
-            let names: Vec<&str> = options.iter().map(String::as_str).collect();
-            let default = if keep { 0 } else { 2 };
-            let picked =
-                if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question, &names, default) } else { None };
+                })
+                .undo("`moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
+            let picked = if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question) } else { None };
             picked.map(|n| match (keep, n) {
                 (true, 0) => Choice { existing: working.clone(), ..Choice::default() },
                 (true, n) => pick(n - 1, &others),
@@ -904,8 +908,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                 "a monitor you (or another tool) make in Uptime Kuma alerts nobody until you tick these notifications on it",
             )
             .now(format!(
-                "{} alert(s) through {}; monitors that others make get no notification unless it is ticked on them",
-                "moi's monitors",
+                "moi's monitors alert through {}; monitors that others make get no notification unless it is ticked on them",
                 names.join(", ")
             ))
             .yes(format!(
@@ -1289,16 +1292,14 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         Some(key) => Some(key.clone()),
         None if flags.smtp_host.is_some() => Some(alerts::OTHER.to_string()),
         None => {
-            let mut options: Vec<String> =
-                alerts::PROVIDERS.iter().map(|p| format!("{} ({})", p.name, p.host)).collect();
-            options.push("Another mail server: you give its name, port and login".to_string());
-            let question = Question::text("The mail service that sends alerts", "Which one sends them?", "Resend")
-                .now("Uptime Kuma sends email through a mail service's server, with a key or password of yours from there")
-                .yes("moi shows what to do at that service, then asks for the sender, the key and where alerts go")
+            let mut offers: Vec<(String, String)> =
+                alerts::PROVIDERS.iter().map(|p| (p.name.to_string(), p.host.to_string())).collect();
+            offers.push(("Another mail server".to_string(), "you give its name, port and login".to_string()));
+            let question = crate::talk::Choice::new("The mail service that sends alerts", offers, 0)
+                .now("Uptime Kuma sends email through a mail service's server, with a key or password of yours from there. moi shows what to do at that service, then asks for the sender, the key and where alerts go")
                 .undo("`moi init monitors` asks again and changes it");
-            let names: Vec<&str> = options.iter().map(String::as_str).collect();
             // a mail service needs a key: nothing to take by default without somebody there
-            let picked = if asking { crate::talk::ask_choice(s.host.as_ref(), &question, &names, 0) } else { None };
+            let picked = if asking { crate::talk::ask_choice(s.host.as_ref(), &question) } else { None };
             picked.map(|n| alerts::PROVIDERS.get(n).map_or(alerts::OTHER, |p| p.key).to_string())
         }
     };
@@ -1450,13 +1451,13 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         format!("Its address [{}]:", alerts::NTFY),
         format!("{}, ntfy's own free server", alerts::NTFY),
     )
-    .yes("the address of your own ntfy server, if you run one (it starts with https://)");
+    .yes("the address of your own ntfy server, if you run one (an address starts with https://)");
     let Some(server) = value(s, flags.ntfy_server.as_ref(), &question, Some(alerts::NTFY)) else {
         return Ok(Branch::NotNow);
     };
     let server = server.trim_end_matches('/').to_string();
     if !(server.starts_with("https://") || server.starts_with("http://")) {
-        s.say("That is not an address (it starts with https://): no phone alerts are set up.");
+        s.say("That is not an address (one starts with https://): no phone alerts are set up.");
         return Ok(Branch::Failed);
     }
     let own_server = server != alerts::NTFY;
@@ -1692,7 +1693,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         }
         stored
     } else {
-        // a ping address is a secret of the owner's making: no default
+        // a ping address is a secret of the user's making: no default
         s.leave_open("no watchdog: `moi init monitors` at a terminal asks for its ping address from healthchecks.io");
         return Ok(false);
     };
@@ -1705,33 +1706,25 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         s.say("No watchdog: when this server or Uptime Kuma is down, nobody is told.");
         return Ok(false);
     }
-    s.changed(
-        Change::new(
-            Place::Server,
-            format!("{} {PING_SECRET}", s.paths.secrets.display()),
-            "you gave the watchdog's ping address, and healthchecks.io accepted a ping",
-        )
-        .before(if stored_url.is_some() {
-            "another ping address (not shown)".to_string()
-        } else {
-            format!("none: {} had no {PING_SECRET}", s.paths.secrets.display())
-        })
-        .after("the ping address (not shown)")
-        .undo(format!("`moi secret unset {PING_SECRET}`")),
-    );
+    // the address is the secret's change, made where it was stored; the setting is one only where
+    // the file did not say it already
     let host = Arc::clone(s.host);
-    super::edit::apply(host.as_ref(), s.paths, |text| {
+    let wrote = super::edit::apply(host.as_ref(), s.paths, |text| {
         let text =
             super::edit::set(text, "monitors.healthchecks", "ping_url", &quoted(&format!("secret:{PING_SECRET}")));
         super::edit::set(&text, "monitors.healthchecks", "expect_watchdog", "true")
-    })?;
-    config_change(
-        s,
-        "[monitors.healthchecks] ping_url and expect_watchdog",
-        None,
-        &format!("secret:{PING_SECRET}, true"),
-        "the watchdog you set up: moi makes its monitor, and warns when it is paused or gone",
-    );
+    });
+    let said = loaded.config.monitors.healthchecks.expect_watchdog && set;
+    wrote?;
+    if !said {
+        config_change(
+            s,
+            "[monitors.healthchecks] ping_url and expect_watchdog",
+            None,
+            &format!("secret:{PING_SECRET}, true"),
+            "the watchdog you set up: moi makes its monitor, and warns when it is paused or gone",
+        );
+    }
     decide(s, WATCHDOG, "made");
     s.say(&format!(
         "The watchdog's address works. moi makes the monitor \"{name}\" that pings it every minute.\nIt tells you only if an email or phone is on for the check at healthchecks.io (Integrations)."
@@ -1739,9 +1732,9 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// A monitor of the owner's pings healthchecks.io already: asked whether moi takes it over in place,
+/// A monitor of the user's pings healthchecks.io already: asked whether moi takes it over in place,
 /// with its history (moi reads the address from it, keeps it as the secret, sets `ping_url` and marks
-/// the monitor as moi's), or leaves it the owner's. The default is to take it over.
+/// the monitor as moi's), or leaves it the user's. The default is to take it over.
 fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> Result<bool, Error> {
     let name = monitors::fixed_name(monitors::WATCHDOG).unwrap_or_default();
     let question = Question::yes_no(
@@ -1823,7 +1816,7 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
             s.changed(
                 Change::new(
                     Place::Kuma,
-                    format!("the monitor \"{theirs}\" (id {id})"),
+                    format!("the monitor \"{theirs}\""),
                     "you said moi takes over the watchdog that was there",
                 )
                 .before("yours")
@@ -1961,7 +1954,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
         Ok(made_now) => {
             decide(s, STATUS_PAGE, "made");
             if made_now {
-                // the page is the owner's to change, and moi's to take away again at `moi uninstall`
+                // the page is the user's to change, and moi's to take away again at `moi uninstall`
                 decide(s, page::MADE, page::SLUG);
                 s.changed(
                     Change::new(

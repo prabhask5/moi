@@ -1,6 +1,6 @@
-//! AdGuard Home for real (ARCHITECTURE.md § AdGuard Home): moi's own, installed from moi's compose
-//! file on the host's network, set up, signed in, its rewrites asked through its DNS server, a restart;
-//! and an older release behind published ports that `scripts/it-services.sh` set up the way its own
+//! AdGuard Home for real (ARCHITECTURE.md § AdGuard Home): moi's own, installed from moi's compose file
+//! on the host's network, set up, signed in, its rewrites asked through its DNS server, a restart; and
+//! one of its older releases behind published ports that `scripts/it-services.sh` set up the way its own
 //! page would. DHCP is only read here: none is ever switched on in CI. Ignored without `MOI_IT=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

@@ -1,5 +1,5 @@
 //! The cleanup: what is left on a server that is nobody's, shown with what it costs, and removed only
-//! after the owner said so (ARCHITECTURE.md § Cleanup).
+//! after the user said so (ARCHITECTURE.md § Cleanup).
 //!
 //! Leftover is decided by ownership, never by recognising a tool: what is moi's, the system's, a
 //! workload's or was kept before is not looked at any further. Everything else is listed in three
@@ -9,6 +9,7 @@
 mod docker;
 pub mod files;
 pub mod held;
+pub mod replaced;
 mod works;
 
 use std::collections::BTreeSet;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::audit::human;
 use crate::config::Config;
@@ -28,7 +30,7 @@ use crate::state::StateDir;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place, Question};
 
-/// What the owner chose to keep when asked (the `settings` table).
+/// What the user chose to keep when asked (the `settings` table).
 const KEPT: &str = "clean.kept";
 /// What the daily look found, for the screen.
 const STANDING: &str = "clean.standing";
@@ -41,7 +43,7 @@ const DAILY: &str = "clean.daily";
 pub enum Class {
     /// Proposed for removal: a yes removes it.
     Marked,
-    /// Shown with what it costs; removed only when the owner marks it.
+    /// Shown with what it costs; removed only when the user marks it.
     Shown,
     /// Holds data: never marked, never archived, removed only after its group's name was typed, and
     /// offered only after a full backup in the same run.
@@ -127,7 +129,7 @@ pub struct Item {
     /// What goes with it: the scripts only it starts.
     pub with: Vec<(String, u64)>,
     pub note: String,
-    /// How it goes: with the daily cleanup, once a backup holds it, or after the owner's answer.
+    /// How it goes: with the daily cleanup, once a backup holds it, or after the user's answer.
     pub goes: Goes,
     /// Where its data is on this machine, where that is not said by what it is (a volume's files).
     #[serde(skip)]
@@ -168,13 +170,17 @@ pub struct Survey {
     pub items: Vec<Item>,
     /// What was looked at and is never offered, with whose it is: the reason it is not in `items`.
     pub never: Vec<(String, String)>,
-    /// What the owner kept before.
+    /// What the user kept before.
     pub kept: Vec<String>,
-    /// What the owner kept and is no longer on this server, by what `moi keep` was given.
+    /// What the user kept and is not left over now, though it is still on this server or moi
+    /// cannot tell: something uses it again.
     pub kept_gone: Vec<String>,
+    /// What the user kept and is on this server no more, by the key it is kept under.
+    #[serde(skip)]
+    pub(crate) kept_missing: Vec<String>,
     /// Nothing says which files packages own: every file counts as the system's.
     pub ownership_unknown: bool,
-    /// The server's zone, for the times a person reads (sweep 1 of QA pass 4).
+    /// The server's zone, for the times a person reads.
     #[serde(skip)]
     pub(crate) zone: Option<crate::daemon::zone::Zone>,
 }
@@ -213,7 +219,13 @@ fn when(zone: Option<&crate::daemon::zone::Zone>, at: i64) -> String {
     }
 }
 
-/// Look at the machine. Nothing is changed.
+/// What something an app left is, where moi's own replaced that app: the words of its line.
+fn left_by(zone: Option<&crate::daemon::zone::Zone>, container: &str, one: &replaced::Replaced) -> String {
+    format!("left by {} (the container {container}), which moi's own replaced on {}", one.app, when(zone, one.at))
+}
+
+/// Look at the machine. Nothing on it is changed; what moi's own replaced and is in use again or
+/// gone leaves moi's record of it.
 pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Option<&Db>) -> Survey {
     let mut survey = Survey {
         server: config.server.name.clone(),
@@ -224,14 +236,20 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(120));
     let docker = engine.ping();
     let containers = if docker { engine.containers_inspect().unwrap_or_default() } else { Vec::new() };
-    files::survey(host, config, state, &containers, &mut survey);
+    files::survey(host, config, state, &containers, db, &mut survey);
     if docker {
         docker::survey(&engine, config, db, &containers, &mut survey);
     }
-    // what the owner kept before is theirs
+    // what the user kept before is theirs
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
-    survey.kept_gone =
-        kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).map(|id| named(id).to_string()).collect();
+    let absent: Vec<&String> = kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).collect();
+    if !absent.is_empty() {
+        let docker = docker.then_some(&engine);
+        let (missing, unused): (Vec<&String>, Vec<&String>) =
+            absent.into_iter().partition(|id| missing(host.as_ref(), docker, &containers, id));
+        survey.kept_missing = missing.into_iter().cloned().collect();
+        survey.kept_gone = unused.into_iter().map(|id| shown(id)).collect();
+    }
     survey.items.retain(|i| !kept.contains(&i.id));
     let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
     survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
@@ -350,7 +368,7 @@ pub struct Done {
     pub held_at: Option<i64>,
 }
 
-/// Remove a directory the owner said goes (`moi audit`'s question): every file in it into moi's
+/// Remove a directory the user said goes (`moi audit`'s question): every file in it into moi's
 /// archive first, a change with the undo that unpacks it. False when nothing was removed.
 pub fn remove_directory(
     host: &Arc<dyn Host>,
@@ -415,8 +433,8 @@ impl Pack<'_> {
 /// Put what is about to be removed into one archive: the files as they are, and of what Docker holds
 /// its description. Returns the archive's path once it is written and can be read back whole.
 /// Everything of `items` into one archive, first. What Docker no longer has (removed between the
-/// list and the yes) is gone already: it is returned by its id, and never stops the rest (4S of QA
-/// pass 4: one image gone made the whole cleanup remove nothing).
+/// list and the yes) is gone already: it is returned by its id, and never stops the rest: one
+/// image gone must not make the whole cleanup remove nothing.
 fn archive(
     host: &Arc<dyn Host>,
     state: &StateDir,
@@ -429,7 +447,7 @@ fn archive(
     let dir = state.archive().join("clean");
     host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let stamp = host::format_rfc3339(host.now()).replace(':', "");
-    // two archives of one second (what goes by itself, then what the owner answered) are two files
+    // two archives of one second (what goes by itself, then what the user answered) are two files
     let target = (1..)
         .map(|n| dir.join(if n == 1 { format!("{stamp}.tar.gz") } else { format!("{stamp}-{n}.tar.gz") }))
         .find(|path| !host.exists(path))
@@ -538,7 +556,7 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
             out.push('\n');
             h.overwrite(Path::new(file), out.as_bytes()).map_err(|e| format!("cannot write {file}: {e}"))
         }
-        // what Docker no longer has is gone already: that is what was wanted (4S)
+        // what Docker no longer has is gone already: that is what was wanted
         Action::Container(id) => engine.remove_container(id).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::Image(id) => engine.remove_image(id).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::Network(id) => engine.remove_network(id).or_else(gone_is_done).map_err(|e| e.to_string()),
@@ -576,7 +594,7 @@ struct Removal<'a> {
     engine: &'a Docker,
     state: &'a StateDir,
     db: &'a Db,
-    /// Why: the owner's yes and where it was given, or the daily cleanup.
+    /// Why: the user's yes and where it was given, or the daily cleanup.
     said: &'a str,
 }
 
@@ -600,7 +618,7 @@ fn in_archive(item: &Item) -> bool {
 
 impl Removal<'_> {
     /// Everything into one archive first, then each removed: one that fails, or is gone already, never
-    /// stops the others (sweep 4 of QA pass 4). False when the archive could not be written, and then
+    /// stops the others. False when the archive could not be written, and then
     /// nothing was removed.
     fn archive_and_take(&self, items: &[&Item], done: &mut Done, out: &mut dyn std::io::Write) -> bool {
         if items.is_empty() {
@@ -608,7 +626,7 @@ impl Removal<'_> {
         }
         match archive(self.host, self.state, self.engine, items) {
             Ok((path, gone_already)) => {
-                // what the archive puts back is the owner's from then on: the next cleanup leaves it
+                // what the archive puts back is the user's from then on: the next cleanup leaves it
                 let ids: Vec<String> = items.iter().filter(|i| in_archive(i)).map(|i| i.id.clone()).collect();
                 let undo = crate::undo::command(crate::undo::Action::all(vec![
                     crate::undo::Action::Unpack { archive: path.display().to_string() },
@@ -753,7 +771,7 @@ impl Removal<'_> {
     }
 }
 
-/// What is the owner's from now on, or no longer (`moi keep`, the answer to "Remove it?", an undo).
+/// What is the user's from now on, or no longer (`moi keep`, the answer to "Remove it?", an undo).
 pub fn keep(db: &Db, ids: &[String], kept: bool) {
     let mut all = kept_ids(db);
     for id in ids {
@@ -770,12 +788,44 @@ fn kept_ids(db: &Db) -> BTreeSet<String> {
     db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-/// What an id says after its kind: the path, the unit or the name the owner typed.
+/// What an id says after its kind: the path, the unit or the name the user typed.
 fn named(id: &str) -> &str {
     id.split_once(':').map_or(id, |(_, name)| name)
 }
 
-/// `moi keep <path|unit|container>`: what is left over under that name is the owner's from now on,
+/// Whether what a kept id names is on this server no more. What cannot be asked (Docker does not
+/// answer, a kind with no place to look) is never said to be gone.
+fn missing(host: &dyn Host, docker: Option<&Docker>, containers: &[Value], id: &str) -> bool {
+    let Some((kind, name)) = id.split_once(':') else { return false };
+    // listed, and not among them
+    let absent = |listed: Result<Vec<Value>, crate::docker::DockerError>, key: &str| {
+        listed.is_ok_and(|all| !all.iter().any(|one| one[key].as_str() == Some(name)))
+    };
+    match kind {
+        "copy" | "log" | "dir" => !host.exists(Path::new(name)),
+        // a line of a crontab is kept as `<file>:<command>`
+        "cron" => !host.exists(Path::new(name.split(':').next().unwrap_or(name))),
+        "unit" => !host.exists(&Path::new("/etc/systemd/system").join(name)),
+        "image" => docker.is_some_and(|engine| absent(engine.images(), "Id")),
+        "volume" => docker.is_some_and(|engine| absent(engine.volumes(), "Name")),
+        "stopped" | "replaced" => {
+            docker.is_some()
+                && !containers.iter().any(|c| c["Name"].as_str().is_some_and(|n| n.trim_start_matches('/') == name))
+        }
+        _ => false,
+    }
+}
+
+/// An id as a person reads it: the path, the unit or the name, and an image without a name as
+/// `the image` with the start of its id.
+pub(crate) fn shown(id: &str) -> String {
+    match id.strip_prefix("image:sha256:") {
+        Some(hex) => format!("the image {}", hex.get(..12).unwrap_or(hex)),
+        None => named(id).to_string(),
+    }
+}
+
+/// `moi keep <path|unit|container>`: what is left over under that name is the user's from now on,
 /// a change with its undo. Returns what was kept, as the list names it.
 ///
 /// # Errors
@@ -824,16 +874,33 @@ pub fn keep_named(
     Ok(item.what.clone())
 }
 
-/// `moi keep --list`: what the owner kept, as it is named, and what of it is no longer there.
-pub fn kept_list(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> (Vec<String>, Vec<String>) {
+/// `moi keep --list`: what the user kept, as it is named, and what of it is no longer there.
+pub fn kept_list(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    db: &Db,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let found = survey(host, config, state, Some(db));
-    (found.kept, found.kept_gone)
+    // what is on this server no more is kept no more: nothing is left to keep
+    keep(db, &found.kept_missing, false);
+    let dropped: Vec<String> = found.kept_missing.iter().map(|id| shown(id)).collect();
+    for what in &dropped {
+        talk::changed(
+            host.as_ref(),
+            Change::new(Place::Server, what.clone(), "it is on this server no more, so nothing is left to keep")
+                .before("kept as yours: the cleanup left it")
+                .after("no longer kept")
+                .undo("none needed: nothing is left to keep"),
+        );
+    }
+    (found.kept, found.kept_gone, dropped)
 }
 
 /// One question for each thing that is nobody's and still works, the first time it is found at a
 /// terminal (`moi clean`, `moi doctor`, `moi init`): removed after a yes, into the archive first, a
-/// change with its undo; a no keeps it as the owner's, and it is not asked about again. An item gone
-/// before the yes is said so (4S). Everything else that is left over goes by itself.
+/// change with its undo; a no keeps it as the user's, and it is not asked about again. An item gone
+/// before the yes is said so. Everything else that is left over goes by itself.
 pub fn offer_each(
     host: &Arc<dyn Host>,
     config: &Config,
@@ -1069,7 +1136,7 @@ pub struct Standing {
     /// What removing everything that goes with the daily cleanup would free.
     pub bytes: u64,
     pub items: usize,
-    /// What is nobody's and still works, which waits for the owner's answer.
+    /// What is nobody's and still works, which waits for the user's answer.
     pub asked: usize,
 }
 
@@ -1080,7 +1147,7 @@ pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) ->
 }
 
 /// Keep what a look found for the screen: every look does, the audit's and `moi clean`'s after it
-/// removed what it did, so the screen and the audit say the same (5I of QA pass 5).
+/// removed what it did, so the screen and the audit say the same.
 pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
     let standing = Standing {
         at: host::unix_seconds(host.now()),

@@ -9,7 +9,7 @@ check-cases/<check>/<case>/
                #   root/ (files that differ), commands/ (canned outputs that differ, <key>.missing, <key>.timeout),
                #   docker/ (API answers that differ), statvfs, absent, unwritable
   prev.json    # what the previous run left: {"values": {...}, "sustained": {condition: runs}, "heal": {rule: seconds ago}},
-               #   and how the owner chose to be told of a rule's repairs: "tell": {rule: "always" | "unfixed"}
+               #   and how the user chose to be told of a rule's repairs: "tell": {rule: "always" | "unfixed"}
   expected     # two lines: status (up|down), then the exact message
                # (the message may end in a space; only the file's final newline is not part of it)
   README.md    # the condition this case covers

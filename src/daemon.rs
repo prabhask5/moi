@@ -44,12 +44,12 @@ const CATCH_UP: i64 = 300;
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 /// How long after a container started the shared network is looked at.
 const NETWORK_SETTLE: i64 = 5;
-/// How soon after a container stops, starts or is removed its monitors are looked at: a stop of the owner's pauses
-/// them before Uptime Kuma's retries alert, and a start watches again (4AL of QA pass 4).
+/// How soon after a container stops, starts or is removed its monitors are looked at: a stop of the user's pauses
+/// them before Uptime Kuma's retries alert, and a start watches again.
 const MONITORS_SOON: i64 = 15;
 /// How soon after a container of a Compose project starts, stops or is removed the record of which
 /// stacks of the boot list run is renewed: once for a whole `docker compose stop`, and well before a
-/// reboot that follows it (6U of QA pass 6).
+/// reboot that follows it.
 const STACKS_SOON: i64 = 3;
 /// Seconds before a look at Cloudflare that could not reach it is tried again.
 const CLOUDFLARE_AGAIN: i64 = 60;
@@ -103,7 +103,7 @@ pub enum Work {
     /// The house: AdGuard Home answers and holds moi's names, the certificate for the names answered
     /// at home is current, the router's port for devbox is open.
     House(Paths),
-    /// Keep the proxy and the containers the owner named on the shared network.
+    /// Keep the proxy and the containers the user named on the shared network.
     Network,
     /// Keep what moi has for Beszel: the agent, the relay, the two systems, the devbox's paused while it sleeps.
     Metrics,
@@ -325,13 +325,12 @@ impl Daemon {
         Ok(daemon)
     }
 
-    /// What each job did last, from `moi.db`: a restart does not make the backup "not run yet" (OO of
-    /// QA pass 3, seen after a reboot while the backup had run that afternoon).
+    /// What each job did last, from `moi.db`: a restart does not make the backup "not run yet".
     fn remember_last_runs(&mut self) {
         let Ok(db) = self.core.state.open_db(self.core.host.as_ref()) else { return };
         for job in self.jobs.iter_mut().filter(|job| job.last.is_none()) {
-            // what it said and how long it took, as the run before the daemon's start left them (4D of QA
-            // pass 4); a row from before they were kept says when it ran, never nothing
+            // what it said and how long it took, as the run before the daemon's start left them; a row
+            // without a message says when it ran, never nothing
             let found: Option<LastRun> = db
                 .conn()
                 .query_row(
@@ -355,8 +354,8 @@ impl Daemon {
         }
     }
 
-    /// A new release of moi, found as the daemon starts: one change in `moi log`, with both versions
-    /// (G and H of QA pass 3: an update did not show in `moi log`, and an old daemon went on running).
+    /// A new release of moi, found as the daemon starts: one change in `moi log`, with both versions,
+    /// so that an update shows in `moi log`.
     fn note_update(&self) {
         const KEY: &str = "moi.version";
         let host = self.core.host.as_ref();
@@ -602,9 +601,9 @@ impl Daemon {
         if crate::restore::verify::pending(&db).is_some() {
             verify.next = self.started + i64::try_from(core.config.boot.verify_after.as_secs()).unwrap_or(240);
         } else if crate::restore::verify::last(&db).is_some_and(|boot| !boot.failed.is_empty()) {
-            // what the last boot left not back is looked at again by a daemon that starts later too
-            // (6B of QA pass 6: after an update of moi restarted the service nothing looked again,
-            // and a verdict of days ago stood until the owner ran `moi verify`)
+            // what the last boot left not back is looked at again by a daemon that starts later too:
+            // after an update of moi restarts the service, a verdict of days ago must not stand until
+            // the user runs `moi verify`
             verify.next = self.started + LOOK_AGAIN;
         }
         self.jobs.push(verify);
@@ -760,11 +759,11 @@ impl Daemon {
             job.next = job.next.min(now + CLOUDFLARE_AGAIN);
         }
         // a boot that is still settling is looked at again in a minute, until all is back or its
-        // time is up: then one verification, and one alert for what did not come back (4AH)
+        // time is up: then one verification, and one alert for what did not come back
         if job.name == "verify" && outcome.status == "settling" {
             job.next = now + VERIFY_AGAIN;
         }
-        // what the boot's verification found not back is looked at again, until it is (4B)
+        // what the boot's verification found not back is looked at again, until it is
         if job.name == "verify"
             && job.next == i64::MAX
             && let Ok(db) = core.state.open_db(core.host.as_ref())
@@ -932,12 +931,6 @@ impl Daemon {
     pub fn run(mut self) -> Result<(), Error> {
         let host = Arc::clone(&self.core.host);
         let log = Logger::new(Arc::clone(&host), "moi").with_masker(self.core.masker.clone());
-        // one-time work of QA pass 4 (4G): the sign-in's second name an older moi made without its mark
-        if let Some(settings) = crate::ssh::settings_of(host.as_ref(), &self.core.config)
-            && let Ok(db) = self.core.state.open_db(host.as_ref())
-        {
-            crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
-        }
         // which stacks of the boot list run may have changed while the service did not
         self.trigger("stacks");
         let (events, inbox) = mpsc::channel::<Event>();

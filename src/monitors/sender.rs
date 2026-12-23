@@ -1,8 +1,8 @@
 //! The domain alerts are sent from, at the mail service: the DNS records it asks for, read from its
 //! API, added at Cloudflare where the domain is there, and checked by the service.
 //! ARCHITECTURE.md § Alerts (The sender's domain).
-//! Each service's API is used as its documentation has it (read 2026-12-12; docs/cli-text.md, Vendor
-//! labels). Where the documentation leaves a name relative or full, both are taken.
+//! Each service's API is used as its documentation has it (docs/cli-text.md, Vendor labels). Where
+//! the documentation leaves a name relative or full, both are taken.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +17,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// How moi reaches a service's API.
 #[derive(Clone)]
 pub enum Access {
-    /// Resend, Brevo, SMTP2GO: an API key the owner makes for this, used now and not kept.
+    /// Resend, Brevo, SMTP2GO: an API key the user makes for this, used now and not kept.
     Key(&'static str, String),
     /// Mailjet: its SMTP login is its API key and secret.
     Mailjet(String, String),
