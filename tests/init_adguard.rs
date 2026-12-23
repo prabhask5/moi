@@ -161,8 +161,14 @@ fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_
         "{devices}"
     );
     assert!(devices.contains("Give them no second, public DNS server beside it: they ask whichever answers first, and names that end in .home then fail at random."), "{devices}");
-    assert!(asked[2].contains("  1. The router hands out 192.168.1.10 (best) (Enter)\n  2. AdGuard Home hands out the addresses\n  3. Not now\n"), "{asked:#?}");
-    assert!(asked[2].ends_with("Which way? [1] "), "{asked:#?}");
+    assert!(
+        devices.contains("1. Router you type 192.168.1.10 as the DNS server in your router's settings")
+            && devices
+                .contains("(Enter) 2. AdGuard Home it hands out the addresses: it becomes the DHCP server at home")
+            && devices.contains("3. Not now nothing changes on your router or your devices"),
+        "{devices}"
+    );
+    assert!(asked[2].ends_with("Number or name [1] "), "{asked:#?}");
     // moi's compose project, pinned, kept away from Watchtower
     let compose = read(&server, "/opt/services/adguard/compose.yaml");
     assert_eq!(compose, adguard::compose());
@@ -550,7 +556,11 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
         "{out}"
     );
     assert!(!out.contains("On your router: hand out AdGuard Home"), "{out}");
-    assert!(!server.fixture.asked()[asked..].iter().any(|q| q.contains("Which way?")), "{:?}", server.fixture.asked());
+    assert!(
+        !server.fixture.asked()[asked..].iter().any(|q| q.contains("How the devices at home come to use AdGuard Home")),
+        "{:?}",
+        server.fixture.asked()
+    );
 }
 
 fn used_flags() -> Answers {

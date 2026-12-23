@@ -1199,7 +1199,7 @@ fn an_app_that_serves_video_gets_a_public_name_only_after_cloudflares_terms_were
     assert!(asked[0].contains("A public name for BookOrbit, which serves video\n"), "{asked:#?}");
     assert!(
         asked[0].contains("Cloudflare's terms")
-            && asked[0].contains("1. Home only: no public name (Enter)\n  2. Public name all the same\n"),
+            && asked[0].contains("  1. Home only                   BookOrbit is reached only at home: no public name is made, and nothing changes (Enter)\n  2. Public name all the same    BookOrbit gets a public name through Cloudflare, at your own risk\n"),
         "{asked:#?}"
     );
     assert_eq!(s.api.changes(), Vec::<String>::new());

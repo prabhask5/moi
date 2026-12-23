@@ -234,7 +234,11 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     assert_eq!(s.fixture.asked().len(), 5);
     let first = &s.fixture.asked()[0];
     assert!(first.trim_start().starts_with("The monitor \"Server Resources\" in Uptime Kuma\n"), "{first}");
-    assert!(first.contains("  1. Keep it as yours (Enter)\n  2. Replace it with moi's\n"), "{first}");
+    assert!(
+        first.contains("  1. Keep it as yours         \"Server Resources\" stays as it is and gets the tag `manual`")
+            && first.contains("(Enter)\n  2. Replace it with moi's    a copy of \"Server Resources\" with all its settings goes to the archive"),
+        "{first}"
+    );
     // every change is said with why, in the summary at the end
     let said = unwrapped(&out);
     assert!(said.contains("- monitor \"Server Resources\": a push monitor somebody made → deleted; moi's \"Server Resources\" in its place; because you said replace it"), "{said}");
@@ -887,11 +891,11 @@ fn a_name_two_monitors_have_is_asked_about() {
     s.fixture.answer("1");
     let (code, out) = s.moi(&["monitors", "managed", "Server Backup"]);
     let asked = s.fixture.asked();
+    assert!(asked.last().unwrap().contains("Uptime Kuma has 2 monitors named \"Server Backup\""), "{asked:?}");
     assert!(
-        asked.last().unwrap().trim_start().starts_with("Uptime Kuma has 2 monitors named \"Server Backup\"\n"),
+        asked.last().unwrap().contains("  1. id 4      a push monitor (Enter)\n  2. id 108    a push monitor\n"),
         "{asked:?}"
     );
-    assert!(asked.last().unwrap().contains("  1. id 4: a push monitor (Enter)\n"), "{asked:?}");
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.kuma.tags_of(4), Vec::<String>::new());
     assert_eq!(s.kuma.tags_of(mine), ["moi"]);

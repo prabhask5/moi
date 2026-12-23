@@ -751,8 +751,13 @@ fn the_question_names_the_ways_and_not_now_says_that_nobody_is_told() {
     answers(&server, &["4", "", ""]);
     let (out, _) = run(&server, Answers { no_status_page: true, ..Answers::default() }, false, false);
     let asked = server.fixture.asked();
+    // each way with what it does, and Enter takes both
+    let flat = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        asked[0].contains("  1. Email\n  2. Phone\n  3. Both: email and phone (Enter)\n  4. Not now\n"),
+        flat.contains("1. Email moi sets up sending through a mail service you have")
+            && flat.contains("2. Phone a push to the free ntfy app")
+            && flat.contains("3. Both email and the phone (Enter) 4. Not now nobody is told for now")
+            && flat.ends_with("Number or name [3]"),
         "{asked:?}"
     );
     assert!(asked[0].contains("Now:      Uptime Kuma watches this server, and nobody is told"), "{asked:?}");
@@ -852,10 +857,12 @@ fn alerts_that_work_are_kept_by_default_and_an_empty_answer_is_not_now_for_that_
     answers(&server, &[""]);
     let (out, open) = run(&server, flags.clone(), false, true);
     let asked = server.fixture.asked();
-    let menu = asked.iter().rev().find(|q| q.contains("How should this server tell you")).unwrap();
-    assert!(menu.contains("Keep them as they are: Phone (moi)"), "{menu}");
+    let menu = asked.iter().rev().find(|q| q.contains("Where this server's alerts go")).unwrap();
     let flat = menu.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("If empty: they keep going through Phone (moi), which work: nothing new is made"), "{menu}");
+    assert!(
+        flat.contains("1. Keep them they keep going through Phone (moi), which work: nothing new is made (Enter)"),
+        "{menu}"
+    );
     assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
     assert_eq!(events(&kuma, "addNotification"), made, "{out}");
     assert!(!open.iter().any(|line| line.contains("alert")), "{open:?}");
@@ -875,14 +882,8 @@ fn a_test_that_did_not_arrive_or_could_not_be_sent_goes_back_to_the_question() {
     answers(&server, &["2", "", "", "n", "4"]);
     let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
     let (out, _) = run(&server, flags.clone(), false, false);
-    let menus = |server: &Server| {
-        server
-            .fixture
-            .asked()
-            .iter()
-            .filter(|q| q.contains("How should this server tell you when something is wrong?"))
-            .count()
-    };
+    let menus =
+        |server: &Server| server.fixture.asked().iter().filter(|q| q.contains("Where this server's alerts go")).count();
     assert_eq!(menus(&server), 2, "{out}");
     assert_eq!(events(&kuma, "addNotification"), 0, "nothing that was not seen to arrive is kept");
     assert!(config(&server).monitors.kuma.notifications.is_empty());
@@ -919,7 +920,11 @@ fn notifications_that_are_in_kuma_are_listed_used_and_never_changed() {
     let flags = Answers { no_watchdog: true, ..Answers::default() };
     let (out, _) = run(&server, flags, false, false);
     let asked = server.fixture.asked();
-    assert!(asked[0].contains("  5. \"Team chat\" (slack), as it is in Uptime Kuma\n"), "{asked:?}");
+    let flat = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("5. \"Team chat\" the slack notification Uptime Kuma has already: moi's monitors use it as it is, and moi never changes it"),
+        "{asked:?}"
+    );
     assert_eq!(config(&server).monitors.kuma.notifications, ["Team chat"]);
     assert_eq!(kuma.monitor_named("Server Resources").unwrap()["notificationIDList"], json!({ "7": true }));
     // used, never written to, never made the default, and not asked about either

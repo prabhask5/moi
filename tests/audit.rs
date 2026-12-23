@@ -755,8 +755,9 @@ fn a_directory_outside_the_backup_is_asked_about_once_and_each_answer_has_its_wa
     assert_eq!(about.len(), 3, "one question each: {asked:#?}");
     assert!(
         about[0].contains("Now: /home/alex/projects holds 1.2 GB and is not in the backup")
-            && about[0].contains("1. leave it for now (Enter) 2. keep it in the backup 3. it is data that can be had again 4. remove it now, a copy into moi's archive first")
-            && about[0].ends_with("What is it? [1]"),
+            && about[0].contains("1. Leave it it stays as it is, a gap, and `moi audit` asks again (Enter) 2. Keep it in the backup added to `backup.paths`")
+            && about[0].contains("3. It can be had again media, downloads, a cache: added to `data.fungible`, out of the backup and no gap 4. Remove it now everything in it goes into moi's archive, then it is deleted")
+            && about[0].ends_with("Number or name [1]"),
         "{}",
         about[0]
     );
