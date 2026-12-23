@@ -349,12 +349,16 @@ pub fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: Option<i64
         }
     };
     let hook = dir.join("dns-proof");
+    // what moi said when the proof failed: lego itself only gives its exit code
+    let said_by_moi = dir.join("dns-proof.said");
+    let _ = host.remove_file(&said_by_moi);
     let paths = &cx.loaded.paths;
     let script = format!(
-        "#!/bin/sh\n# Written by moi: lego calls this for a certificate's proof. The Cloudflare token stays with moi.\nexec {} --config {} --secrets {} certificate dns \"$@\"\n",
+        "#!/bin/sh\n# Written by moi: lego calls this for a certificate's proof. The Cloudflare token stays with moi.\n{} --config {} --secrets {} certificate dns \"$@\" 2>{said} && exit\ncode=$?\ncat {said} >&2\nexit $code\n",
         sh_quote(&exe(host.as_ref()).to_string_lossy()),
         sh_quote(&paths.config.to_string_lossy()),
         sh_quote(&paths.secrets.to_string_lossy()),
+        said = sh_quote(&said_by_moi.to_string_lossy()),
     );
     host.write(&hook, script.as_bytes(), 0o700).map_err(|e| format!("cannot write {}: {e}", hook.display()))?;
     let server = host.env("MOI_ACME_SERVER").unwrap_or_else(|| SERVER.to_string());
@@ -393,8 +397,13 @@ pub fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: Option<i64
     let refused = || {
         let said = out.stderr_str().trim().to_string();
         let said = if said.is_empty() { out.stdout_str().trim().to_string() } else { said };
+        let proof = host.read_to_string(&said_by_moi).unwrap_or_default();
         let last: Vec<&str> = said.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
-        format!("Let's Encrypt gave no certificate for {}: {}", names.join(", "), last.join(" | "))
+        let why = match proof.lines().map(str::trim).find(|line| !line.is_empty()) {
+            Some(line) => format!("its proof could not be made: {line}"),
+            None => last.join(" | "),
+        };
+        format!("Let's Encrypt gave no certificate for {}: {why}", names.join(", "))
     };
     // a run that failed gave nothing, whatever an earlier one left in its place
     if out.status != 0 {

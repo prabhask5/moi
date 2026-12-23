@@ -156,6 +156,10 @@ impl Server {
                     host.write(&made.join("code.example.com.key"), b"FAKE key\n", 0o644).unwrap();
                     host.write(&made.join("video.example.com.crt"), text.as_bytes(), 0o600).unwrap();
                     host.write(&made.join("video.example.com.key"), b"FAKE key\n", 0o644).unwrap();
+                } else {
+                    // what the script lego calls keeps of a proof that failed
+                    let said = made.join("../../dns-proof.said");
+                    host.write(&said, b"error: Cloudflare did not answer\nmore of it\n", 0o600).unwrap();
                 }
             }),
         );
@@ -320,7 +324,8 @@ fn without_a_certificate_the_name_keeps_going_through_cloudflare_and_the_reason_
     *s.lego.lock().unwrap() = None;
     let (code, out) = s.add();
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains(&format!("  NOT done: Let's Encrypt gave no certificate for {NAME}")), "{out}");
+    let why = "its proof could not be made: error: Cloudflare did not answer";
+    assert!(out.contains(&format!("  NOT done: Let's Encrypt gave no certificate for {NAME}: {why}")), "{out}");
     // the name stands and is public; at home it is answered like anywhere else
     assert!(s.read(&format!("{DYNAMIC}/moi.yml")).contains(&format!("Host(`{NAME}`)")));
     assert_eq!(s.adguard.rewrites(), [pair("*.home"), pair("home")]);
