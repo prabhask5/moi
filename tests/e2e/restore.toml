@@ -1,0 +1,73 @@
+# Backup → restore → reboot → verify, on two virtual machines (the suite `restore`; ARCHITECTURE.md
+# § Testing). The first is built, looked after by moi and backed up; the second has only its system, the
+# binary and the repository. With two systems the server is rebuilt on another one than it ran on
+# (ubuntu-to-fedora: another family). Nothing is switched off: firewalld and SELinux stay on where they
+# are on.
+install = "moi"
+files = ["lib.sh", "fake-cloudflare.py"]
+
+# ---- the old server: built, backed up, switched off
+[[step]]
+on = "old"
+run = "old-server.sh"
+
+[[step]]
+on = "new"
+copy = "/srv/repo"
+from = "old"
+
+# with the backup safe: what only a real systemd, cron and kernel can show
+[[step]]
+on = "old"
+run = "old-extras.sh"
+
+[[step]]
+on = "old"
+run = "firewall-test.sh"
+
+[[step]]
+on = "old"
+run = "login-test.sh"
+
+# last: their user switches ufw on, and moi works through it
+[[step]]
+on = "old"
+run = "firewall-test.sh ufw"
+only = ["ubuntu", "debian"]
+
+[[step]]
+on = "old"
+remove = true
+
+# ---- the new one, and the reboot that proves it
+[[step]]
+on = "new"
+run = "new-server.sh"
+
+[[step]]
+on = "new"
+reboot = true
+
+# containers start, health checks settle, and the swarm (last of all) brings its service back
+[[step]]
+name = "new: everything is back by itself"
+on = "new"
+until = "moi verify && curl -fsS -o /dev/null http://127.0.0.1:8081/"
+within = 300
+
+[[step]]
+on = "new"
+run = "verify-rebuilt.sh"
+
+[[step]]
+on = "new"
+run = "firewall-test.sh"
+
+[[step]]
+on = "new"
+run = "login-test.sh"
+
+# `moi ssh up` with the real cloudflared release and real systemd
+[[step]]
+on = "new"
+run = "ssh-up-test.sh"

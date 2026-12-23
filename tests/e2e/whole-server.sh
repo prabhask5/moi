@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A fresh server, and `moi init` with every group answered yes (tests/e2e/whole.sh): the shared
+# A fresh server, and `moi init` with every group answered yes (tests/e2e/whole.toml): the shared
 # network, backups, Uptime Kuma (moi's own), alerts by email and phone with the status page, Homepage
 # (moi's own) with its cards, AdGuard Home (moi's own, port 53 made free) with the names at home in
 # the user's Traefik, a public domain at Cloudflare, Beszel (moi's own hub, the agent), the screen at
@@ -12,7 +12,6 @@ set -euxo pipefail
 . /root/whole-lib.sh
 
 through_moi docker restic curl cron
-docker_through_mirror
 systemctl enable --now docker
 for unit in cron crond cronie; do systemctl enable --now "$unit" 2>/dev/null && break; done
 # Ubuntu's news at login fetches from the internet and fails where the runner's network hiccups:
@@ -201,3 +200,6 @@ moi backup
 moi push
 sleep 20
 verify_whole
+# as the rebuilt server finds the account
+cloudflare_state > /root/cf-state-old.json
+cat /root/screen-76.txt /root/screen-40.txt /root/budget.txt

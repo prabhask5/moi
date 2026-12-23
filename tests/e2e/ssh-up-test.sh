@@ -4,7 +4,7 @@
 # real systemd runs it as moi-tunnel.service, under a user of its own, with the tunnel's secret as a
 # credential. Cloudflare's API is tests/e2e/fake-cloudflare.py; the tunnel is not a real one, so the
 # connector cannot connect — and that is where the run must stop, with nothing leading to it: no
-# sign-in, no rule, no record. Runs as root inside the throwaway VM (tests/e2e/run.sh).
+# sign-in, no rule, no record. Runs as root inside the throwaway VM (tests/e2e/restore.toml).
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
@@ -84,7 +84,7 @@ test ! -e /etc/moi/tunnel-token
 test ! -e /usr/local/lib/moi
 if systemctl is-active --quiet moi-tunnel.service; then echo "a connector is still running" >&2; exit 1; fi
 curl -fsS http://127.0.0.1:8787/client/v4/state > /root/cf-state.json
-grep -q '"deleted_at": "2026' /root/cf-state.json
+grep -q '"deleted_at": "20' /root/cf-state.json
 sed -i '/cloudflare_/d' /etc/moi/secrets.toml
 no_denials
 echo "ssh up on a real machine: ok"

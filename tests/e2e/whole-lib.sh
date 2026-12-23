@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# What the scripts of the whole run share (tests/e2e/whole.sh pushes it next to them): the services
+# What the scripts of the whole run share (tests/e2e/whole.toml): the services
 # moi talks to outside the server, faked on the machine itself, and the user's own apps.
 #
 #   fake Cloudflare  127.0.0.1:8787 (tests/e2e/fake-cloudflare.py): one zone, moi-e2e.test, and the

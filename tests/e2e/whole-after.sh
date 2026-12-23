@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# After the reboot of the rebuilt machine (tests/e2e/whole.sh): every piece came back by itself and
+# After the reboot of the rebuilt machine (tests/e2e/whole.toml): every piece came back by itself and
 # Cloudflare has no second of anything; then `moi uninstall` with every question answered "remove",
 # and nothing of moi's is left while everything of the user's is as it was. Runs as root inside the
 # throwaway VM.

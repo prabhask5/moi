@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The whole server rebuilt on a machine that has nothing but an operating system, the moi binary, the
-# backup repository and the same Cloudflare account (tests/e2e/whole.sh). Runs as root inside a
+# backup repository and the same Cloudflare account (tests/e2e/whole.toml). Runs as root inside a
 # throwaway VM.
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
@@ -24,3 +24,5 @@ start_fakes
 # what only the user can do is said again (AdGuard Home's devices were left as they are: none)
 # moi's screen at login came back, and the run's summary of changes says so
 grep -q -- "- /etc/profile.d/moi.sh: " /root/restore.txt
+# the account as the reboot finds it: the fake forgets with this machine's memory
+cloudflare_state > /root/cf-state-now.json

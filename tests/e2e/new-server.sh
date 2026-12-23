@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Rebuilds the server on a machine that has nothing but an operating system, the moi binary and the
-# backup repository. Runs as root inside a throwaway VM (tests/e2e/run.sh).
+# backup repository. Runs as root inside a throwaway VM (tests/e2e/restore.toml).
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
-crossing=${1:-same}
+crossing=$(crossing_here)
 
 moi doctor | tee /root/doctor-before.txt || [ "${PIPESTATUS[0]}" -eq 1 ]
 grep -q 'Tested with moi' /root/doctor-before.txt

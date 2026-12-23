@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # On the old server, after its backup is safe: what only a real systemd and a real kernel can show —
-# the firewall's rollback timer firing by itself. Runs as root inside the throwaway VM (tests/e2e/run.sh).
+# the firewall's rollback timer firing by itself. Runs as root inside the throwaway VM (tests/e2e/restore.toml).
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh

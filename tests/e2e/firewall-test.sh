@@ -7,7 +7,7 @@
 #   firewall-test.sh ufw    Debian and Ubuntu, last thing on a machine: ufw is installed and
 #                           switched on as its owner would, and moi then works through it
 #
-# Runs as root inside a throwaway VM (tests/e2e/run.sh).
+# Runs as root inside a throwaway VM (tests/e2e/restore.toml).
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
