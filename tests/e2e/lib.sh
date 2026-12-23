@@ -14,9 +14,11 @@ case "$ID" in
 esac
 
 # native <package>...: a package under the name it has here (for what the test itself needs)
-# thrice <command>...: a mirror that stalls or is between two states is asked again, twice
+# thrice <command>...: a mirror that stalls or is between two states is asked again, twice. The
+# second wait is long enough for a mirror to finish syncing: security.ubuntu.com was still between
+# two states 80 seconds on (`File has unexpected size … Mirror sync in progress?`, 2026-12-16).
 thrice() {
-  "$@" || { sleep 20; "$@"; } || { sleep 60; "$@"; }
+  "$@" || { sleep 30; "$@"; } || { sleep 180; "$@"; }
 }
 
 native() {
@@ -42,6 +44,28 @@ print("\n".join([] if cell["installed"] else cell["install"]))
 PY
     bash /root/install.sh
   done
+}
+
+# docker_through_mirror: the VM's Docker pulls Docker Hub's images through Google's copy of it
+# first (mirror.gcr.io), falling back to Docker Hub by itself, as the runner's Docker does
+# (prabhask5/standards, `setup = ["docker"]`). The VM's Docker is its own and did not have it: its
+# pulls failed at Docker Hub's CDN (`failed to copy: httpReadSeeker … production.cloudfront.docker.com`)
+# four times in whole-e2e between 2026-12-13 and 12-16, each failing a run of half an hour. It is
+# /etc/docker/daemon.json, so `moi restore` brings it to the rebuilt server with the rest of /etc/docker.
+docker_through_mirror() {
+  python3 - <<'PY'
+import json, os
+path = "/etc/docker/daemon.json"
+conf = json.load(open(path)) if os.path.exists(path) and os.path.getsize(path) else {}
+mirrors = conf.get("registry-mirrors", [])
+if "https://mirror.gcr.io" not in mirrors:
+    conf["registry-mirrors"] = ["https://mirror.gcr.io"] + mirrors
+    os.makedirs("/etc/docker", exist_ok=True)
+    json.dump(conf, open(path, "w"), indent=2)
+PY
+  systemctl restart docker
+  for _ in $(seq 30); do docker info > /dev/null 2>&1 && return 0; sleep 1; done
+  echo "Docker did not come back after its mirror was set"; return 1
 }
 
 # The firewall that is in charge here, as this system ships it: firewalld on Fedora, Rocky and
@@ -70,9 +94,14 @@ versions() {
 }
 
 # Containers still reach each other and the internet (after anything was done to the firewall).
+# A container reaches another by name (Docker's own DNS), and the outside through the VM's firewall
+# and NAT: the page vm.sh serves on the runner, the VM's gateway (not a site on the internet, which
+# made this fail when the internet did).
 containers_reach() {
+  local gw
   docker exec app-web nc -z -w 5 db 5432
-  docker exec app-web wget -q -T 20 -O /dev/null https://download.docker.com/linux/
+  gw=$(ip route show default | awk '/^default/ {print $3; exit}')
+  docker exec app-web wget -q -T 20 -O /dev/null "http://$gw:8099/"
 }
 
 # SELinux is on and denied nothing that concerns moi (as `moi doctor` reads the audit log).

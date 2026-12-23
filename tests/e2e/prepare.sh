@@ -11,7 +11,16 @@ versions
 again=0
 case $manager in
   apt) thrice apt-get update -q ;;
-  zypper) thrice zypper --non-interactive refresh ;;
+  zypper)
+    # The image's repositories name one CDN (cdn.opensuse.org), which was unreachable for minutes
+    # (`Curl error (22)`, 2026-12-17, all tries). libzypp takes the first baseurl of a repository
+    # that answers, so openSUSE's mirror redirector is given as a second.
+    for repo in /etc/zypp/repos.d/*.repo; do
+      grep -q '^baseurl=http://cdn.opensuse.org/' "$repo" || continue
+      grep -q '^baseurl=https://download.opensuse.org/' "$repo" && continue
+      sed -n 's|^baseurl=http://cdn.opensuse.org/|baseurl=https://download.opensuse.org/|p' "$repo" >> "$repo"
+    done
+    thrice zypper --non-interactive refresh ;;
   pacman)
     # the image lists one mirror (mirrors.kernel.org), and every retry met the same timeout: several,
     # in other places, and pacman takes the next where one fails
@@ -24,6 +33,12 @@ MIRRORS
     # a rolling system is brought up to date as a whole before anything is installed (never
     # `pacman -Sy <package>`); a new kernel needs a boot before its modules can be loaded
     if [ ! -e /root/.updated ]; then
+      # The image names one mirror (mirrors.kernel.org), and when it was slow or did not answer all
+      # three tries failed (8 runs, 2026-12-12 to 12-16). pacman goes down its list file by file, so
+      # two of Arch's own worldwide mirrors come first and the image's stays as the last.
+      { printf 'Server = https://%s/$repo/os/$arch\n' geo.mirror.pkgbuild.com fastly.mirror.pkgbuild.com
+        grep '^Server' /etc/pacman.d/mirrorlist || true; } > /root/mirrorlist
+      mv /root/mirrorlist /etc/pacman.d/mirrorlist
       thrice pacman -Syu --noconfirm
       touch /root/.updated
       [ -d "/usr/lib/modules/$(uname -r)" ] || again=1

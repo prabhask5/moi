@@ -82,9 +82,29 @@ vm_host_ready() {
         # genisoimage: Incus builds the disk with the agent's files with it (`agent:config`)
     fi
     sudo incus admin init --auto
+    # Everything a VM downloads goes through the runner's NAT. A segment conntrack finds outside
+    # the TCP window it marks INVALID and leaves untranslated, so it reaches the runner itself,
+    # which answers with a reset: `connection reset by peer` in the middle of a download (13 of 57
+    # VM jobs, Docker Hub's CDN, GitHub and download.docker.com alike; none in 30 jobs that pulled
+    # on the runner directly). Liberal tracking keeps such a segment in the connection.
+    sudo modprobe nf_conntrack
+    sudo sysctl -qw net.netfilter.nf_conntrack_tcp_be_liberal=1
     # Docker on the runner drops forwarded packets that are not its own: let the VMs' bridge through
     if sudo iptables -S DOCKER-USER >/dev/null 2>&1; then
         sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
         sudo iptables -I DOCKER-USER -o incusbr0 -j ACCEPT
     fi
+    # "Outside" for a container in a VM (lib.sh containers_reach): a page on this runner, which is
+    # the VMs' gateway, so a container's way out through the VM's firewall and NAT is what is tested.
+    # A site on the internet tested that and the internet: download.docker.com and the public
+    # resolvers moi gives the server failed 12 runs in five days (`wget: bad address`, `Connection
+    # reset by peer`) with nothing wrong in the VM.
+    local outside gw
+    outside=$(mktemp -d)
+    echo "outside" > "$outside/index.html"
+    gw=$(ip -4 -o addr show incusbr0 | awk '{print $4}' | cut -d/ -f1)
+    nohup python3 -m http.server 8099 --bind "$gw" --directory "$outside" >/dev/null 2>&1 &
+    for _ in $(seq 10); do curl -fsS "http://$gw:8099/" >/dev/null && return 0; sleep 1; done
+    echo "the page the VMs reach as outside did not start on $gw:8099" >&2
+    return 1
 }

@@ -10,6 +10,7 @@ set -euxo pipefail
 . /root/whole-lib.sh
 
 through_moi docker restic curl cron
+docker_through_mirror
 systemctl enable --now docker
 for unit in cron crond cronie; do systemctl enable --now "$unit" 2>/dev/null && break; done
 # Ubuntu's news at login fetches from the internet and fails where the runner's network hiccups:
