@@ -2,6 +2,8 @@
 //! its date, size and the undo that needs it; a dry run; a removal limited by age; `delete` typed for the
 //! whole of it; and an undo whose copy is gone saying why.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use crate::common;
 
 use std::path::Path;

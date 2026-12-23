@@ -3,6 +3,8 @@
 //! Coolify-like one, with other names, is judged the same. Its folders that the deployer writes again,
 //! files a container writes again when it starts, and what a rebuild says of images built here.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use crate::common;
 
 use std::path::Path;

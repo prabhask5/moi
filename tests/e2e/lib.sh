@@ -16,7 +16,7 @@ esac
 # native <package>...: a package under the name it has here (for what the test itself needs)
 # thrice <command>...: a mirror that stalls or is between two states is asked again, twice. The
 # second wait is long enough for a mirror to finish syncing: security.ubuntu.com was still between
-# two states 80 seconds on (`File has unexpected size … Mirror sync in progress?`, 2026-12-16).
+# two states 80 seconds on (`File has unexpected size … Mirror sync in progress?`).
 thrice() {
   "$@" || { sleep 30; "$@"; } || { sleep 180; "$@"; }
 }

@@ -4,6 +4,8 @@
 //! in [`NO_VERDICT`], with what they read. A new reader of a record that is in neither fails
 //! [`every_reader_of_a_record_is_named_with_its_missing_record_case`].
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use crate::common;
 
 use std::path::Path;
