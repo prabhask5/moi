@@ -301,7 +301,7 @@ impl Smart<'_> {
 
 /// Lines of the kernel log that mean a disk or its USB link is in trouble.
 fn disk_error(line: &str) -> bool {
-    [
+    ([
         "i/o error",
         "ext4-fs error",
         "buffer i/o",
@@ -313,7 +313,36 @@ fn disk_error(line: &str) -> bool {
     ]
     .iter()
     .any(|p| line.contains(p))
-        || line.find("xfs ").is_some_and(|i| line[i..].contains("error"))
+        || line.find("xfs ").is_some_and(|i| line[i..].contains("error")))
+        && !only_not_disks(line)
+}
+
+/// Devices that hold nothing the check watches: optical drives (`sr0`), loop devices (snaps and
+/// mounted images), RAM disks and swap in RAM, floppies. An optical drive logs I/O errors when it is
+/// probed with nothing in it, and a VM has one (its configuration drive), which made the check say
+/// a disk was in trouble on a machine whose disks were fine.
+const NOT_DISKS: [&str; 5] = ["sr", "loop", "zram", "ram", "fd"];
+
+/// Whether a kernel line names a device, and every device it names is one of [`NOT_DISKS`]. A line
+/// that names no device (a USB link's reset) or names a disk still counts.
+fn only_not_disks(line: &str) -> bool {
+    let numbered = |word: &str, prefix: &str| {
+        word.strip_prefix(prefix).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let disk = |word: &str| {
+        ["sd", "vd", "hd", "xvd"].iter().any(|p| {
+            word.strip_prefix(p).is_some_and(|rest| rest.bytes().next().is_some_and(|b| b.is_ascii_lowercase()))
+        }) || word.strip_prefix("nvme").is_some_and(|n| n.bytes().next().is_some_and(|b| b.is_ascii_digit()))
+            || numbered(word, "mmcblk")
+    };
+    let mut named = false;
+    for word in line.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if disk(word) {
+            return false;
+        }
+        named |= NOT_DISKS.iter().any(|p| numbered(word, p));
+    }
+    named
 }
 
 // ------------------------------------------------------------------ baselines

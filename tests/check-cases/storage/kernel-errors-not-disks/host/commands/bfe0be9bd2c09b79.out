@@ -1,0 +1,7 @@
+kernel: I/O error, dev sr0, sector 0 op 0x0:(READ) flags 0x80700 phys_seg 1 prio class 2
+kernel: Buffer I/O error on dev sr0, logical block 0, async page read
+kernel: blk_update_request: I/O error, dev loop3, sector 2048 op 0x0:(READ)
+kernel: EXT4-fs error (device loop5): ext4_find_entry:1455: comm snapd: reading directory lblock 0
+kernel: I/O error, dev zram0, sector 8 op 0x1:(WRITE)
+kernel: blk_update_request: I/O error, dev sda, sector 12345 op 0x0:(READ)
+kernel: I/O error, dev sr0, sector 0 op 0x0:(READ) on a line that also names sdb
