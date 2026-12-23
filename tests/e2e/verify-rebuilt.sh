@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # After the reboot of the rebuilt machine: everything must have come up on its own.
-# Runs as root inside the VM (tests/e2e/run.sh).
+# Runs as root inside the VM (tests/e2e/restore.toml).
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh
-crossing=${1:-same}
+crossing=$(crossing_here)
 versions
 
 verify_or_say_why || exit 1

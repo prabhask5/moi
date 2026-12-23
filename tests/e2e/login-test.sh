@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # moi's screen at a real SSH login (ARCHITECTURE.md § The screen): a person who logs in sees it once;
 # `ssh host command`, `scp` and `rsync` get nothing of it. The screen is asked for the way its owner
-# asks: `moi init` at a terminal, and a yes. Runs as root inside a throwaway VM (tests/e2e/run.sh).
+# asks: `moi init` at a terminal, and a yes. Runs as root inside a throwaway VM (tests/e2e/restore.toml).
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
 . /root/lib.sh

@@ -31,17 +31,15 @@ nightly = true
 # A server is built in a virtual machine, backed up, rebuilt on a second one, rebooted and verified; at
 # night on every system moi is tested on, and once from one family to another.
 [suite.restore]
-run = "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi {system}"
+machines = "tests/e2e/restore.toml"
 needs = ["release"]
-machines = true
 nightly = { systems = ["ubuntu", "debian", "fedora", "rocky", "arch", "opensuse", "ubuntu-to-fedora"], first = "main" }
 
 # `moi init` with every group yes against fakes of the services outside, a backup, the rebuild, the
 # reboot, `moi verify`, and `moi uninstall` with everything removed.
 [suite.whole]
-run = "tests/e2e/whole.sh target/x86_64-unknown-linux-musl/release/moi {system}"
+machines = "tests/e2e/whole.toml"
 needs = ["release"]
-machines = true
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
 # The names table installs on the real systems, and moi's answers are the package manager's own.
