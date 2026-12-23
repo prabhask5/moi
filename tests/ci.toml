@@ -33,7 +33,7 @@ nightly = true
 [suite.restore]
 run = "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi {system}"
 needs = ["release"]
-machines = { old = "ubuntu", new = "ubuntu" }
+machines = true
 nightly = { systems = ["ubuntu", "debian", "fedora", "rocky", "arch", "opensuse", "ubuntu-to-fedora"], first = "main" }
 
 # `moi init` with every group yes against fakes of the services outside, a backup, the rebuild, the
@@ -41,7 +41,7 @@ nightly = { systems = ["ubuntu", "debian", "fedora", "rocky", "arch", "opensuse"
 [suite.whole]
 run = "tests/e2e/whole.sh target/x86_64-unknown-linux-musl/release/moi {system}"
 needs = ["release"]
-machines = { old = "ubuntu", new = "ubuntu" }
+machines = true
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
 # The names table installs on the real systems, and moi's answers are the package manager's own.
