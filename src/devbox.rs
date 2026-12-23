@@ -234,7 +234,7 @@ pub fn status_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<ser
 const NOW_KEPT: &str = "devbox.now";
 
 /// How the VM is now, in devbox's own line (`devbox_core::setup::sleep::why`, the "Now:" of `moi
-/// devbox status --why` and its Awake line): `awake, running: cargo; it sleeps 5 min after that
+/// devbox status --why` and its Awake line): `awake, running: cargo; it sleeps 5m after that
 /// stops`, `asleep since 22:14 UTC, its memory saved`. The screen's devbox line and `moi status`'s
 /// read it here, at most once a minute (a younger one is read from `moi.db`). It wakes no VM.
 pub fn now_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<String> {
@@ -308,7 +308,7 @@ pub fn sleeps_warning(host: &dyn Host, config: &Config, db: &Db) -> Option<(Stri
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
     /// devbox's own line ([`now_kept`]): `asleep since 22:14 UTC, its memory saved`, `awake, running:
-    /// cargo; it sleeps 5 min after that stops`.
+    /// cargo; it sleeps 5m after that stops`.
     pub how: Option<String>,
     /// Each key that is let in, with where it may go: (`iPhone`, [`devbox`, `server`]).
     pub devices: Vec<(String, Vec<String>)>,

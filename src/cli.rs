@@ -191,20 +191,20 @@ pub enum Command {
 /// `tests/devbox.rs` (`moi_devbox_is_devbox`) holds the two together.
 #[derive(Debug, Subcommand)]
 pub enum DevboxCommand {
-    /// Set up or rebuild everything on this host
+    /// Set up or rebuild everything on this server
     Up(Box<DevboxUpArgs>),
-    /// Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go
+    /// Remove what `devbox up` set up on this server; the devbox's VM stays unless you ask for it to go
     Down {
         /// Show what would be removed and change nothing
         #[arg(long)]
         dry_run: bool,
-        /// Do not ask: remove it, and keep the VM
+        /// Do not ask: remove it, and keep the devbox's VM
         #[arg(long)]
         yes: bool,
     },
     /// Install the newest release of devbox, set it up, and go back if that fails
     Update {
-        /// Install this release (a tag such as v2.3.0) instead of the newest, or go back to it
+        /// Install this release (a tag such as v1.3.0) instead of the newest, or go back to it
         #[arg(long, value_name = "TAG")]
         release: Option<String>,
         /// Show what would be done and change nothing
@@ -214,7 +214,7 @@ pub enum DevboxCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Show the VM, gateway, routing and health on one screen
+    /// Show the devbox, gateway, routing and health on one screen
     Status {
         /// Show instead what the gateway decided about sleep and waking in the last 24 hours,
         /// with the reason for each
@@ -224,7 +224,7 @@ pub enum DevboxCommand {
         #[arg(long, requires = "why")]
         all: bool,
     },
-    /// Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal
+    /// Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal
     Sleep {
         /// Do not ask when an agent is at work or a program runs: sleep anyway
         #[arg(long, conflicts_with = "if_idle")]
@@ -263,7 +263,7 @@ pub enum DevboxCommand {
         #[command(subcommand)]
         action: Option<ArchiveCommand>,
     },
-    /// Rotate the password that wakes the VM
+    /// Rotate the password that wakes the devbox
     Password {
         /// Which password to rotate
         which: DevboxPassword,
@@ -341,7 +341,7 @@ pub enum DevboxSshCommand {
     Keys {
         #[command(subcommand)]
         action: Option<DevboxKeysAction>,
-        /// The keys that may reach this server's own shell as host@, a list apart from the VM's
+        /// The keys that may reach this server's own shell as host@, a list apart from the devbox's
         #[arg(long, global = true)]
         host: bool,
     },
@@ -355,7 +355,7 @@ pub enum DevboxSshCommand {
         #[arg(long, default_value_t = 22)]
         port: u16,
     },
-    /// The SSH host, the gateway's host key and whether the VM lets the gateway in
+    /// The SSH host, the gateway's host key and whether the devbox lets the gateway in
     Status,
     /// Lift the gateway's SSH ban of an address (`moi devbox status` lists the banned ones)
     Unban {
@@ -403,7 +403,7 @@ pub enum DevboxNtfyCommand {
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum DevboxPassword {
-    /// The password that wakes the VM
+    /// The password that wakes the devbox
     Wake,
 }
 
@@ -430,28 +430,28 @@ pub struct DevboxUpArgs {
     /// The Incus instance [default: devbox]
     #[arg(long, value_name = "NAME")]
     pub instance: Option<String>,
-    /// vCPUs of a new VM [default: 3]
+    /// vCPUs of a new devbox's VM [default: 3]
     #[arg(long)]
     pub cpu: Option<u32>,
-    /// Memory of a new VM [default: 5GiB]
+    /// Memory of a new devbox's VM [default: 5GiB]
     #[arg(long)]
     pub memory: Option<String>,
-    /// Disk of a new VM [default: 60GiB]
+    /// Disk of a new devbox's VM [default: 60GiB]
     #[arg(long)]
     pub disk: Option<String>,
-    /// Image of a new VM [default: images:ubuntu/26.04/cloud]
+    /// Image of a new devbox's VM [default: images:ubuntu/26.04/cloud]
     #[arg(long)]
     pub image: Option<String>,
-    /// The user in the VM [default: the user who ran sudo]
+    /// The user in the devbox [default: the user who ran sudo]
     #[arg(long)]
     pub user: Option<String>,
-    /// Your dotfiles repository, cloned into the VM and applied
+    /// Your dotfiles repository, cloned into the devbox and applied
     #[arg(long, value_name = "GIT URL")]
     pub dotfiles: Option<String>,
-    /// Idle time before the VM sleeps (the default is devbox's own, `devbox_core::config::SLEEP_IDLE`)
-    #[arg(long, value_name = "DURATION", help = format!("Idle time before the VM sleeps [default: {}]", devbox_core::config::SLEEP_IDLE))]
+    /// Idle time before the devbox sleeps (the default is devbox's own, `devbox_core::config::SLEEP_IDLE`)
+    #[arg(long, value_name = "DURATION", help = format!("Idle time before the devbox sleeps [default: {}]", devbox_core::config::SLEEP_IDLE))]
     pub idle: Option<String>,
-    /// Agents not to install (claude, codex, opencode)
+    /// Agents not to install (claude, codex, opencode; `none` installs all three again)
     #[arg(long, value_name = "AGENTS", value_delimiter = ',')]
     pub no_agents: Vec<String>,
     /// The Docker network Traefik is on [default: the bridge network found on its container]
@@ -469,33 +469,33 @@ pub struct DevboxUpArgs {
     /// A file with an access token for the ntfy server, when it wants one
     #[arg(long, value_name = "FILE")]
     pub ntfy_token_file: Option<PathBuf>,
-    /// Give the VM this host's GitHub token: from gh, or from the environment
+    /// Give the devbox this server's GitHub token: from gh, or from the environment
     #[arg(long, value_name = "SOURCE")]
     pub github_token_from: Option<DevboxTokenSource>,
-    /// SSH public keys for a new VM's user [default: the keys you log in with]
+    /// SSH public keys for a new devbox's user [default: the keys you log in with]
     #[arg(long, value_name = "FILE")]
     pub ssh_keys: Option<PathBuf>,
-    /// A file with the password that wakes the VM
+    /// A file with the password that wakes the devbox
     #[arg(long, value_name = "FILE")]
     pub wake_password_file: Option<PathBuf>,
-    /// A directory with devbox built for the VM, instead of a release
+    /// A directory with devbox built for the devbox, instead of a release
     #[arg(long, value_name = "DIR")]
     pub binaries: Option<PathBuf>,
-    /// Leave a sleeping VM asleep when all it lacks is this host's new release; the gateway
-    /// brings that in when it next wakes (what `devbox update` runs)
+    /// Leave a sleeping devbox asleep when all it lacks is this server's new release; the gateway brings that in
+    /// when it next wakes (what `devbox update` runs)
     #[arg(long, hide = true)]
     pub keep_asleep: bool,
-    /// The release to install, on this host when it has none and in the VM [default: the newest final release]
+    /// The release to install, on this server when it has none and in the devbox [default: the newest final
+    /// release]
     #[arg(long, value_name = "TAG")]
     pub release: Option<String>,
-    /// Stop when devbox is not installed on this host, instead of installing a release
+    /// Stop when devbox is not installed on this server, instead of installing a release
     #[arg(long)]
     pub no_install: bool,
-    /// Install the metrics agent (Beszel's) in the VM for a hub: the hub's public key, one
-    /// `ssh-ed25519 …` line
+    /// Install the metrics agent (Beszel's) in the devbox for a hub: the hub's public key, one `ssh-ed25519 …` line
     #[arg(long, value_name = "PUBLIC KEY", conflicts_with = "no_metrics")]
     pub metrics_key: Option<String>,
-    /// Remove the metrics agent from the VM
+    /// Remove the metrics agent from the devbox
     #[arg(long)]
     pub no_metrics: bool,
     /// The port the gateway's SSH server listens on [default: 2222]
@@ -504,17 +504,17 @@ pub struct DevboxUpArgs {
     /// The port the gateway's HTTP listener takes [default: 8080]
     #[arg(long, value_name = "PORT")]
     pub http_port: Option<u16>,
-    /// The cleanup in the VM after closed terminals: on or off [default: as it is]
+    /// Remove what closed terminals in the devbox left, automatically [default: as it is; on for a new devbox]
     #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
     pub cleanup: Option<String>,
-    /// The server's own shell through the gateway, as `ssh host@<SSH host>` (the Rex app's way in)
+    /// Let the Rex app and `ssh host@<SSH host>` into this server's own shell, through the gateway, as your user
+    /// here [default: as it is; off at first]
     #[arg(long, conflicts_with = "no_host_shell")]
     pub host_shell: bool,
-    /// Turn the server's own shell through the gateway off
+    /// Turn the server's own shell off: the gateway's key leaves your `authorized_keys`
     #[arg(long)]
     pub no_host_shell: bool,
-    /// A public key that may reach the server's own shell (the Rex app's: one `ssh-ed25519 …` line);
-    /// may be given more than once, and is used once the shell is on
+    /// A public key that may reach this server's shell (repeat for more); a list apart from the devbox's keys
     #[arg(long, value_name = "PUBLIC KEY", conflicts_with = "no_host_shell")]
     pub host_shell_key: Vec<String>,
     /// Your own user on this server, whom the server's own shell logs in as [default: the one it was,

@@ -1706,37 +1706,37 @@ _arguments "${_arguments_options[@]}" : \
 '--code-host=[The editor'\''s host, when it is not code.<domain>]:HOST:_default' \
 '--ssh-host=[The SSH host, when it is not devbox.<domain>]:HOST:_default' \
 '--instance=[The Incus instance \[default\: devbox\]]:NAME:_default' \
-'--cpu=[vCPUs of a new VM \[default\: 3\]]:CPU:_default' \
-'--memory=[Memory of a new VM \[default\: 5GiB\]]:MEMORY:_default' \
-'--disk=[Disk of a new VM \[default\: 60GiB\]]:DISK:_default' \
-'--image=[Image of a new VM \[default\: images\:ubuntu/26.04/cloud\]]:IMAGE:_default' \
-'--user=[The user in the VM \[default\: the user who ran sudo\]]:USER:_default' \
-'--dotfiles=[Your dotfiles repository, cloned into the VM and applied]:GIT URL:_default' \
-'--idle=[Idle time before the VM sleeps \[default\: 5m\]]:DURATION:_default' \
-'*--no-agents=[Agents not to install (claude, codex, opencode)]:AGENTS:_default' \
+'--cpu=[vCPUs of a new devbox'\''s VM \[default\: 3\]]:CPU:_default' \
+'--memory=[Memory of a new devbox'\''s VM \[default\: 5GiB\]]:MEMORY:_default' \
+'--disk=[Disk of a new devbox'\''s VM \[default\: 60GiB\]]:DISK:_default' \
+'--image=[Image of a new devbox'\''s VM \[default\: images\:ubuntu/26.04/cloud\]]:IMAGE:_default' \
+'--user=[The user in the devbox \[default\: the user who ran sudo\]]:USER:_default' \
+'--dotfiles=[Your dotfiles repository, cloned into the devbox and applied]:GIT URL:_default' \
+'--idle=[Idle time before the devbox sleeps \[default\: 5m\]]:DURATION:_default' \
+'*--no-agents=[Agents not to install (claude, codex, opencode; \`none\` installs all three again)]:AGENTS:_default' \
 '--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
 '--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s "Devbox Updates" monitor\]]:URL:_default' \
 '--ntfy-url=[The ntfy server pushes to your phone go through \[default\: ntfy.sh\]]:URL:_default' \
 '--ntfy-topic=[The ntfy topic \[default\: a new unguessable one\]]:TOPIC:_default' \
 '--ntfy-token-file=[A file with an access token for the ntfy server, when it wants one]:FILE:_files' \
-'--github-token-from=[Give the VM this host'\''s GitHub token\: from gh, or from the environment]:SOURCE:(gh env)' \
-'--ssh-keys=[SSH public keys for a new VM'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
-'--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
-'--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
-'--release=[The release to install, on this host when it has none and in the VM \[default\: the newest final release\]]:TAG:_default' \
-'(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the VM for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
+'--github-token-from=[Give the devbox this server'\''s GitHub token\: from gh, or from the environment]:SOURCE:(gh env)' \
+'--ssh-keys=[SSH public keys for a new devbox'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
+'--wake-password-file=[A file with the password that wakes the devbox]:FILE:_files' \
+'--binaries=[A directory with devbox built for the devbox, instead of a release]:DIR:_files' \
+'--release=[The release to install, on this server when it has none and in the devbox \[default\: the newest final release\]]:TAG:_default' \
+'(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the devbox for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
 '--ssh-port=[The port the gateway'\''s SSH server listens on \[default\: 2222\]]:PORT:_default' \
 '--http-port=[The port the gateway'\''s HTTP listener takes \[default\: 8080\]]:PORT:_default' \
-'--cleanup=[The cleanup in the VM after closed terminals\: on or off \[default\: as it is\]]:on|off:(on off)' \
-'(--no-host-shell)*--host-shell-key=[A public key that may reach the server'\''s own shell (the Rex app'\''s\: one \`ssh-ed25519 …\` line); may be given more than once, and is used once the shell is on]:PUBLIC KEY:_default' \
+'--cleanup=[Remove what closed terminals in the devbox left, automatically \[default\: as it is; on for a new devbox\]]:on|off:(on off)' \
+'(--no-host-shell)*--host-shell-key=[A public key that may reach this server'\''s shell (repeat for more); a list apart from the devbox'\''s keys]:PUBLIC KEY:_default' \
 '--host-user=[Your own user on this server, whom the server'\''s own shell logs in as \[default\: the one it was, else the user who ran sudo\]]:USER:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
-'--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
-'--no-metrics[Remove the metrics agent from the VM]' \
-'(--no-host-shell)--host-shell[The server'\''s own shell through the gateway, as \`ssh host@<SSH host>\` (the Rex app'\''s way in)]' \
-'--no-host-shell[Turn the server'\''s own shell through the gateway off]' \
+'--keep-asleep[Leave a sleeping devbox asleep when all it lacks is this server'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
+'--no-install[Stop when devbox is not installed on this server, instead of installing a release]' \
+'--no-metrics[Remove the metrics agent from the devbox]' \
+'(--no-host-shell)--host-shell[Let the Rex app and \`ssh host@<SSH host>\` into this server'\''s own shell, through the gateway, as your user here \[default\: as it is; off at first\]]' \
+'--no-host-shell[Turn the server'\''s own shell off\: the gateway'\''s key leaves your \`authorized_keys\`]' \
 '(--no-router-port)--router-port[Open port 22 on the router through UPnP, where the router offers it, without asking]' \
 '--no-router-port[Never open the router'\''s port\: forwarding it stays with you]' \
 '--dry-run[Show what would change and change nothing]' \
@@ -1755,7 +1755,7 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Show what would be removed and change nothing]' \
-'--yes[Do not ask\: remove it, and keep the VM]' \
+'--yes[Do not ask\: remove it, and keep the devbox'\''s VM]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1767,7 +1767,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (update)
 _arguments "${_arguments_options[@]}" : \
-'--release=[Install this release (a tag such as v2.3.0) instead of the newest, or go back to it]:TAG:_default' \
+'--release=[Install this release (a tag such as v1.3.0) instead of the newest, or go back to it]:TAG:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Show what would be done and change nothing]' \
@@ -1866,7 +1866,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1889,7 +1889,7 @@ _arguments "${_arguments_options[@]}" : \
 '--name=[The computer'\''s name \[default\: the key'\''s comment\]]:NAME:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1905,7 +1905,7 @@ _arguments "${_arguments_options[@]}" : \
 '--name=[The name the key gets \[default\: phone or computer\]]:NAME:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1920,7 +1920,7 @@ _arguments "${_arguments_options[@]}" : \
 '--from=[Where to take it away from\: devbox, server or both \[asked when it is in both\]]:WHERE:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the VM'\''s]' \
+'--host[The keys that may reach this server'\''s own shell as host@, a list apart from the devbox'\''s]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2245,7 +2245,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
 '--version[Print version]' \
-':which -- Which password to rotate:((wake\:"The password that wakes the VM"))' \
+':which -- Which password to rotate:((wake\:"The password that wakes the devbox"))' \
 && ret=0
 ;;
 (help)
@@ -3446,17 +3446,17 @@ _moi__subcmd__data__subcmd__keep_commands() {
 (( $+functions[_moi__subcmd__devbox_commands] )) ||
 _moi__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or rebuild everything on this host' \
-'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
+'up:Set up or rebuild everything on this server' \
+'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'status:Show the devbox, gateway, routing and health on one screen' \
+'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'password:Rotate the password that wakes the VM' \
+'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox commands' commands "$@"
@@ -3505,17 +3505,17 @@ _moi__subcmd__devbox__subcmd__down_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__help_commands() {
     local commands; commands=(
-'up:Set up or rebuild everything on this host' \
-'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
+'up:Set up or rebuild everything on this server' \
+'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'status:Show the devbox, gateway, routing and health on one screen' \
+'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'password:Rotate the password that wakes the VM' \
+'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox help commands' commands "$@"
@@ -3591,7 +3591,7 @@ _moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
     )
     _describe -t commands 'moi devbox help ssh commands' commands "$@"
@@ -3725,7 +3725,7 @@ _moi__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3741,7 +3741,7 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -4174,17 +4174,17 @@ _moi__subcmd__help__subcmd__data__subcmd__keep_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
 _moi__subcmd__help__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or rebuild everything on this host' \
-'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
+'up:Set up or rebuild everything on this server' \
+'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'status:Show the devbox, gateway, routing and health on one screen' \
+'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'password:Rotate the password that wakes the VM' \
+'password:Rotate the password that wakes the devbox' \
     )
     _describe -t commands 'moi help devbox commands' commands "$@"
 }
@@ -4254,7 +4254,7 @@ _moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
 'keys:List the keys that are let in, add one or remove one' \
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
+'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
     )
     _describe -t commands 'moi help devbox ssh commands' commands "$@"

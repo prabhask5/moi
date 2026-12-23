@@ -7,7 +7,7 @@
       "node vite"
     ],
     "sleepsAt": null,
-    "text": "running: claude on pts/3, node vite; it sleeps 5 min after that stops"
+    "text": "running: claude on pts/3, node vite; it sleeps 5m after that stops"
   },
   "domain": "example.com",
   "dotfiles": null,

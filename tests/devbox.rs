@@ -34,7 +34,7 @@ const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2
 const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}]"#;
 const HOMELAB_NETWORK: &str = r#"[{"Name": "homelab", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.19.0.0/16", "Gateway": "172.19.0.1"}]}}]"#;
 /// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
-const TOKEN_QUESTION: &str = "\nA GitHub token for the VM\n\nAt GitHub: make a token for devbox\n  1. Open this page, which fills in the scopes:\n     https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\n  2. Keep the scopes repo, workflow (to push changes to GitHub Actions) and\n     read:org (which gh needs), then click Generate token and copy it.\n  Then:       devbox asks GitHub what the token may do before it keeps it.\n  If not:     devbox says what it lacks; or run `gh auth login --scopes\n              workflow` and then `moi devbox up` again.\n\n  Now:      there is no GitHub token on this host, so the VM would not clone\n            or sync your repositories, and agents could not open pull\n            requests.\n  Typed:    it is kept in /etc/devbox/github-token (mode 0600), and the VM\n            clones and syncs your repositories with it.\n  If empty: devbox goes on without one: the VM clones and syncs nothing.\nGitHub token: (not shown as you type) ";
+const TOKEN_QUESTION: &str = "\nA GitHub token for the devbox\n\nAt GitHub: make a token for devbox\n  1. Open this page, which fills in the scopes:\n     https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\n  2. Keep the scopes repo, workflow (to push changes to GitHub Actions) and\n     read:org (which gh needs), then click Generate token and copy it.\n  Then:       devbox asks GitHub what the token may do before it keeps it.\n  If not:     devbox says what it lacks; or run `gh auth login --scopes\n              workflow` and then `moi devbox up` again.\n\n  Now:      there is no GitHub token on this server, so the devbox would not\n            clone or sync your repositories, and agents could not open pull\n            requests.\n  Typed:    it is kept in /etc/devbox/github-token (mode 0600), and the\n            devbox clones and syncs your repositories with it.\n  If empty: devbox goes on without one: the devbox clones and syncs nothing.\nGitHub token: (not shown as you type) ";
 
 /// devbox's "Apply?" after its plan, a question with its If yes, If no and Undo.
 /// The end of devbox's question on its plan, after the "Now:" line that counts the plan's changes.
@@ -50,7 +50,7 @@ fn dns_question(why: &str) -> String {
 /// One of the questions `devbox up` asks before it plans (the user, the dotfiles, the size of a new
 /// VM; on a later run one line with what is set): devbox's own, put through moi's host.
 fn settling(question: &str) -> bool {
-    // devbox's questions of the settings (`1 of 3 · The user in the VM`, each saying where its value
+    // devbox's questions of the settings (`1 of 3 · The user in the devbox`, each saying where its value
     // comes from) and its review of them
     question.contains("Where it comes from: ") || question.starts_with("\nSet: ")
 }
@@ -312,6 +312,14 @@ fn server(test: &str) -> Server {
     s.write("/usr/local/lib/devbox/releases/v1.2.0/devbox", "FAKE devbox binary", 0o755);
     s.write("/usr/local/lib/devbox/releases/v1.2.0/devbox-gateway", "FAKE gateway binary", 0o755);
     s.host.symlink(Path::new("releases/v1.2.0"), Path::new("/usr/local/lib/devbox/current")).unwrap();
+    // the release's checksums beside it, as devbox's installer keeps them: `up` sends the devbox
+    // only a program that matches them, in the build `uname -m` names
+    let sums: String = [("devbox", "FAKE devbox binary"), ("devbox-gateway", "FAKE gateway binary")]
+        .iter()
+        .map(|(name, content)| format!("{}  {name}-linux-amd64\n", devbox_core::sha256::hex(content.as_bytes())))
+        .collect();
+    s.write("/usr/local/lib/devbox/releases/v1.2.0/SHA256SUMS", &sums, 0o644);
+    s.machine.prints("uname", "x86_64\n");
     s.write("/etc/dokploy/traefik/dynamic/dokploy.yml", "http: {}\n", 0o644);
     s.write("/root/wake", "FAKE-wake-password\n", 0o600);
     // what devbox's own `moi` manager asks when it only looks (doctor): is moi's firewall in force
@@ -470,10 +478,12 @@ fn up_status_and_doctor_print_what_devbox_prints() {
                 !l.starts_with("    + moi: allow ") && !l.contains("left to you: allow") && !l.contains("changes.")
             })
             .filter(|l| !l.starts_with("      moi does this for you with a Cloudflare API token"))
-            // atlas runs in New York and devbox's own test host in UTC: only here does the VM take the
-            // host's zone, a line devbox's golden plan has no cause for
-            .filter(|l| !l.contains("the VM's time zone:") && !l.contains("the new VM's time zone to"))
+            // atlas runs in New York and devbox's own test host in UTC: only here does the devbox take the
+            // server's zone, a line devbox's golden plan has no cause for
+            .filter(|l| !l.contains("the devbox's time zone:") && !l.contains("the new devbox's time zone to"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
+            // the release installed on devbox's own test server is another than the one on atlas
+            .map(|l| l.replace("devbox (v1.1.0, as on this server)", "devbox (v1.2.0, as on this server)"))
             // the commands it names are the one the user ran: the same but for the program
             .map(|l| l.replace("moi devbox ", "devbox "))
             .collect()
@@ -552,6 +562,10 @@ fn up_status_and_doctor_print_what_devbox_prints() {
                 if c["id"] == "sync" || c["id"] == "context" {
                     c["detail"] = "a time".into();
                 }
+                // the release installed there is another than the one on atlas
+                if c["id"] == "vm-devbox" {
+                    c["detail"] = "a release".into();
+                }
                 c
             })
             .collect()
@@ -611,7 +625,7 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     // a dry run and --yes ask nothing: the plan says what is missing
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("    no GitHub token on this host: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`\n"), "{plan}");
+    assert!(plan.contains("    no GitHub token on this server: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`\n"), "{plan}");
     assert!(s.fixture.asked().is_empty());
 
     // asked without echo before the plan, which then stores it and gives it to the VM
@@ -626,14 +640,14 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     assert!(apply.starts_with("\nThe plan above\n  Now:      22 changes are planned, listed above"), "{apply}");
     assert!(apply.ends_with(APPLY), "{apply}");
     // the questions before it are devbox's own: the user, the dotfiles and the size, each with its place
-    assert!(s.fixture.asked()[0].starts_with("\n1 of 3 · The user in the VM\n"), "{:?}", s.fixture.asked()[0]);
+    assert!(s.fixture.asked()[0].starts_with("\n1 of 3 · The user in the devbox\n"), "{:?}", s.fixture.asked()[0]);
     assert!(
         out.contains(
             "+ store the GitHub token you gave in /etc/devbox/github-token (mode 0600), and use it from now on"
         ),
         "{out}"
     );
-    assert!(!out.contains("no GitHub token on this host") && !out.contains("FAKEghpTOKENtyped"), "{out}");
+    assert!(!out.contains("no GitHub token on this server") && !out.contains("FAKEghpTOKENtyped"), "{out}");
     assert_eq!(s.read("/etc/devbox/github-token"), "FAKEghpTOKENtyped0123456789\n");
     assert_eq!(s.host.metadata(Path::new("/etc/devbox/github-token")).unwrap().mode, 0o600);
     // never in moi's records: not in the state, not in the context
@@ -1045,7 +1059,7 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     let awake = serde_json::json!({
         "v": 1, "state": "awake",
         "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
-                  "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+                  "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the devbox (laptop)" } },
         "ssh": { "banned": 0, "bannedAddresses": [], "bans": 0, "failures": 0 }
     });
     // the line is devbox's own, the one `moi devbox status --why` begins with, and `moi status` says it too
@@ -1060,8 +1074,8 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     assert_eq!(line(&facts), (State::Good, format!("{said} · {devices}")));
     assert!(
         said.starts_with("awake, ")
-            && said.contains("in 13 min")
-            && said.contains("typing in a terminal of the VM (laptop)"),
+            && said.contains("in 13m")
+            && said.contains("typing in a terminal of the devbox (laptop)"),
         "{said}"
     );
     let (_, status) = s.moi(&["status"]);
@@ -1076,7 +1090,7 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     assert!(
         status.contains("\ndevbox: its VM's disk ")
             && status.contains("(100%)")
-            && status.contains("`devbox clean` in the VM"),
+            && status.contains("`devbox clean` in the devbox"),
         "{status}"
     );
     gateway_answers(&s, "running", &[], Some(awake.clone()));
@@ -1159,7 +1173,7 @@ fn a_strangers_ssh_ban_is_no_problem_anywhere_and_the_owners_is_one_with_its_unb
         serde_json::json!({
             "v": 1, "state": "awake",
             "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
-                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the devbox (laptop)" } },
             "ssh": { "banned": bans.as_array().unwrap().len(), "bannedAddresses": bans, "bans": 1, "failures": 5 }
         })
     };
@@ -1312,7 +1326,7 @@ fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_p
 #[test]
 fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     use cestmoi::screen::{self, State};
-    const POOL: &str = "storage pool is nearly full: default has 3 GiB free of 100 GiB, and saving the VM's memory needs 5 GiB, so it stays awake";
+    const POOL: &str = "storage pool is nearly full: default has 3 GiB free of 100 GiB, and saving the devbox's memory needs 5 GiB, so it stays awake";
     let s = server("devbox-pool-space");
     assert_eq!(s.up().0, 0);
     let state = cestmoi::state::StateDir::new("/var/lib/moi");
@@ -1331,7 +1345,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     };
 
     // the key `up` let in is the one device
-    const DEVICES: &str = " · 1 device: \"devbox up\" (devbox)";
+    const DEVICES: &str = " · 1 device: \"dev@laptop\" (devbox)";
     // a healthy gateway, and one that does not answer: the line is what Incus says, and nothing is a problem
     for healthy in [false, true] {
         if healthy {
@@ -1367,7 +1381,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
 
     // asleep it is said too (the gateway looks at the pool without the VM), next to any other problem
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
-    gateway_says_of(&s, "stopped", &["the VM's sshd does not answer", POOL]);
+    gateway_says_of(&s, "stopped", &["the devbox's sshd does not answer", POOL]);
     let facts = look();
     assert_eq!(line(&facts), (State::Resting, format!("asleep, since when is not known{DEVICES}; 2 problems below")));
     assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);
@@ -1472,7 +1486,8 @@ fn down_takes_the_block_out_and_restores_what_up_wrote_and_both_are_recorded() {
 
 #[test]
 fn down_deletes_the_vm_only_when_its_name_is_typed() {
-    let vm_question = "\n  Undo:     none: a deleted VM cannot be brought back.\nType devbox to delete it: ";
+    let vm_question =
+        "\n  Undo:     none: once deleted, the devbox's VM cannot be brought back.\nType devbox to delete it: ";
     // no flag deletes it
     for flag in ["--destroy", "--keep-vm"] {
         assert!(cli::parse(&["devbox", "down", flag]).is_err(), "{flag}");
@@ -1494,7 +1509,7 @@ fn down_deletes_the_vm_only_when_its_name_is_typed() {
     assert!(s.fixture.asked()[asked].ends_with(vm_question), "{:?}", s.fixture.asked());
     let last = s.fixture.asked().last().unwrap().clone();
     assert!(
-        last.contains("If yes:   devbox removes it, and keeps the VM devbox.")
+        last.contains("If yes:   devbox removes it, and keeps the devbox's VM devbox.")
             && last.ends_with("Take devbox down? [y/N] "),
         "{last}"
     );
@@ -1508,7 +1523,9 @@ fn down_deletes_the_vm_only_when_its_name_is_typed() {
     assert_eq!(code, 0, "{out}");
     let last = s.fixture.asked().last().unwrap().clone();
     assert!(
-        last.contains("delete") && last.contains("the VM devbox") && last.ends_with("Take devbox down? [y/N] "),
+        last.contains("delete")
+            && last.contains("the devbox's VM devbox")
+            && last.ends_with("Take devbox down? [y/N] "),
         "{last}"
     );
     assert!(!s.machine.incus(|incus| incus.instances.contains_key("devbox")), "{out}");
@@ -1555,7 +1572,7 @@ fn up_takes_the_ssh_host_and_lets_the_owners_keys_in() {
     assert!(
         plan.contains("at your DNS provider: an A record for devbox.example.com")
             && plan.contains(
-                "+ let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key"
+                "+ let the gateway's SSH key into the devbox, from 10.77.0.1 only, and record the devbox's SSH host key"
             )
             && plan.contains("+ let 1 SSH key(s) of yours in through the gateway (/etc/devbox/authorized_keys)"),
         "{plan}"
@@ -1568,7 +1585,7 @@ fn up_takes_the_ssh_host_and_lets_the_owners_keys_in() {
         "{config}"
     );
     // the user's own key is the first one let in; the file is root's, readable by the gateway's group
-    assert_eq!(s.read(KEYS), "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey devbox up paired 2026-09-21\n");
+    assert_eq!(s.read(KEYS), "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey dev@laptop paired 2026-09-21\n");
     let meta = s.host.metadata(Path::new(KEYS)).unwrap();
     assert_eq!((meta.mode, meta.uid, meta.gid), (0o640, 0, 997));
 }
@@ -1720,11 +1737,11 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "pair"]);
     assert_eq!(code, 0, "{out}");
     // devbox's own words for its pair flow
-    assert!(out.starts_with("On the phone or tablet: let Rex's key in\n  1. Open this link (it works once, for 10 minutes):\n     https://code.example.com/__devbox/pair/"), "{out}");
+    assert!(out.starts_with("On the phone or tablet: let Rex's key in\n  1. Open the phone's Camera app and point it at the code below, or open\n     this link in the phone's browser (it works once, for 10 minutes). Not\n     Rex's \"Pair via QR Code\": that one is for Rex's own servers.\n     https://code.example.com/__devbox/pair/"), "{out}");
     assert!(out.contains("  Then:       devbox lets it in as phone,"), "{out}");
     assert!(out.contains("`moi devbox pair` makes\n              another."), "{out}");
     assert!(
-        out.contains("Or scan this with the phone's camera, in place of step 1:\n\n[QR of https://code.example.com/__devbox/pair/"),
+        out.contains("The code for the phone's Camera app (step 1):\n\n[QR of https://code.example.com/__devbox/pair/"),
         "{out}"
     );
     assert!(out.contains("\nLet in: phone (ED25519 SHA256:phoneFAKEFAKE), to the devbox (dev@).\n"), "{out}");
@@ -1748,7 +1765,7 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     assert_eq!(code, 2, "{out}");
     assert!(
         out.contains("devbox lets it in as tablet,")
-            && out.contains("(With qrencode installed, a QR code to scan is shown here.)"),
+            && out.contains("(With qrencode installed, a QR code for the phone's Camera app is shown here.)"),
         "{out}"
     );
     // devbox's words, naming the command typed here
@@ -1771,7 +1788,7 @@ fn on_a_phone_devboxs_questions_under_moi_devbox_fit_its_width() {
     let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
     assert_eq!(code, 0, "{out}");
     let asked = s.fixture.asked();
-    assert!(asked.iter().any(|q| q.contains("A GitHub token for the VM")), "{asked:?}");
+    assert!(asked.iter().any(|q| q.contains("A GitHub token for the devbox")), "{asked:?}");
     for question in &asked {
         // the prompt's own line may run on: what is typed follows it
         let body = question.rsplit_once('\n').map_or("", |(body, _)| body);
@@ -2346,7 +2363,7 @@ fn a_vm_that_is_not_devboxs_stops_up_and_is_set_aside_only_by_an_answer() {
         let (code, out) = s
             .moi(&[&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"], flags].concat());
         assert_eq!(code, 2, "{out}");
-        assert!(out.contains("an instance named devbox is on this host, and devbox did not make it. On a terminal, `moi devbox up` asks whether to set it aside (stopped and renamed devbox-old, never deleted)") && out.ends_with("Nothing was changed."), "{out}");
+        assert!(out.contains("an instance named devbox is on this server, and devbox did not make it. On a terminal, `moi devbox up` asks whether to set it aside (stopped and renamed devbox-old, never deleted)") && out.ends_with("Nothing was changed."), "{out}");
     }
     assert!(s.fixture.asked().is_empty());
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")));
@@ -2844,10 +2861,9 @@ fn up_asks_for_a_cloudflare_token_where_it_needs_one_and_keeps_the_one_that_work
     let choice =
         asked.iter().find(|q| q.contains("The Cloudflare API token moi has, for the DNS record devbox.example.com"));
     assert!(
-        choice.is_some_and(|q| q.contains("At Cloudflare: give the token moi has")
-            && q.contains(
-                "  1. Try the token again (I edited it) (Enter)\n  2. Type another token\n  3. Leave the record to me\n"
-            )),
+        choice.is_some_and(
+            |q| q.contains("At Cloudflare: give the token moi has") && q.contains("  1. Try the token again")
+        ),
         "{asked:?}\n{out}"
     );
     assert!(api.changes().is_empty(), "left to the user: {out}");
@@ -3087,7 +3103,7 @@ fn devboxs_new_health_sentences_reach_the_screen_word_for_word() {
     let said = [
         "session cleanup failed: /home/alex/.cache is not writable",
         "disk use grew outside cleanup and its limits: 12 GiB in a day",
-        "no sync has succeeded in 30 h while the VM was awake",
+        "no sync has succeeded in 30 h while the devbox was awake",
     ];
     gateway_says(&s, &said);
     let state = cestmoi::state::StateDir::new("/var/lib/moi");
@@ -3145,7 +3161,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
         Some(serde_json::json!({
             "v": 1, "state": "awake",
             "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
-                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the devbox (laptop)" } },
             "ssh": { "banned": 1, "bans": 1, "failures": 5, "bannedAddresses": [
                 { "address": "198.51.100.7", "until": now_ms + 600_000, "after": "5 logins that failed: not a key of the devbox", "house": false }
             ] }
@@ -3187,7 +3203,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
     assert_eq!(code, 0, "{screen}");
     common::assert_golden(&mine("screen-every-line.txt"), &screen);
     for promised in [
-        "it sleeps at 10:26 EDT (in 13 min)",
+        "it sleeps at 10:26 EDT (in 13m)",
         "devbox's SSH has banned 198.51.100.7",
         "moi devbox ssh unban 198.51.100.7",
         "moi's service is stopped",

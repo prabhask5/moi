@@ -12,7 +12,7 @@
   "instance": "devbox",
   "release": "v1.2.0",
   "routing": {
-    "file": "/etc/dokploy/traefik/dynamic/devbox.yml",
+    "file": null,
     "network": "homelab",
     "provider": "none"
   },
@@ -33,7 +33,7 @@
       {
         "fingerprint": "SHA256:FAKEkeyFAKEkeyFAKEkey",
         "kind": "ED25519",
-        "name": "devbox up",
+        "name": "dev@laptop",
         "paired": "2026-09-21"
       }
     ],

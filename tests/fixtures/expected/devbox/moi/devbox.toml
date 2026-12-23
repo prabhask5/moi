@@ -28,7 +28,6 @@ user = "dev"
 
 [routing]
 entrypoint = "websecure"
-file = "/etc/dokploy/traefik/dynamic/devbox.yml"
 network = "homelab"
 provider = "none"
 service_url = "http://172.19.0.1:8080"

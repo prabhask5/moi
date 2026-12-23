@@ -1,6 +1,6 @@
 The instance **devbox** is a devbox: the user's development machine (VS Code in the browser, coding agents, their repositories), user `dev`. It sleeps when idle and wakes when someone opens it or logs in over SSH; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.
 - **Editor:** `https://code.example.com`.
-- **SSH:** `ssh devbox` with plain OpenSSH to `devbox.example.com`: the gateway's own SSH server on port 2222 of this server, which wakes the devbox; the Rex app on the phone comes the same way. Keys let in: devbox up (ED25519 SHA256:FAKEkeyFAKEkeyFAKEkey). `moi devbox ssh keys` lists them, adds and removes one (`pair` lets the phone in by a QR code); `moi devbox ssh connect` prints the block that sets up a computer; `moi devbox ssh status` shows the host key computers pin.
+- **SSH:** `ssh devbox` with plain OpenSSH to `devbox.example.com`: the gateway's own SSH server on port 2222 of this server, which wakes the devbox; the Rex app on the phone comes the same way. Keys let in: dev@laptop (ED25519 SHA256:FAKEkeyFAKEkeyFAKEkey). `moi devbox ssh keys` lists them, adds and removes one (`pair` lets the phone in by a QR code); `moi devbox ssh connect` prints the block that sets up a computer; `moi devbox ssh status` shows the host key computers pin.
 - **Sleep:** after 5m idle, stateful (its memory is saved to disk when it sleeps and restored when it wakes).
 - **Now:** the devbox's VM is running (gateway phase idle); last put to sleep 2026-09-21 07:26 EDT (idle, took 4.2 s).
 - **Health:** ok
