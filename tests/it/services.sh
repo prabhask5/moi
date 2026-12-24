@@ -48,14 +48,17 @@ pebble_version=2.10.3
 lego_version=5.9.0
 lego_sha256=996d191bd3684e812df703d8dd72cf4f8afe8965f41c5bf49da1f2df9904a793
 
+# with the release and the flags of moi's own (src/proxy/own.rs; tests/suite/own_proxy.rs holds them equal)
 traefik() {
   local name=$1 http=$2 https=$3
   shift 3
   mkdir -p "$proxy_dir/$name/etc/traefik/dynamic"
   docker run -d --name "moi-it-$name" --network moi-it-proxy -p "127.0.0.1:$http:80" -p "127.0.0.1:$https:443" \
-    -v "$proxy_dir/$name/etc/traefik/dynamic:/etc/traefik/dynamic" traefik:v3 \
-    --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 \
-    --providers.file.directory=/etc/traefik/dynamic --providers.file.watch=true "$@" >/dev/null
+    -v "$proxy_dir/$name/etc/traefik/dynamic:/etc/traefik/dynamic" traefik:v3.8.3 \
+    --global.checknewversion=false --global.sendanonymoususage=false \
+    --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 --entrypoints.traefik.address=:8080 \
+    --providers.file.directory=/etc/traefik/dynamic --providers.file.watch=true \
+    --api.insecure=true --ping=true "$@" >/dev/null
 }
 
 proxies() {

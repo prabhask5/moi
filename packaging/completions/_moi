@@ -71,6 +71,8 @@ _arguments "${_arguments_options[@]}" : \
 '--dry-run[Print what was found and the configuration; write nothing]' \
 '--yes[Ask nothing\: every question takes its default, and what has none is left open]' \
 '--verbose[At the start, every line of what each group holds, not one line for each]' \
+'(--no-proxy)--proxy[Install moi'\''s own reverse proxy (Traefik, on ports 80 and 443) where none runs on this server]' \
+'--no-proxy[No reverse proxy of moi'\''s\: none is installed, and moi does not ask again]' \
 '--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
 '--no-start[Leave moi'\''s daemon stopped where it is stopped (init says what stays undone)]' \
 '--ask-catch-all[Ask again whether moi'\''s catch-all record at Cloudflare takes the place of the one you said stays yours]' \
@@ -1555,6 +1557,87 @@ _arguments "${_arguments_options[@]}" : \
 ':name -- The name:_default' \
 && ret=0
 ;;
+(proxy)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__route__subcmd__proxy_commands" \
+"*::: :->proxy" \
+&& ret=0
+
+    case $state in
+    (proxy)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-route-proxy-command-$line[1]:"
+        case $line[1] in
+            (install)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Ask nothing\: install it]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Ask nothing\: remove it]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__route__subcmd__proxy__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-route-proxy-help-command-$line[1]:"
+        case $line[1] in
+            (install)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__route__subcmd__help_commands" \
@@ -1586,6 +1669,30 @@ _arguments "${_arguments_options[@]}" : \
 (test)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
+;;
+(proxy)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__route__subcmd__help__subcmd__proxy_commands" \
+"*::: :->proxy" \
+&& ret=0
+
+    case $state in
+    (proxy)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-route-help-proxy-command-$line[1]:"
+        case $line[1] in
+            (install)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (help)
 _arguments "${_arguments_options[@]}" : \
@@ -2900,6 +3007,30 @@ _arguments "${_arguments_options[@]}" : \
 (test)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
+;;
+(proxy)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__route__subcmd__proxy_commands" \
+"*::: :->proxy" \
+&& ret=0
+
+    case $state in
+    (proxy)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-route-proxy-command-$line[1]:"
+        case $line[1] in
+            (install)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
         esac
     ;;
@@ -4528,6 +4659,7 @@ _moi__subcmd__help__subcmd__route_commands() {
 'edit:Change a name\: a public one'\''s name, port, sign-in or paths; a name at home'\''s first part or port, switched off or on, shown on Homepage or not' \
 'remove:Take a public name away at once\: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor' \
 'test:Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing' \
+'proxy:moi'\''s own reverse proxy, for a server that has none\: Traefik, on ports 80 and 443' \
     )
     _describe -t commands 'moi help route commands' commands "$@"
 }
@@ -4545,6 +4677,24 @@ _moi__subcmd__help__subcmd__route__subcmd__edit_commands() {
 _moi__subcmd__help__subcmd__route__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'moi help route list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__proxy_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__proxy_commands() {
+    local commands; commands=(
+'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
+'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
+    )
+    _describe -t commands 'moi help route proxy commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route proxy install commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route proxy remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__route__subcmd__remove_commands] )) ||
 _moi__subcmd__help__subcmd__route__subcmd__remove_commands() {
@@ -4802,6 +4952,7 @@ _moi__subcmd__route_commands() {
 'edit:Change a name\: a public one'\''s name, port, sign-in or paths; a name at home'\''s first part or port, switched off or on, shown on Homepage or not' \
 'remove:Take a public name away at once\: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor' \
 'test:Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing' \
+'proxy:moi'\''s own reverse proxy, for a server that has none\: Traefik, on ports 80 and 443' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi route commands' commands "$@"
@@ -4824,6 +4975,7 @@ _moi__subcmd__route__subcmd__help_commands() {
 'edit:Change a name\: a public one'\''s name, port, sign-in or paths; a name at home'\''s first part or port, switched off or on, shown on Homepage or not' \
 'remove:Take a public name away at once\: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor' \
 'test:Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing' \
+'proxy:moi'\''s own reverse proxy, for a server that has none\: Traefik, on ports 80 and 443' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi route help commands' commands "$@"
@@ -4848,6 +5000,24 @@ _moi__subcmd__route__subcmd__help__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'moi route help list commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__proxy_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__proxy_commands() {
+    local commands; commands=(
+'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
+'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
+    )
+    _describe -t commands 'moi route help proxy commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help proxy install commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help proxy remove commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__route__subcmd__help__subcmd__remove_commands] )) ||
 _moi__subcmd__route__subcmd__help__subcmd__remove_commands() {
     local commands; commands=()
@@ -4862,6 +5032,49 @@ _moi__subcmd__route__subcmd__help__subcmd__test_commands() {
 _moi__subcmd__route__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'moi route list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy_commands] )) ||
+_moi__subcmd__route__subcmd__proxy_commands() {
+    local commands; commands=(
+'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
+'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi route proxy commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help_commands] )) ||
+_moi__subcmd__route__subcmd__proxy__subcmd__help_commands() {
+    local commands; commands=(
+'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
+'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi route proxy help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route proxy help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install_commands] )) ||
+_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route proxy help install commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove_commands] )) ||
+_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route proxy help remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__install_commands] )) ||
+_moi__subcmd__route__subcmd__proxy__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route proxy install commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__remove_commands] )) ||
+_moi__subcmd__route__subcmd__proxy__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route proxy remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__route__subcmd__remove_commands] )) ||
 _moi__subcmd__route__subcmd__remove_commands() {

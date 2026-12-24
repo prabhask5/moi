@@ -772,11 +772,20 @@ _moi() {
             moi__subcmd__help__subcmd__route,list)
                 cmd="moi__subcmd__help__subcmd__route__subcmd__list"
                 ;;
+            moi__subcmd__help__subcmd__route,proxy)
+                cmd="moi__subcmd__help__subcmd__route__subcmd__proxy"
+                ;;
             moi__subcmd__help__subcmd__route,remove)
                 cmd="moi__subcmd__help__subcmd__route__subcmd__remove"
                 ;;
             moi__subcmd__help__subcmd__route,test)
                 cmd="moi__subcmd__help__subcmd__route__subcmd__test"
+                ;;
+            moi__subcmd__help__subcmd__route__subcmd__proxy,install)
+                cmd="moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install"
+                ;;
+            moi__subcmd__help__subcmd__route__subcmd__proxy,remove)
+                cmd="moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove"
                 ;;
             moi__subcmd__help__subcmd__secret,list)
                 cmd="moi__subcmd__help__subcmd__secret__subcmd__list"
@@ -862,6 +871,9 @@ _moi() {
             moi__subcmd__route,list)
                 cmd="moi__subcmd__route__subcmd__list"
                 ;;
+            moi__subcmd__route,proxy)
+                cmd="moi__subcmd__route__subcmd__proxy"
+                ;;
             moi__subcmd__route,remove)
                 cmd="moi__subcmd__route__subcmd__remove"
                 ;;
@@ -880,11 +892,38 @@ _moi() {
             moi__subcmd__route__subcmd__help,list)
                 cmd="moi__subcmd__route__subcmd__help__subcmd__list"
                 ;;
+            moi__subcmd__route__subcmd__help,proxy)
+                cmd="moi__subcmd__route__subcmd__help__subcmd__proxy"
+                ;;
             moi__subcmd__route__subcmd__help,remove)
                 cmd="moi__subcmd__route__subcmd__help__subcmd__remove"
                 ;;
             moi__subcmd__route__subcmd__help,test)
                 cmd="moi__subcmd__route__subcmd__help__subcmd__test"
+                ;;
+            moi__subcmd__route__subcmd__help__subcmd__proxy,install)
+                cmd="moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install"
+                ;;
+            moi__subcmd__route__subcmd__help__subcmd__proxy,remove)
+                cmd="moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove"
+                ;;
+            moi__subcmd__route__subcmd__proxy,help)
+                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help"
+                ;;
+            moi__subcmd__route__subcmd__proxy,install)
+                cmd="moi__subcmd__route__subcmd__proxy__subcmd__install"
+                ;;
+            moi__subcmd__route__subcmd__proxy,remove)
+                cmd="moi__subcmd__route__subcmd__proxy__subcmd__remove"
+                ;;
+            moi__subcmd__route__subcmd__proxy__subcmd__help,help)
+                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__route__subcmd__proxy__subcmd__help,install)
+                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install"
+                ;;
+            moi__subcmd__route__subcmd__proxy__subcmd__help,remove)
+                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove"
                 ;;
             moi__subcmd__secret,help)
                 cmd="moi__subcmd__secret__subcmd__help"
@@ -4757,7 +4796,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__route)
-            opts="add list edit remove test"
+            opts="add list edit remove test proxy"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4801,6 +4840,48 @@ _moi() {
         moi__subcmd__help__subcmd__route__subcmd__list)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__route__subcmd__proxy)
+            opts="install remove"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -5093,7 +5174,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --dry-run --yes --verbose --network --backup-dir --login-screen --no-start --ending --domain --ask-catch-all --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --kuma-own --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --homepage-own --beszel --no-beszel --beszel-email --beszel-password-file --beszel-own-hub --beszel-name --beszel-remove --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --adguard-own --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --verbose --network --proxy --no-proxy --backup-dir --login-screen --no-start --ending --domain --ask-catch-all --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --kuma-own --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --homepage-own --beszel --no-beszel --beszel-email --beszel-password-file --beszel-own-hub --beszel-name --beszel-remove --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --adguard-own --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5713,7 +5794,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route)
-            opts="-q -h -V --config --secrets --json --quiet --help --version add list edit remove test help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version add list edit remove test proxy help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5879,7 +5960,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route__subcmd__help)
-            opts="add list edit remove test help"
+            opts="add list edit remove test proxy help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5948,6 +6029,48 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__route__subcmd__help__subcmd__proxy)
+            opts="install remove"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__route__subcmd__help__subcmd__remove)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -5979,6 +6102,128 @@ _moi() {
         moi__subcmd__route__subcmd__list)
             opts="-q -h -V --all --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy)
+            opts="-q -h -V --config --secrets --json --quiet --help --version install remove help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy__subcmd__help)
+            opts="install remove help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy__subcmd__install)
+            opts="-q -h -V --yes --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__route__subcmd__proxy__subcmd__remove)
+            opts="-q -h -V --yes --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi

@@ -26,6 +26,8 @@ pub struct Flags {
     pub json: bool,
     /// The shared network to use, or to make.
     pub network: Option<String>,
+    /// Whether moi installs its own reverse proxy where none runs; `None`: asked at a terminal.
+    pub proxy: Option<bool>,
     /// Switch backups on, with the archive in this directory.
     pub backup_dir: Option<String>,
     /// Show moi's screen at login.
@@ -916,6 +918,14 @@ fn network_look(s: &Session<'_>) -> Standing {
             }
         }
     }
+    if let Ok((_, _, db)) = s.state() {
+        use crate::proxy::own;
+        if own::wanted(s.host, &docker, &db) {
+            standing.missing.push("no reverse proxy runs here, so no app gets a name".to_string());
+        } else if own::declined(&db) && !own::found(s.host, &docker) {
+            standing.set.push("no reverse proxy, as you chose".to_string());
+        }
+    }
     standing
 }
 
@@ -959,7 +969,48 @@ const NOT_CONNECTED: &str = "init.not_connected";
 
 fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let Some(shared) = network_choose(s)? else { return Ok(()) };
+    network_proxy(s, &shared)?;
     network_connect(s, &shared)
+}
+
+/// moi's own Traefik where no reverse proxy runs (ARCHITECTURE.md § Proxy routes): asked once, and
+/// again when the group is named. `--yes` leaves it open: it takes the two ports of the web.
+fn network_proxy(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
+    use crate::proxy::own;
+    let docker = Docker::new(Arc::clone(s.host));
+    let (loaded, _, db) = s.state()?;
+    if s.flags.proxy == Some(false) {
+        own::decline(&db);
+        return Ok(());
+    }
+    if own::found(s.host, &docker) || (s.flags.proxy.is_none() && !s.change && own::declined(&db)) {
+        return Ok(());
+    }
+    if let Some(why) = own::in_the_way(s.host.as_ref(), &docker) {
+        // something else has the ports for good on many a server: said when asked for
+        if s.change || s.flags.proxy.is_some() {
+            s.leave_open(why);
+        }
+        return Ok(());
+    }
+    if s.flags.proxy.is_none() {
+        let question = own::question(shared, crate::routes::ending(&loaded.config));
+        match s.remove(&question, true) {
+            Some(true) => {}
+            Some(false) => {
+                own::decline(&db);
+                return Ok(());
+            }
+            None => {
+                s.leave_open(own::OPEN);
+                return Ok(());
+            }
+        }
+    }
+    if let Err(why) = own::install(s.host, &docker, &db, shared) {
+        s.leave_open(why);
+    }
+    Ok(())
 }
 
 /// The shared network: the one there is, or the one chosen now. `None`: none (said as left open).

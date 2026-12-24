@@ -569,6 +569,27 @@ pub enum RouteCommand {
         /// The name
         name: String,
     },
+    /// moi's own reverse proxy, for a server that has none: Traefik, on ports 80 and 443
+    #[command(subcommand)]
+    Proxy(RouteProxyCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum RouteProxyCommand {
+    /// Install Traefik as this server's reverse proxy, where none runs and nothing else has ports 80
+    /// and 443, and write every name into it
+    Install {
+        /// Ask nothing: install it
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Take the Traefik moi installed away. moi remembers every name and writes it into the next
+    /// reverse proxy that runs here, moi's own or another's
+    Remove {
+        /// Ask nothing: remove it
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// What a public name is like; what is left out is asked at a terminal.
@@ -815,6 +836,12 @@ pub struct InitArgs {
     /// The Docker network the proxy and the containers with a web page share (made if it is not there)
     #[arg(long, value_name = "NAME")]
     pub network: Option<String>,
+    /// Install moi's own reverse proxy (Traefik, on ports 80 and 443) where none runs on this server
+    #[arg(long, conflicts_with = "no_proxy")]
+    pub proxy: bool,
+    /// No reverse proxy of moi's: none is installed, and moi does not ask again
+    #[arg(long)]
+    pub no_proxy: bool,
     /// Switch backups on, with the nightly archive in this directory
     #[arg(long, value_name = "DIR")]
     pub backup_dir: Option<String>,
@@ -1228,6 +1255,12 @@ impl Command {
                 "Following the name to its container",
                 Some("DNS, Cloudflare, the tunnel, Access, the proxy, the container"),
             ),
+            Command::Route(RouteCommand::Proxy(RouteProxyCommand::Install { .. })) => {
+                ("Installing a reverse proxy", Some("Docker loads Traefik's image, and every name is written into it"))
+            }
+            Command::Route(RouteCommand::Proxy(RouteProxyCommand::Remove { .. })) => {
+                ("Taking moi's reverse proxy away", None)
+            }
             Command::Route(RouteCommand::List { .. }) => ("Looking at the names", None),
             Command::Ssh(SshCommand::Session) => return None,
             Command::Ssh(_) => ("Working on SSH to this server", None),
@@ -3733,6 +3766,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             fixed |= recheck_names(&host, config, fix, out);
             doubled_names(&host, &paths, out);
             names_to_take_over(&host, &paths, out);
+            two_proxies(&host, &paths, out);
         }
         // what is nobody's and still works: asked about once, at a terminal; the rest goes by itself
         if let Some(config) = &config
@@ -4013,6 +4047,21 @@ fn share_again(bucket: &str) -> crate::talk::Question {
     )
     .now(format!("the bucket {bucket} refuses what [context.share] holds, so no link can be made"))
     .undo("`moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back")
+}
+
+/// Another reverse proxy beside moi's Traefik: which of them carries the names is asked at a terminal.
+fn two_proxies(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if !host.exists(&state.db()) {
+        return;
+    }
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let cx = crate::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    for line in crate::proxy::own::settle(&cx, &docker) {
+        let _ = writeln!(out, "\n{}", loaded.masker.mask(&line));
+    }
 }
 
 fn names_to_take_over(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
@@ -4692,6 +4741,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         yes: args.yes,
         json: cli.json,
         network: args.network.clone(),
+        proxy: (args.proxy || args.no_proxy).then_some(args.proxy),
         backup_dir: args.backup_dir.clone(),
         login_screen: args.login_screen,
         ending: args.ending.clone(),
@@ -6462,6 +6512,80 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
     done
 }
 
+/// `moi route proxy`: moi's own Traefik, installed or taken away.
+fn route_proxy(
+    command: &RouteProxyCommand,
+    cx: &crate::routes::Cx<'_>,
+    docker: &crate::docker::Docker,
+    say: &dyn Fn(&mut dyn Write, &str),
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    use crate::proxy::own;
+    let host = cx.host;
+    match command {
+        RouteProxyCommand::Install { yes } => {
+            if let Some(there) = crate::proxy::find(host, docker).first() {
+                say(
+                    out,
+                    &format!(
+                        "A reverse proxy runs here already, the container {}: nothing was changed.",
+                        there.container
+                    ),
+                );
+                return Ok(());
+            }
+            if let Some(why) = own::in_the_way(host.as_ref(), docker) {
+                return Err(Error::Usage(why));
+            }
+            let Some(shared) = &cx.loaded.config.network.shared else {
+                return Err(Error::Usage(
+                    "no Docker network is chosen for the proxy and your apps to share, so the proxy could reach none of them: `moi init network` asks which, and then about the proxy".to_string(),
+                ));
+            };
+            if !yes {
+                let question = own::question(shared, crate::routes::ending(&cx.loaded.config));
+                if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
+                    say(out, "Nothing was changed: `moi route proxy install --yes` installs it without asking.");
+                    return Ok(());
+                }
+            }
+            own::install(host, docker, cx.db, shared).map_err(Error::Usage)?;
+            for problem in crate::network::keep(host, docker, &cx.loaded.config, cx.db, true)
+                .map(|kept| kept.standing.problems)
+                .unwrap_or_default()
+            {
+                say(out, &problem);
+            }
+            let kept = crate::routes::lan::keep(cx, docker, true);
+            crate::house::sync(cx, docker, None);
+            say(out, &kept.summary());
+            Ok(())
+        }
+        RouteProxyCommand::Remove { yes } => {
+            if !own::installed(host.as_ref()) {
+                return Err(Error::Usage(format!(
+                    "moi installed no reverse proxy on this server ({} is not moi's), so nothing was changed",
+                    own::DIR
+                )));
+            }
+            let names = crate::routes::Book::load(cx.db).names.len();
+            let question = crate::talk::Question::yes_no(
+                "moi's reverse proxy, Traefik",
+                "Take it away?",
+                "it stays, and every name goes on answering.",
+            )
+            .now(format!("moi's Traefik answers for {} on this server.", crate::init::count(names, "name", "names")))
+            .yes("moi removes its container and its directory. No name answers until another reverse proxy runs here: moi remembers every name and writes it into that one within five minutes.")
+            .undo("`moi route proxy install`, which gets every name again.");
+            if !yes && crate::talk::ask_yes_no(host.as_ref(), &question, false) != Some(true) {
+                say(out, "Nothing was changed: `moi route proxy remove --yes` takes it away without asking.");
+                return Ok(());
+            }
+            own::remove(host.as_ref(), cx.db, "you took it away with `moi route proxy remove`").map_err(Error::Usage)
+        }
+    }
+}
+
 fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::routes::{self, lan, public};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
@@ -6568,7 +6692,22 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
             }
             Ok(())
         }
+        RouteCommand::Proxy(command) => route_proxy(command, &cx, &docker, &say, out),
         RouteCommand::Add(args) => {
+            // a server without a proxy is asked first whether moi installs one
+            if host.at_terminal()
+                && !args.settings.yes
+                && let Some(shared) = &loaded.config.network.shared
+                && crate::proxy::own::wanted(&host, &docker, &db)
+            {
+                use crate::proxy::own;
+                let question = own::question(shared, routes::ending(&loaded.config));
+                match crate::talk::ask_yes_no(host.as_ref(), &question, true) {
+                    Some(true) => own::install(&host, &docker, &db, shared).map_err(Error::Usage)?,
+                    Some(false) => own::decline(&db),
+                    None => {}
+                }
+            }
             let asked = public::Asked {
                 container: args.container.clone(),
                 video: args.video,

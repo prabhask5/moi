@@ -385,15 +385,21 @@ fn collect(host: &dyn Host, dir: &Path, depth: usize, files: &mut Vec<PathBuf>) 
 }
 
 /// The running container whose image is Traefik, inspected.
+/// moi's own where that runs: beside it another can only have other ports.
 fn traefik_container(docker: &Docker) -> Option<Value> {
-    container_of(docker, "traefik")
+    let own = format!("/{}", crate::proxy::own::CONTAINER);
+    let list = docker.containers(false).ok()?;
+    match list.iter().find(|c| c["State"] == "running" && c["Names"][0] == own.as_str()) {
+        Some(_) => docker.container(crate::proxy::own::CONTAINER).ok(),
+        None => container_of(docker, "traefik"),
+    }
 }
 
 /// The running container of an image, whatever its registry, owner and tag (`traefik`,
 /// `docker.io/library/traefik:v3`), inspected.
 pub fn container_of(docker: &Docker, image: &str) -> Option<Value> {
     let list = docker.containers(false).ok()?;
-    let id = list.iter().find_map(|c| {
+    let id = list.iter().filter(|c| c["State"] == "running").find_map(|c| {
         let full = c["Image"].as_str()?;
         let repo =
             full.split('@').next()?.rsplit_once(':').map_or(full, |(r, tag)| if tag.contains('/') { full } else { r });

@@ -756,7 +756,7 @@ pub fn open(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Result<Opened, String> {
     let found = proxy::find(host, docker);
     let Some(first) = found.iter().find(|f| !matches!(f.write, Write::No(_))).or(found.first()).cloned() else {
         return Err(
-            "no reverse proxy runs on this server, so no app can get a name: moi writes the names of apps into Traefik or Nginx Proxy Manager, and neither was found among the containers".to_string()
+            "no reverse proxy runs on this server, so no app can get a name: moi writes the names of apps into Traefik or Nginx Proxy Manager, and neither was found among the containers. `moi route proxy install` installs Traefik".to_string()
         );
     };
     match &first.write {

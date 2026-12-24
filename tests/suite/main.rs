@@ -50,6 +50,7 @@ mod monitors;
 mod network;
 mod notes;
 mod offsite;
+mod own_proxy;
 mod packaging;
 mod ports;
 mod probe;
