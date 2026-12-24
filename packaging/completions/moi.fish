@@ -805,9 +805,9 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l instance -d 'The Incus instance [default: devbox]' -r
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cpu -d 'vCPUs of a new devbox\'s VM [default: 3]' -r
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l memory -d 'Memory of a new devbox\'s VM [default: 5GiB]' -r
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l disk -d 'Disk of a new devbox\'s VM [default: 60GiB]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cpu -d 'The devbox\'s vCPUs, of a new one or the one that is there [default: 3]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l memory -d 'The devbox\'s memory, of a new one or the one that is there [default: 5GiB]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l disk -d 'The devbox\'s disk, of a new one or the one that is there: a size, never smaller than it is, or auto, with which this server\'s disk is 85% full when the devbox\'s is [default: 60GiB]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l image -d 'Image of a new devbox\'s VM [default: images:ubuntu/26.04/cloud]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l user -d 'The user in the devbox [default: the user who ran sudo]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dotfiles -d 'Your dotfiles repository, cloned into the devbox and applied' -r
@@ -833,6 +833,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-user -d 'Your own user on this server, whom the server\'s own shell logs in as [default: the one it was, else the user who ran sudo]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l now -d 'Restart the devbox now for another size, instead of giving it at its next sleep'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping devbox asleep when all it lacks is this server\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-install -d 'Stop when devbox is not installed on this server, instead of installing a release'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-metrics -d 'Remove the metrics agent from the devbox'
