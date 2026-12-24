@@ -363,7 +363,9 @@ fn days(seconds: i64) -> String {
     super::count(usize::try_from(seconds / 86_400).unwrap_or(0), "day", "days")
 }
 
-/// The paths that are somebody's because something that runs, or the user, names them.
+/// The paths that are somebody's because something that runs, or the user, names them. The paths of
+/// the backup are the user's too, and are not among these: one says to keep a copy of what is below
+/// it, and not that each directory there is used ([`super::stacks::only_backed_up`]).
 fn claimed(
     host: &dyn Host,
     config: &Config,
@@ -386,7 +388,7 @@ fn claimed(
             out.insert(file.to_string());
         }
     }
-    out.extend(config.backup.paths.iter().cloned());
+    out.extend(config.boot.leave.iter().cloned());
     out.extend(config.backup.local_dir.iter().cloned());
     out.extend(config.data.fungible.iter().cloned());
     out.extend(config.boot.compose_up.iter().map(|p| p.trim_end_matches("/**").to_string()));
@@ -422,7 +424,7 @@ pub(super) fn survey(
     host: &Arc<dyn Host>,
     config: &Config,
     state: &StateDir,
-    containers: &[Value],
+    (containers, services): (&[Value], Option<&[Value]>),
     db: Option<&Db>,
     survey: &mut Survey,
 ) {
@@ -865,8 +867,19 @@ pub(super) fn survey(
         survey.items.push(item);
     }
 
-    // ---- directories nothing owns
-    let claims = claimed(h, config, state, containers, &look);
+    virtual_machines(h, survey);
+
+    // ---- directories nothing owns: not where Docker is on this server and did not answer, since then
+    // nothing says what its containers use
+    if services.is_none() && h.exists(Path::new("/var/lib/docker")) {
+        never(
+            survey,
+            "the directories of /opt, /srv and /var/lib",
+            "in doubt: Docker did not answer, and only it says what its containers use",
+        );
+        return;
+    }
+    let mut firm = claimed(h, config, state, containers, &look);
     let mut names = accounts(h);
     let installed: Option<BTreeSet<String>> =
         system.manager().and_then(|m| m.installed(&cx)).map(|packages| packages.into_iter().map(|p| p.name).collect());
@@ -883,13 +896,80 @@ pub(super) fn survey(
             devboxs.iter().any(|dir| under(dir, path) || under(path, dir)).then(|| "devbox's own".to_string())
         }
     };
+    let replaced = db.map(super::replaced::all).unwrap_or_default();
+    // Compose projects without a container are only told apart where Docker said what it has
+    let mut projects =
+        services.map(|s| super::stacks::without_containers(h, config, containers, s)).unwrap_or_default();
+    projects.retain(|p| super::replaced::of_path(&replaced, &p.dir).is_none());
+    for project in &mut projects {
+        if read.iter().any(|path| under(path, &project.dir)) {
+            project.used = Some("in use: a job, a unit or a script one of them starts names it");
+        }
+        if let Some(why) = project.used {
+            never(survey, &project.dir, why);
+            firm.insert(project.dir.clone());
+        }
+    }
+    projects.retain(|p| p.used.is_none());
+    let left = |path: &str, survey: &Survey| -> Item {
+        let mut item = match projects.iter().find(|p| under(&p.dir, path)) {
+            Some(project) => {
+                let mut item = Item::new(
+                    format!("stack:{path}"),
+                    Class::Shown,
+                    super::stacks::GROUP,
+                    path.to_string(),
+                    Action::Stack(path.to_string()),
+                );
+                item.note =
+                    format!("no container of {} is there, running or stopped, and nothing starts it; ", project.file);
+                item
+            }
+            None => Item::new(
+                format!("dir:{path}"),
+                Class::Data,
+                "directories nothing owns",
+                path.to_string(),
+                Action::Tree(path.to_string()),
+            ),
+        };
+        item.size = Some(crate::backup::run::tree_size(h, Path::new(path)));
+        item.note = format!("{}last changed {}", item.note, super::when(survey.zone.as_ref(), latest_change(h, path)));
+        if let Some((container, one)) = super::replaced::of_path(&replaced, path) {
+            item.note = format!("{}; {}", super::left_by(survey.zone.as_ref(), container, one), item.note);
+        }
+        item
+    };
+    // Below a path of the backup nothing is left over by that alone, since the user said to keep it.
+    // But a Compose project there that nobody runs, and what an app moi's own replaced left, are.
+    let mut below: Vec<String> = projects.iter().map(|p| p.dir.clone()).collect();
+    below.extend(replaced.values().flat_map(|one| one.paths.iter().map(|p| p.trim_end_matches('/').to_string())));
+    below.sort();
+    below.dedup();
+    for path in below {
+        if !super::stacks::only_backed_up(config, &path)
+            || !super::stacks::is_dir(h, &path)
+            || survey.items.iter().any(|i| matches!(&i.action, Action::Stack(d) | Action::Tree(d) if under(&path, d)))
+            || firm.iter().any(|c| under(c, &path) || under(&path, c))
+            || config.backup.paths.iter().any(|p| under(p, &path))
+            || own(&path).is_some()
+            || made.why(&path).is_some()
+            || !nobodys(Some(&owned), h, &path)
+            || owned.owns_below(&path)
+        {
+            continue;
+        }
+        let item = left(&path, survey);
+        survey.items.push(item);
+    }
+    let mut claims = firm.clone();
+    claims.extend(config.backup.paths.iter().map(|p| p.trim_end_matches('/').to_string()));
     // a directory that is itself somebody's, or inside what is: in use as a whole
     let whole = |path: &str| {
         stacks.iter().any(|dir| under(path, dir))
             || devboxs.iter().any(|dir| under(path, dir))
             || claims.iter().any(|claim| under(path, claim))
     };
-    let replaced = db.map(super::replaced::all).unwrap_or_default();
     let mut looked = 0;
     for root in ["/opt", "/srv", "/var/lib"] {
         // a directory, with how far below the root's own entries it is
@@ -939,18 +1019,7 @@ pub(super) fn survey(
                     }
                     continue;
                 }
-                let mut item = Item::new(
-                    format!("dir:{path}"),
-                    Class::Data,
-                    "directories nothing owns",
-                    path.clone(),
-                    Action::Tree(path.clone()),
-                );
-                item.size = Some(crate::backup::run::tree_size(h, Path::new(&path)));
-                item.note = format!("last changed {}", super::when(survey.zone.as_ref(), latest_change(h, &path)));
-                if let Some((container, one)) = super::replaced::of_path(&replaced, &path) {
-                    item.note = format!("{}; {}", super::left_by(survey.zone.as_ref(), container, one), item.note);
-                }
+                let item = left(&path, survey);
                 survey.items.push(item);
             }
         }
@@ -960,12 +1029,19 @@ pub(super) fn survey(
     if let Some(db) = db {
         super::replaced::settle(
             db,
-            &|path| h.exists(Path::new(path)) && !claims.iter().any(|c| under(c, path) || under(path, c)),
+            &|path| {
+                h.exists(Path::new(path))
+                    && !firm.iter().any(|c| under(c, path) || under(path, c))
+                    && !config.backup.paths.iter().any(|p| under(p, path))
+            },
             &|_| true,
         );
     }
+}
 
-    // ---- virtual machines that are stopped (devbox's own is moi's)
+/// Virtual machines that are stopped (devbox's own is moi's).
+fn virtual_machines(h: &dyn Host, survey: &mut Survey) {
+    let never = |survey: &mut Survey, what: &str, why: &str| survey.never.push((what.to_string(), why.to_string()));
     let devbox = h.read_to_string(Path::new(crate::devbox::CONFIG)).unwrap_or_default();
     if let Some(list) = run_tool(h, "incus", &["list", "--format", "json"])
         && let Ok(Value::Array(instances)) = serde_json::from_str::<Value>(&list)

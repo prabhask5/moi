@@ -241,6 +241,10 @@ pub(super) fn docker(view: &View<'_>, identity: &Identity, live: &Live) -> Secti
     let mut s = Section::new("docker", "Docker data a rebuild could lose");
     let mut fungible_seen = BTreeSet::new();
     for (path, what, read_only) in data_locations(view) {
+        // the cleanup's to ask about, and no gap
+        if what.starts_with("compose stack dir") && identity.left_over(&path) {
+            continue;
+        }
         match identity.coverage(&path) {
             Coverage::Covered(_) => {}
             Coverage::Fungible(reason) => {

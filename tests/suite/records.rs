@@ -33,6 +33,10 @@ const RECORDED: &[(&str, &str)] = &[
         "src/devbox.rs::updates_since",
         "tests/suite/records.rs::devbox_updates_with_no_record_of_the_last_look_are_none_since",
     ),
+    (
+        "src/clean/stacks.rs::seen",
+        "tests/suite/clean.rs::the_backup_leaves_a_compose_project_out_once_it_was_left_over_for_a_week",
+    ),
     ("src/clean.rs::kept_ids", "tests/suite/records.rs::a_leftover_with_no_record_of_a_no_is_not_kept"),
     (
         "src/network.rs::keep",
@@ -99,6 +103,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     // what the last look found, said as of its time: without it, nothing is said
     ("src/beszel.rs::standing", "the last look"),
     ("src/clean.rs::standing", "the last look"),
+    ("src/clean.rs::agreed", "the user's yes to something too large for the archive: without it, moi asks"),
     ("src/clean.rs::last_daily", "what the cleanup of the daily job did"),
     ("src/clean/held.rs::last", "what the last upload sent: without it, no backup holds anything"),
     ("src/clean/held.rs::wanted", "what the cleanup asked the next upload to take along"),

@@ -362,13 +362,13 @@ fn project_name(dir_name: &str) -> String {
 }
 
 /// Compose files lying under the search paths (four levels deep, never inside data directories).
-fn compose_files_on_disk(cx: &Ctx) -> Vec<PathBuf> {
+pub(crate) fn compose_files(host: &dyn Host, config: &crate::config::Config) -> Vec<PathBuf> {
     let mut prune: Vec<String> = LIGHT_PRUNE.iter().map(ToString::to_string).collect();
     prune.extend(["overlay2", "volumes", "pgdata", "postgres", "mysql"].map(String::from));
     let walk = Walk { max_depth: 4, prune_names: prune, ..Walk::default() };
     let mut found = BTreeSet::new();
-    for root in &cx.config.capture.compose_search {
-        for file in walk_files(cx.host.as_ref(), Path::new(root), &walk) {
+    for root in &config.capture.compose_search {
+        for file in walk_files(host, Path::new(root), &walk) {
             if file.file_name().and_then(|n| n.to_str()).is_some_and(|n| COMPOSE_NAMES.contains(&n)) {
                 found.insert(file);
             }
@@ -799,7 +799,7 @@ impl Collector for Docker {
         }
 
         // Compose projects exist on disk whether or not an engine runs.
-        let projects = compose_projects(host, &containers, &compose_files_on_disk(cx));
+        let projects = compose_projects(host, &containers, &compose_files(host, &cx.config));
         out.stable("docker/compose-projects.json", dump(&projects));
         let mut prune = cx.config.capture.prune_dirs.clone();
         prune.extend(LIGHT_PRUNE.iter().map(ToString::to_string));

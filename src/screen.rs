@@ -449,27 +449,20 @@ fn services(
     if let Some(running) = crate::devbox::awake(host, config, db) {
         // what its gateway says is wrong counts awake and asleep: each problem is among the problems.
         // Asleep or awake is Incus's word, as `devbox status` has it; the gateway says since when, or
-        // why it is up, and which devices may reach what.
+        // why it is up, in the few words one line holds: `moi devbox status` has the rest.
         let seen = crate::devbox::seen(host, config, db);
-        let state = match running {
-            Some(true) => seen.how.clone().filter(|how| how.starts_with("awake")).unwrap_or_else(|| "awake".into()),
+        let how = match running {
+            Some(true) => seen.how.as_deref().and_then(crate::devbox::brief).unwrap_or_else(|| "awake".into()),
             // always with since when: devbox's own line where it has the time, else the gateway's
             // record of the stop in the server's zone, and said too where nothing has it
-            Some(false) => seen.how.clone().filter(|how| how.starts_with("asleep since")).unwrap_or_else(|| match seen
-                .asleep_since
-            {
-                Some(at) => format!("asleep since {}", crate::devbox::zone(host.as_ref()).clock(at)),
-                None => "asleep, since when is not known".into(),
-            }),
+            Some(false) => {
+                let devboxs = seen.how.as_deref().filter(|how| how.starts_with("asleep since"));
+                devboxs.and_then(crate::devbox::brief).unwrap_or_else(|| match seen.asleep_since {
+                    Some(at) => format!("asleep since {}", crate::devbox::zone(host.as_ref()).clock(at)),
+                    None => "asleep, since when is not known".into(),
+                })
+            }
             None => "unknown".to_string(),
-        };
-        let devices = seen.devices_line();
-        let how = if devices.is_empty() {
-            // the server's own shell through the gateway, from devbox's file: nothing is asked for it
-            let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
-            if shell { format!("{state}, the server's own shell on") } else { state }
-        } else {
-            format!("{state} · {devices}")
         };
         // each problem is a line of its own among the problems, in its own words: this line says how
         // the devbox is, asleep being as fine as awake, and a count of problems is never a failure

@@ -14,7 +14,7 @@
 mod collect;
 pub(crate) mod cron;
 mod devbox;
-mod docker;
+pub(crate) mod docker;
 mod etc;
 mod files;
 pub use files::{IN_A_ROW, TIMES, TIMES_DAYS, by_itself, forget_by_itself};

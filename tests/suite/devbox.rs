@@ -1016,8 +1016,51 @@ fn gateway_answers(s: &Server, vm: &str, problems: &[&str], status: Option<serde
     );
 }
 
+/// The screen's devbox line is one line: how the devbox is, what keeps it awake and when it sleeps,
+/// and nothing of what devbox adds to explain it.
 #[test]
-fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_banned() {
+fn devboxs_line_is_short_on_the_screen_whatever_it_says() {
+    for (line, short) in [
+        (
+            "awake, nothing: it sleeps at 21:40 EST (in 8m): 10 minutes after its wake, unless you type, an agent works or a program runs; last activity 21:30 EST, the gateway started (kept awake at 21:32 EST: typing in a terminal)",
+            "awake, idle: sleeps at 21:40 EST (in 8m)",
+        ),
+        (
+            "awake, running: claude on pts/3 (it said it works, 2m ago), cargo build; it sleeps 5m after that stops; waiting for you, which does not keep it awake: codex on pts/1 since 21:00 EST",
+            "awake, running: claude on pts/3 and 1 more; sleeps 5m after it",
+        ),
+        ("awake, running: node vite", "awake, running: node vite"),
+        (
+            "awake, nothing runs; sleeping is turned off; waiting for you, which does not keep it awake: codex on pts/1",
+            "awake, nothing runs; sleeping is turned off",
+        ),
+        ("awake, nothing runs; sleeps in about 5m; last activity 21:30 EST", "awake, nothing runs; sleeps in about 5m"),
+        (
+            "awake, ✗ the devbox has not said for 3m whether anything runs; it stays awake until it does",
+            "awake: it has not said for 3m whether anything runs",
+        ),
+        ("awake (kept awake at 21:34 EST: typing in a terminal)", "awake"),
+        ("awake", "awake"),
+        (
+            "warning: goes to sleep in 42s (idle 5m) unless you do something: a key in any terminal or the editor keeps it awake",
+            "awake, goes to sleep in 42s",
+        ),
+        (
+            "warning: goes to sleep now (idle 5m) unless you do something: a key in any terminal or the editor keeps it awake",
+            "awake, goes to sleep now",
+        ),
+        ("going to sleep now: saving its memory, 40s of about 1m 30s; this can't be stopped", "going to sleep now"),
+        ("asleep since 22:14 UTC, its memory saved", "asleep since 22:14 UTC"),
+        ("waking", "waking"),
+    ] {
+        let said = cestmoi::devbox::brief(line);
+        assert_eq!(said.as_deref(), Some(short), "{line}");
+    }
+    assert_eq!(cestmoi::devbox::brief("the gateway does not answer: `moi devbox status` says how it is"), None);
+}
+
+#[test]
+fn the_screen_says_in_one_line_why_the_devbox_is_awake_and_whom_its_ssh_banned() {
     use cestmoi::screen::{self, State};
     let s = server("devbox-screen-why");
     assert_eq!(s.up().0, 0);
@@ -1033,25 +1076,6 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         let devbox = facts.services.iter().find(|service| service.name == "devbox").unwrap();
         (devbox.state, devbox.says.clone())
     };
-    // the keys that are let in, and where each reaches, as `devbox ssh keys` lists them
-    let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "ssh-ed25519 AAAAphoneFAKEFAKE", "--name", "iPhone"]);
-    assert_eq!(code, 0, "{out}");
-    let (_, keys) = s.moi(&["devbox", "ssh", "keys", "--json"]);
-    let keys: serde_json::Value = serde_json::from_str(&keys).unwrap();
-    let devices: Vec<String> = keys["keys"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|key| {
-            let reaches: Vec<&str> = key["reaches"].as_array().unwrap().iter().map(|r| r.as_str().unwrap()).collect();
-            // quoted: a device named "devbox up" must not read as a command
-            format!("\"{}\" ({})", key["name"].as_str().unwrap(), reaches.join(", "))
-        })
-        .collect();
-    assert!(devices.iter().any(|d| d.starts_with("\"iPhone\" (")), "{devices:?}");
-    let devices =
-        format!("{} device{}: {}", devices.len(), if devices.len() == 1 { "" } else { "s" }, devices.join(", "));
-
     // awake, nothing runs: the minutes until it sleeps, and what last kept it up
     let now_ms = cestmoi::host::unix_seconds(s.host.now()) * 1000;
     let awake = serde_json::json!({
@@ -1060,7 +1084,8 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
                   "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the devbox (laptop)" } },
         "ssh": { "banned": 0, "bannedAddresses": [], "bans": 0, "failures": 0 }
     });
-    // the line is devbox's own, the one `moi devbox status --why` begins with, and `moi status` says it too
+    // the screen has the short of devbox's own line, the one `moi devbox status --why` begins with;
+    // `moi status` says all of it
     let now = || -> String {
         let (code, why) = s.moi(&["devbox", "status", "--why", "--json"]);
         assert_eq!(code, 0, "{why}");
@@ -1069,7 +1094,8 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     gateway_answers(&s, "running", &[], Some(awake.clone()));
     let facts = look();
     let said = now();
-    assert_eq!(line(&facts), (State::Good, format!("{said} · {devices}")));
+    let clock = cestmoi::daemon::zone::load(s.host.as_ref()).clock(now_ms / 1000 + 780);
+    assert_eq!(line(&facts), (State::Good, format!("awake, idle: sleeps at {clock} (in 13m)")));
     assert!(
         said.starts_with("awake, ")
             && said.contains("in 13m")
@@ -1099,7 +1125,7 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     gateway_answers(&s, "running", &[], Some(busy));
     let facts = look();
     let said = now();
-    assert_eq!(line(&facts).1, format!("{said} · {devices}"));
+    assert_eq!(line(&facts).1, "awake, running: cargo build; sleeps 15m after it");
     assert!(said.contains("cargo build"), "{said}");
 
     // a banned address is a problem, with the command that lifts the ban
@@ -1130,8 +1156,9 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     let local = zone.to_local(stopped / 1000).rem_euclid(86_400);
     let since = format!("{:02}:{:02}", local / 3600, local % 3600 / 60);
     let facts = look();
-    assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
-    assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));
+    assert_eq!(line(&facts).0, State::Resting);
+    assert!(line(&facts).1.starts_with(&format!("asleep since {since} ")), "{:?}", line(&facts));
+    assert_eq!(now(), format!("{}, its memory saved", line(&facts).1));
 
     // the gateway's own word for the VM is another (it did not see the memory saved): Incus says it
     // sleeps, and the time is the gateway's record of the stop, as `moi devbox status` reads it
@@ -1142,10 +1169,10 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         &[],
         Some(serde_json::json!({ "v": 1, "state": "stopped", "lastStop": { "at": stopped, "by": "idle" } })),
     );
-    assert_eq!(line(&look()), (State::Resting, format!("asleep since {clock} · {devices}")));
+    assert_eq!(line(&look()), (State::Resting, format!("asleep since {clock}")));
     // a gateway that gives no status just now: the time it last gave
     gateway_answers(&s, "stopped", &[], None);
-    assert_eq!(line(&look()), (State::Resting, format!("asleep since {clock} · {devices}")));
+    assert_eq!(line(&look()), (State::Resting, format!("asleep since {clock}")));
 }
 
 #[test]
@@ -1343,7 +1370,6 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     };
 
     // the key `up` let in is the one device
-    const DEVICES: &str = " · 1 device: \"dev@laptop\" (devbox)";
     // a healthy gateway, and one that does not answer: the line is what Incus says, and nothing is a problem
     for healthy in [false, true] {
         if healthy {
@@ -1356,7 +1382,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
             });
         }
         let facts = look();
-        assert_eq!(line(&facts), (State::Good, format!("awake{DEVICES}")));
+        assert_eq!(line(&facts), (State::Good, "awake".to_string()));
         assert!(!facts.problems.iter().any(|p| p.command == "moi devbox doctor"), "{:?}", facts.problems);
         let (_, status) = s.moi(&["status"]);
         assert!(!status.contains("storage pool"), "{status}");
@@ -1368,7 +1394,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     // the pool is nearly full: devbox's sentence, word for word, with the command that says what helps
     gateway_says(&s, &[POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Good, format!("awake{DEVICES}; 1 problem below")));
+    assert_eq!(line(&facts), (State::Good, format!("awake; 1 problem below")));
     let problem = facts.problems.iter().find(|p| p.command == "moi devbox doctor").unwrap();
     assert_eq!((problem.what.as_str(), problem.command.as_str()), (&*format!("devbox: {POOL}"), "moi devbox doctor"));
     let (_, status) = s.moi(&["status"]);
@@ -1381,7 +1407,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
     gateway_says_of(&s, "stopped", &["the devbox's sshd does not answer", POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Resting, format!("asleep, since when is not known{DEVICES}; 2 problems below")));
+    assert_eq!(line(&facts), (State::Resting, format!("asleep, since when is not known; 2 problems below")));
     assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);
 }
 
@@ -3202,7 +3228,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
     assert_eq!(code, 0, "{screen}");
     common::assert_golden(&mine("screen-every-line.txt"), &screen);
     for promised in [
-        "it sleeps at 10:26 EDT (in 13m)",
+        "awake, idle: sleeps at 10:26 EDT (in 13m)",
         "devbox's SSH has banned 198.51.100.7",
         "moi devbox ssh unban 198.51.100.7",
         "moi's service is stopped",

@@ -1023,7 +1023,12 @@ pub(super) fn backups(doc: &mut Doc<'_>) {
         }
     }
     for p in v.compose_projects() {
-        add(text(&p["workdir"]), format!("compose stack dir ({})", text(&p["project"])), false);
+        let what = if identity.left_over(text(&p["workdir"])) {
+            "left over: a Compose project nobody runs"
+        } else {
+            "compose stack dir"
+        };
+        add(text(&p["workdir"]), format!("{what} ({})", text(&p["project"])), false);
     }
     for instance in v.incus_instances() {
         add("/var/lib/incus", format!("Incus instance {instance} (disk + config)"), false);

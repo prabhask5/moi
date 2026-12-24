@@ -473,9 +473,11 @@ pub fn remade(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, Str
             _ => {}
         }
     }
+    // an app of the table by its own name, anything else by its container's
+    let called = |c: &Value| crate::apps::called(image_of(c), Item::of(c).own()).to_string();
     for c in items {
         let it = Item::of(c);
-        let owner = it.own().to_string();
+        let owner = called(c);
         for source in it.sources.iter().filter(|s| !SOCKETS.contains(&s.as_str()) && !TOO_WIDE.contains(&s.as_str())) {
             if crate::backup::HOST_SYSTEM_PATHS.iter().any(|p| inside(source, p)) || !is_dir(source) {
                 continue;
@@ -494,7 +496,7 @@ pub fn remade(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, Str
     // a log an app of the table keeps among its data, and its older generations
     for c in items {
         let Some(app) = crate::apps::lookup(image_of(c)) else { continue };
-        let owner = Item::of(c).own().to_string();
+        let owner = app.name;
         for log in app.logs {
             let on_host = on_host(c, log);
             let Some((dir, name)) = on_host.as_deref().and_then(|path| path.rsplit_once('/')) else {

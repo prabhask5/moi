@@ -40,7 +40,7 @@ left out:
   /mnt/storage/media                                   can be had again: media library — temporary, re-downloadable
   /opt/services/outline/pgdata                         raw files of outline-postgres (dumped instead)
   /opt/yams/config/bookorbit-db                        raw files of bookorbit-db (dumped instead)
-  /opt/yams/config/sonarr/logs                         can be had again: logs of sonarr: written again as it runs
+  /opt/yams/config/sonarr/logs                         can be had again: logs of Sonarr: written again as it runs
   /var/lib/docker/volumes/dokploy-postgres-database/_data raw files of dokploy-postgres (dumped instead)
   /var/lib/incus                                       can be had again: devbox VM — rebuilt from github.com/example/dotfiles
 guards:

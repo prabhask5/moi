@@ -10,6 +10,7 @@ mod docker;
 pub mod files;
 pub mod held;
 pub mod replaced;
+pub mod stacks;
 mod works;
 
 use std::collections::BTreeSet;
@@ -101,6 +102,8 @@ pub(crate) enum Action {
     Journal,
     Vm(String),
     Tree(String),
+    /// A directory with everything in it, which goes into the archive first.
+    Stack(String),
 }
 
 /// What something that runs uses.
@@ -198,6 +201,7 @@ const GROUPS: &[(&str, Class)] = &[
     ("finished task containers", Class::Marked),
     ("services somebody wrote", Class::Shown),
     ("images built here", Class::Shown),
+    (stacks::GROUP, Class::Shown),
     ("packages nothing needs", Class::Shown),
     ("large logs", Class::Shown),
     ("the journal", Class::Shown),
@@ -236,11 +240,20 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(120));
     let docker = engine.ping();
     let containers = if docker { engine.containers_inspect().unwrap_or_default() } else { Vec::new() };
-    files::survey(host, config, state, &containers, db, &mut survey);
+    // what a Swarm runs, at any number of replicas (a server without one has none); `None` where
+    // Docker did not answer
+    let services = docker.then(|| engine.services().unwrap_or_default());
+    files::survey(host, config, state, (&containers, services.as_deref()), db, &mut survey);
     if docker {
         docker::survey(&engine, config, db, &containers, &mut survey);
     }
-    // what the user kept before is theirs
+    // what the user kept before is theirs, also a directory that is known now as a Compose project
+    let mut kept = kept;
+    for item in &survey.items {
+        if item.id.strip_prefix("stack:").is_some_and(|path| kept.remove(&format!("dir:{path}"))) {
+            kept.insert(item.id.clone());
+        }
+    }
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
     let absent: Vec<&String> = kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).collect();
     if !absent.is_empty() {
@@ -251,6 +264,14 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
         survey.kept_gone = unused.into_iter().map(|id| shown(id)).collect();
     }
     survey.items.retain(|i| !kept.contains(&i.id));
+    // a yes to one too large for the archive: it goes as data does, once a backup holds it
+    let agreed: BTreeSet<String> = db.map(agreed).unwrap_or_default();
+    for item in survey.items.iter_mut().filter(|i| agreed.contains(&i.id)) {
+        if let Action::Stack(dir) = &item.action {
+            item.action = Action::Tree(dir.clone());
+            (item.class, item.goes) = (Class::Data, Goes::AfterBackup);
+        }
+    }
     let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
     survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
     survey
@@ -428,6 +449,45 @@ impl Pack<'_> {
         let mode = self.host.metadata(Path::new(path)).map_or(0o644, |m| m.mode & 0o7777);
         self.put(path.trim_start_matches('/'), mode, &data).map_err(|e| format!("cannot keep {path}: {e}"))
     }
+
+    /// A directory with everything below it, each with its owner: what an undo puts back is as it was.
+    /// A socket, a device and a pipe are not kept: what listens makes them again.
+    fn tree(&mut self, dir: &Path) -> Result<(), String> {
+        let failed = |path: &Path, e: std::io::Error| format!("cannot keep {}: {e}", path.display());
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(path) = stack.pop() {
+            let meta = self.host.symlink_metadata(&path).map_err(|e| failed(&path, e))?;
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(meta.mode);
+            header.set_uid(u64::from(meta.uid));
+            header.set_gid(u64::from(meta.gid));
+            header.set_mtime(u64::try_from(host::unix_seconds(meta.mtime)).unwrap_or(0));
+            header.set_size(0);
+            let name = path.strip_prefix("/").unwrap_or(&path);
+            match meta.kind {
+                host::FileKind::Dir => {
+                    header.set_entry_type(tar::EntryType::Directory);
+                    self.tar.append_data(&mut header, name, std::io::empty()).map_err(|e| failed(&path, e))?;
+                    let below = self.host.read_dir(&path).map_err(|e| failed(&path, e))?;
+                    stack.extend(below.into_iter().map(|entry| path.join(entry)));
+                }
+                host::FileKind::File => {
+                    let data = self.host.read(&path).map_err(|e| failed(&path, e))?;
+                    header.set_entry_type(tar::EntryType::Regular);
+                    header.set_size(data.len() as u64);
+                    self.tar.append_data(&mut header, name, data.as_slice()).map_err(|e| failed(&path, e))?;
+                }
+                host::FileKind::Symlink => {
+                    let target = self.host.read_link(&path).map_err(|e| failed(&path, e))?;
+                    header.set_entry_type(tar::EntryType::Symlink);
+                    self.tar.append_link(&mut header, name, &target).map_err(|e| failed(&path, e))?;
+                }
+                _ => continue,
+            }
+            self.wanted += 1;
+        }
+        Ok(())
+    }
 }
 
 /// Put what is about to be removed into one archive: the files as they are, and of what Docker holds
@@ -503,6 +563,10 @@ fn archive(
                 let _ = writeln!(readme, "  {} (the package manager installs them again)", item.note);
             }
             Action::Journal => readme.push_str("  older entries of the journal: not kept\n"),
+            Action::Stack(dir) => {
+                pack.tree(Path::new(dir))?;
+                let _ = writeln!(readme, "  {dir}, with everything in it");
+            }
             Action::Volume(_) | Action::Vm(_) | Action::Tree(_) => {}
         }
         for (path, _) in &item.with {
@@ -577,7 +641,7 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
                 .map_err(|e| format!("cannot run incus: {e}"))?;
             if out.success() { Ok(()) } else { Err(out.stderr_str().trim().to_string()) }
         }
-        Action::Tree(path) => {
+        Action::Tree(path) | Action::Stack(path) => {
             crate::init::remove_tree(h, Path::new(path)).map_err(|e| format!("cannot remove {path}: {e}"))
         }
     }
@@ -784,6 +848,13 @@ pub fn keep(db: &Db, ids: &[String], kept: bool) {
     db.set_setting(KEPT, &serde_json::to_string(&all).unwrap_or_default());
 }
 
+/// What the user said yes to and is too large for moi's archive: it goes once a backup holds it.
+const AGREED: &str = "clean.agreed";
+
+fn agreed(db: &Db) -> BTreeSet<String> {
+    db.setting(AGREED).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
 fn kept_ids(db: &Db) -> BTreeSet<String> {
     db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
@@ -802,7 +873,7 @@ fn missing(host: &dyn Host, docker: Option<&Docker>, containers: &[Value], id: &
         listed.is_ok_and(|all| !all.iter().any(|one| one[key].as_str() == Some(name)))
     };
     match kind {
-        "copy" | "log" | "dir" => !host.exists(Path::new(name)),
+        "copy" | "log" | "dir" | "stack" => !host.exists(Path::new(name)),
         // a line of a crontab is kept as `<file>:<command>`
         "cron" => !host.exists(Path::new(name.split(':').next().unwrap_or(name))),
         "unit" => !host.exists(&Path::new("/etc/systemd/system").join(name)),
@@ -897,6 +968,11 @@ pub fn kept_list(
     (found.kept, found.kept_gone, dropped)
 }
 
+/// Whether an item is too large for moi's archive.
+fn large(item: &Item) -> bool {
+    matches!(item.action, Action::Stack(_)) && item.bytes() > stacks::ARCHIVE_MOST
+}
+
 /// One question for each thing that is nobody's and still works, the first time it is found at a
 /// terminal (`moi clean`, `moi doctor`, `moi init`): removed after a yes, into the archive first, a
 /// change with its undo; a no keeps it as the user's, and it is not asked about again. An item gone
@@ -933,7 +1009,9 @@ pub fn offer_each(
                 format!("{}: {}{ran}. Nobody on this server owns it, and it still works.", item.what, said.join("; "))
             }
         })
-        .yes(format!(
+        .yes(if large(item) {
+            "it is too large for moi's archive: the next off-site backup takes it along, and the daily cleanup removes it once that backup holds it.".to_string()
+        } else { format!(
             "moi puts it into an archive in {} first, where it stays {}, then removes it{}.",
             state.archive().display(),
             crate::archive::age_words(config.archive.keep.as_secs()),
@@ -945,9 +1023,28 @@ pub fn offer_each(
                     item.with.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(", ")
                 )
             }
-        ))
-        .undo("`moi undo` lists it with its code afterwards, and `moi undo` with that code puts it back from the archive.");
+        )})
+        .undo(if large(item) {
+            "`moi keep` with its path keeps it until then; afterwards `moi undo` lists it with its code, which puts it back from the backup."
+        } else {
+            "`moi undo` lists it with its code afterwards, and `moi undo` with that code puts it back from the archive."
+        });
         match talk::ask_yes_no(host.as_ref(), &question, false) {
+            Some(true) if large(item) => {
+                db.change_json(AGREED, |all: &mut BTreeSet<String>| {
+                    all.insert(item.id.clone());
+                });
+                let _ = writeln!(
+                    out,
+                    "{}: {}.",
+                    item.what,
+                    if config.backup.enabled && config.backup.offsite.enabled {
+                        "removed by the daily cleanup, once an off-site backup holds it"
+                    } else {
+                        "it stays, since no off-site backup is set up to hold it (`moi init backup`)"
+                    }
+                );
+            }
             Some(true) => yes.push(item),
             Some(false) => keep(db, std::slice::from_ref(&item.id), true),
             None => break,
@@ -1155,6 +1252,12 @@ pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
         items: found.items.iter().filter(|i| i.class == Class::Marked).count(),
         asked: found.items.iter().filter(|i| i.goes == Goes::Asked).count(),
     };
+    let stacks: Vec<&str> = found.items.iter().filter(|i| i.group == stacks::GROUP).map(|i| i.what.as_str()).collect();
+    stacks::remember(db, standing.at, &stacks);
+    // a yes is to what was left over then: what is used again, or gone, is asked about anew
+    if agreed(db).iter().any(|id| !found.items.iter().any(|i| &i.id == id)) {
+        db.change_json(AGREED, |all: &mut BTreeSet<String>| all.retain(|id| found.items.iter().any(|i| &i.id == id)));
+    }
     db.set_setting(STANDING, &serde_json::to_string(&standing).unwrap_or_default());
     standing
 }
