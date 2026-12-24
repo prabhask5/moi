@@ -1976,6 +1976,29 @@ fn config_of(s: &Server) -> cestmoi::config::Config {
         .config
 }
 
+/// `moi devbox log` is devbox's own record of what it changed, with what moi changed in its `moi devbox`
+/// commands: each once, with the commands as they are typed here.
+#[test]
+fn moi_devbox_log_shows_what_devbox_and_moi_changed_for_it() {
+    let (s, _api) = with_cloudflare("devbox-log");
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    let (code, log) = s.moi(&["devbox", "log"]);
+    assert_eq!(code, 0, "{log}");
+    assert!(log.contains("moi devbox up changed DNS record A devbox.example.com (Cloudflare)"), "{log}");
+    assert!(log.contains("undo: `moi devbox down`, which takes away what `moi devbox up` set up"), "{log}");
+    assert!(!log.contains("`devbox ") && !log.contains("sudo "), "{log}");
+    let kept = |args: &[&str]| -> Vec<serde_json::Value> { serde_json::from_str(&s.moi(args).1).unwrap() };
+    let all = kept(&["--json", "devbox", "log"]);
+    let whats: Vec<&str> = all.iter().filter_map(|change| change["what"].as_str()).collect();
+    for what in ["DNS record A devbox.example.com", "systemctl daemon-reload", "backup.paths in /etc/moi/moi.toml"] {
+        assert_eq!(whats.iter().filter(|w| **w == what).count(), 1, "{what}: {whats:#?}");
+    }
+    // only the ones that say the word
+    let (_, found) = s.moi(&["devbox", "log", "dns record"]);
+    assert!(found.contains("DNS record A devbox.example.com") && !found.contains("daemon-reload"), "{found}");
+}
+
 /// devbox's paths on this server.
 fn paths(s: &Server) -> devbox_core::setup::Paths {
     devbox_core::setup::Paths::from_env(&DevboxHost(s.host.as_ref()))

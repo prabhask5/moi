@@ -2252,6 +2252,20 @@ esac
     ;;
 esac
 ;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::word -- Only the changes that say this word:_default' \
+&& ret=0
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 '--password-file=[A file with the new password, instead of being asked for it]:FILE:_files' \
@@ -2410,6 +2424,10 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
 ;;
 (password)
 _arguments "${_arguments_options[@]}" : \
@@ -3059,6 +3077,10 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -3479,6 +3501,7 @@ _moi__subcmd__devbox_commands() {
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
+'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3538,6 +3561,7 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
+'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3569,6 +3593,11 @@ _moi__subcmd__devbox__subcmd__help__subcmd__down_commands() {
 _moi__subcmd__devbox__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__log_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help log commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands() {
@@ -3672,6 +3701,11 @@ _moi__subcmd__devbox__subcmd__help__subcmd__up_commands() {
 _moi__subcmd__devbox__subcmd__help__subcmd__update_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help update commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__log_commands] )) ||
+_moi__subcmd__devbox__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox log commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ntfy_commands] )) ||
 _moi__subcmd__devbox__subcmd__ntfy_commands() {
@@ -4207,6 +4241,7 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
+'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
     )
     _describe -t commands 'moi help devbox commands' commands "$@"
@@ -4232,6 +4267,11 @@ _moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands() {
 _moi__subcmd__help__subcmd__devbox__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi help devbox down commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__log_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox log commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands() {

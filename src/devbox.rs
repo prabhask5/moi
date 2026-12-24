@@ -677,6 +677,27 @@ pub fn kept_changes(host: &dyn Host) -> Vec<crate::talk::Kept> {
     kept
 }
 
+/// Whether two records hold the same change: the same words, within a minute.
+pub fn same_change(a: &crate::talk::Kept, b: &crate::talk::Kept) -> bool {
+    let seconds = |time: &str| crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds);
+    a.change.what == b.change.what
+        && a.change.before == b.change.before
+        && a.change.after == b.change.after
+        && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
+}
+
+/// What moi itself changed in its `moi devbox` commands (the DNS record, the firewall, the monitor), for
+/// `moi devbox log`, where devbox's own record has the rest. One that both records hold is devbox's.
+///
+/// # Errors
+/// When moi's database cannot be read.
+pub fn made_by_moi(db: &Db, host: &dyn Host) -> Result<Vec<crate::talk::Kept>, Error> {
+    let theirs = kept_changes(host);
+    let mut mine = crate::talk::stored(db, Some("moi devbox"), usize::MAX)?;
+    mine.retain(|kept| kept.change.by.contains("moi devbox") && !theirs.iter().any(|other| same_change(other, kept)));
+    Ok(mine)
+}
+
 /// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.
 pub fn updates(host: &dyn Host) -> Vec<devbox_core::kept::Update> {
     let system = DevboxHost(host);

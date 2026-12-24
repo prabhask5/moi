@@ -62,8 +62,8 @@ time.sleep(5)
 tab = Tab(30, 100)
 seen = tab.wait("while-42-away")
 assert "line-2999-" in seen, "what was above the screen is not there to scroll back to"
-tab.type("echo still-$MARK; stty size; echo tmux-${TMUX:-unseen}\r")
-tab.wait(r"still-kept\r\n30 100\r\ntmux-unseen")
+tab.type("echo still-$MARK at $(stty size), tmux ${TMUX:-unseen}\r")
+tab.wait("still-kept at 30 100, tmux unseen")
 
 other = Tab()
 other.wait("still-kept")

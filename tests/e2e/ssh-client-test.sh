@@ -217,7 +217,7 @@ grep -q "sshd stays on keys only" "$work/down.txt"
 # the second name goes though its session still runs, and the session is left to its user
 if getent passwd "$web"; then echo "the second name is still there" >&2; exit 1; fi
 test ! -e /etc/ssh/moi-browser-session
-TMUX= tmux -L moi-browser kill-server
+tmux -L moi-browser kill-server
 test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
 test ! -e /etc/systemd/system/moi-tunnel.service
 test ! -e /etc/moi/tunnel-token

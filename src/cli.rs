@@ -263,6 +263,11 @@ pub enum DevboxCommand {
         #[command(subcommand)]
         action: Option<ArchiveCommand>,
     },
+    /// Show every change devbox made here, with what made it and why
+    Log {
+        /// Only the changes that say this word
+        word: Option<String>,
+    },
     /// Rotate the password that wakes the devbox
     Password {
         /// Which password to rotate
@@ -287,6 +292,7 @@ impl DevboxCommand {
             DevboxCommand::Ssh(_) => "ssh",
             DevboxCommand::Ntfy(_) => "ntfy",
             DevboxCommand::Archive { .. } => "archive",
+            DevboxCommand::Log { .. } => "log",
             DevboxCommand::Password { .. } => "password",
         }
     }
@@ -1995,12 +2001,7 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
     // a change is shown once: one that both records hold (moi made it inside a devbox command) is
     // moi's, and one a record holds twice is its first
     let seconds = |time: &str| crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds);
-    let same = |a: &crate::talk::Kept, b: &crate::talk::Kept| {
-        a.change.what == b.change.what
-            && a.change.before == b.change.before
-            && a.change.after == b.change.after
-            && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
-    };
+    let same = crate::devbox::same_change;
     let mut once: Vec<crate::talk::Kept> = Vec::new();
     for kept in changes {
         if !once.iter().any(|shown| same(shown, &kept)) {
@@ -5984,6 +5985,14 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Archive { action } => devbox::run(host.as_ref(), |front| {
             commands::archive(front, ArchiveCommand::devbox(action.as_ref()), json, out)
         })?,
+        DevboxCommand::Log { word } => {
+            let more = if host.exists(&state.db()) {
+                devbox::made_by_moi(&state.open_db(host.as_ref())?, host.as_ref())?
+            } else {
+                Vec::new()
+            };
+            devbox::run(host.as_ref(), |front| commands::log(front, more, (word.as_deref(), json), out))?
+        }
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => {
             state.ensure(host.as_ref())?;
