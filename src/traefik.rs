@@ -461,7 +461,13 @@ fn lan_only(host: &str, ending: &str) -> bool {
 pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how: &Derive<'_>) -> Public {
     // host → (https?, live?, reasons it is paused)
     let mut hosts: BTreeMap<String, (bool, bool, BTreeSet<String>)> = BTreeMap::new();
-    for r in routers {
+    // the address of a pull request's preview is the pull request's to watch
+    let previews = crate::deployers::previews(services);
+    let preview = |r: &Router| match &r.backend {
+        Backend::Service(name) | Backend::Named(name) => previews.contains_key(name),
+        Backend::Container(_) | Backend::Unknown => false,
+    };
+    for r in routers.iter().filter(|r| !preview(r)) {
         let public: Vec<&String> = if r.entrypoints.is_empty() {
             how.entrypoints.iter().collect()
         } else {

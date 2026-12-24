@@ -866,6 +866,97 @@ fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
     assert!(sick.message.contains("stencil-planner-x7k2 (unhealthy) "), "{}", sick.message);
 }
 
+/// Dokploy deploys each pull request as a Swarm service of its own (`preview-<the app's
+/// service>-<six characters>`), and takes it away again with the pull request.
+fn with_previews(s: &Server, previews: &[(&str, u64)], replicas: &[(&str, u64)]) {
+    let file = common::fixture_dir("atlas").join("docker/services.json");
+    let mut list: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let all = list.as_array_mut().unwrap();
+    let app = all.iter().find(|x| x["Spec"]["Name"] == "shelfmark-app-p9q1").unwrap().clone();
+    for (name, _) in previews {
+        let mut preview = app.clone();
+        preview["ID"] = format!("FAKE{name}").into();
+        preview["Spec"]["Name"] = (*name).into();
+        all.push(preview);
+    }
+    for service in all.iter_mut() {
+        let name = service["Spec"]["Name"].as_str().unwrap().to_string();
+        if let Some((_, running)) = previews.iter().chain(replicas).find(|(n, _)| *n == name) {
+            service["ServiceStatus"] = serde_json::json!({ "RunningTasks": running, "DesiredTasks": 1 });
+        }
+    }
+    s.fixture.set_docker("/services", &list.to_string());
+}
+
+/// A preview that is being built, or failed, is its pull request's business: the services check neither
+/// counts nor judges it. The app it is a preview of, and a service that is only called like one, are.
+#[test]
+fn a_preview_deployment_is_neither_counted_nor_judged_by_the_services_check() {
+    let run = |s: &Server| checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Record).unwrap();
+    let s = server("checks-services-previews");
+    let whole = run(&s).message;
+    let preview = "preview-shelfmark-app-p9q1-r0fvwy";
+    with_previews(&s, &[(preview, 0)], &[]);
+    let starting = run(&s);
+    assert_eq!((starting.status, starting.message.as_str()), (Status::Up, whole.as_str()));
+    // its tasks fail one after the other
+    s.fixture.advance(Duration::from_secs(60));
+    s.fixture.set_docker(
+        "/tasks",
+        &serde_json::json!([{
+            "ID": "FAKEtask1", "ServiceID": format!("FAKE{preview}"), "DesiredState": "shutdown",
+            "Status": { "State": "failed", "Timestamp": "2026-11-26T17:00:30.5Z" }
+        }])
+        .to_string(),
+    );
+    let failing = run(&s);
+    assert_eq!((failing.status, failing.message.as_str()), (Status::Up, whole.as_str()));
+
+    // the app itself at 0 of 1 is down as ever, and so is the deployer
+    with_previews(&s, &[(preview, 0)], &[("shelfmark-app-p9q1", 0), ("dokploy", 0)]);
+    let down = run(&s);
+    assert_eq!(down.status, Status::Down);
+    assert_eq!(down.message, "Failing: dokploy (swarm 0/1) shelfmark-app-p9q1 (swarm 0/1) ");
+    // an app somebody called "preview-…" is an app
+    with_previews(&s, &[("preview-gallery-x7k2", 0)], &[]);
+    assert_eq!(run(&s).message, "Failing: preview-gallery-x7k2 (swarm 0/1) ");
+}
+
+/// A preview that does not start is said once in the screen's "lately", and is no problem there.
+#[test]
+fn a_preview_that_fails_is_a_line_in_lately_and_no_problem() {
+    let s = server("checks-services-preview-lately");
+    let run = || checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Record).unwrap();
+    let preview = "preview-shelfmark-app-p9q1-r0fvwy";
+    let what = "a preview of shelfmark-app-p9q1 does not start";
+    let facts = || {
+        let loaded =
+            cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+                .unwrap();
+        let state = cestmoi::state::StateDir::new("/var/lib/moi");
+        cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker)
+    };
+    with_previews(&s, &[(preview, 0)], &[]);
+    run();
+    assert!(!facts().lately.iter().any(|e| e.what == what), "one that only begins says nothing");
+    let failed = serde_json::json!([{
+        "ID": "FAKEtask1", "ServiceID": format!("FAKE{preview}"), "DesiredState": "shutdown",
+        "Status": { "State": "rejected", "Timestamp": "2026-11-26T17:00:30.5Z" }
+    }]);
+    s.fixture.set_docker("/tasks", &failed.to_string());
+    s.fixture.advance(Duration::from_secs(60));
+    run();
+    run();
+    let shown = facts();
+    assert_eq!(shown.lately.iter().filter(|e| e.what == what).count(), 1, "{:?}", shown.lately);
+    assert!(!shown.problems.iter().any(|p| p.what.contains("preview")), "{:?}", shown.problems);
+    // the next push of the pull request works: nothing left to say
+    s.fixture.set_docker("/tasks", "[]");
+    with_previews(&s, &[(preview, 1)], &[]);
+    run();
+    assert!(!facts().lately.iter().any(|e| e.what == what));
+}
+
 /// An app with a public name, which has its own monitor, and a name at home breaks: one alert for one
 /// app. A container whose public name has its monitor is that monitor's by every name, so "Server
 /// Internal Services" does not go down with it through the name at home, and the note is a sentence of

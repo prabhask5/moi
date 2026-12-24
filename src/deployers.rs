@@ -15,6 +15,8 @@
 //! cleanup, no storage placement. A name the user asked for himself (`moi route add`, `moi route
 //! edit`) is his choice and stays. Backups still dump its databases: data is never left to a tool.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
 /// Where the Docker socket is mounted from.
@@ -163,6 +165,11 @@ pub fn inside(path: &str, dir: &str) -> bool {
     path == dir || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// Whether this describes a Swarm service, in any of Docker's forms.
+fn is_service(c: &Value) -> bool {
+    c["Spec"].is_object() || !c["replicas"].is_null() || !c["mode"].is_null()
+}
+
 /// What the rule reads of one container, task or service.
 struct Item {
     /// The container's name, or the service's.
@@ -177,7 +184,7 @@ struct Item {
 
 impl Item {
     fn of(c: &Value) -> Self {
-        let is_service = c["Spec"].is_object() || !c["replicas"].is_null() || !c["mode"].is_null();
+        let is_service = is_service(c);
         let name = if is_service {
             c.pointer("/Spec/Name")
                 .and_then(Value::as_str)
@@ -290,6 +297,27 @@ impl Deployers {
     }
 }
 
+/// The short-lived services among these Swarm services (as Docker lists them, or as the snapshot keeps
+/// them), each with the service it is a preview of: what a deployer makes for a pull request and takes
+/// away with it. Being built, failing and going away are its everyday, and the pull request says them:
+/// no check judges one, and no record keeps one. How a deployer names them is the app table's
+/// (`apps::Previews`).
+#[must_use]
+pub fn previews(services: &[Value]) -> BTreeMap<String, String> {
+    let named: Vec<String> = services.iter().filter(|s| is_service(s)).map(|s| Item::of(s).name).collect();
+    let names: Vec<&str> = named.iter().map(String::as_str).collect();
+    let mut out = BTreeMap::new();
+    for deployer in services.iter().filter(|s| is_service(s)) {
+        let Some(rule) = crate::apps::lookup(image_of(deployer)).and_then(|app| app.previews) else { continue };
+        for name in &names {
+            if let Some(app) = rule.of(name, &names) {
+                out.insert((*name).to_string(), app.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// Names of a folder that holds an app's logs.
 pub const LOGS: [&str; 2] = ["logs", "log"];
 
@@ -315,7 +343,41 @@ pub fn is_lock(name: &str) -> bool {
 /// alone, for an app's data in `/etc` is backed up.
 #[must_use]
 pub fn left_out(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
-    remade(host, items).into_iter().chain(app_data_in_etc(host, items)).collect()
+    remade(host, items).into_iter().chain(app_data_in_etc(host, items)).chain(preview_files(host, items)).collect()
+}
+
+/// How deep in a deployer's folder what it keeps for one service is: `traefik/dynamic/<service>.yml`,
+/// `applications/<service>`.
+const SERVICE_DEPTH: usize = 3;
+
+/// What a deployer keeps in its folders for its previews, each file or folder named after the preview's
+/// service (its route in the reverse proxy, its code, its build's log): it comes and goes with the
+/// preview, and is no configuration of this server.
+fn preview_files(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
+    let previews = previews(items);
+    let mut out = Vec::new();
+    if previews.is_empty() {
+        return out;
+    }
+    let mut dirs: Vec<(String, usize)> =
+        Deployers::on(host, items).tools.into_iter().flat_map(|t| t.dirs).map(|dir| (dir, 1)).collect();
+    while let Some((dir, depth)) = dirs.pop() {
+        for name in host.read_dir(std::path::Path::new(&dir)).unwrap_or_default() {
+            let path = format!("{dir}/{name}");
+            let service = name.split_once('.').map_or(name.as_str(), |(stem, _)| stem);
+            if let Some(app) = previews.get(service) {
+                out.push((path, format!("what a deployer keeps for a preview of {app}: it goes with the preview")));
+            } else if depth < SERVICE_DEPTH
+                && host
+                    .symlink_metadata(std::path::Path::new(&path))
+                    .is_ok_and(|m| m.kind == crate::host::FileKind::Dir)
+            {
+                dirs.push((path, depth + 1));
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 /// The folders under `/etc` that a running container mounts read-write: that app's data, which it

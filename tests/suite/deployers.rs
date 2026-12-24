@@ -490,3 +490,62 @@ fn rotated_logs_in_a_compose_folder_never_change_the_snapshot() {
         assert!(!server.host.exists(&files.join(log)), "{log}");
     }
 }
+
+/// Dokploy's preview deployments among a server's services: by the service each is a preview of, or,
+/// where that app is not deployed itself, by the random ending Dokploy gives an app.
+#[test]
+fn the_previews_among_the_services_are_the_deployers_short_lived_ones() {
+    let named = |deployer: &str, names: &[&str]| {
+        let mut all = vec![service("dokploy", deployer, &["/var/run/docker.sock", "/etc/dokploy"])];
+        all.extend(names.iter().map(|n| service(n, "example/app:1", &[])));
+        cestmoi::deployers::previews(&all).into_iter().collect::<Vec<_>>()
+    };
+    let dokploy = "dokploy/dokploy:v0.31.0";
+    // the app runs beside its previews
+    assert_eq!(
+        named(dokploy, &["blog", "preview-blog-r0fvwy", "preview-blog-a1b2c3", "blog-preview", "preview"]),
+        [("preview-blog-a1b2c3", "blog"), ("preview-blog-r0fvwy", "blog")].map(|(p, a)| (p.into(), a.into()))
+    );
+    // the app is not deployed: its own name ends in what Dokploy drew for it
+    assert_eq!(
+        named(dokploy, &["preview-side-blog-5u9uf8-r0fvwy"]),
+        [("preview-side-blog-5u9uf8-r0fvwy".to_string(), "side-blog-5u9uf8".to_string())]
+    );
+    // apps of the user's whose name begins the same
+    assert!(named(dokploy, &["preview-gallery-r0fvwy", "preview-my-worker-r0fvwy", "preview-blog-r0f"]).is_empty());
+    // no deployer that makes previews: a name says nothing
+    assert!(named("example/other:1", &["blog", "preview-blog-r0fvwy"]).is_empty());
+}
+
+/// A preview comes and goes with its pull request: the snapshot, the history, what a boot has to bring
+/// back and the names the edge check asks know nothing of it.
+#[test]
+fn a_preview_is_not_in_the_record_nor_expected_after_a_boot() {
+    let make = |previews: bool| {
+        let mut b = build(DOKPLOY_LIKE, true);
+        for s in &mut b.services {
+            if s["Spec"]["Name"] == "dokploy" {
+                s["Spec"]["TaskTemplate"]["ContainerSpec"]["Image"] = json!("dokploy/dokploy:v0.31.0");
+            }
+        }
+        if previews {
+            let name = "preview-blog-x1-r0fvwy";
+            b.service(service(name, &format!("{name}:latest"), &[]));
+            b.container(server::container(&format!("{name}.1.ddd"), &format!("{name}:latest")).task_of(name).on("web"));
+            b.file(&format!("/etc/dokploy/traefik/dynamic/{name}.yml"), "http: {}\n");
+        }
+        b
+    };
+    let record = |test: &str, previews: bool| {
+        let server = open(&make(previews), test, &[]);
+        let _ = audited(&server);
+        let state = StateDir::new("/var/lib/moi");
+        let read =
+            |file: &str| server.host.read_to_string(&state.root().join("snapshot").join(file)).unwrap_or_default();
+        let etc =
+            server.host.exists(&state.root().join("snapshot/etc/dokploy/traefik/dynamic/preview-blog-x1-r0fvwy.yml"));
+        let expect = cestmoi::restore::verify::Expect::from_state(server.host.as_ref(), &state);
+        (read("docker/services.json"), read("docker/networks.json"), etc, expect.services, expect.containers)
+    };
+    assert_eq!(record("deployers-previews", true), record("deployers-no-previews", false));
+}

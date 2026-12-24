@@ -31,7 +31,7 @@ pub const FACTS: &str = "/run/moi/screen.json";
 
 const DAY: i64 = 86_400;
 /// How far back "lately" looks, and how much of it is shown.
-const LATELY: i64 = 2 * DAY;
+pub(crate) const LATELY: i64 = 2 * DAY;
 const EVENTS: usize = 5;
 /// Hours in a graph, one column each.
 const HOURS: usize = 24;
@@ -584,6 +584,12 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             _ => format!("healed: {}", repair.rule),
         };
         events.push(Event { at: repair.at, what });
+    }
+    // a pull request's preview that does not start: worth a line, never a problem (the pull request is
+    // where its author looks)
+    let previews = crate::checks::services::previews_failed(db);
+    for (app, at) in previews.into_values().filter(|(_, at)| *at > now - LATELY) {
+        events.push(Event { at, what: format!("a preview of {app} does not start") });
     }
     // names that came and went, as the look that made or removed them wrote down; many at one moment
     // (the first look, a proxy that came back) are one line

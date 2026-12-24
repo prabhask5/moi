@@ -228,13 +228,28 @@ fn failing(container: &serde_json::Value) -> bool {
         || crashed
 }
 
+/// The value of the check's memory that holds the previews that do not start: name → the app it is a preview of, and since when.
+const PREVIEWS: &str = "previews";
+
+/// The previews of pull requests that do not start, each with the app it is a preview of and when the
+/// check first saw a task of it fail; one that runs again since is not among them.
+pub(crate) fn previews_failed(db: &crate::state::db::Db) -> BTreeMap<String, (String, i64)> {
+    Memory::load(db, "services")
+        .ok()
+        .and_then(|memory| serde_json::from_str(memory.values.get(PREVIEWS)?).ok())
+        .unwrap_or_default()
+}
+
 /// Containers and Swarm services that restarted since the last look, with what is said of each.
 /// Docker resets its restart back-off for a container that ran more than 10 s, so
 /// one that crashes every 20 s is `running` at almost every look, and only its `RestartCount` tells.
 /// A container is counted against the count the last recorded run saw; one not seen then counts when
 /// it has restarted and started less than a look ago. A Swarm service counts its tasks that failed or
 /// were rejected since the last look. `memory` takes this look's counts, kept by a recorded run.
-fn restarted(cx: &Cx, memory: &mut Memory) -> BTreeMap<String, String> {
+///
+/// A preview a deployer makes for a pull request is not among them: that its tasks failed is kept in
+/// `memory` for the screen's "lately" ([`previews_failed`]), and no more.
+fn restarted(cx: &Cx, memory: &mut Memory, previews: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let settings = &cx.config.checks.services;
     let mut said = BTreeMap::new();
     let Ok(containers) = cx.docker.containers_inspect() else { return said };
@@ -268,10 +283,8 @@ fn restarted(cx: &Cx, memory: &mut Memory) -> BTreeMap<String, String> {
     }
     let since = looked.unwrap_or(now - every);
     let mut failed: BTreeMap<String, u64> = BTreeMap::new();
-    let names: BTreeMap<String, String> = cx
-        .docker
-        .services_status()
-        .unwrap_or_default()
+    let services = cx.docker.services_status().unwrap_or_default();
+    let names: BTreeMap<String, String> = services
         .iter()
         .filter_map(|s| Some((s["ID"].as_str()?.to_string(), s["Spec"]["Name"].as_str()?.to_string())))
         .collect();
@@ -285,6 +298,22 @@ fn restarted(cx: &Cx, memory: &mut Memory) -> BTreeMap<String, String> {
             *failed.entry(service.clone()).or_default() += 1;
         }
     }
+    let mut kept: BTreeMap<String, (String, i64)> =
+        memory.values.get(PREVIEWS).and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+    // one that runs since is well again
+    let runs = |name: &str| {
+        services.iter().any(|s| {
+            s["Spec"]["Name"] == name
+                && s["ServiceStatus"]["RunningTasks"].as_u64() >= s["ServiceStatus"]["DesiredTasks"].as_u64()
+        })
+    };
+    kept.retain(|name, (_, at)| now - *at < crate::screen::LATELY && (failed.contains_key(name) || !runs(name)));
+    for (name, app) in previews {
+        if failed.remove(name).is_some() {
+            kept.entry(name.clone()).or_insert_with(|| (app.clone(), now));
+        }
+    }
+    memory.values.insert(PREVIEWS.to_string(), serde_json::to_string(&kept).unwrap_or_default());
     for (service, n) in failed {
         let tasks = if n == 1 { "1 task".to_string() } else { format!("{n} tasks") };
         said.insert(service, format!("{tasks} failed since the last look"));
@@ -295,7 +324,13 @@ fn restarted(cx: &Cx, memory: &mut Memory) -> BTreeMap<String, String> {
 }
 
 impl Services {
-    fn internal(cx: &Cx, bad: &mut Failing, healer: &Healer, restarts: &BTreeMap<String, String>) -> String {
+    fn internal(
+        cx: &Cx,
+        bad: &mut Failing,
+        healer: &Healer,
+        restarts: &BTreeMap<String, String>,
+        previews: &BTreeMap<String, String>,
+    ) -> String {
         let settings = &cx.config.checks.services;
         // 1. containers in trouble (`failing`; one stopped on purpose is not; swarm tasks are counted by their
         // service, below; a running task that says it is unhealthy is named by its service here: a
@@ -306,7 +341,7 @@ impl Services {
                 let running = container["State"]["Status"] == "running";
                 if running && container["State"]["Health"]["Status"] == "unhealthy" {
                     let service = crate::docker::service_of(&container);
-                    if !settings.ignore.iter().any(|ignored| ignored == service) {
+                    if !settings.ignore.iter().any(|ignored| ignored == service) && !previews.contains_key(service) {
                         bad.entry(service, "unhealthy");
                     }
                 }
@@ -328,7 +363,8 @@ impl Services {
                 bad.restarted(name, said);
             }
         }
-        // 1b. swarm services: every replica running
+        // 1b. swarm services: every replica running; a pull request's preview is the pull request's
+        // business, neither counted nor judged
         let mut services: Vec<(String, Option<(u64, u64)>)> = cx
             .docker
             .services_status()
@@ -341,6 +377,7 @@ impl Services {
                     status["RunningTasks"].as_u64().zip(status["DesiredTasks"].as_u64()),
                 )
             })
+            .filter(|(name, _)| !previews.contains_key(name))
             .collect();
         services.sort();
         for (name, counts) in &services {
@@ -571,9 +608,11 @@ impl Check for Services {
         let mut bad = Failing::default();
         let mut counted = Vec::new();
         let mut restarts = BTreeMap::new();
+        let mut previews = BTreeMap::new();
         if self.part != Part::Edge {
-            restarts = restarted(cx, memory);
-            counted.push(Self::internal(cx, &mut bad, &healer, &restarts));
+            previews = crate::deployers::previews(&cx.docker.services_status().unwrap_or_default());
+            restarts = restarted(cx, memory, &previews);
+            counted.push(Self::internal(cx, &mut bad, &healer, &restarts, &previews));
         }
         let mut paused = None;
         if self.part != Part::Internal && edge.enabled {
@@ -621,7 +660,7 @@ impl Check for Services {
                 // the containers as they are now; nothing acts in this look
                 let mut now = Failing::default();
                 let looking = Healer { act: false, ..healer.clone() };
-                Self::internal(cx, &mut now, &looking, &restarts);
+                Self::internal(cx, &mut now, &looking, &restarts, &previews);
                 for (rule, names, did) in again {
                     match now.any(names) {
                         None => {
