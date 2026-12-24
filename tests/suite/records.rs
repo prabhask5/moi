@@ -123,6 +123,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/devbox.rs::health_kept", "devbox's answer, asked again without it"),
     ("src/devbox.rs::status_kept", "devbox's answer, asked again without it"),
     ("src/devbox.rs::now_kept", "devbox's answer, asked again without it"),
+    ("src/devbox.rs::keys_kept", "devbox's list of keys, asked again without it"),
     ("src/devbox.rs::seen", "when the gateway last said the devbox went to sleep: without it, the gateway is asked"),
     // when moi last did something, so that it does it again in time: without it, it is done now
     ("src/monitors.rs::keep_in_sync", "when the sync last ran: without it, it runs"),

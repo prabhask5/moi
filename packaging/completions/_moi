@@ -340,7 +340,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
-'::name -- Its path, its unit or its container, as `moi clean` lists it:_default' \
+'::name -- Its path, its unit or its container, as `moi clean` lists it; or key\:<name>, a key into the devbox:_default' \
 && ret=0
 ;;
 (data)

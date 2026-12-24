@@ -98,7 +98,7 @@ pub enum Command {
     Clean,
     /// Keep something that is left over as yours: the cleanup leaves it from then on
     Keep {
-        /// Its path, its unit or its container, as `moi clean` lists it
+        /// Its path, its unit or its container, as `moi clean` lists it; or key:<name>, a key into the devbox
         #[arg(required_unless_present = "list", conflicts_with = "list")]
         name: Option<String>,
         /// What you kept
@@ -2417,9 +2417,16 @@ fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mu
         return Ok(());
     };
     let what = crate::clean::keep_named(&host, &loaded.config, &state, &db, name)?;
-    audit_again(cli, &host);
+    if !name.starts_with("key:") {
+        audit_again(cli, &host);
+    }
     if cli.json {
         print_json(out, &json!({ "ok": true, "kept": what }));
+    } else if name.starts_with("key:") {
+        let _ = writeln!(
+            out,
+            "kept as yours: {what}. moi's screen says no more that it was not used, and `moi keep --list` shows it."
+        );
     } else {
         let _ = writeln!(out, "kept as yours: {what}. The cleanup leaves it, and `moi keep --list` shows it.");
     }

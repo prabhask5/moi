@@ -255,12 +255,20 @@ pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Optio
         }
     }
     survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
-    let absent: Vec<&String> = kept.iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).collect();
+    // a key into the devbox is no leftover: it is kept for as long as it is let in
+    let (keys, rest): (Vec<&String>, Vec<&String>) = kept.iter().partition(|id| id.starts_with("key:"));
+    if let Some(db) = db {
+        let (there, gone): (Vec<&String>, Vec<&String>) =
+            keys.into_iter().partition(|id| crate::devbox::has_key(host.as_ref(), config, db, named(id)));
+        survey.kept.extend(there.into_iter().map(|id| shown(id)));
+        survey.kept_missing.extend(gone.into_iter().cloned());
+    }
+    let absent: Vec<&String> = rest.into_iter().filter(|id| !survey.items.iter().any(|i| &i.id == *id)).collect();
     if !absent.is_empty() {
         let docker = docker.then_some(&engine);
         let (missing, unused): (Vec<&String>, Vec<&String>) =
             absent.into_iter().partition(|id| missing(host.as_ref(), docker, &containers, id));
-        survey.kept_missing = missing.into_iter().cloned().collect();
+        survey.kept_missing.extend(missing.into_iter().cloned());
         survey.kept_gone = unused.into_iter().map(|id| shown(id)).collect();
     }
     survey.items.retain(|i| !kept.contains(&i.id));
@@ -855,6 +863,11 @@ fn agreed(db: &Db) -> BTreeSet<String> {
     db.setting(AGREED).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
+/// Whether the user keeps what this id names.
+pub(crate) fn is_kept(db: &Db, id: &str) -> bool {
+    kept_ids(db).contains(id)
+}
+
 fn kept_ids(db: &Db) -> BTreeSet<String> {
     db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
@@ -892,7 +905,7 @@ fn missing(host: &dyn Host, docker: Option<&Docker>, containers: &[Value], id: &
 pub(crate) fn shown(id: &str) -> String {
     match id.strip_prefix("image:sha256:") {
         Some(hex) => format!("the image {}", hex.get(..12).unwrap_or(hex)),
-        None => named(id).to_string(),
+        None => id.strip_prefix("key:").map_or_else(|| named(id).to_string(), |key| format!("the devbox key {key}")),
     }
 }
 
@@ -909,6 +922,9 @@ pub fn keep_named(
     name: &str,
 ) -> Result<String, crate::error::Error> {
     let name = name.trim_end_matches('/');
+    if let Some(key) = name.strip_prefix("key:") {
+        return keep_key(host.as_ref(), config, db, key);
+    }
     if kept_ids(db).iter().any(|id| named(id) == name) {
         return Ok(format!("{name} (kept before)"));
     }
@@ -943,6 +959,29 @@ pub fn keep_named(
     );
     keep_standing(host.as_ref(), db, &survey(host, config, state, Some(db)));
     Ok(item.what.clone())
+}
+
+/// `moi keep key:<name>`: a key into the devbox that is meant to be there, used or not. moi's screen
+/// says no more that it was not used, a change with its undo.
+fn keep_key(host: &dyn Host, config: &Config, db: &Db, name: &str) -> Result<String, crate::error::Error> {
+    let (id, what) = (format!("key:{name}"), format!("the devbox key {name}"));
+    if is_kept(db, &id) {
+        return Ok(format!("{what} (kept before)"));
+    }
+    if !crate::devbox::has_key(host, config, db, name) {
+        return Err(crate::error::Error::Usage(format!(
+            "no key into the devbox is named {name}, so there is nothing to keep: `moi devbox ssh keys` lists them"
+        )));
+    }
+    keep(db, std::slice::from_ref(&id), true);
+    talk::changed(
+        host,
+        Change::new(Place::Server, what.clone(), format!("you ran `moi keep {}`", crate::devbox::key_word(&id)))
+            .before("moi's screen says when it was not used for weeks")
+            .after("yours to keep, used or not: moi's screen says nothing of it")
+            .undo(crate::undo::command(crate::undo::Action::Kept { ids: vec![id], kept: false })),
+    );
+    Ok(what)
 }
 
 /// `moi keep --list`: what the user kept, as it is named, and what of it is no longer there.

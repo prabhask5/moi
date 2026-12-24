@@ -902,6 +902,16 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
             add(what, &command);
         }
     }
+    // a key into the devbox that nothing logged in with for weeks: a phone or computer that is gone
+    for (name, weeks) in crate::devbox::unused_keys(host, config, db) {
+        add(
+            format!(
+                "the devbox key {name}, not used for {weeks} weeks (keep it, and say no more: `moi keep {}`): if its device is gone, take it away with",
+                crate::devbox::key_word(&format!("key:{name}"))
+            ),
+            &format!("moi devbox ssh keys remove {}", crate::devbox::key_word(&name)),
+        );
+    }
     // Cloudflare's free limits, as the daily look and the last backup found them: never asked here
     if let Some(view) = crate::cloudflare::r2::standing(db) {
         for (what, left) in view.close() {
