@@ -407,39 +407,44 @@ pub fn fresh(host: &dyn Host, kept: &Kept, key: &str) -> bool {
     kept.apps.get(key).is_some_and(|app| app.looked > unix_seconds(host.now()) - FRESH)
 }
 
-/// Put an app on the list, or take it off, as a change with the other command as its undo. Returns
-/// whether anything changed.
+/// Put apps on the list, or take them off, as one change with the other command as its undo. Returns
+/// how many changed.
 ///
 /// # Errors
 /// `moi.toml` could not be written.
-pub fn watch(cx: &Cx<'_>, one: &One, on: bool, why: &str) -> Result<bool, String> {
-    // read again: an earlier one of the same run may have been written
+pub fn watch(cx: &Cx<'_>, ones: &[&One], on: bool, why: &str) -> Result<usize, String> {
+    // read again: an earlier step of the same run may have written it
     let there = crate::config::load(cx.host.as_ref(), &cx.loaded.paths).map_err(|e| e.to_string())?;
-    if there.config.updates.watch.contains(&one.key) == on {
-        return Ok(false);
-    }
-    let item = crate::secret::quote(&one.key);
+    let changed: Vec<&&One> = ones.iter().filter(|one| there.config.updates.watch.contains(&one.key) != on).collect();
+    let Some(first) = changed.first() else { return Ok(0) };
     crate::init::edit::apply(cx.host.as_ref(), &cx.loaded.paths, |text| {
-        if on {
-            crate::init::edit::append(text, "updates", "watch", &item)
-        } else {
-            crate::init::edit::remove(text, "updates", "watch", &item)
-        }
+        changed.iter().fold(text.to_string(), |text, one| {
+            let item = crate::secret::quote(&one.key);
+            if on {
+                crate::init::edit::append(&text, "updates", "watch", &item)
+            } else {
+                crate::init::edit::remove(&text, "updates", "watch", &item)
+            }
+        })
     })
     .map_err(|e| e.to_string())?;
     let words = |on: bool| if on { "kept up to date by moi, after each night's backup" } else { "not updated by moi" };
+    let names: Vec<&str> = changed.iter().map(|one| one.container.as_str()).collect();
+    let what = if changed.len() == 1 {
+        format!("{} (the container {})", first.app, first.container)
+    } else {
+        format!("{} containers ({})", changed.len(), names.join(", "))
+    };
+    let names = names.join(" ");
     talk::changed(
         cx.host.as_ref(),
-        Change::new(Place::Server, format!("{} (the container {})", one.app, one.container), why)
-            .before(words(!on))
-            .after(words(on))
-            .undo(if on {
-                format!("`moi updates unwatch {}`", one.container)
-            } else {
-                format!("`moi updates watch {}`", one.container)
-            }),
+        Change::new(Place::Server, what, why).before(words(!on)).after(words(on)).undo(if on {
+            format!("`moi updates unwatch {names}`")
+        } else {
+            format!("`moi updates watch {names}`")
+        }),
     );
-    Ok(true)
+    Ok(changed.len())
 }
 
 /// What moi manages is watched from the first look on, without a question; each once, so that one the
@@ -456,7 +461,7 @@ pub fn seed(cx: &Cx<'_>, ones: &mut [One]) {
         } else {
             "moi works with it, and keeps what it works with up to date"
         };
-        if one.watched || watch(cx, one, true, why).is_ok() {
+        if one.watched || watch(cx, &[one], true, why).is_ok() {
             one.watched = true;
             kept.seeded.push(one.key.clone());
             added = true;
@@ -785,7 +790,9 @@ pub fn bump(cx: &Cx<'_>, docker: &Docker, one: &One, to: Option<&str>, yes: bool
     let database = crate::backup::database_engine(&one.image, &one.c["Config"]["Env"]).is_some();
     if database {
         let image = Image::parse(&newer.reference).ok_or("its image names no tag of a registry")?;
-        let gets = engine_major(&Registry::new(host).describe(&image, "amd64")?.env);
+        let here = docker.image(text(&one.c["Image"])).unwrap_or(Value::Null);
+        let machine = here["Architecture"].as_str().unwrap_or("amd64");
+        let gets = engine_major(&Registry::new(host).describe(&image, machine)?.env);
         let had = engine_major(&words(&one.c["Config"]["Env"]));
         if gets != had {
             return Err(format!(

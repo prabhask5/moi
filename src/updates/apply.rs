@@ -214,7 +214,8 @@ impl Judge {
         let mut since = started;
         let mut restarts = None;
         let mut last = String::from("it did not start");
-        while host.monotonic().saturating_sub(started) < WELL {
+        let mut within = WELL;
+        while host.monotonic().saturating_sub(started) < within {
             match docker.container(name) {
                 Ok(c) if running(&c) && c["State"]["Restarting"] != true => {
                     let count = c["RestartCount"].as_i64().unwrap_or(0);
@@ -225,6 +226,12 @@ impl Judge {
                         }
                     }
                     restarts = Some(count);
+                    // a check that Docker makes seldom has not spoken yet after five minutes
+                    let check = &c["Config"]["Healthcheck"];
+                    let nanos = |key: &str| Duration::from_nanos(check[key].as_u64().unwrap_or(0));
+                    if *self == Judge::Docker {
+                        within = WELL.max(nanos("StartPeriod") + nanos("Interval") * 2 + STEADY).min(LONG);
+                    }
                     match self {
                         Judge::Docker => match text(&c["State"]["Health"]["Status"]) {
                             "healthy" => return Ok(()),
@@ -402,14 +409,17 @@ impl Group {
             let database =
                 database || crate::backup::database_engine(text(&c["Config"]["Image"]), &c["Config"]["Env"]).is_some();
             for path in writes(c) {
-                let theirs = |other: &String| under(&path, other) || under(other, &path);
                 if WIDE.contains(&path.as_str())
                     || crate::backup::HOST_SYSTEM_PATHS.iter().any(|system| under(&path, system))
                     || config.data.fungible.iter().any(|f| under(&path, f))
-                    || others.iter().any(theirs)
                     || paths.iter().any(|p| under(&path, p))
                     || !host.exists(Path::new(&path))
                 {
+                    continue;
+                }
+                // (a tool that mounts a folder above it, as an editor of everything does, shares nothing)
+                if others.iter().any(|other| under(other, &path)) {
+                    left_out.push(format!("{path} (other apps write there too)"));
                     continue;
                 }
                 let size = crate::backup::run::tree_size(host, Path::new(&path));

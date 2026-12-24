@@ -1358,10 +1358,12 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     );
     // `moi doctor` at a terminal asks about it: a yes deletes the drill's
     let before = s.fixture.asked().len();
-    // atlas's uptime.home, answered by a file of another's, is asked first (no), then its leftovers
+    // atlas's uptime.home, answered by a file of another's, is asked first (no), then what its
+    // Watchtower updates (no), then its leftovers
     // (Enter keeps each), then its three heal rules (Enter: as they are), then its two stacks of the
     // boot list that are stopped, known as stopped since a snapshot renews that record (Enter: each
     // stays on the list)
+    s.fixture.answer("n");
     s.fixture.answer("n");
     let (_, clean) = s.moi(&["clean", "--json"]);
     let clean: Value = serde_json::from_str(&clean).unwrap();

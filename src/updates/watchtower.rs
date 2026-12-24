@@ -106,15 +106,14 @@ pub fn settle(cx: &Cx<'_>, docker: &Docker) -> Vec<String> {
         .undo(format!("`moi updates unwatch {}` takes them off again.", names.replace(", ", " ")));
         match talk::ask_yes_no(cx.host.as_ref(), &question, true) {
             Some(true) => {
-                for one in &left {
-                    match watch(cx, one, true, "you said yes to moi doing what Watchtower did") {
-                        Ok(_) => {
-                            if let Some(one) = ones.iter_mut().find(|o| o.key == one.key) {
-                                one.watched = true;
-                            }
-                        }
-                        Err(why) => lines.push(format!("{} is not watched yet: {why}", one.app)),
-                    }
+                if let Err(why) =
+                    watch(cx, &left.iter().collect::<Vec<_>>(), true, "you said yes to moi doing what Watchtower did")
+                {
+                    lines.push(format!("Nothing is watched yet: {why}"));
+                    return lines;
+                }
+                for one in ones.iter_mut().filter(|one| keys.contains(&one.key)) {
+                    one.watched = true;
                 }
                 answer(cx, LIST, true);
             }

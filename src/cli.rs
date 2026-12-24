@@ -1475,21 +1475,14 @@ fn updates(cli: &Cli, action: Option<&UpdatesCommand>, host: Arc<dyn Host>, out:
                 }
                 wanted.push(one);
             }
-            for one in &wanted {
-                let why = if on {
-                    "you asked for it (`moi updates watch`)"
-                } else {
-                    "you asked for it (`moi updates unwatch`)"
-                };
-                if !updates::watch(&cx, one, on, why).map_err(Error::Usage)? {
-                    let _ = writeln!(
-                        out,
-                        "{} is {} already: nothing was changed.",
-                        one.container,
-                        if on { "kept up to date by moi" } else { "not updated by moi" }
-                    );
-                }
+            let there = &loaded.config.updates.watch;
+            for one in wanted.iter().filter(|one| (there.contains(&one.key) || one.watched) == on) {
+                let is = if on { "kept up to date by moi" } else { "not updated by moi" };
+                let _ = writeln!(out, "{} is {is} already: nothing was changed.", one.container);
             }
+            let why =
+                if on { "you asked for it (`moi updates watch`)" } else { "you asked for it (`moi updates unwatch`)" };
+            updates::watch(&cx, &wanted.iter().collect::<Vec<_>>(), on, why).map_err(Error::Usage)?;
             Ok(())
         }
         Some(UpdatesCommand::Now { container }) => {

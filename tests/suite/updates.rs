@@ -443,6 +443,7 @@ fn a_newer_image_is_taken_after_a_copy_of_what_the_app_keeps_and_can_be_undone()
             && flat(&log).contains("→ example/reader:latest, 1.5.0 ("),
         "{log}"
     );
+    assert!(flat(&log).contains("not in moi's copy from before: /srv/books (other apps write there too)"), "{log}");
     assert!(home.read("/opt/reader/config/app.db").contains("written by"));
 
     // its undo: the old image, and what it kept then
