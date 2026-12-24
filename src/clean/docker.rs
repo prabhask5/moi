@@ -65,6 +65,8 @@ fn held(containers: &[Value], services: &[Value]) -> Held {
     for container in containers {
         held.images.insert(text(&container["Image"]).to_string());
         name(&mut held, text(&container["Config"]["Image"]));
+        // the image it ran before moi updated it, kept for the way back while the container is there
+        held.references.insert(crate::updates::before(&crate::deployers::name_of(container)));
         let labels = &container["Config"]["Labels"];
         if let Some(project) = labels["com.docker.compose.project"].as_str() {
             held.projects.insert(project.to_string());

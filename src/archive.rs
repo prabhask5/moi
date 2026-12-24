@@ -64,6 +64,7 @@ fn group_words(group: &str) -> &'static str {
         "house" => "the house's DNS and DHCP settings moi replaced",
         "clean" => "what `moi clean` removed",
         "undo" => "files a change of moi's rewrote, kept for `moi undo`",
+        "updates" => "what an app kept before moi updated it",
         "restore" => "files a restore phase replaced",
         _ => "other things moi kept",
     }

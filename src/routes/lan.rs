@@ -300,7 +300,7 @@ fn key_of(app: &App) -> &'static str {
 }
 
 /// The app a container is: by its image, and moi's own Traefik by its name.
-fn app_of(c: &Value) -> Option<&'static App> {
+pub(crate) fn app_of(c: &Value) -> Option<&'static App> {
     if name_of(c) == proxy::own::CONTAINER {
         return Some(&proxy::own::PAGE);
     }

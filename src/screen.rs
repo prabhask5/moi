@@ -571,6 +571,9 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             "backup failed".to_string()
         }
     });
+    for (at, what) in crate::updates::lately(db, now - LATELY) {
+        events.push(Event { at, what });
+    }
     // the repairs heal rules made by themselves, and how each ended
     for repair in crate::heal::repairs(db) {
         let what = match (repair.fixed, repair.needs_look) {
@@ -901,6 +904,10 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         for (what, command) in crate::beszel::standing(db).map(|last| last.waiting).unwrap_or_default() {
             add(what, &command);
         }
+    }
+    // an app with something newer that moi does not take by itself
+    for (what, command) in crate::updates::waiting(config, db) {
+        add(what, &command);
     }
     // a reverse proxy that came after moi's own: only one can have the ports
     if let Some(other) = crate::proxy::own::standing(db) {

@@ -25,6 +25,7 @@ moi makes its own monitors in Uptime Kuma, keeps them as it wants them and clean
 | `check:backup` | Server Backup | push, 90000 s | `[backup]` |
 | `backup:drill` | Server Backup Drill | push, 691200 s (weekly and a day) | `[backup]`, unless `drill = "off"` |
 | `freshness:snapshot` | Server Snapshot | push, 93600 s; fed by the daily job | `freshness = true` |
+| `updates` | App Updates | push, 100800 s; fed by the night's updates | `[updates] watch` is not empty |
 | `boot:verify` | `boot.verify_monitor` | push, 30 days (one push per boot) | the key is set |
 | `devbox` | Devbox | http on the devbox health URL, 60 s, 2 retries (asleep is healthy) | devbox is set up (§ devbox) |
 | `devbox:updates` | Devbox Updates | push, 93600 s; devbox itself pushes after every `devbox update` | devbox is set up |

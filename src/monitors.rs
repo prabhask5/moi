@@ -62,13 +62,14 @@ pub fn check_monitors(config: &Config) -> Vec<(String, Option<String>)> {
 }
 
 /// The names moi gives: fixed, and not the user's to set.
-const NAMES: [(&str, &str); 12] = [
+const NAMES: [(&str, &str); 13] = [
     ("check:resources", "Server Resources"),
     ("check:storage", "Server Storage"),
     ("check:services", "Server Internal Services"),
     ("check:backup", "Server Backup"),
     ("backup:drill", "Server Backup Drill"),
     ("freshness:snapshot", "Server Snapshot"),
+    (crate::updates::MONITOR, "App Updates"),
     ("check:ssh", "SSH Tunnel"),
     ("devbox", "Devbox"),
     (DEVBOX_UPDATES, "Devbox Updates"),
@@ -297,6 +298,7 @@ pub fn what(owner: &str) -> String {
         _ if owner == WATCHDOG => "the watchdog".to_string(),
         _ if owner == "backup:drill" => "the backup drill".to_string(),
         _ if owner == "freshness:snapshot" => "the snapshot".to_string(),
+        _ if owner == crate::updates::MONITOR => "the nightly updates of your apps".to_string(),
         _ if owner == "boot:verify" => "the check after each boot".to_string(),
         _ if owner == "devbox" => "the devbox".to_string(),
         _ => owner.to_string(),
@@ -321,6 +323,9 @@ fn wanted_for(want: &Desired) -> String {
             "the daemon's job that keeps the devbox's DNS record right reports here every few minutes".to_string()
         }
         _ if owner == WATCHDOG => "you gave moi a healthchecks.io ping address: Uptime Kuma pings it every minute, and healthchecks.io tells you when the pings stop (this server or Uptime Kuma is down)".to_string(),
+        _ if owner == crate::updates::MONITOR => {
+            "the nightly run that keeps your apps up to date reports here: it is down when an app was not well on its new image and was put back".to_string()
+        }
         _ if owner == "backup:drill" => "the weekly backup drill (a test restore) reports here".to_string(),
         _ if owner == "freshness:snapshot" => {
             "every snapshot reports here, so a server whose snapshots stopped is noticed".to_string()
@@ -407,6 +412,10 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     }
     if kuma.freshness {
         out.push(Desired::push("freshness:snapshot", "Server Snapshot", 26 * 3600));
+    }
+    if !config.updates.watch.is_empty() {
+        // once a night, whenever the backup before it is done
+        out.push(Desired::push(crate::updates::MONITOR, "App Updates", 28 * 3600));
     }
     if let Some(monitor) = &config.boot.verify_monitor {
         // pushed once per boot: no heartbeat is expected in between

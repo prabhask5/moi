@@ -629,6 +629,125 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(updates)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__updates_commands" \
+"*::: :->updates" \
+&& ret=0
+
+    case $state in
+    (updates)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-updates-command-$line[1]:"
+        case $line[1] in
+            (watch)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'*::containers -- The containers, as `moi updates` lists them:_default' \
+&& ret=0
+;;
+(unwatch)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'*::containers -- The containers, as `moi updates` lists them:_default' \
+&& ret=0
+;;
+(now)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::container -- Only this container; without one, every container moi keeps up to date:_default' \
+&& ret=0
+;;
+(bump)
+_arguments "${_arguments_options[@]}" : \
+'--to=[The tag to go to; default\: the newest release]:TAG:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Ask nothing\: update it]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':container -- The container:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__updates__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-updates-help-command-$line[1]:"
+        case $line[1] in
+            (watch)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unwatch)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(now)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(bump)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (push)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -2756,6 +2875,38 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(updates)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__updates_commands" \
+"*::: :->updates" \
+&& ret=0
+
+    case $state in
+    (updates)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-updates-command-$line[1]:"
+        case $line[1] in
+            (watch)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unwatch)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(now)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(bump)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (push)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -3263,6 +3414,7 @@ _moi_commands() {
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
+'updates:The images of your containers\: which ones moi keeps up to date, and what is newer. moi updates each night, after the backup\: it copies what an app keeps, waits until the app is well on its new image, and puts everything back if it is not' \
 'push:Upload the encrypted state bundle off-site' \
 'pull:Download the latest state bundle (on a new machine)' \
 'restore:Rebuild this machine from a state bundle and the data backup' \
@@ -4178,6 +4330,7 @@ _moi__subcmd__help_commands() {
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
+'updates:The images of your containers\: which ones moi keeps up to date, and what is newer. moi updates each night, after the backup\: it copies what an app keeps, waits until the app is well on its new image, and puts everything back if it is not' \
 'push:Upload the encrypted state bundle off-site' \
 'pull:Download the latest state bundle (on a new machine)' \
 'restore:Rebuild this machine from a state bundle and the data backup' \
@@ -4803,6 +4956,36 @@ _moi__subcmd__help__subcmd__uninstall_commands() {
     local commands; commands=()
     _describe -t commands 'moi help uninstall commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__updates_commands] )) ||
+_moi__subcmd__help__subcmd__updates_commands() {
+    local commands; commands=(
+'watch:Keep these containers up to date' \
+'unwatch:Update these no more' \
+'now:Look and update now, as each night' \
+'bump:Take a newer release that moi does not take by itself\: one your compose file pins, a new major version. Asks first' \
+    )
+    _describe -t commands 'moi help updates commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__bump_commands] )) ||
+_moi__subcmd__help__subcmd__updates__subcmd__bump_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help updates bump commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__now_commands] )) ||
+_moi__subcmd__help__subcmd__updates__subcmd__now_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help updates now commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__unwatch_commands] )) ||
+_moi__subcmd__help__subcmd__updates__subcmd__unwatch_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help updates unwatch commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__watch_commands] )) ||
+_moi__subcmd__help__subcmd__updates__subcmd__watch_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help updates watch commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__verify_commands] )) ||
 _moi__subcmd__help__subcmd__verify_commands() {
     local commands; commands=()
@@ -5268,6 +5451,73 @@ _moi__subcmd__undo_commands() {
 _moi__subcmd__uninstall_commands() {
     local commands; commands=()
     _describe -t commands 'moi uninstall commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates_commands] )) ||
+_moi__subcmd__updates_commands() {
+    local commands; commands=(
+'watch:Keep these containers up to date' \
+'unwatch:Update these no more' \
+'now:Look and update now, as each night' \
+'bump:Take a newer release that moi does not take by itself\: one your compose file pins, a new major version. Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi updates commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__bump_commands] )) ||
+_moi__subcmd__updates__subcmd__bump_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates bump commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__help_commands] )) ||
+_moi__subcmd__updates__subcmd__help_commands() {
+    local commands; commands=(
+'watch:Keep these containers up to date' \
+'unwatch:Update these no more' \
+'now:Look and update now, as each night' \
+'bump:Take a newer release that moi does not take by itself\: one your compose file pins, a new major version. Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi updates help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__bump_commands] )) ||
+_moi__subcmd__updates__subcmd__help__subcmd__bump_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates help bump commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__updates__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__now_commands] )) ||
+_moi__subcmd__updates__subcmd__help__subcmd__now_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates help now commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__unwatch_commands] )) ||
+_moi__subcmd__updates__subcmd__help__subcmd__unwatch_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates help unwatch commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__watch_commands] )) ||
+_moi__subcmd__updates__subcmd__help__subcmd__watch_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates help watch commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__now_commands] )) ||
+_moi__subcmd__updates__subcmd__now_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates now commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__unwatch_commands] )) ||
+_moi__subcmd__updates__subcmd__unwatch_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates unwatch commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__updates__subcmd__watch_commands] )) ||
+_moi__subcmd__updates__subcmd__watch_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi updates watch commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__verify_commands] )) ||
 _moi__subcmd__verify_commands() {

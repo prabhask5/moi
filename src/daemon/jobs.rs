@@ -248,6 +248,31 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
                 None => ("ok".to_string(), kept.standing.parts()),
             })
         }
+        Work::Updates(paths) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let loaded = crate::config::load(core.host.as_ref(), paths)?;
+            let cx = crate::routes::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
+            let docker = crate::docker::Docker::new(Arc::clone(&core.host));
+            let report = match crate::updates::run(&cx, &docker, None) {
+                Ok(report) => report,
+                Err(why) => return Ok(("failed".to_string(), why)),
+            };
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            for line in &report.unknown {
+                log.warn(&format!("updates: {line}"), &[("job", "updates")]);
+            }
+            for line in &report.failed {
+                log.error(&format!("updates: {line}"), &[("job", "updates")]);
+            }
+            // told once: the same image is not tried again, and the next night's run says up
+            let status = if report.failed.is_empty() { "up" } else { "down" };
+            if let Err(why) =
+                crate::monitors::push(&core.host, &loaded.config, &db, crate::updates::MONITOR, status, &report.line())
+            {
+                log.warn(&format!("updates: {why}"), &[("job", "updates")]);
+            }
+            Ok((if report.failed.is_empty() { "ok" } else { "failed" }.to_string(), report.line()))
+        }
         Work::Network => {
             let db = core.state.open_db(core.host.as_ref())?;
             let docker = crate::docker::Docker::new(Arc::clone(&core.host));

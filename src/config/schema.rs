@@ -36,6 +36,7 @@ pub struct Config {
     pub network: Network,
     pub archive: Archive,
     pub backup: Backup,
+    pub updates: Updates,
     pub restore: Restore,
     pub cloudflare: Cloudflare,
     pub routes: Routes,
@@ -65,6 +66,7 @@ impl Config {
             network: Network::read(root.table(cx, "network"), cx),
             archive: Archive::read(root.table(cx, "archive"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
+            updates: Updates::read(root.table(cx, "updates"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
             routes: Routes::read(root.table(cx, "routes"), cx),
@@ -1472,6 +1474,37 @@ impl Routes {
             ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
             npm_user: t.string_opt(cx, "npm_user"),
             npm_password: t.secret(cx, "npm_password", true),
+        };
+        t.finish(cx);
+        this
+    }
+}
+
+/// The images of containers, kept up to date (ARCHITECTURE.md § Updates).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Updates {
+    /// When, as the backup's `schedule`; empty: right after the nightly backup, at 03:30 where there
+    /// is none.
+    pub time: String,
+    /// What happens with a new major version: `"ask"`, or `"take"` it like any other. A database's
+    /// is never taken.
+    pub major: String,
+    /// The apps moi keeps up to date: `project/service` for one of Compose, else the container's
+    /// name. Kept by `moi updates watch` and `unwatch`.
+    pub watch: Vec<String>,
+}
+
+impl Updates {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let time = |time: &str| if time.is_empty() { Ok(()) } else { schedule(time) };
+        let major = |word: &str| match word {
+            "ask" | "take" => Ok(()),
+            _ => Err("must be \"ask\" or \"take\"".to_string()),
+        };
+        let this = Self {
+            time: t.checked(cx, "time", time).unwrap_or_default(),
+            major: t.checked(cx, "major", major).unwrap_or_else(|| "ask".to_string()),
+            watch: t.strings_or(cx, "watch", &[]),
         };
         t.finish(cx);
         this

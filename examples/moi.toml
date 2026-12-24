@@ -267,3 +267,8 @@ lasting_session = true
 
 [state]
 dir = "/var/lib/moi"
+
+[updates]
+major = "ask"
+time = ""
+watch = []

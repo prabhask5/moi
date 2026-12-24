@@ -48,6 +48,8 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `adguard` | `username` | asked (adguard) | tried with the password |
 | `audit.placement` | `bulk` | default | names that mean bulk data |
 | `audit.placement` | `hot` | default | names that mean data in constant use |
+| `updates` | `time`, `major` | default |  |
+| `updates` | `watch` | `moi updates watch` |  |
 | `archive` | `keep`, `max_size` | default |  |
 | `backup` | `databases` | default | `auto`: every database container |
 | `backup` | `drill`, `exclude`, `keep_local`, `max_local`, `schedule` | default |  |
