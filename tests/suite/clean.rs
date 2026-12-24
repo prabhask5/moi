@@ -837,8 +837,9 @@ fn a_compose_project_too_large_for_the_archive_goes_once_a_backup_holds_it() {
     assert!(done.removed.is_empty() && done.archive.is_none() && server.host.exists(Path::new(WIKI)), "{text}");
     assert!(text.contains(&format!("{WIKI}: it stays, since no off-site backup is set up to hold it")), "{text}");
     // it waits for its backup, and is not asked about again
-    let mut config = config;
+    let mut config = (*config).clone();
     (config.backup.enabled, config.backup.offsite.enabled) = (true, true);
+    let config = std::sync::Arc::new(config);
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     let item = found.items.iter().find(|i| i.what == WIKI).unwrap();
     assert_eq!((item.class, item.goes), (Class::Data, Goes::AfterBackup));
