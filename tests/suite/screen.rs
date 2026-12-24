@@ -404,18 +404,39 @@ fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
     let db = StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
     let before = facts.at;
     db.conn()
-        .execute("INSERT INTO check_results (check_name, at, status, message) VALUES ('resources', ?1, 'down', 'Problem: swap 90% used (memory pressure) | RAM 38%, swap 90%')", [before + 10])
+        .execute("INSERT INTO check_results (check_name, at, status, message) VALUES ('resources', ?1, 'down', 'Problem: swap read back at 21 MB/s for 5+ min (memory pressure) | RAM 38%, swap 90%')", [before + 10])
         .unwrap();
     db.conn().execute("INSERT INTO backup_runs (at, status, duration_s) VALUES (?1, 'ok', 360)", [before]).unwrap();
     let state = StateDir::new("/var/lib/moi");
     let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     s.fixture.advance(Duration::from_secs(60));
     let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
-    let problem = facts.problems.iter().find(|p| p.command == "moi check resources").unwrap();
+    let problem = facts.problems.iter().find(|p| p.what.starts_with("resources: ")).unwrap();
     assert_eq!(
         (problem.what.as_str(), problem.since),
-        ("resources: swap 90% used (memory pressure)", Some(before + 10))
+        ("resources: swap read back at 21 MB/s for 5+ min (memory pressure)", Some(before + 10))
     );
+    assert_eq!(facts.limits["swap"], 80, "a swap that is read back is shown as the alarm it is");
+    // where the kernel swaps early, the problem names the setting, and `moi doctor` the command
+    s.host.create_dir_all(Path::new("/proc/sys/vm"), 0o755).unwrap();
+    s.host.write(Path::new("/proc/sys/vm/swappiness"), b"60\n", 0o644).unwrap();
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    let problem = facts.problems.iter().find(|p| p.what.starts_with("resources: ")).unwrap();
+    assert!(
+        problem.what.ends_with("(memory pressure); vm.swappiness is 60, and 10 keeps programs out of swap"),
+        "{problem:?}"
+    );
+    screen::write(&s.host, &loaded.config, Path::new("/etc/moi/moi.toml"), &state, &loaded.masker, false).unwrap();
+    let (_, doctor) = s.moi(&["doctor"]);
+    let doctor = doctor.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        doctor.contains("from 60 to 10") && doctor.contains("echo 'vm.swappiness = 10' | sudo tee /etc/sysctl.d/99-swappiness.conf && sudo sysctl -p /etc/sysctl.d/99-swappiness.conf"),
+        "{doctor}"
+    );
+    // set already: only less in memory helps, and nothing is told to be set
+    s.host.write(Path::new("/proc/sys/vm/swappiness"), b"10\n", 0o644).unwrap();
+    let (_, doctor) = s.moi(&["doctor"]);
+    assert!(doctor.contains("Run less at once, or add memory") && !doctor.contains("sysctl"), "{doctor}");
     assert!(facts.lately.iter().any(|e| e.what == "backup finished in 6m 00s"), "{:?}", facts.lately);
     // a job that failed: the command shown runs it again, and so says why
     db.conn()

@@ -3849,6 +3849,12 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 );
             }
         }
+        // a server held up by its swap: the setting is the kernel's, so it is the user's to change
+        if crate::screen::read(host.as_ref())
+            .is_some_and(|facts| facts.problems.iter().any(|p| p.what.contains(crate::checks::SWAP_READ_BACK)))
+        {
+            let _ = write!(out, "\n{}", crate::checks::swap_steps(host.as_ref()).render(crate::talk::width()));
+        }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
