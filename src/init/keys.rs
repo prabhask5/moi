@@ -258,6 +258,7 @@ pub const KEYS: &[Key] = &[
     key("ssh.enabled", Command("moi ssh up"), "on with the section"),
     key("ssh.hostname", Command("moi ssh up"), ""),
     key("ssh.keys_only", Default, ""),
+    key("ssh.lasting_session", Default, ""),
     key("ssh.user", Command("moi ssh up"), ""),
     key("state.dir", Default, ""),
     key("state.history_keep", Default, "everything is kept"),

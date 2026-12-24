@@ -263,6 +263,7 @@ timezone = "Etc/UTC"
 browser = true
 enabled = false
 keys_only = true
+lasting_session = true
 
 [state]
 dir = "/var/lib/moi"

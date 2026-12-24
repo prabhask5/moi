@@ -178,6 +178,26 @@ pub trait Watch: Send + fmt::Debug {
     fn next(&mut self) -> io::Result<PathBuf>;
 }
 
+/// A terminal, byte for byte ([`Host::raw_terminal`]).
+#[allow(missing_debug_implementations)] // what it holds is open files, with nothing to print
+pub struct RawTerminal {
+    pub read: Box<dyn io::Read + Send>,
+    pub write: Box<dyn io::Write + Send>,
+    /// Columns and rows.
+    pub size: Box<dyn Fn() -> (u16, u16) + Send>,
+    /// Puts the terminal back as it was when it is dropped.
+    pub restore: Box<dyn std::any::Any + Send>,
+}
+
+/// A program that runs and is talked to ([`Host::converse`]).
+#[allow(missing_debug_implementations)] // what it holds is open files, with nothing to print
+pub struct Pipes {
+    pub read: Box<dyn io::Read + Send>,
+    pub write: Box<dyn io::Write + Send>,
+    /// Waits for the program to end when it is dropped.
+    pub child: Box<dyn std::any::Any + Send>,
+}
+
 /// A listening unix socket (the daemon's `/run/moi.sock`).
 pub trait Listener: Send + fmt::Debug {
     /// Wait for the next connection.
@@ -265,6 +285,17 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
 
     /// Run a command attached to the user's terminal (an editor) and return its exit code.
     fn run_interactive(&self, cmd: &Cmd) -> io::Result<i32>;
+
+    /// The terminal this process has, byte for byte: nothing is echoed, edited or turned into a signal
+    /// until `restore` is dropped.
+    fn raw_terminal(&self) -> io::Result<RawTerminal> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// A program that is talked to while it runs, over its input and output.
+    fn converse(&self, _cmd: &Cmd) -> io::Result<Pipes> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 
     /// Connect to a unix stream socket (Docker's `/var/run/docker.sock`).
     fn connect_unix(&self, path: &Path) -> io::Result<Box<dyn Conn>>;

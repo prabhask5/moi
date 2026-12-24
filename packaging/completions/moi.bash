@@ -790,6 +790,9 @@ _moi() {
             moi__subcmd__help__subcmd__ssh,down)
                 cmd="moi__subcmd__help__subcmd__ssh__subcmd__down"
                 ;;
+            moi__subcmd__help__subcmd__ssh,session)
+                cmd="moi__subcmd__help__subcmd__ssh__subcmd__session"
+                ;;
             moi__subcmd__help__subcmd__ssh,status)
                 cmd="moi__subcmd__help__subcmd__ssh__subcmd__status"
                 ;;
@@ -913,6 +916,9 @@ _moi() {
             moi__subcmd__ssh,help)
                 cmd="moi__subcmd__ssh__subcmd__help"
                 ;;
+            moi__subcmd__ssh,session)
+                cmd="moi__subcmd__ssh__subcmd__session"
+                ;;
             moi__subcmd__ssh,status)
                 cmd="moi__subcmd__ssh__subcmd__status"
                 ;;
@@ -933,6 +939,9 @@ _moi() {
                 ;;
             moi__subcmd__ssh__subcmd__help,help)
                 cmd="moi__subcmd__ssh__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__ssh__subcmd__help,session)
+                cmd="moi__subcmd__ssh__subcmd__help__subcmd__session"
                 ;;
             moi__subcmd__ssh__subcmd__help,status)
                 cmd="moi__subcmd__ssh__subcmd__help__subcmd__status"
@@ -4857,7 +4866,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__ssh)
-            opts="up status connect authorize confirm down"
+            opts="up status connect authorize confirm down session"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4913,6 +4922,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__ssh__subcmd__down)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__ssh__subcmd__session)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -6171,7 +6194,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down session help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6289,7 +6312,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh__subcmd__help)
-            opts="up status connect authorize confirm down help"
+            opts="up status connect authorize confirm down session help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6372,6 +6395,20 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__ssh__subcmd__help__subcmd__session)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__ssh__subcmd__help__subcmd__status)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -6393,6 +6430,28 @@ _moi() {
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__ssh__subcmd__session)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -6423,7 +6482,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh__subcmd__up)
-            opts="-q -h -V --hostname --dry-run --yes --user --browser --no-browser --keys-only --passwords --inner --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --hostname --dry-run --yes --user --browser --no-browser --lasting-session --no-lasting-session --keys-only --passwords --inner --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

@@ -231,7 +231,7 @@ impl Identity {
             // a Compose file left by an app moi's own replaced is no stack of the user's: what it
             // holds reaches a backup only when the cleanup asks for it (`clean::held`)
             let db = view.state().open_db(view.host());
-            let replaced = db.as_ref().map(|db| crate::clean::replaced::all(db)).unwrap_or_default();
+            let replaced = db.as_ref().map(crate::clean::replaced::all).unwrap_or_default();
             // … and one that has been left over for a week, which the cleanup asks about, neither
             let now = crate::host::unix_seconds(view.host().now());
             nobodys = db.as_ref().map(|db| crate::clean::stacks::left(db, now)).unwrap_or_default();

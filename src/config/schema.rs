@@ -1512,6 +1512,8 @@ pub struct Ssh {
     pub keys_only: bool,
     /// The Access application in front of the name opens a terminal in the browser.
     pub browser: bool,
+    /// That terminal comes back to its session: a refresh or a closed tab ends nothing.
+    pub lasting_session: bool,
 }
 
 impl Ssh {
@@ -1525,6 +1527,7 @@ impl Ssh {
             user: t.string_opt(cx, "user"),
             keys_only: t.bool_or(cx, "keys_only", true),
             browser: t.bool_or(cx, "browser", true),
+            lasting_session: t.bool_or(cx, "lasting_session", true),
         };
         t.finish(cx);
         this
