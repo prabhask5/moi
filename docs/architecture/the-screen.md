@@ -21,6 +21,6 @@
 
 Code: `src/screen.rs` (facts, live numbers), `src/screen/draw.rs`, `src/screen/login.rs`, `src/screen/turns.rs`. Tests: `tests/suite/screen.rs`, goldens in `tests/fixtures/expected/screen/`.
 
-**A line that does not fit its column gets a row of its own**, wrapped up to three lines; devbox's line is never folded away (`NEVER_FOLDED`). The recovery card's secrets are a "waiting for you" item until the user says they are kept elsewhere (`bundle::reminder`). Items of the waiting line stand apart by semicolons, since one may hold a comma.
+**A line that does not fit its column gets a row of its own**, wrapped up to three lines; devbox's line is never folded away (`NEVER_FOLDED`), and says in one line how the devbox is, what keeps it awake and when it sleeps (`devbox::brief`, the short of devbox's own sentence, which `moi devbox status` and `moi status` have whole). The recovery card's secrets are a "waiting for you" item until the user says they are kept elsewhere (`bundle::reminder`). Items of the waiting line stand apart by semicolons, since one may hold a comma.
 
 **`moi doctor`'s table and the screen agree**: a part that works but whose lines on the screen are bad (`parts::with_problems`, from the daemon's last look, which verify reads too), or whose links bucket refuses its keys, says "works, N problems: …". The bucket is asked once per run, and `doctor --fix` asks the repair question itself (`share_again`, the same question `moi context share` asks).

@@ -520,6 +520,18 @@ pub fn offer(
     install(host, system, &wanted, commands, "you said yes in `moi doctor`", out)
 }
 
+/// Install `tools` for a plan the user agreed to; `Err` names what the package manager said.
+pub fn install_for(host: &dyn Host, tools: &[Tool], why: &str) -> Result<(), String> {
+    let system = super::detect(host);
+    let commands = install_commands(host, &system, tools);
+    let mut said = Vec::new();
+    if !commands.is_empty() && install(host, &system, tools, commands, why, &mut said) {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&said).to_string();
+    Err(said.lines().find(|line| line.contains(" failed: ")).unwrap_or("it could not be installed").to_string())
+}
+
 /// Run the package manager's commands for `wanted`, saying each; whether all of them worked.
 fn install(
     host: &dyn Host,

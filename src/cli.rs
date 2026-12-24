@@ -263,6 +263,11 @@ pub enum DevboxCommand {
         #[command(subcommand)]
         action: Option<ArchiveCommand>,
     },
+    /// Show every change devbox made here, with what made it and why
+    Log {
+        /// Only the changes that say this word
+        word: Option<String>,
+    },
     /// Rotate the password that wakes the devbox
     Password {
         /// Which password to rotate
@@ -287,6 +292,7 @@ impl DevboxCommand {
             DevboxCommand::Ssh(_) => "ssh",
             DevboxCommand::Ntfy(_) => "ntfy",
             DevboxCommand::Archive { .. } => "archive",
+            DevboxCommand::Log { .. } => "log",
             DevboxCommand::Password { .. } => "password",
         }
     }
@@ -729,6 +735,12 @@ pub enum SshCommand {
         /// No terminal in the browser: only `ssh` from a computer
         #[arg(long)]
         no_browser: bool,
+        /// The terminal in the browser comes back to its session after a refresh or a closed tab (the default)
+        #[arg(long, overrides_with = "no_lasting_session")]
+        lasting_session: bool,
+        /// Each opening of the terminal in the browser is a new session
+        #[arg(long)]
+        no_lasting_session: bool,
         /// Password logins off once a key can log in (the default)
         #[arg(long, overrides_with = "passwords")]
         keys_only: bool,
@@ -762,6 +774,9 @@ pub enum SshCommand {
         #[arg(long, hide = true, value_name = "DIR")]
         rollback: Option<PathBuf>,
     },
+    /// Used by sshd for the terminal in the browser: its lasting session, on this terminal
+    #[command(hide = true)]
+    Session,
 }
 
 /// The completion script for a shell, as packages install it.
@@ -1214,6 +1229,7 @@ impl Command {
                 Some("DNS, Cloudflare, the tunnel, Access, the proxy, the container"),
             ),
             Command::Route(RouteCommand::List { .. }) => ("Looking at the names", None),
+            Command::Ssh(SshCommand::Session) => return None,
             Command::Ssh(_) => ("Working on SSH to this server", None),
             // devbox's own titles for its commands (`commands::HOST_COMMANDS`); `ssh` reads keys from
             // stdin, `sleep`, `pair` and `password` ask: those have none
@@ -1651,7 +1667,8 @@ impl Command {
                 SshCommand::Up { dry_run: true, .. }
                 | SshCommand::Up { inner: Some(_), .. }
                 | SshCommand::Down { dry_run: true, .. }
-                | SshCommand::Down { rollback: Some(_), .. },
+                | SshCommand::Down { rollback: Some(_), .. }
+                | SshCommand::Session,
             )
             | Command::Devbox(
                 DevboxCommand::Down { dry_run: true, .. } | DevboxCommand::Update { dry_run: true, .. },
@@ -1985,12 +2002,7 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
     // a change is shown once: one that both records hold (moi made it inside a devbox command) is
     // moi's, and one a record holds twice is its first
     let seconds = |time: &str| crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds);
-    let same = |a: &crate::talk::Kept, b: &crate::talk::Kept| {
-        a.change.what == b.change.what
-            && a.change.before == b.change.before
-            && a.change.after == b.change.after
-            && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
-    };
+    let same = crate::devbox::same_change;
     let mut once: Vec<crate::talk::Kept> = Vec::new();
     for kept in changes {
         if !once.iter().any(|shown| same(shown, &kept)) {
@@ -5974,6 +5986,14 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Archive { action } => devbox::run(host.as_ref(), |front| {
             commands::archive(front, ArchiveCommand::devbox(action.as_ref()), json, out)
         })?,
+        DevboxCommand::Log { word } => {
+            let more = if host.exists(&state.db()) {
+                devbox::made_by_moi(&state.open_db(host.as_ref())?, host.as_ref())?
+            } else {
+                Vec::new()
+            };
+            devbox::run(host.as_ref(), |front| commands::log(front, more, (word.as_deref(), json), out))?
+        }
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => {
             state.ensure(host.as_ref())?;
@@ -6086,10 +6106,25 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
 
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::ssh;
+    // as the user whose terminal it is: nothing of moi's own is read
+    if matches!(command, SshCommand::Session) {
+        return ssh::session::run(host.as_ref()).map_err(Error::Usage);
+    }
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     // what `up`'s flags chose, for this run and, once it is set up, in moi's [ssh] block
     let mut chose = false;
-    if let SshCommand::Up { user, browser, no_browser, keys_only, passwords, inner: None, .. } = command {
+    if let SshCommand::Up {
+        user,
+        browser,
+        no_browser,
+        lasting_session,
+        no_lasting_session,
+        keys_only,
+        passwords,
+        inner: None,
+        ..
+    } = command
+    {
         let ssh = &mut loaded.config.ssh;
         if let Some(user) = user.as_ref().filter(|u| ssh.user.as_ref() != Some(*u)) {
             ssh.user = Some(user.clone());
@@ -6097,6 +6132,10 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
         }
         if (*browser || *no_browser) && ssh.browser == *no_browser {
             ssh.browser = !*no_browser;
+            chose = true;
+        }
+        if (*lasting_session || *no_lasting_session) && ssh.lasting_session == *no_lasting_session {
+            ssh.lasting_session = !*no_lasting_session;
             chose = true;
         }
         if (*keys_only || *passwords) && ssh.keys_only == *passwords {
@@ -6239,6 +6278,8 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             }
             if verified && sshd.iter().all(Result::is_ok) { Ok(()) } else { Err(Error::ProblemsFound) }
         }
+        // done above, before any of moi's own files is read
+        SshCommand::Session => Ok(()),
         SshCommand::Status => {
             let settings = ssh::settings(host.as_ref(), &loaded)?;
             let status = ssh::status(&cx, &settings);

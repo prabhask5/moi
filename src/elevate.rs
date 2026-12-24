@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use crate::cli::{Cli, Command, ConfigCommand};
+use crate::cli::{Cli, Command, ConfigCommand, SshCommand};
 use crate::error::Error;
 use crate::host::{Cmd, Host};
 use crate::state::history::is_root;
@@ -32,7 +32,11 @@ pub enum Decision {
 pub fn needs_root(command: &Command) -> bool {
     !matches!(
         command,
-        Command::Completions { .. } | Command::Screen | Command::Man | Command::Config(ConfigCommand::Path)
+        Command::Completions { .. }
+            | Command::Screen
+            | Command::Man
+            | Command::Config(ConfigCommand::Path)
+            | Command::Ssh(SshCommand::Session)
     )
 }
 

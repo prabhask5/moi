@@ -82,8 +82,14 @@ const GENERATED: [&str; 30] = [
 /// is set up there, so they are never offered to the user as theirs.
 fn moi_s_own(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
-    [crate::ssh::SSHD_DROP_IN, crate::ssh::ACCESS_CA, crate::ssh::ACCESS_DROP_IN, crate::screen::login::SCRIPT]
-        .contains(&path)
+    [
+        crate::ssh::SSHD_DROP_IN,
+        crate::ssh::ACCESS_CA,
+        crate::ssh::ACCESS_DROP_IN,
+        crate::ssh::session::SCRIPT,
+        crate::screen::login::SCRIPT,
+    ]
+    .contains(&path)
         || name == crate::proxy::traefik::FILE
         || name == crate::proxy::traefik::CERTIFICATE_FILE
         || (name.starts_with("moi-certificate.") && path.starts_with("/etc/"))

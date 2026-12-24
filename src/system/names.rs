@@ -21,10 +21,11 @@ pub enum Tool {
     Incus,
     Docker,
     Cron,
+    Tmux,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 11] = [
+    pub const ALL: [Tool; 12] = [
         Tool::Restic,
         Tool::Smartctl,
         Tool::Iptables,
@@ -36,6 +37,7 @@ impl Tool {
         Tool::Incus,
         Tool::Docker,
         Tool::Cron,
+        Tool::Tmux,
     ];
 
     /// The program whose presence says the tool is installed.
@@ -52,6 +54,7 @@ impl Tool {
             Tool::Incus => "incus",
             Tool::Docker => "docker",
             Tool::Cron => "crontab",
+            Tool::Tmux => "tmux",
         }
     }
 
@@ -160,6 +163,7 @@ pub fn cell(system: &System, tool: Tool) -> Option<Cell> {
             repo: Some(DOCKER_RHEL),
         }),
         (Tool::Docker, Arch | Suse) => just(&["docker", "docker-compose"]),
+        (Tool::Tmux, _) => just(&["tmux"]),
         (Tool::Cron, Debian | Ubuntu | Suse) => just(&["cron"]),
         (Tool::Cron, Fedora | Rocky | Arch) => just(&["cronie"]),
     }

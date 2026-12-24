@@ -169,7 +169,7 @@ fn an_apps_own_log_among_its_data_is_left_out() {
     assert_eq!(code, 0, "{out}");
     let left_out = out.split("left out:\n").nth(1).unwrap_or_else(|| panic!("{out}"));
     for name in ["querylog.json", "querylog.json.1"] {
-        let line = format!("  {data}/{name:<20} can be had again: a log of adguard: written again as it runs\n");
+        let line = format!("  {data}/{name:<20} can be had again: a log of AdGuard Home: written again as it runs\n");
         assert!(left_out.contains(&line), "{line:?}\n{out}");
     }
     assert!(!left_out.contains("stats.db"), "{out}");

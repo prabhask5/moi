@@ -122,7 +122,7 @@ grep -q "SSH tunnel down: cloudflared not running" "$work/status.txt"
 # fake-cloudflare.py, and the connector is a stand-in at the place of the pinned program (a tunnel
 # that connects needs a real account): it reads the secret systemd hands it and answers on the
 # metrics address as cloudflared does. The look from outside goes through the WebSocket origin.
-python3 "$here/fake-cloudflare.py" 8787 FAKEaccount0000000000000000000001 moi-e2e.test "$me@moi-e2e.test" > "$work/fake-cloudflare.log" 2>&1 &
+python3 "$here/fake-cloudflare.py" 8787 FAKEaccount0000000000000000000001 moi-e2e.test "web.$me@moi-e2e.test" > "$work/fake-cloudflare.log" 2>&1 &
 for _ in $(seq 20); do curl -fsS http://127.0.0.1:8787/client/v4/state >/dev/null && break; sleep 1; done
 printf '[secrets]\ncloudflare_api_token = "FAKEe2eapitoken"\n' | sudo tee /etc/moi/secrets.toml > /dev/null
 sudo chmod 600 /etc/moi/secrets.toml
@@ -189,11 +189,35 @@ assert app < rule < record, writes
 PY
 up status | tee "$work/status.txt"
 grep -q "SSH tunnel up: 4 edge connections ($name), handshake" "$work/status.txt"
+# ---- the terminal in the browser: the address signs in as a second name of this user, whose session lasts.
+# Cloudflare's part, the certificate, is a key here; sshd, the login and tmux are real
+web=web.$me
+getent passwd "$web" | grep "signing in through Cloudflare Access (moi)"
+command -v tmux
+sudo sshd -t
+effective() { sudo sshd -T -C "user=$1,host=localhost,addr=127.0.0.1" | grep '^forcecommand '; }
+test "$(effective "$web")" = "forcecommand /bin/sh /etc/ssh/moi-browser-session"
+test "$(effective "$me")" = "forcecommand none"
+sudo cp /srv/laptop/.ssh/id_ed25519 "$work/web-key"
+sudo chown "$me" "$work/web-key"
+chmod 600 "$work/web-key"
+sudo kill "$(sudo cat "$work/sshd.pid")"
+sudo /usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PidFile="$work/sshd.pid"
+python3 "$here/browser-session.py" "$web" "$work/web-key" 2222
+# every other login is as before
+test "$(ssh -i "$work/web-key" -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=no "$me@127.0.0.1" 'echo "plain ${TMUX:-none}"')" = "plain none"
+up status | tee "$work/status.txt"
+grep -q "  session    the terminal in the browser keeps one since .*waiting for you to come back" "$work/status.txt"
+
 # the fake has no connector of its own to list, so this may find fault: it is shown, not judged
 sudo SUDO_USER="$me" MOI_CF_API_URL=http://127.0.0.1:8787/client/v4 moi cloudflare status || true
 
 up down | tee "$work/down.txt"
 grep -q "sshd stays on keys only" "$work/down.txt"
+# the second name goes though its session still runs, and the session is left to its user
+if getent passwd "$web"; then echo "the second name is still there" >&2; exit 1; fi
+test ! -e /etc/ssh/moi-browser-session
+tmux -L moi-browser kill-server
 test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
 test ! -e /etc/systemd/system/moi-tunnel.service
 test ! -e /etc/moi/tunnel-token

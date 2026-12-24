@@ -657,6 +657,245 @@ fn a_directory_nothing_uses_is_found_below_one_that_is_in_use_in_part() {
     }
 }
 
+/// The Compose projects nobody runs, as the look found them.
+fn projects(server: &Server, toml: &str) -> (Vec<String>, clean::Survey, String) {
+    let (_, found, text) = directories(server, toml);
+    let of = |i: &&clean::Item| i.group == "Compose projects nobody runs";
+    (found.items.iter().filter(of).map(|i| i.what.clone()).collect(), found, text)
+}
+
+/// The whole folder of the apps is in the backup, which says to keep a copy of what is in it and not
+/// that all of it runs: a Compose project there without a container is asked about, once, and so is
+/// one no backup covers. A plain directory in the backup stays the user's.
+#[test]
+fn a_compose_project_nobody_runs_is_asked_about_also_in_the_backups_folder() {
+    let whole = "[backup]\nlocal_dir = \"/mnt/backups\"\npaths = [\"/opt/services\"]\n";
+    for (n, toml) in [whole, MONITORING].iter().enumerate() {
+        let mut build = monitoring();
+        compose(&mut build, "/opt/services/monitoring/oldhub", OLD);
+        build.bytes("/opt/services/monitoring/oldhub/data/data.db", 4096);
+        quiet_dir(&mut build, "/opt/services/monitoring/plain");
+        let server = build.open(&format!("clean-stack-{n}"));
+        let (found, survey, text) = projects(&server, toml);
+        assert_eq!(found, ["/opt/services/monitoring/oldhub"], "{:?}", survey.never);
+        let item = survey.items.iter().find(|i| i.what == found[0]).unwrap();
+        assert_eq!((item.class, item.goes), (Class::Shown, Goes::Asked));
+        assert!(item.note.starts_with(
+            "no container of /opt/services/monitoring/oldhub/docker-compose.yaml is there, running or stopped, and nothing starts it; last changed "
+        ), "{}", item.note);
+        let asked = text.split("Still works: moi asks once whether it goes, at a terminal").nth(1);
+        assert!(asked.is_some_and(|rest| rest.contains("    /opt/services/monitoring/oldhub  ")), "{text}");
+        assert_eq!(survey.items.iter().any(|i| i.what.ends_with("/plain")), n == 1, "{text}");
+    }
+}
+
+/// Never asked about: a project with a container, stopped ones included; one moi brings up at boot or
+/// was told to leave; one the backup, a unit or a script names; one a Swarm runs at any number of
+/// replicas; one written today; one in a home; and any where Docker does not answer.
+#[test]
+fn a_compose_project_somebody_uses_is_never_asked_about() {
+    const DIR: &str = "/opt/services/wiki";
+    const BACKUP: &str = "[backup]\nlocal_dir = \"/mnt/backups\"\npaths = [\"/opt/services\"";
+    let labels = move |build: &mut server::Build, running: bool| {
+        let container = server::container("wiki", "example/hub:1")
+            .label("com.docker.compose.project", "wiki")
+            .label("com.docker.compose.project.working_dir", DIR);
+        build.container(if running { container } else { container.stopped("2026-11-01T00:00:00Z") });
+    };
+    type Case = (&'static str, Box<dyn Fn(&mut server::Build)>, String);
+    let cases: Vec<Case> = vec![
+        ("running", Box::new(move |b| labels(b, true)), format!("{BACKUP}]\n")),
+        ("stopped", Box::new(move |b| labels(b, false)), format!("{BACKUP}]\n")),
+        ("boot", Box::new(|_| ()), format!("{BACKUP}]\n[boot]\ncompose_up = [\"{DIR}\"]\n")),
+        ("boot-pattern", Box::new(|_| ()), format!("{BACKUP}]\n[boot]\ncompose_up = [\"/opt/services/**\"]\n")),
+        ("leave", Box::new(|_| ()), format!("{BACKUP}]\n[boot]\nleave = [\"{DIR}\"]\n")),
+        ("named", Box::new(|_| ()), format!("{BACKUP}, \"{DIR}\"]\n")),
+        (
+            "unit",
+            Box::new(|b| {
+                b.file("/etc/systemd/system/wiki.service", &server::unit("Wiki", "oneshot", "/usr/local/bin/wiki-up"));
+                b.file("/usr/local/bin/wiki-up", &format!("#!/bin/sh\ncd {DIR} && docker compose up -d\n"));
+            }),
+            format!("{BACKUP}]\n"),
+        ),
+        (
+            "swarm",
+            Box::new(|b| {
+                b.service(server::service("docs_hub", "example/hub:2", 0));
+            }),
+            format!("{BACKUP}]\n"),
+        ),
+        (
+            "today",
+            Box::new(|b| {
+                b.changed(&format!("{DIR}/docker-compose.yaml"), "2026-11-26T11:00:00Z");
+            }),
+            format!("{BACKUP}]\n"),
+        ),
+    ];
+    for (name, make, toml) in &cases {
+        let mut build = server::named("zero");
+        compose(&mut build, DIR, OLD);
+        make(&mut build);
+        let server = build.open(&format!("clean-stack-used-{name}"));
+        let (found, survey, _) = projects(&server, toml);
+        assert_eq!(found, Vec::<String>::new(), "{name}: {:?}", survey.never);
+        assert!(!survey.items.iter().any(|i| i.what == DIR), "{name}: offered as something else");
+    }
+    // the same server without any of it: asked about, so each case above is what holds it
+    let mut build = server::named("zero");
+    compose(&mut build, DIR, OLD);
+    let (found, ..) = projects(&build.open("clean-stack-used-none"), &format!("{BACKUP}]\n"));
+    assert_eq!(found, [DIR]);
+}
+
+const BACKED_UP: &str =
+    "[server]\nname = \"box\"\n[backup]\nlocal_dir = \"/mnt/backups\"\npaths = [\"/opt/services\"]\n";
+const WIKI: &str = "/opt/services/wiki";
+const DAY: std::time::Duration = std::time::Duration::from_secs(86_400);
+
+/// A server with a Compose project nobody runs, its data and an empty directory beside its file.
+fn old_wiki(test: &str) -> Server {
+    let server = server::named("zero").open(test);
+    let write = |path: &str, text: &str| {
+        let path = format!("{WIKI}/{path}");
+        server.host.create_dir_all(Path::new(&path).parent().unwrap(), 0o750).unwrap();
+        server.host.write(Path::new(&path), text.as_bytes(), 0o640).unwrap();
+    };
+    write("docker-compose.yaml", "services:\n  wiki:\n    image: example/wiki:1\n");
+    write("data/pages.db", "FAKE pages");
+    server.host.create_dir_all(Path::new(&format!("{WIKI}/uploads")), 0o750).unwrap();
+    // what a test writes is as old as the test: two days later nobody is still at work on it
+    server.fixture.set_now(std::time::SystemTime::now() + 2 * DAY);
+    server
+}
+
+/// A yes to a Compose project nobody runs puts everything of it into moi's archive, the empty
+/// directories and each owner with it, then removes it, and the undo makes it the user's.
+#[test]
+fn a_yes_archives_the_whole_compose_project_and_a_no_keeps_it() {
+    let server = old_wiki("clean-stack-yes");
+    let config = config(&server, BACKED_UP);
+    let (state, db) = state(&server);
+    server.fixture.answer("y");
+    let mut out = Vec::new();
+    let done = clean::offer_each(&server.host, &config, &state, &db, "moi clean", &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked = server.fixture.asked()[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.starts_with(&format!("{WIKI} (")) && asked.ends_with("Remove it? [y/N]"), "{asked}");
+    assert!(asked.contains("it still works") && asked.contains("into an archive"), "{asked}");
+    assert_eq!((done.removed.as_slice(), done.failed.len()), ([WIKI.to_string()].as_slice(), 0), "{text}");
+    assert!(!server.host.exists(Path::new(WIKI)) && server.host.exists(Path::new("/opt/services")));
+    let archive = server.host.read(&done.archive.unwrap()).unwrap();
+    let mut kept = std::collections::BTreeMap::new();
+    for entry in tar::Archive::new(flate2::read::GzDecoder::new(archive.as_slice())).entries().unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().trim_end_matches('/').to_string();
+        kept.insert(path, entry.header().entry_type());
+    }
+    for (path, kind) in [
+        ("opt/services/wiki", tar::EntryType::Directory),
+        ("opt/services/wiki/docker-compose.yaml", tar::EntryType::Regular),
+        ("opt/services/wiki/data/pages.db", tar::EntryType::Regular),
+        ("opt/services/wiki/uploads", tar::EntryType::Directory),
+    ] {
+        assert_eq!(kept.get(path), Some(&kind), "{path}: {kept:?}");
+    }
+    assert!(done.undo.is_some_and(|undo| undo.starts_with("`moi undo ")));
+
+    // a no: the user's, not asked about again, and in every backup
+    let server = old_wiki("clean-stack-no");
+    let (state, db) = self::state(&server);
+    server.fixture.answer("n");
+    for _ in 0..2 {
+        clean::offer_each(&server.host, &config, &state, &db, "moi clean", &mut Vec::new());
+    }
+    assert_eq!(server.fixture.asked().len(), 1, "asked once");
+    assert!(server.host.exists(Path::new(WIKI)));
+    clean::look(&server.host, &config, &state, &db);
+    server.fixture.advance(30 * DAY);
+    clean::look(&server.host, &config, &state, &db);
+    assert_eq!(clean::stacks::left(&db, i64::MAX), std::collections::BTreeSet::new(), "a kept one is the user's");
+}
+
+/// A yes to one too large for moi's archive removes nothing by itself: it is data from then on, and goes
+/// once an off-site backup holds it.
+#[test]
+fn a_compose_project_too_large_for_the_archive_goes_once_a_backup_holds_it() {
+    let server = old_wiki("clean-stack-large");
+    // over a gigabyte, and nothing on this disk: a file of one hole
+    let media = common::scratch_path("clean-stack-large").join("opt/services/wiki/data/media.bin");
+    std::fs::File::create(media).unwrap().set_len((1 << 30) + 4096).unwrap();
+    let config = config(&server, BACKED_UP);
+    let (state, db) = state(&server);
+    server.fixture.answer("y");
+    let mut out = Vec::new();
+    let done = clean::offer_each(&server.host, &config, &state, &db, "moi clean", &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked = server.fixture.asked()[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("too large for moi's archive"), "{asked}");
+    assert!(done.removed.is_empty() && done.archive.is_none() && server.host.exists(Path::new(WIKI)), "{text}");
+    assert!(text.contains(&format!("{WIKI}: it stays, since no off-site backup is set up to hold it")), "{text}");
+    // it waits for its backup, and is not asked about again
+    let mut config = (*config).clone();
+    (config.backup.enabled, config.backup.offsite.enabled) = (true, true);
+    let config = std::sync::Arc::new(config);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let item = found.items.iter().find(|i| i.what == WIKI).unwrap();
+    assert_eq!((item.class, item.goes), (Class::Data, Goes::AfterBackup));
+    clean::offer_each(&server.host, &config, &state, &db, "moi clean", &mut Vec::new());
+    assert_eq!(server.fixture.asked().len(), 1);
+    assert!(clean::held::holds(server.host.as_ref(), &config, &state, &db, item).is_err(), "no backup yet");
+    clean::held::want(&server.host, &state, &db, item).unwrap();
+    let started = cestmoi::host::unix_seconds(server.host.now());
+    let sent = [vec!["/etc/moi".to_string()], clean::held::extras(server.host.as_ref(), &config, &db)].concat();
+    clean::held::record(&db, started, &sent, &[]);
+    let held = clean::held::holds(server.host.as_ref(), &config, &state, &db, item);
+    assert!(held.is_ok(), "{sent:?}: {held:?}");
+    let back = clean::held::way_back(&state, item).map(cestmoi::undo::command).expect("a way back");
+    assert!(back.starts_with("`moi undo ") && back.contains("wiki"), "{back}");
+}
+
+/// The backup takes a Compose project as one of the user's stacks until it has been left over for a
+/// week: one that is only down for a while stays in every backup, and one that runs again is the
+/// user's from then on.
+#[test]
+fn the_backup_leaves_a_compose_project_out_once_it_was_left_over_for_a_week() {
+    let server = old_wiki("clean-stack-backup");
+    let toml = "[server]\nname = \"box\"\n[backup]\nlocal_dir = \"/mnt/backups\"\npaths = [\"/etc/moi\"]\n";
+    let config = config(&server, toml);
+    let (state, db) = state(&server);
+    // as a snapshot has it
+    let projects = format!(r#"[{{"project":"wiki","workdir":"{WIKI}","containers":[],"source":"found on disk"}}]"#);
+    let file = state.snapshot().join("docker/compose-projects.json");
+    server.host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+    server.host.write(&file, projects.as_bytes(), 0o644).unwrap();
+    let in_backup = || {
+        let view = cestmoi::snapshot::View::new(server.host.as_ref(), &state);
+        let identity = cestmoi::backup::Identity::compute(&config, &view);
+        let taken = identity.paths.iter().any(|(path, why)| path == WIKI && why == "compose stack wiki");
+        assert_eq!(identity.left_over(WIKI), !taken, "{:?}", identity.paths);
+        taken
+    };
+    assert!(in_backup(), "never looked at: the user's");
+    clean::look(&server.host, &config, &state, &db);
+    assert!(in_backup(), "left over since today");
+    server.fixture.advance(6 * DAY);
+    clean::look(&server.host, &config, &state, &db);
+    assert!(in_backup(), "for six days");
+    server.fixture.advance(2 * DAY);
+    assert!(!in_backup(), "for more than a week");
+    // it runs again: the user's from the next look on
+    let running = server::container("wiki", "example/wiki:1")
+        .label("com.docker.compose.project", "wiki")
+        .label("com.docker.compose.project.working_dir", WIKI);
+    let mut build = server::named("zero");
+    build.container(running);
+    build.engine(&server.fixture);
+    clean::look(&server.host, &config, &state, &db);
+    assert!(in_backup());
+}
+
 /// A directory whose every entry is in use holds nothing left over.
 #[test]
 fn a_directory_whose_every_entry_is_in_use_is_not_listed() {
@@ -795,6 +1034,12 @@ fn devbox_is_here(b: &mut server::Build) {
 fn quiet_dir(b: &mut server::Build, dir: &str) {
     let file = format!("{dir}/x");
     b.dir(dir).file(&file, "x").changed(&file, OLD).changed(dir, OLD);
+}
+
+/// A Compose project on disk, written at `at`.
+fn compose(b: &mut server::Build, dir: &str, at: &str) {
+    let file = format!("{dir}/docker-compose.yaml");
+    b.dir(dir).file(&file, "services:\n  hub:\n    image: example/hub:1\n").changed(&file, at).changed(dir, OLD);
 }
 
 fn unneeded(b: &mut server::Build, packages: &[&str]) {
@@ -958,6 +1203,38 @@ fn kinds() -> Vec<Kind> {
                 ),
             ],
             nobodys: nobodys(|b| quiet_dir(b, "/var/lib/oldapp"), "/var/lib/oldapp"),
+        },
+        Kind {
+            kind: "stack",
+            made: [
+                case(
+                    "moi's",
+                    |b| {
+                        let compose =
+                            format!("{}services:\n  kuma:\n    image: kuma\n", cestmoi::monitors::install::BY_MOI);
+                        b.file("/opt/services/uptime-kuma/compose.yaml", &compose);
+                        b.changed("/opt/services/uptime-kuma/compose.yaml", OLD);
+                    },
+                    "/opt/services/uptime-kuma",
+                ),
+                N("devbox's: devbox is no Compose project"),
+                case(
+                    "the system's: a package's",
+                    |b| {
+                        compose(b, "/opt/vendor", OLD);
+                        b.owned("vendor-app", "/opt/vendor/bin/app", "x");
+                    },
+                    "/opt/vendor",
+                ),
+            ],
+            nobodys: nobodys(
+                |b| {
+                    // Docker answers, and has nothing of it
+                    b.container(server::container("web", "nginx:1"));
+                    compose(b, "/srv/oldwiki", OLD);
+                },
+                "/srv/oldwiki",
+            ),
         },
         Kind {
             kind: "vm",

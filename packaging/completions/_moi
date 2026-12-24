@@ -1200,6 +1200,8 @@ _arguments "${_arguments_options[@]}" : \
 '--yes[Don'\''t ask before applying the plan]' \
 '--browser[The sign-in in front of the name opens a terminal in the browser too (the default)]' \
 '--no-browser[No terminal in the browser\: only \`ssh\` from a computer]' \
+'--lasting-session[The terminal in the browser comes back to its session after a refresh or a closed tab (the default)]' \
+'--no-lasting-session[Each opening of the terminal in the browser is a new session]' \
 '--keys-only[Password logins off once a key can log in (the default)]' \
 '--passwords[Password logins stay as they are]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -1280,6 +1282,19 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(session)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__ssh__subcmd__help_commands" \
@@ -1313,6 +1328,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (down)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(session)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2233,6 +2252,20 @@ esac
     ;;
 esac
 ;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::word -- Only the changes that say this word:_default' \
+&& ret=0
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 '--password-file=[A file with the new password, instead of being asked for it]:FILE:_files' \
@@ -2391,6 +2424,10 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
 ;;
 (password)
 _arguments "${_arguments_options[@]}" : \
@@ -2800,6 +2837,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(session)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -3035,6 +3076,10 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
 ;;
 (password)
 _arguments "${_arguments_options[@]}" : \
@@ -3456,6 +3501,7 @@ _moi__subcmd__devbox_commands() {
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
+'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3515,6 +3561,7 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
+'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3546,6 +3593,11 @@ _moi__subcmd__devbox__subcmd__help__subcmd__down_commands() {
 _moi__subcmd__devbox__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__log_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help log commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands() {
@@ -3649,6 +3701,11 @@ _moi__subcmd__devbox__subcmd__help__subcmd__up_commands() {
 _moi__subcmd__devbox__subcmd__help__subcmd__update_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help update commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__log_commands] )) ||
+_moi__subcmd__devbox__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox log commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ntfy_commands] )) ||
 _moi__subcmd__devbox__subcmd__ntfy_commands() {
@@ -4184,6 +4241,7 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
+'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
     )
     _describe -t commands 'moi help devbox commands' commands "$@"
@@ -4209,6 +4267,11 @@ _moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands() {
 _moi__subcmd__help__subcmd__devbox__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi help devbox down commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__log_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox log commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands() {
@@ -4536,6 +4599,7 @@ _moi__subcmd__help__subcmd__ssh_commands() {
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
 'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
+'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
     )
     _describe -t commands 'moi help ssh commands' commands "$@"
 }
@@ -4558,6 +4622,11 @@ _moi__subcmd__help__subcmd__ssh__subcmd__connect_commands() {
 _moi__subcmd__help__subcmd__ssh__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi help ssh down commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__session_commands] )) ||
+_moi__subcmd__help__subcmd__ssh__subcmd__session_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help ssh session commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__status_commands] )) ||
 _moi__subcmd__help__subcmd__ssh__subcmd__status_commands() {
@@ -4878,6 +4947,7 @@ _moi__subcmd__ssh_commands() {
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
 'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
+'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi ssh commands' commands "$@"
@@ -4911,6 +4981,7 @@ _moi__subcmd__ssh__subcmd__help_commands() {
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
 'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
+'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi ssh help commands' commands "$@"
@@ -4940,6 +5011,11 @@ _moi__subcmd__ssh__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi ssh help help commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__session_commands] )) ||
+_moi__subcmd__ssh__subcmd__help__subcmd__session_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi ssh help session commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__status_commands] )) ||
 _moi__subcmd__ssh__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
@@ -4949,6 +5025,11 @@ _moi__subcmd__ssh__subcmd__help__subcmd__status_commands() {
 _moi__subcmd__ssh__subcmd__help__subcmd__up_commands() {
     local commands; commands=()
     _describe -t commands 'moi ssh help up commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__ssh__subcmd__session_commands] )) ||
+_moi__subcmd__ssh__subcmd__session_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi ssh session commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__ssh__subcmd__status_commands] )) ||
 _moi__subcmd__ssh__subcmd__status_commands() {

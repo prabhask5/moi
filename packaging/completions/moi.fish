@@ -543,19 +543,20 @@ complete -c moi -n "__fish_moi_using_subcommand uninstall" -l json -d 'Machine-r
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "connect" -d 'Print the one command to run on a computer'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "connect" -d 'Print the one command to run on a computer'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "confirm" -d 'Keep a change made over the tunnel'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l hostname -d 'The public host name that answers SSH (default: `[ssh] hostname`, else `ssh.<your domain>`)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l user -d 'Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l inner -d 'Used by moi itself: apply the way in into this record (the unit behind the rollback timer)' -r -F
@@ -565,6 +566,8 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l yes -d 'Don\'t ask before applying the plan'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l browser -d 'The sign-in in front of the name opens a terminal in the browser too (the default)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l no-browser -d 'No terminal in the browser: only `ssh` from a computer'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l lasting-session -d 'The terminal in the browser comes back to its session after a refresh or a closed tab (the default)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l no-lasting-session -d 'Each opening of the terminal in the browser is a new session'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l keys-only -d 'Password logins off once a key can log in (the default)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l passwords -d 'Password logins stay as they are'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l json -d 'Machine-readable JSON output where supported'
@@ -604,12 +607,19 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "connect" -d 'Print the one command to run on a computer'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "confirm" -d 'Keep a change made over the tunnel'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -759,24 +769,25 @@ complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "up" -d 'Set up or rebuild everything on this server'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "password" -d 'Rotate the password that wakes the devbox'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "up" -d 'Set up or rebuild everything on this server'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "password" -d 'Rotate the password that wakes the devbox'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: the editor is at code.<domain>, SSH at devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
@@ -900,6 +911,12 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -f -a "clean" -d 'Remove what it holds for good, once you type delete'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -l password-file -d 'A file with the new password, instead of being asked for it' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -917,6 +934,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the devbox'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand completions" -l config -d 'Config file' -r -F
@@ -1004,6 +1022,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "authorize" -d 'Allow a computer\'s key to log in'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "confirm" -d 'Keep a change made over the tunnel'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
@@ -1024,4 +1043,5 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the devbox'

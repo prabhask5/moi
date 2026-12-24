@@ -3,6 +3,7 @@ moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
   ok      tunnel       moi-myserver (FAKEtunn-moi-0007), this server's own
   ok      connector    moi-tunnel.service runs cloudflared 2026.12.0 on the server, metrics on 127.0.0.1:20241
   ok      access       Access application "ssh.example.com (moi)": only owner@example.com passes, with a code Cloudflare e-mails there at each sign-in (once a month); https://ssh.example.com/ opens a terminal in the browser
+  note    session      each opening of the terminal in the browser is a new session: it signs in as owner, a name moi did not make for it: what moi set up for that name would also meet everything else that logs in with it
   ok      rule         the tunnel's rule ssh.example.com → ssh://localhost:22
   ok      dns          DNS record ssh.example.com → the tunnel moi-myserver, proxied
   ok      sshd         keys only: no password logins, no root login with a password

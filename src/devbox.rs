@@ -303,15 +303,12 @@ pub fn sleeps_warning(host: &dyn Host, config: &Config, db: &Db) -> Option<(Stri
 }
 
 /// How the devbox stands on the screen, in devbox's words: asleep since when, or awake and why
-/// (what runs, or when it sleeps and what last kept it up); which devices may reach what; and the
-/// addresses the gateway's SSH server has banned that could be the user's.
+/// (what runs, or when it sleeps and what last kept it up); and the addresses the gateway's SSH server has banned that could be the user's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
     /// devbox's own line ([`now_kept`]): `asleep since 22:14 UTC, its memory saved`, `awake, running:
     /// cargo; it sleeps 5m after that stops`.
     pub how: Option<String>,
-    /// Each key that is let in, with where it may go: (`iPhone`, [`devbox`, `server`]).
-    pub devices: Vec<(String, Vec<String>)>,
     /// The bans of addresses that could be the user's (`yours`, or the house's); a stranger's is left out.
     pub bans: Vec<devbox_core::setup::ssh::Ban>,
     /// When the devbox went to sleep, Unix seconds: the gateway's record of its last stop, which
@@ -322,26 +319,67 @@ pub struct Seen {
 /// The setting in `moi.db` that holds when the devbox went to sleep, as the gateway last said.
 const ASLEEP_SINCE: &str = "devbox.asleep_since";
 
-impl Seen {
-    /// `2 devices: "iPhone" (devbox, server), "Mac" (server)`; empty without one.
-    pub fn devices_line(&self) -> String {
-        match self.devices.len() {
-            0 => String::new(),
-            n => format!(
-                "{n} {}: {}",
-                if n == 1 { "device" } else { "devices" },
-                self.devices
-                    .iter()
-                    // quoted: a device's name ("devbox up") must not read as a command
-                    .map(|(name, reaches)| format!("\"{name}\" ({})", reaches.join(", ")))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
+/// devbox's own line ([`now_kept`]) in the few words the screen has room for: how the devbox is,
+/// what keeps it awake, and when it sleeps. `None` for a line that says none of that.
+pub fn brief(line: &str) -> Option<String> {
+    // what is in brackets explains; the time until the sleep is the one that stays
+    let plain = |text: &str| -> String {
+        let mut depth = 0_usize;
+        let kept: String = text
+            .chars()
+            .filter(|c| match c {
+                '(' => {
+                    depth += 1;
+                    false
+                }
+                ')' => {
+                    depth = depth.saturating_sub(1);
+                    false
+                }
+                _ => depth == 0,
+            })
+            .collect();
+        kept.split_whitespace().collect::<Vec<_>>().join(" ").replace(" ,", ",").replace(" ;", ";")
+    };
+    if let Some(when) = line.strip_prefix("warning: goes to sleep ") {
+        return Some(format!("awake, goes to sleep {}", plain(when.split(" unless ").next()?)));
     }
+    if line.starts_with("going to sleep now") {
+        return Some("going to sleep now".to_string());
+    }
+    if line.starts_with("asleep") || line.starts_with("stopped") || line.starts_with("waking") {
+        return line.split([',', ';']).next().map(|how| how.trim().to_string());
+    }
+    let how = line.strip_prefix("awake")?.trim_start_matches([',', ' ']);
+    if let Some((_, rest)) = how.split_once("it sleeps at ") {
+        let at = rest.split_once(')').map_or(rest, |(at, _)| at);
+        let close = if at.contains('(') { ")" } else { "" };
+        return Some(format!("awake, idle: sleeps at {at}{close}"));
+    }
+    if let Some(running) = how.strip_prefix("running: ") {
+        let running = plain(running);
+        let mut parts = running.split("; ");
+        let names: Vec<&str> = parts.next()?.split(", ").collect();
+        let more = match names.len() {
+            0 | 1 => String::new(),
+            n => format!(" and {} more", n - 1),
+        };
+        let then = parts.find_map(|part| part.strip_prefix("it sleeps ")?.strip_suffix(" that stops"));
+        let then = then.map_or(String::new(), |after| format!("; sleeps {after} it"));
+        return Some(format!("awake, running: {}{more}{then}", names[0]));
+    }
+    if let Some(silent) = how.strip_prefix("✗ the devbox ") {
+        return Some(format!("awake: it {}", silent.split(';').next()?));
+    }
+    // `nothing runs; sleeps in about 5m`, `nothing runs; sleeping is turned off`
+    let how = plain(how);
+    Some(match how.split("; ").take(2).collect::<Vec<_>>().join("; ") {
+        how if how.is_empty() => "awake".to_string(),
+        how => format!("awake, {how}"),
+    })
 }
 
-/// [`Seen`], from the gateway's status kept a minute ([`status_kept`]) and devbox's lists of keys.
+/// [`Seen`], from the gateway's status kept a minute ([`status_kept`]).
 pub fn seen(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Seen {
     let mut seen = Seen { how: now_kept(host, config, db), ..Seen::default() };
     let status = status_kept(host, config, db);
@@ -364,10 +402,6 @@ pub fn seen(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Seen {
         // be the user's (a let-in key came from it, or it is the house's) shuts a device out, so a
         // scanner's ban is no ✗ and does not count in "I need you"
         seen.bans = bans.into_iter().filter(|ban| ban.yours || ban.house).collect();
-    }
-    let options = devbox_core::setup::ssh::SshOptions { paths: Paths::from_env(&DevboxHost(host.as_ref())) };
-    if let Ok(report) = devbox_core::setup::ssh::keys(&DevboxHost(host.as_ref()), &options) {
-        seen.devices = report.keys.into_iter().map(|key| (key.name, key.reaches)).collect();
     }
     seen
 }
@@ -641,6 +675,27 @@ pub fn kept_changes(host: &dyn Host) -> Vec<crate::talk::Kept> {
         change.why = render::retyped(&change.why, "moi devbox");
     }
     kept
+}
+
+/// Whether two records hold the same change: the same words, within a minute.
+pub fn same_change(a: &crate::talk::Kept, b: &crate::talk::Kept) -> bool {
+    let seconds = |time: &str| crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds);
+    a.change.what == b.change.what
+        && a.change.before == b.change.before
+        && a.change.after == b.change.after
+        && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
+}
+
+/// What moi itself changed in its `moi devbox` commands (the DNS record, the firewall, the monitor), for
+/// `moi devbox log`, where devbox's own record has the rest. One that both records hold is devbox's.
+///
+/// # Errors
+/// When moi's database cannot be read.
+pub fn made_by_moi(db: &Db, host: &dyn Host) -> Result<Vec<crate::talk::Kept>, Error> {
+    let theirs = kept_changes(host);
+    let mut mine = crate::talk::stored(db, Some("moi devbox"), usize::MAX)?;
+    mine.retain(|kept| kept.change.by.contains("moi devbox") && !theirs.iter().any(|other| same_change(other, kept)));
+    Ok(mine)
 }
 
 /// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.

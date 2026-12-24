@@ -1155,6 +1155,350 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
 }
 
+// ------------------------------------------------------------------------------------------------ the browser's session
+
+const SESSION: &str = cestmoi::ssh::session::SCRIPT;
+const DROP_IN: &str = cestmoi::ssh::ACCESS_DROP_IN;
+const LIST: &str = "runuser -u owner -- tmux -L moi-browser list-sessions -F #{session_created} #{window_activity} #{session_activity} #{session_attached} #{pane_current_command}";
+
+/// A server where the browser signs in as `me`, a second name moi has made already.
+fn with_a_second_name(test: &str) -> Server {
+    let s = fresh(test);
+    s.world();
+    s.write("/usr/local/bin/moi", "", 0o755);
+    let passwd = s.read("/etc/passwd");
+    s.write(
+        "/etc/passwd",
+        &format!("{passwd}me:x:1000:1000:owner, signing in through Cloudflare Access (moi):/home/owner:/bin/bash\n"),
+        0o644,
+    );
+    s.fixture.answer("me@example.com");
+    s
+}
+
+fn up_as_me(s: &Server, flags: &[&str]) -> (u8, String) {
+    s.moi(&[&["ssh", "up", "--hostname", HOSTNAME, "--yes"], flags].concat())
+}
+
+#[test]
+fn the_browser_s_terminal_keeps_its_session_and_no_other_login_is_touched() {
+    let s = with_a_second_name("ssh-session");
+    s.write("/usr/bin/tmux", "", 0o755);
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  change  session      the terminal in the browser keeps its session: a refresh, a closed tab or another device comes back to it"), "{out}");
+    // the settings: for the second name alone, and closed again behind it
+    let settings: Vec<String> =
+        s.read(DROP_IN).lines().filter(|l| !l.starts_with('#')).map(|l| l.trim().to_string()).collect();
+    assert_eq!(
+        settings,
+        [
+            &format!("TrustedUserCAKeys {}", cestmoi::ssh::ACCESS_CA),
+            "Match User me",
+            &format!("ForceCommand /bin/sh {SESSION}"),
+            "Match all"
+        ]
+    );
+    // the script: the session, and a terminal all the same where it cannot be had
+    let script = s.read(SESSION);
+    assert!(script.contains("/usr/local/bin/moi ssh session && exit 0\nfi\nexec \"$shell\" -l\n"), "{script}");
+    assert_eq!(s.host.metadata(Path::new(SESSION)).unwrap().mode & 0o777, 0o755);
+    // again: nothing to do
+    let reloaded = reloads(&s);
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  ok      session ") && out.contains("nothing to change"), "{out}");
+    assert_eq!(reloads(&s), reloaded);
+
+    // off, which is written down and stays, and on again
+    let (code, out) = up_as_me(&s, &["--no-lasting-session"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no longer keeps its session: switched off"), "{out}");
+    assert!(!s.read(DROP_IN).contains("ForceCommand") && s.read(DROP_IN).contains("TrustedUserCAKeys"));
+    assert!(!s.host.exists(Path::new(SESSION)));
+    assert!(s.read("/etc/moi/moi.toml").contains("\nlasting_session = false\n"));
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  note    session      each opening of the terminal in the browser is a new session: switched off ([ssh] lasting_session = false)"), "{out}");
+    let (code, out) = up_as_me(&s, &["--lasting-session"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.read(DROP_IN).contains("Match User me\n") && s.host.exists(Path::new(SESSION)), "{out}");
+    assert!(!s.read("/etc/moi/moi.toml").contains("lasting_session"));
+
+    // a configuration sshd refuses is taken back, and the terminal that worked goes on
+    let (_, _) = up_as_me(&s, &["--no-lasting-session"]);
+    let worked = s.read(DROP_IN);
+    s.fixture.add_command("sshd -t", 255, "");
+    let (code, out) = up_as_me(&s, &["--lasting-session"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains(
+            "✗ the terminal in the browser stays as it was, without the change to its session: `sshd -t` failed"
+        ),
+        "{out}"
+    );
+    assert_eq!(s.read(DROP_IN), worked);
+    assert!(!s.host.exists(Path::new(SESSION)));
+    s.fixture.add_command("sshd -t", 0, "");
+    let (_, _) = up_as_me(&s, &["--lasting-session"]);
+    assert!(s.host.exists(Path::new(SESSION)));
+
+    // `down` takes it away with the rest
+    s.fixture.add_command("userdel -f me", 0, "");
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!([SESSION, DROP_IN, cestmoi::ssh::ACCESS_CA].iter().all(|path| !s.host.exists(Path::new(path))), "{out}");
+}
+
+#[test]
+fn where_no_session_can_be_kept_the_terminal_opens_as_before_and_the_reason_is_said() {
+    // the browser signs in with a name moi did not make: whoever logs in with it keeps their shell
+    let s = fresh("ssh-session-own-name");
+    s.world();
+    s.write("/usr/local/bin/moi", "", 0o755);
+    s.write("/usr/bin/tmux", "", 0o755);
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  note    session      each opening of the terminal in the browser is a new session: it signs in as owner, a name moi did not make for it"), "{out}");
+    assert!(!s.read(DROP_IN).contains("Match") && !s.host.exists(Path::new(SESSION)));
+
+    // a system moi installs nothing on, without tmux
+    let s = with_a_second_name("ssh-session-no-tmux");
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("each opening of the terminal in the browser is a new session: tmux is not installed"),
+        "{out}"
+    );
+    assert!(!s.read(DROP_IN).contains("ForceCommand"));
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(
+        status.contains(
+            "  session    each opening of the terminal in the browser is a new session: tmux is not installed"
+        ),
+        "{status}"
+    );
+
+    // systemd ends what is left running: the last word on it counts
+    s.write("/usr/bin/tmux", "", 0o755);
+    s.write("/etc/systemd/logind.conf", "[Login]\n#KillUserProcesses=no\nKillUserProcesses=no\n", 0o644);
+    s.write("/etc/systemd/logind.conf.d/50-tidy.conf", "[Login]\nKillUserProcesses=yes\n", 0o644);
+    let (_, out) = up_as_me(&s, &[]);
+    assert!(
+        out.contains("systemd ends what a user left running at logout here (KillUserProcesses=yes in logind.conf)"),
+        "{out}"
+    );
+    s.write("/etc/systemd/logind.conf.d/90-mine.conf", "[Login]\nKillUserProcesses=no\n", 0o644);
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(status.contains("a new session: `moi ssh up` makes it last"), "{status}");
+    let (_, out) = up_as_me(&s, &[]);
+    assert!(out.contains("  change  session "), "{out}");
+}
+
+#[test]
+fn tmux_is_installed_with_the_plan_and_its_failure_leaves_a_terminal() {
+    let debian = |test: &str| {
+        let s = with_a_second_name(test);
+        s.write("/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\nPRETTY_NAME=\"Debian GNU/Linux 13\"\n", 0o644);
+        s.write("/usr/bin/apt-get", "", 0o755);
+        s
+    };
+    let s = debian("ssh-session-install-fails");
+    // the package manager fails: the terminal is on, without a session, and the reason is said
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    let line = out.lines().find(|l| l.contains("  session ")).unwrap_or_else(|| panic!("{out}"));
+    assert!(line.contains("; tmux, which keeps it, is installed: ") && line.ends_with(" tmux"), "{line}");
+    let install: Vec<String> =
+        line.rsplit_once("is installed: ").unwrap().1.split("; then ").map(str::to_string).collect();
+    assert!(out.contains("a terminal in the browser: open https://ssh.example.com/"), "{out}");
+    assert!(
+        out.contains(
+            "each opening of the terminal in the browser is a new session, because tmux could not be installed: "
+        ),
+        "{out}"
+    );
+    assert!(s.read(DROP_IN).contains("TrustedUserCAKeys") && !s.read(DROP_IN).contains("ForceCommand"));
+    // and where it works
+    let s = debian("ssh-session-install");
+    for command in &install {
+        s.fixture.add_command(command, 0, "");
+    }
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.read(DROP_IN).contains("ForceCommand"), "{out}");
+    assert!(out.contains("a refresh or a closed tab comes back to the same session"), "{out}");
+}
+
+#[test]
+fn status_shows_the_browser_s_session_and_says_when_nobody_used_it_for_days() {
+    let s = with_a_second_name("ssh-session-status");
+    s.write("/usr/bin/tmux", "", 0o755);
+    let (code, out) = up_as_me(&s, &[]);
+    assert_eq!(code, 0, "{out}");
+    let status = || s.moi(&["ssh", "status"]).1;
+    s.fixture.add_command(LIST, 1, "");
+    assert!(
+        status().contains("  session    the terminal in the browser comes back to its session; none is open now"),
+        "{}",
+        status()
+    );
+    let now = s.host.now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    s.fixture.add_command(LIST, 0, &format!("{} {} {} 1 cargo\n", now - 7200, now - 5, now - 60));
+    let shown = status();
+    assert!(
+        shown.contains("the terminal in the browser keeps one since ")
+            && shown.contains(", with cargo in it, open in a browser now\n"),
+        "{shown}"
+    );
+    s.fixture.add_command(LIST, 0, &format!("{} {} {} 0 bash\n", now - 900_000, now - 4 * 86_400 - 5, now - 800_000));
+    assert!(
+        status().contains("with bash in it, unused for 4 days (`exit` in it ends it; moi never does)"),
+        "{}",
+        status()
+    );
+    let (_, json) = s.moi(&["--json", "ssh", "status"]);
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["status"]["session"]["on"], true);
+    assert_eq!(json["status"]["session"]["open"]["runs"], "bash");
+    assert!(json["status"]["session"].get("line").is_none(), "the line is for people: {json}");
+    // tmux went away since
+    s.host.remove_file(Path::new("/usr/bin/tmux")).unwrap();
+    assert!(
+        status()
+            .contains(". The next one does not last: tmux, which keeps it, is gone (`moi ssh up` installs it again)"),
+        "{}",
+        status()
+    );
+}
+
+/// tmux's side of the conversation, up to the first picture.
+fn answers(state: &str, above: &str, under: &str, screen: &str) -> Vec<String> {
+    let block = |n: u32, text: &str| -> Vec<String> {
+        let mut lines = vec![format!("%begin 1766500000 {n} 1")];
+        lines.extend(text.lines().map(str::to_string));
+        lines.push(format!("%end 1766500000 {n} 1"));
+        lines
+    };
+    [
+        block(1, ""),
+        vec!["%session-changed $0 browser".to_string(), r"%extended-output %0 0 : too early".to_string()],
+        block(2, ""),
+        block(3, ""),
+        block(4, &format!("moi-state {state}")),
+        block(5, above),
+        block(6, under),
+        block(7, screen),
+    ]
+    .concat()
+}
+
+fn hear(client: &mut cestmoi::ssh::session::Client, lines: &[String]) -> (String, String) {
+    let (mut show, mut tell) = (Vec::new(), String::new());
+    for line in lines {
+        let heard = client.heard(line.as_bytes());
+        show.extend(heard.show);
+        tell.push_str(&heard.tell);
+    }
+    (String::from_utf8_lossy(&show).into_owned(), tell)
+}
+
+#[test]
+fn what_the_session_prints_and_what_is_typed_pass_byte_for_byte() {
+    use cestmoi::ssh::session::Client;
+    let (mut client, ask) = Client::new((80, 24));
+    assert!(ask.starts_with("refresh-client -C 80,24\nrefresh-client -f pause-after=1\ndisplay-message -p -t =browser: 'moi-state #{pane_id} "), "{ask}");
+    assert!(!client.ready());
+    // a new session draws nothing: what the login said stays on the screen
+    let (show, _) = hear(&mut client, &answers("%0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 23 ", "", "", ""));
+    assert_eq!(show, "");
+    assert!(client.ready());
+    // every byte, tmux's escapes undone; another pane's are nobody's
+    let printed = |text: &str| vec![format!("%extended-output %0 3 : {text}"), "%output %7 not here".to_string()];
+    let (show, _) = hear(&mut client, &printed(r"\033[31mred\033[0m \134 : é\015\012"));
+    assert_eq!(show, "\x1b[31mred\x1b[0m \\ : é\r\n");
+    // a question to the terminal is tmux's to answer, also when it comes in two parts
+    let (show, _) = hear(&mut client, &printed(r"a\033[6nb\033[cc\033[>0qd\033[18te\033[2"));
+    assert_eq!(show, "abcde");
+    let (show, _) = hear(&mut client, &printed(r"5;80Hf\033[8;5;10tg\033[1 qh"));
+    assert_eq!(show, "\x1b[25;80Hf\x1b[8;5;10tg\x1b[1 qh");
+    // that pasted text is marked is kept with the pane, for the next time
+    let (show, tell) = hear(&mut client, &printed(r"\033[?2004h$ "));
+    assert_eq!((show.as_str(), tell.as_str()), ("\x1b[?2004h$ ", "set-option -p -t %0 @moi_paste 1\n"));
+    // typed: as it came, long pastes in parts
+    assert_eq!(client.typed("\x02é\r".as_bytes()), "send-keys -t %0 -H 02 c3 a9 0d\n");
+    assert_eq!(client.typed(&[b'x'; 450]).lines().count(), 3);
+    assert_eq!(client.resized((80, 24)), None);
+    assert_eq!(client.resized((100, 30)).as_deref(), Some("refresh-client -C 100,30\n"));
+    assert_eq!(client.resized((0, 0)), None, "a terminal that says no size");
+    assert!(client.heard(b"%exit").over);
+}
+
+#[test]
+fn on_coming_back_the_session_is_drawn_as_it_was() {
+    use cestmoi::ssh::session::Client;
+    // a shell: the lines above go where the browser scrolls back to
+    let (mut client, _) = Client::new((80, 4));
+    let (show, _) = hear(&mut client, &answers("%0 2 2 1 0 0 0 1 0 0 1 0 0 0 0 0 0 3 1", "one\ntwo", "", "three\n$ "));
+    assert_eq!(
+        show,
+        "one\x1b[0m\r\ntwo\x1b[0m\r\n\r\n\r\n\r\n\x1b[H\x1b[J\x1b[1;1Hthree\x1b[0m\x1b[2;1H$ \x1b[0m\x1b[2;3H\x1b[?2004h"
+    );
+    // a full-screen program with the mouse and no cursor: the shell's screen lies under it
+    let (mut client, _) = Client::new((80, 4));
+    let (show, _) =
+        hear(&mut client, &answers("%0 0 0 3 1 5 1 0 1 0 1 0 0 1 0 1 0 2 0", "", "$ less\nunder", "page\n\n\n:"));
+    assert_eq!(
+        show,
+        "\r\n\r\n\r\n\x1b[H\x1b[J\x1b[1;1H$ less\x1b[0m\x1b[2;1Hunder\x1b[0m\x1b[2;6H\x1b[?1049h\x1b[H\x1b[J\x1b[1;1Hpage\x1b[0m\x1b[4;1H:\x1b[0m\x1b[4;1H\x1b7\x1b[1;3r\x1b8\x1b[?1h\x1b[?1002h\x1b[?1006h\x1b[?25l"
+    );
+    // what is on the screen is never taken for tmux's own words
+    let (mut client, _) = Client::new((80, 4));
+    let (show, _) =
+        hear(&mut client, &answers("%0 0 0 2 0 0 0 1 0 0 1 0 0 0 0 0 0 3 0", "", "", "%exit\n%output %0 x"));
+    assert!(show.contains("%exit") && show.contains("%output %0 x") && client.ready(), "{show:?}");
+
+    // a browser too slow for what is printed: tmux gives up the rest, and all of it is drawn again
+    let (show, tell) = hear(&mut client, &["%pause %0".to_string()]);
+    assert_eq!(show, "");
+    assert!(tell.starts_with("refresh-client -A '%0:continue'\ndisplay-message -p "), "{tell}");
+    assert!(client.ready(), "keys still reach the program");
+    assert_eq!(client.typed(b"\x03"), "send-keys -t %0 -H 03\n");
+    let (show, _) = hear(&mut client, &answers("%0 1 0 1 0 0 0 1 0 0 1 0 0 0 0 0 0 3 0", "last", "", "$"));
+    assert!(show.contains("\x1b[H\x1b[J\x1b[3Jlast\x1b[0m\r\n"), "{show:?}");
+}
+
+/// The loop over real pipes: a tmux that never answers, one that ends at once, and one that ends after
+/// the session was shown.
+#[test]
+fn a_tmux_that_gives_no_session_leaves_the_terminal_to_the_shell() {
+    use cestmoi::host::{Pipes, RawTerminal};
+    let run = |said: String| {
+        // a terminal nobody types at and nobody closes
+        let (quiet, held) = std::io::pipe().unwrap();
+        let (mut shown, screen) = std::io::pipe().unwrap();
+        let terminal = RawTerminal {
+            read: Box::new(quiet),
+            write: Box::new(screen),
+            size: Box::new(|| (80, 24)),
+            restore: Box::new(()),
+        };
+        let pipes =
+            Pipes { read: Box::new(std::io::Cursor::new(said)), write: Box::new(Vec::new()), child: Box::new(()) };
+        let ended = cestmoi::ssh::session::show(terminal, pipes);
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut shown, &mut text).unwrap();
+        drop(held);
+        (ended, text)
+    };
+    let (ended, shown) = run("%begin 1 1 0\nno server\n%error 1 1 0\n%exit\n".to_string());
+    assert!(ended.is_err() && shown.is_empty(), "{ended:?} {shown:?}");
+    assert!(run(String::new()).0.is_err());
+    let mut said = answers("%0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 23 0", "", "", "").join("\n");
+    said.push_str("\n%output %0 bye\\015\\012\n%exit\n");
+    assert_eq!(run(said), (Ok(true), "bye\r\n".to_string()));
+}
+
 // ------------------------------------------------------------------------------------------------ the client side
 
 #[test]

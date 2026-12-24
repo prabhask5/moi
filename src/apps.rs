@@ -675,6 +675,11 @@ pub fn lookup(image: &str) -> Option<&'static App> {
     APPS.iter().find(|app| app.images.contains(&repository))
 }
 
+/// What a line calls the app of a container: its name in the table, else the container's own.
+pub fn called<'a>(image: &str, container: &'a str) -> &'a str {
+    lookup(image).map_or(container, |app| app.name)
+}
+
 impl App {
     /// Whether `path` is answered where these images run in the app's project: a path one of the app's
     /// services answers needs that service ([`App::serves`]); any other is the page's own.

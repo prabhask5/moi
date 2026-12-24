@@ -91,6 +91,8 @@ pub struct Identity {
     pub paths: Vec<(String, String)>,
     pub databases: Vec<Database>,
     fungible: Vec<(String, String)>,
+    /// The Compose projects nobody runs, which are left over and no stacks of the user's.
+    nobodys: BTreeSet<String>,
 }
 
 fn text(v: &Value) -> &str {
@@ -216,6 +218,7 @@ impl Identity {
         let is_database_dir = |path: &str| databases.iter().any(|d| d.data_dirs.iter().any(|dir| under(path, dir)));
 
         let mut paths: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut nobodys: BTreeSet<String> = BTreeSet::new();
         if backup.enabled {
             let mut add = |path: &str, why: String| {
                 if !path.is_empty() && !is_fungible(path) && !is_database_dir(path) {
@@ -227,12 +230,16 @@ impl Identity {
             }
             // a Compose file left by an app moi's own replaced is no stack of the user's: what it
             // holds reaches a backup only when the cleanup asks for it (`clean::held`)
-            let replaced =
-                view.state().open_db(view.host()).map(|db| crate::clean::replaced::all(&db)).unwrap_or_default();
+            let db = view.state().open_db(view.host());
+            let replaced = db.as_ref().map(crate::clean::replaced::all).unwrap_or_default();
+            // … and one that has been left over for a week, which the cleanup asks about, neither
+            let now = crate::host::unix_seconds(view.host().now());
+            nobodys = db.as_ref().map(|db| crate::clean::stacks::left(db, now)).unwrap_or_default();
             for project in view.compose_projects() {
                 let workdir = text(&project["workdir"]);
                 let left = project["containers"].as_array().is_none_or(Vec::is_empty)
-                    && replaced.values().any(|one| one.paths.iter().any(|kept| under(workdir, kept)));
+                    && (nobodys.iter().any(|dir| under(workdir, dir))
+                        || replaced.values().any(|one| one.paths.iter().any(|kept| under(workdir, kept))));
                 if !left {
                     add(workdir, format!("compose stack {}", text(&project["project"])));
                 }
@@ -241,8 +248,13 @@ impl Identity {
                 AutoOr::Auto => true,
                 AutoOr::List(names) => names.iter().any(|n| n == name),
             };
-            for (owner, mounts, source_key) in
-                view.containers().iter().map(|c| (text(&c["name"]).to_string(), c["mounts"].clone(), "name")).chain(
+            for (owner, mounts, source_key) in view
+                .containers()
+                .iter()
+                .map(|c| {
+                    (crate::apps::called(text(&c["image"]), text(&c["name"])).to_string(), c["mounts"].clone(), "name")
+                })
+                .chain(
                     view.services()
                         .iter()
                         .map(|s| (format!("service {}", text(&s["name"])), s["mounts"].clone(), "source")),
@@ -274,7 +286,12 @@ impl Identity {
                 unique.push((path, why));
             }
         }
-        Self { enabled: backup.enabled, paths: unique, databases, fungible }
+        Self { enabled: backup.enabled, paths: unique, databases, fungible, nobodys }
+    }
+
+    /// Whether the directory of a Compose project is one nobody runs, which the cleanup asks about.
+    pub fn left_over(&self, dir: &str) -> bool {
+        self.nobodys.iter().any(|left| under(dir, left))
     }
 
     /// How the backup treats `path`.

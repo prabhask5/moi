@@ -97,6 +97,12 @@
       "title": "The key dev@laptop may reach the devbox (dev@)"
     },
     {
+      "detail": "only its SHA256SUMS: the build attestations take gh, installed and signed in (`sudo gh auth login` on the server)",
+      "id": "attestations",
+      "result": "skipped",
+      "title": "Updates check who built the release"
+    },
+    {
       "detail": "active",
       "id": "code-server",
       "result": "ok",
@@ -196,7 +202,7 @@
       "detail": "from the dotfiles",
       "id": "agent-rules",
       "result": "ok",
-      "title": "Claude Code reads your agent instructions"
+      "title": "Every agent reads your instructions and the context"
     }
   ],
   "ok": true,
