@@ -257,13 +257,7 @@ pub fn install(
 /// Bring moi's compose project up and wait until its hub answers. Returns its address.
 fn up(host: &Arc<dyn Host>, docker: &Docker, container: &str, network: Option<&str>) -> Result<String, String> {
     let h = host.as_ref();
-    let up = Cmd::new("docker")
-        .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
-        .timeout(UP_TIMEOUT);
-    let out = h.run(&up).map_err(|e| format!("cannot run docker compose: {e}"))?;
-    if out.status != 0 {
-        return Err(format!("docker compose up in {DIR} failed: {}", out.stderr_str().trim()));
-    }
+    crate::compose::up(h, DIR, UP_TIMEOUT)?;
     let started = h.monotonic();
     let mut last = String::from("its container has no address yet");
     while h.monotonic().saturating_sub(started) < READY {

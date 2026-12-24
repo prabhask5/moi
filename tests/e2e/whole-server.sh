@@ -75,11 +75,20 @@ started=$SECONDS
 init_everything /root/init.txt
 latest=/root/init.txt
 echo "moi init took $((SECONDS - started)) s"
-# what an owner does when an image could not be downloaded (the registry's CDN resets a connection now
-# and then) or an app was slower to start than init waits (Uptime Kuma's first start on a nested VM):
+# what an owner does when an image could not be downloaded (the registry was away for longer than init
+# tries) or an app was slower to start than init waits (Uptime Kuma's first start on a nested VM):
 # `moi init` again, which goes on from where it stopped
+unfinished() {
+  grep -q 'does not answer yet' "$latest" && return
+  for container in uptime-kuma moi-adguard homepage beszel; do
+    docker inspect "$container" > /dev/null 2>&1 || return 0
+  done
+  return 1
+}
 for again in 1 2; do
-  grep -qE 'Pulling|does not answer yet' "$latest" || break
+  unfinished || break
+  # why, in the log of a run that fails later
+  tr -s ' \n' ' ' < "$latest" | grep -oE 'docker compose up in .{0,400}' || true
   echo "moi init again ($again): $(grep -oE '[A-Za-z ]+ was started and does not answer yet|in /opt/services/[a-z-]+ failed' "$latest" | sort -u | tr '\n' ';')"
   sleep 30
   latest=/root/init-again-$again.txt

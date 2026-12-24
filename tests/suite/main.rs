@@ -26,6 +26,7 @@ mod checks;
 mod clean;
 mod cli;
 mod cloudflare;
+mod compose;
 mod config;
 mod context;
 mod daemon;

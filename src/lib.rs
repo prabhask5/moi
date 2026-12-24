@@ -18,6 +18,7 @@ pub mod checks;
 pub mod clean;
 pub mod cli;
 pub mod cloudflare;
+pub mod compose;
 pub mod config;
 pub mod context;
 pub mod daemon;
