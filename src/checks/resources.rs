@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::{Check, Cx, Memory, Outcome, kernel_log_matches};
 use crate::config::Config;
 use crate::host::Host;
+use crate::talk::Steps;
 
 pub(crate) struct Resources;
 
@@ -43,6 +44,91 @@ pub(crate) fn memory_percent(host: &dyn Host) -> (Option<u64>, Option<u64>) {
     };
     let used = |total: u64, free: u64| (100 * total.saturating_sub(free)).checked_div(total);
     (used(kb("MemTotal:"), kb("MemAvailable:")), used(kb("SwapTotal:"), kb("SwapFree:")))
+}
+
+/// From how much read back from swap a second the server is held up by it, in MB.
+const SWAP_BUSY: u64 = 1;
+/// … and for how long: a program that comes back after hours reads its memory once, which is what swap
+/// is for. A round comes a few seconds early or late.
+const SWAP_BUSY_FOR: i64 = 5 * 60;
+const ROUND: i64 = 10;
+/// A reading older than this says nothing of now.
+const SWAP_OLD: i64 = 3600;
+
+/// What the kernel has read back from swap since the boot, in bytes (`pswpin` counts pages of 4 KiB).
+fn swapped_in(host: &dyn Host) -> Option<u64> {
+    let vmstat = host.read_to_string(Path::new("/proc/vmstat")).ok()?;
+    let pages: u64 = vmstat.lines().find_map(|line| line.strip_prefix("pswpin "))?.trim().parse().ok()?;
+    pages.checked_mul(4096)
+}
+
+/// How fast swap is read back, in MB a second, once it has been [`SWAP_BUSY`] or more for
+/// [`SWAP_BUSY_FOR`]. The check's memory holds the last reading and since when it is busy.
+fn swap_busy(host: &dyn Host, memory: &mut Memory) -> Option<(u64, i64)> {
+    let now = crate::host::unix_seconds(host.now());
+    let read = swapped_in(host)?;
+    let last = memory.values.get("swap_in").and_then(|kept| {
+        let mut parts = kept.split(' ').map(str::parse::<i64>);
+        Some((parts.next()?.ok()?, u64::try_from(parts.next()?.ok()?).ok()?, parts.next()?.ok()?))
+    });
+    let mut since = 0;
+    let mut rate = 0;
+    if let Some((at, before, busy_since)) = last
+        && let Some(passed) = u64::try_from(now - at).ok().filter(|s| *s > 0 && now - at <= SWAP_OLD)
+        && let Some(more) = read.checked_sub(before)
+    {
+        rate = more / passed / 1_000_000;
+        if rate >= SWAP_BUSY {
+            since = if busy_since > 0 { busy_since } else { at };
+        }
+    }
+    memory.values.insert("swap_in".to_string(), format!("{now} {read} {since}"));
+    let held = now - since;
+    (since > 0 && held >= SWAP_BUSY_FOR - ROUND).then_some((rate, (held + ROUND) / 60))
+}
+
+/// What the message says of a swap that holds the server up; the screen and `moi doctor` know it by this.
+pub(crate) const SWAP_READ_BACK: &str = "swap read back at ";
+
+/// How eagerly the kernel moves programs' memory to swap (`vm.swappiness`).
+fn swappiness(host: &dyn Host) -> Option<u32> {
+    host.read_to_string(Path::new("/proc/sys/vm/swappiness")).ok()?.trim().parse().ok()
+}
+
+/// The swappiness that suits a server with a virtual machine or large apps: memory is swapped only once
+/// there is little left.
+const SWAPPINESS: u32 = 10;
+/// Late in the order the system reads them in, so that no other file sets it again.
+const SWAPPINESS_FILE: &str = "/etc/sysctl.d/99-swappiness.conf";
+
+/// The setting that would help a server held up by its swap, in a few words; `None` where it is set
+/// already and only less memory in use helps.
+pub(crate) fn swappiness_helps(host: &dyn Host) -> Option<String> {
+    let now = swappiness(host).filter(|now| *now > SWAPPINESS)?;
+    Some(format!("vm.swappiness is {now}, and {SWAPPINESS} keeps programs out of swap"))
+}
+
+/// What to do about a swap that is read back all the time, for `moi doctor`. moi changes no setting of the
+/// kernel by itself.
+pub(crate) fn swap_steps(host: &dyn Host) -> Steps {
+    let (check, fails) = (
+        "after five minutes, `moi check resources` says OK",
+        "the server needs more memory than it has: run less at once (`moi` shows what runs), or add memory",
+    );
+    let title = "On this server: programs wait for their memory to come back from swap";
+    let why = "part of what runs lies on the disk instead of in memory, and is read back all the time: that makes everything slow";
+    let Some(now) = swappiness(host).filter(|now| *now > SWAPPINESS) else {
+        return Steps::new(title, check, fails).why(why).step(
+            "Run less at once, or add memory: vm.swappiness, the setting that keeps programs out of swap, is low already.",
+        );
+    };
+    Steps::new(title, check, fails)
+        .why(why)
+        .at(
+            format!("Set vm.swappiness, how eagerly the system moves programs to swap, from {now} to {SWAPPINESS}, and have it set at every boot:"),
+            format!("echo 'vm.swappiness = {SWAPPINESS}' | sudo tee {SWAPPINESS_FILE} && sudo sysctl -p {SWAPPINESS_FILE}"),
+        )
+        .step(format!("To go back later: delete {SWAPPINESS_FILE} and restart the server."))
 }
 
 /// The hottest reading of the CPU's own sensor driver, in °C.
@@ -109,10 +195,13 @@ impl Check for Resources {
         let mem = mem.unwrap_or(0);
         info.push_str(&format!("RAM {mem}%, "));
         if let Some(swap) = swap {
-            info.push_str(&format!("swap {swap}%, "));
-            if swap >= u64::from(settings.swap_limit) {
-                bad.push_str(&format!("swap {swap}% used (memory pressure) "));
+            // full is not a problem: what lies in swap and is not needed is well there. Reading it back is
+            let busy = swap_busy(host, memory);
+            if let Some((rate, minutes)) = busy {
+                bad.push_str(&format!("{SWAP_READ_BACK}{rate} MB/s for {minutes}+ min (memory pressure) "));
             }
+            let idle = if busy.is_none() && swap >= u64::from(settings.swap_limit) { " idle" } else { "" };
+            info.push_str(&format!("swap {swap}%{idle}, "));
         }
 
         // CPU temperature: the hottest reading of the CPU's own sensor driver

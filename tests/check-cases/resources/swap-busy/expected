@@ -1,0 +1,2 @@
+down
+Problem: swap read back at 3 MB/s for 5+ min (memory pressure) | CPU 10%, RAM 38%, swap 90%, CPU 48C

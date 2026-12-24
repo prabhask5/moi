@@ -1,0 +1,5 @@
+nr_free_pages 81234
+pgpgin 91234567
+pswpin 10219727
+pswpout 5123456
+pgfault 99887766

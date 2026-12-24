@@ -21,7 +21,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 pub use push::push;
-pub(crate) use resources::{cpu_counters, cpu_percent, cpu_temperature, memory_percent};
+pub(crate) use resources::{
+    SWAP_READ_BACK, cpu_counters, cpu_percent, cpu_temperature, memory_percent, swap_steps, swappiness_helps,
+};
 pub(crate) use storage::self_test;
 pub use storage::{Acknowledged, Change, acknowledge};
 

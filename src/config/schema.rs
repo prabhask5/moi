@@ -443,6 +443,7 @@ pub struct ResourcesCheck {
     pub cpu_limit: u32,
     /// % used excluding reclaimable memory.
     pub mem_limit: u32,
+    /// % used from which the message says that a swap nobody reads back is idle.
     pub swap_limit: u32,
     /// °C of the hottest CPU sensor.
     pub temp_limit: u32,

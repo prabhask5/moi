@@ -198,6 +198,8 @@ fn vitals_in(message: &str) -> Vec<(&'static str, u64)> {
                 ("swap", _) => "swap",
                 _ => return None,
             };
+            // `90% idle` is a swap that is full and nobody reads back
+            let value = value.trim_end_matches(" idle");
             Some((name, value.trim_end_matches(['%', 'C']).parse().ok()?))
         })
         .collect()
@@ -929,6 +931,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
     let limits = &config.checks.resources;
     // asked once, with a time limit: the line among the services and the problems say the same
     let devbox = crate::devbox::problems_kept(host, config, db).unwrap_or_default();
+    let swap_busy = latest.get("resources").is_some_and(|run| run.message.contains(checks::SWAP_READ_BACK));
     let mut facts = Facts {
         at: now,
         stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),
@@ -943,13 +946,20 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
             ("swap", limits.swap_limit),
             ("heat", limits.temp_limit),
         ]
-        .map(|(name, limit)| (name.to_string(), u64::from(limit)))
+        // a full swap that nobody reads back is no alarm, however full
+        .map(|(name, limit)| (name.to_string(), if name == "swap" && !swap_busy { 1000 } else { u64::from(limit) }))
         .into(),
         graphs: graphs(checked.get("resources").map_or(&[][..], Vec::as_slice), now),
         checks: enabled.len(),
         unchecked: checked.values().filter(|runs| runs.is_empty()).count(),
         problems: {
             let mut all = problems(config, db, &checked, now, verify::settling(h, db).is_some());
+            for problem in all.iter_mut().filter(|problem| problem.what.contains(checks::SWAP_READ_BACK)) {
+                if let Some(helps) = checks::swappiness_helps(h) {
+                    problem.what.push_str(&format!("; {helps}"));
+                }
+                problem.command = "moi doctor".to_string();
+            }
             // a part in use that cannot work on this system (§ The system, Parts)
             let system = crate::system::detect(host.as_ref());
             // who is in charge of the firewall is what the daemon's last look stored

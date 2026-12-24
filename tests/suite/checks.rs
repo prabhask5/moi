@@ -519,11 +519,17 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
             0o644,
         )
         .unwrap();
+    // read back at 2 MB/s since the run five minutes ago
+    s.host.write(Path::new("/proc/vmstat"), b"pswpin 1146485\n", 0o644).unwrap();
+    let mut memory = Memory::default();
+    let before = cestmoi::host::unix_seconds(s.host.now()) - 300;
+    memory.values.insert("swap_in".to_string(), format!("{before} {} 0", 1_000_000_u64 * 4096));
+    memory.save(&s.db(), "resources", 0).unwrap();
     let (code, out) = s.moi(&["check"]);
     assert_eq!(code, 1);
     assert!(
         out.starts_with(
-            "[resources] down: Problem: swap 90% used (memory pressure) | RAM 38%, swap 90%, CPU 48C\n[storage] up: "
+            "[resources] down: Problem: swap read back at 2 MB/s for 5+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n[storage] up: "
         ),
         "{out}"
     );
@@ -531,7 +537,7 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
     let (code, out) = s.moi(&["check", "resources"]);
     assert_eq!(
         (code, out.as_str()),
-        (1, "down: Problem: swap 90% used (memory pressure) | RAM 38%, swap 90%, CPU 48C\n")
+        (1, "down: Problem: swap read back at 2 MB/s for 5+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n")
     );
 
     let (code, out) = s.moi(&["check", "--json"]);
