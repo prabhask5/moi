@@ -1,9 +1,14 @@
+# devbox is the other half of moi (its commands and its terminal run in it): its crates are asked for
+# every day, and are not made to wait. Everything else waits a week after its release, and comes together.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    schedule: { interval: daily }
+    cooldown: { default-days: 7, exclude: ["devbox-*"] }
+    groups:
+      devbox: { patterns: ["devbox-*"] }
+      crates: { patterns: ["*"], exclude-patterns: ["devbox-*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

@@ -458,6 +458,9 @@ fn the_proof_is_a_record_moi_makes_and_removes_itself_and_no_other() {
     // the command lego calls, and what it is never used for
     assert_eq!(s.moi(&["certificate", "dns", "present", proof, "FAKEproofvalue"]).0, 0);
     assert_eq!(s.moi(&["certificate", "dns", "cleanup", proof, "FAKEproofvalue"]).0, 0);
+    // the value is random text of letters, digits, _ and -: one in 64 begins like an option
+    assert_eq!(s.moi(&["certificate", "dns", "present", proof, "-GFAKEproofvalue"]).0, 0);
+    assert_eq!(s.moi(&["certificate", "dns", "cleanup", proof, "--FAKEproofvalue"]).0, 0);
     let (code, out) = s.moi(&["certificate", "dns", "present", "www.example.com.", "x"]);
     assert_eq!((code, out.as_str()), (2, "www.example.com is not the name of a certificate's proof"));
     assert_eq!(s.api.records_of("www.example.com"), Vec::<Value>::new());

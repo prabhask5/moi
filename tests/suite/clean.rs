@@ -818,6 +818,43 @@ fn a_yes_archives_the_whole_compose_project_and_a_no_keeps_it() {
     assert_eq!(clean::stacks::left(&db, i64::MAX), std::collections::BTreeSet::new(), "a kept one is the user's");
 }
 
+/// A yes to one too large for moi's archive removes nothing by itself: it is data from then on, and goes
+/// once an off-site backup holds it.
+#[test]
+fn a_compose_project_too_large_for_the_archive_goes_once_a_backup_holds_it() {
+    let server = old_wiki("clean-stack-large");
+    // over a gigabyte, and nothing on this disk: a file of one hole
+    let media = common::scratch_path("clean-stack-large").join("opt/services/wiki/data/media.bin");
+    std::fs::File::create(media).unwrap().set_len((1 << 30) + 4096).unwrap();
+    let config = config(&server, BACKED_UP);
+    let (state, db) = state(&server);
+    server.fixture.answer("y");
+    let mut out = Vec::new();
+    let done = clean::offer_each(&server.host, &config, &state, &db, "moi clean", &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked = server.fixture.asked()[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("too large for moi's archive"), "{asked}");
+    assert!(done.removed.is_empty() && done.archive.is_none() && server.host.exists(Path::new(WIKI)), "{text}");
+    assert!(text.contains(&format!("{WIKI}: it stays, since no off-site backup is set up to hold it")), "{text}");
+    // it waits for its backup, and is not asked about again
+    let mut config = config;
+    (config.backup.enabled, config.backup.offsite.enabled) = (true, true);
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    let item = found.items.iter().find(|i| i.what == WIKI).unwrap();
+    assert_eq!((item.class, item.goes), (Class::Data, Goes::AfterBackup));
+    clean::offer_each(&server.host, &config, &state, &db, "moi clean", &mut Vec::new());
+    assert_eq!(server.fixture.asked().len(), 1);
+    assert!(clean::held::holds(server.host.as_ref(), &config, &state, &db, item).is_err(), "no backup yet");
+    clean::held::want(&server.host, &state, &db, item).unwrap();
+    let started = cestmoi::host::unix_seconds(server.host.now());
+    let sent = [vec!["/etc/moi".to_string()], clean::held::extras(server.host.as_ref(), &config, &db)].concat();
+    clean::held::record(&db, started, &sent, &[]);
+    let held = clean::held::holds(server.host.as_ref(), &config, &state, &db, item);
+    assert!(held.is_ok(), "{sent:?}: {held:?}");
+    let back = clean::held::way_back(&state, item).map(cestmoi::undo::command).expect("a way back");
+    assert!(back.starts_with("`moi undo ") && back.contains("wiki"), "{back}");
+}
+
 /// The backup takes a Compose project as one of the user's stacks until it has been left over for a
 /// week: one that is only down for a while stays in every backup, and one that runs again is the
 /// user's from then on.
