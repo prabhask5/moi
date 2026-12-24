@@ -117,6 +117,13 @@ pub enum Command {
     Monitors(MonitorsCommand),
     /// Back up databases and identity data locally and off-site
     Backup(BackupArgs),
+    /// The images of your containers: which ones moi keeps up to date, and what is newer. moi updates
+    /// each night, after the backup: it copies what an app keeps, waits until the app is well on its
+    /// new image, and puts everything back if it is not
+    Updates {
+        #[command(subcommand)]
+        action: Option<UpdatesCommand>,
+    },
     /// Upload the encrypted state bundle off-site
     Push {
         /// Push even if nothing changed
@@ -576,6 +583,39 @@ pub enum RouteCommand {
     /// moi's own reverse proxy, for a server that has none: Traefik, on ports 80 and 443
     #[command(subcommand)]
     Proxy(RouteProxyCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum UpdatesCommand {
+    /// Keep these containers up to date
+    Watch {
+        /// The containers, as `moi updates` lists them
+        #[arg(required = true)]
+        containers: Vec<String>,
+    },
+    /// Update these no more
+    Unwatch {
+        /// The containers, as `moi updates` lists them
+        #[arg(required = true)]
+        containers: Vec<String>,
+    },
+    /// Look and update now, as each night
+    Now {
+        /// Only this container; without one, every container moi keeps up to date
+        container: Option<String>,
+    },
+    /// Take a newer release that moi does not take by itself: one your compose file pins, a new major
+    /// version. Asks first
+    Bump {
+        /// The container
+        container: String,
+        /// The tag to go to; default: the newest release
+        #[arg(long, value_name = "TAG")]
+        to: Option<String>,
+        /// Ask nothing: update it
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1230,6 +1270,18 @@ impl Command {
                 ("Restoring the latest backup into a scratch directory", Some("Proving the backup can be restored"))
             }
             Command::Backup(_) => ("Backing up", None),
+            Command::Updates { action: Some(UpdatesCommand::Watch { .. } | UpdatesCommand::Unwatch { .. }) } => {
+                return None;
+            }
+            Command::Updates { action: Some(_) } => (
+                "Updating containers",
+                Some(
+                    "Their registries are asked; an app that has something newer stops for a copy, starts on the new image and is waited for",
+                ),
+            ),
+            Command::Updates { action: None } => {
+                ("Looking at the images of your containers", Some("Each one's registry is asked what it has now"))
+            }
             Command::Push { .. } => ("Uploading the encrypted state bundle", None),
             Command::Pull { .. } => ("Downloading the state bundle", None),
             Command::Restore(_) => ("Restoring this server", None),
@@ -1380,6 +1432,94 @@ pub fn parses(words: &[String]) -> Result<(), String> {
 
 /// `moi undo`: what can be undone, or one change undone (ARCHITECTURE.md § How moi talks).
 /// `moi archive` and `moi archive clean`.
+/// `moi updates`: the list, what is on it, and an update by hand (ARCHITECTURE.md § Updates).
+fn updates(cli: &Cli, action: Option<&UpdatesCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::updates::{self, Kept};
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let cx = crate::routes::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(&host));
+    let mut ones = updates::list(&host, &docker, &loaded.config).map_err(Error::Usage)?;
+    updates::seed(&cx, &mut ones);
+    let find = |name: &str| {
+        updates::named(&ones, name).cloned().ok_or_else(|| {
+            Error::Usage(format!(
+                "no container here is called {name}, so nothing was changed: `moi updates` lists them"
+            ))
+        })
+    };
+    match action {
+        None => {
+            let kept = Kept::load(&db);
+            let stale: Vec<&updates::One> = ones
+                .iter()
+                .filter(|one| one.not.is_none() && !updates::fresh(host.as_ref(), &kept, &one.key))
+                .collect();
+            let kept = updates::look(&host, &docker, &loaded.config, &db, &stale);
+            if cli.json {
+                print_json(out, &updates::json(&ones, &kept));
+            } else {
+                let _ = write!(out, "{}", loaded.masker.mask(&updates::render(&host, &loaded.config, &ones, &kept)));
+            }
+            Ok(())
+        }
+        Some(UpdatesCommand::Watch { containers } | UpdatesCommand::Unwatch { containers }) => {
+            let on = matches!(action, Some(UpdatesCommand::Watch { .. }));
+            // every name first: a wrong one changes nothing
+            let mut wanted = Vec::new();
+            for name in containers {
+                let one = find(name)?;
+                if let (true, Some(why)) = (on, &one.not) {
+                    return Err(Error::Usage(format!(
+                        "moi cannot keep {} up to date, so nothing was changed: {why}",
+                        one.container
+                    )));
+                }
+                wanted.push(one);
+            }
+            let there = &loaded.config.updates.watch;
+            for one in wanted.iter().filter(|one| (there.contains(&one.key) || one.watched) == on) {
+                let is = if on { "kept up to date by moi" } else { "not updated by moi" };
+                let _ = writeln!(out, "{} is {is} already: nothing was changed.", one.container);
+            }
+            let why =
+                if on { "you asked for it (`moi updates watch`)" } else { "you asked for it (`moi updates unwatch`)" };
+            updates::watch(&cx, &wanted.iter().collect::<Vec<_>>(), on, why).map_err(Error::Usage)?;
+            Ok(())
+        }
+        Some(UpdatesCommand::Now { container }) => {
+            let only = container.as_deref().map(find).transpose()?;
+            if let Some(why) = only.as_ref().and_then(|one| one.not.as_ref()) {
+                return Err(Error::Usage(format!("moi does not update it, so nothing was changed: {why}")));
+            }
+            let report = updates::run(&cx, &docker, only.as_ref().map(|one| one.key.as_str())).map_err(Error::Usage)?;
+            if cli.json {
+                let mut doc = json!(report);
+                doc["ok"] = json!(report.failed.is_empty());
+                print_json(out, &doc);
+            } else {
+                let lines = report.updated.iter().chain(&report.failed).chain(&report.waiting).chain(&report.unknown);
+                for line in lines {
+                    let _ = writeln!(out, "{}", loaded.masker.mask(line));
+                }
+                if report.updated.is_empty() && report.failed.is_empty() {
+                    let looked = crate::init::count(report.looked, "app", "apps");
+                    let _ = writeln!(out, "{looked} looked at: nothing new to take.");
+                }
+            }
+            if report.failed.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+        Some(UpdatesCommand::Bump { container, to, yes }) => {
+            let one = find(container)?;
+            let said = updates::bump(&cx, &docker, &one, to.as_deref(), *yes).map_err(Error::Usage)?;
+            let _ = writeln!(out, "{}", loaded.masker.mask(&said));
+            Ok(())
+        }
+    }
+}
+
 fn archive(cli: &Cli, action: Option<&ArchiveCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -1583,6 +1723,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
         Command::Undo { code, yes } => undo(cli, code.as_deref(), *yes, host, out),
+        Command::Updates { action } => updates(cli, action.as_ref(), host, out),
         Command::Archive { action } => archive(cli, action.as_ref(), host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
@@ -3771,6 +3912,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             doubled_names(&host, &paths, out);
             names_to_take_over(&host, &paths, out);
             two_proxies(&host, &paths, out);
+            instead_of_watchtower(&host, &paths, out);
         }
         // what is nobody's and still works: asked about once, at a terminal; the rest goes by itself
         if let Some(config) = &config
@@ -4051,6 +4193,20 @@ fn share_again(bucket: &str) -> crate::talk::Question {
     )
     .now(format!("the bucket {bucket} refuses what [context.share] holds, so no link can be made"))
     .undo("`moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back")
+}
+
+/// A Watchtower beside moi's own updates: whether moi takes its list over, and whether it goes.
+fn instead_of_watchtower(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if !host.exists(&state.db()) {
+        return;
+    }
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let cx = crate::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    for line in crate::updates::watchtower::settle(&cx, &crate::docker::Docker::new(Arc::clone(host))) {
+        let _ = writeln!(out, "\n{}", loaded.masker.mask(&line));
+    }
 }
 
 /// Another reverse proxy beside moi's Traefik: which of them carries the names is asked at a terminal.

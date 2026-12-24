@@ -363,6 +363,17 @@ fn replacing_until(host: &dyn Host, db: &Db, container: &str, seconds: i64) {
     });
 }
 
+/// A container is made again on another image (`crate::updates`): what asks it meanwhile finds
+/// nothing there, and that is no failure.
+pub fn replacing_for(host: &dyn Host, db: &Db, container: &str) {
+    replacing_until(host, db, container, 2 * REPLACING_FOR);
+}
+
+/// It is there again; what leads to it may still settle.
+pub fn replaced(host: &dyn Host, db: &Db, container: &str) {
+    replacing_until(host, db, container, SETTLING_FOR);
+}
+
 /// The containers moi is replacing with its own at this moment (their old names): what asks them
 /// finds nothing there, and that is no failure (the services check, whose probes name them).
 pub fn replacing(host: &dyn Host, db: &Db) -> Vec<String> {

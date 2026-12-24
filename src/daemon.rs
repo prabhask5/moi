@@ -77,6 +77,8 @@ pub enum Work {
     Backup,
     /// The restore drill.
     Drill,
+    /// The night's look at the images of what moi keeps up to date (`crate::updates`).
+    Updates(crate::config::Paths),
     /// A snapshot because something changed, and the container monitors that follow from it.
     Snapshot,
     /// A heal rule whose trigger fired, and what fired it.
@@ -118,6 +120,7 @@ impl std::fmt::Debug for Work {
             Work::Daily => f.write_str("Daily"),
             Work::Backup => f.write_str("Backup"),
             Work::Drill => f.write_str("Drill"),
+            Work::Updates(_) => f.write_str("Updates"),
             Work::Snapshot => f.write_str("Snapshot"),
             Work::Heal(rule, _) => write!(f, "Heal({})", rule.name),
             Work::Boot => f.write_str("Boot"),
@@ -270,7 +273,7 @@ impl Work {
             Work::Network | Work::Stacks => minutes(5),
             // the hub is asked a handful of times, each with ten seconds to answer
             Work::Metrics => minutes(3),
-            Work::Backup | Work::Drill => None,
+            Work::Backup | Work::Drill | Work::Updates(_) => None,
         }
     }
 }
@@ -457,6 +460,16 @@ impl Daemon {
             if let Some(when) = &core.config.backup.drill {
                 calendar("drill", when, Work::Drill)?;
             }
+        }
+        // the images of the apps moi keeps up to date: with the nightly backup, and so right after it
+        // (`later`), where the user gave no time of its own
+        if core.host.exists(std::path::Path::new(crate::docker::DEFAULT_SOCKET)) {
+            let when = match core.config.updates.time.as_str() {
+                "" if core.config.backup.enabled => core.config.backup.schedule.clone(),
+                "" => "03:30".to_string(),
+                time => time.to_string(),
+            };
+            calendar("updates", &when, Work::Updates(self.paths.clone()))?;
         }
         // SMART self-tests; the storage check reads their results from the disks' logs
         if core.config.checks.storage.common.enabled {
@@ -721,6 +734,11 @@ impl Daemon {
         self.sent = seen;
     }
 
+    /// The names of the jobs that start at the next turn.
+    pub fn due_now(&self) -> Vec<String> {
+        self.due(self.now()).into_iter().map(|i| self.jobs[i].name.clone()).collect()
+    }
+
     pub fn jobs(&self) -> &[Job] {
         &self.jobs
     }
@@ -731,7 +749,30 @@ impl Daemon {
 
     /// Jobs that should start now.
     fn due(&self, now: i64) -> Vec<usize> {
-        (0..self.jobs.len()).filter(|i| !self.jobs[*i].running && self.jobs[*i].next <= now).collect()
+        (0..self.jobs.len())
+            .filter(|i| !self.jobs[*i].running && self.jobs[*i].next <= now && !self.later(*i, now))
+            .collect()
+    }
+
+    /// Whether a due job stays due for now: the updates wait until a backup, a drill and the start
+    /// after a boot are over (a copy of what the apps keep is there before any of them changes), and a
+    /// backup or a drill waits for the updates, which take apps away for a moment.
+    fn later(&self, index: usize, now: i64) -> bool {
+        let busy = |kinds: fn(&Work) -> bool, due: bool| {
+            self.jobs.iter().any(|j| kinds(&j.work) && (j.running || (due && j.next <= now)))
+        };
+        match self.jobs[index].work {
+            Work::Updates(_) => {
+                busy(|w| matches!(w, Work::Backup | Work::Drill | Work::Boot | Work::Verify), true)
+                    || self
+                        .core
+                        .state
+                        .open_db(self.core.host.as_ref())
+                        .is_ok_and(|db| crate::restore::verify::settling(self.core.host.as_ref(), &db).is_some())
+            }
+            Work::Backup | Work::Drill => busy(|w| matches!(w, Work::Updates(_)), false),
+            _ => false,
+        }
     }
 
     /// A job ended: remember how, and decide when it runs next.

@@ -358,6 +358,16 @@ pub fn run(
     let mut report = Report::default();
     let mut fail = false;
 
+    // an app that is away for its update (`crate::updates`) has nothing to dump: a moment later it has
+    let waited = host.monotonic();
+    while host.lock(Path::new(crate::updates::LOCK)).is_ok_and(|lock| lock.is_none()) {
+        if host.monotonic().saturating_sub(waited) > Duration::from_secs(1800) {
+            log.line("an update of an app takes longer than half an hour: the backup does not wait for it");
+            break;
+        }
+        host.sleep(Duration::from_secs(5));
+    }
+
     // ---- preflight: one run at a time, and never onto the wrong disk
     let Some(_lock) =
         host.lock(Path::new(LOCK)).map_err(|e| Error::host(format!("cannot take the backup lock {LOCK}"), e))?

@@ -345,6 +345,12 @@ impl Docker {
         })
     }
 
+    /// Give a container another name.
+    pub fn rename(&self, container: &str, name: &str) -> Result<()> {
+        let path = format!("/containers/{}/rename?name={}", http::encode(container), http::encode(name));
+        self.send("POST", &path, None, false).map(|_| ())
+    }
+
     pub fn start(&self, container: &str) -> Result<()> {
         self.send("POST", &format!("/containers/{}/start", http::encode(container)), None, false).map(|_| ())
     }

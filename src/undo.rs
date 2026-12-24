@@ -103,6 +103,10 @@ pub enum Action {
     VmBack { name: String, export: String },
     /// What is left over and the user's from now on (`moi keep`), or no longer.
     Kept { ids: Vec<String>, kept: bool },
+    /// An app moi updated, back on the image it ran before, with what it kept then (`crate::updates`).
+    Updated { back: Box<crate::updates::Back> },
+    /// A container moi removed, made again from the description it kept.
+    Remade { name: String, described: String },
     /// Each of these, in order. (A struct variant: with the tag `do`, serde cannot write a bare list,
     /// and a list's undo had no code of its own.)
     All { all: Vec<Action> },
@@ -389,6 +393,11 @@ impl Action {
                     format!("no longer keeps {names} as yours: the cleanup looks at it again")
                 }
             }
+            Action::Updated { back } => format!(
+                "puts {} back to {}, with its settings and its data as they were before the update (what it wrote since goes into moi's archive)",
+                back.app, back.was
+            ),
+            Action::Remade { name, .. } => format!("makes the container {name} again as it was"),
             Action::All { all } => all.iter().map(Action::describe).collect::<Vec<_>>().join("; "),
         }
     }
@@ -560,6 +569,12 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
         Action::VmBack { export, .. } => {
             ran(host, Cmd::new("incus").args(["import", &format!("{export}/instance.tar.gz")]))?;
             let _ = crate::init::remove_tree(host, Path::new(export));
+        }
+        Action::Updated { back } => {
+            crate::updates::put_back(cx, &crate::docker::Docker::new(cx.host.clone()), back)?;
+        }
+        Action::Remade { name, described } => {
+            crate::updates::watchtower::remade(cx, &crate::docker::Docker::new(cx.host.clone()), name, described)?;
         }
         Action::All { all } => {
             for one in all {

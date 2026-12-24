@@ -59,6 +59,7 @@ pub mod traefik;
 pub mod typed;
 pub mod undo;
 pub mod uninstall;
+pub mod updates;
 pub mod upnp;
 /// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look
 /// the same and there is one copy.

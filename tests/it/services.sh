@@ -8,7 +8,8 @@
 # talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
 # MOI_IT_ADGUARD_DIR); three Homepages: one from the first configuration moi writes, one that has
 # only its services.yaml mounted; and for the proxy routes a small web server behind Traefik 3 (once
-# as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager. For the house: a
+# as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager. For the updates: a registry on
+# port 5055. For the house: a
 # DHCP server on a bridge of its own (dnsmasq), which moi's AdGuard Home must find and never stand
 # beside; Pebble, Let's Encrypt's test server, with its DNS server (pebble-challtestsrv) that the tests'
 # fake Cloudflare API fills, and lego in the release moi pins, checked against the same checksum; a
@@ -36,6 +37,8 @@ adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
 # Where the Traefiks' watched directories are: each under a root that a test's fixture host writes into.
 # Under TMPDIR like the rest, so that what one CI attempt wrote is not there for the next (the
 # pipeline gives each attempt a TMPDIR of its own).
+# never below /tmp: what an app keeps there is the machine's own to moi, and no update copies it
+updates_dir=${MOI_IT_UPDATES_DIR:-$HOME/.cache/moi-it-updates}
 proxy_dir=${MOI_IT_DIR:-${TMPDIR:-/tmp}/moi-it}/proxy
 kuma_new=louislam/uptime-kuma:2.5.13
 kuma_dir=${MOI_IT_KUMA_DIR:-${TMPDIR:-/tmp}/moi-it-kuma}
@@ -150,8 +153,23 @@ programs() {
   fi
 }
 
+# A registry, and the app whose releases the updates' tests push to it (tests/updates_it.rs): it writes
+# which release it is into what it keeps, serves it, and ends at once where it is told to be bad.
+updates() {
+  docker run -d --name moi-it-registry -p 127.0.0.1:5055:5000 registry:2 >/dev/null
+  docker build -q -t moi-it-app - >/dev/null <<'DOCKER'
+FROM busybox:1.37
+RUN mkdir -p /www && printf '%s\n' 'umask 000' 'echo "$APP_VERSION" > /config/ran' '[ "$APP_BAD" != 1 ] || exit 1' \
+  'echo "$APP_VERSION" > /www/healthz' 'exec httpd -f -p "${PORT:-8080}" -h /www' > /run.sh && mkdir -p /config
+HEALTHCHECK --interval=1s --timeout=2s --retries=3 CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-8080}/healthz"
+CMD ["sh", "/run.sh"]
+DOCKER
+  wait_for "the registry" curl -fsS -o /dev/null http://127.0.0.1:5055/v2/
+}
+
 up() {
   programs
+  updates
   # Two Kumas of their own for the alerts (the monitors' tests start from Kumas nobody has touched);
   # they send their test notifications to these two, by name, over this network.
   docker network create moi-it-alerts >/dev/null
@@ -228,6 +246,7 @@ wait_for() {
 env_vars() {
   cat <<'VARS'
 export MOI_IT=1
+export MOI_IT_REGISTRY=127.0.0.1:5055
 export MOI_IT_KUMA_URL=http://localhost:3001
 export MOI_IT_KUMA2_URL=http://localhost:3002
 export MOI_IT_ALERTS_KUMA_URL=http://127.0.0.1:3011
@@ -266,6 +285,7 @@ VARS
   echo "export MOI_IT_HOMEPAGE_FILE=$homepage/services.yaml"
   echo "export MOI_IT_HOMEPAGE_OWNER_DIR=$homepage/owner"
   echo "export MOI_IT_PROXY_DIR=$proxy_dir"
+  echo "export MOI_IT_UPDATES_DIR=$updates_dir"
   echo "export MOI_IT_KUMA_DIR=$kuma_dir"
   echo "export MOI_IT_BESZEL_URL=http://127.0.0.1:8190"
   echo "export MOI_IT_BESZEL_OLDER_URL=http://127.0.0.1:8191"
@@ -298,6 +318,9 @@ down() {
     docker run --rm --entrypoint rm -v "$adguard_dir:/dir" "$adguard_old" -rf /dir/conf /dir/work >/dev/null 2>&1 || true
     rm -rf "$adguard_dir"
   fi
+  docker rm -fv moi-it-registry moi-it-vpn moi-it-guest moi-it-plain >/dev/null 2>&1 || true
+  docker network rm moi-it-updates-net moi-it-updates_default >/dev/null 2>&1 || true
+  rm -rf "$updates_dir" 2>/dev/null || true
   docker rm -fv moi-it-web moi-it-traefik moi-it-traefik-https moi-it-npm >/dev/null 2>&1 || true
   docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-newer moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-agent-behind moi-it-beszel-vm >/dev/null 2>&1 || true
   # the sockets in it are root's, in directories anybody may write to

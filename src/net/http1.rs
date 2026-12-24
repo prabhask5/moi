@@ -100,8 +100,11 @@ pub(crate) fn request(mut conn: Box<dyn Conn>, req: &Request<'_>) -> io::Result<
         }
     }
     let header = |name: &str| headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
-    let framing = if status == 101 || method == "HEAD" && status < 300 {
+    let framing = if status == 101 {
         Framing::Eof
+    } else if method == "HEAD" {
+        // the headers of the answer a GET would get, its length with them, and never a body
+        Framing::Length(0)
     } else if header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
         Framing::Chunked { left: 0, done: false }
     } else if let Some(len) = header("content-length") {
