@@ -12,7 +12,6 @@ use crate::adguard::{self, Client, DhcpRange, Found, Login, OtherDhcp, Setup, St
 use crate::docker::Docker;
 use crate::error::Error;
 use crate::firewall::ports::{self, Port};
-use crate::host::Cmd;
 use crate::house::{self, DIR, SECRET};
 use crate::lan::Lan;
 use crate::routes::Cx;
@@ -493,13 +492,7 @@ fn start(s: &Session<'_>, docker: &Docker) -> Result<Found, String> {
     }
     crate::selinux::label_volume(host.as_ref(), dir, &[dir.to_path_buf()])
         .map_err(|e| format!("cannot label {DIR} for containers: {e}"))?;
-    let up = Cmd::new("docker")
-        .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
-        .timeout(UP_TIMEOUT);
-    let out = host.run(&up).map_err(|e| format!("cannot run docker compose: {e}"))?;
-    if out.status != 0 {
-        return Err(format!("`docker compose up` in {DIR} failed: {}", out.stderr_str().trim()));
-    }
+    crate::compose::up(host.as_ref(), DIR, UP_TIMEOUT)?;
     let began = host.monotonic();
     let mut last = "its container is not there yet".to_string();
     while host.monotonic().saturating_sub(began) < READY {

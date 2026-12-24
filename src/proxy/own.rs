@@ -244,7 +244,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, db: &Db, network: &str) ->
     let task = crate::ui::current()
         .task("installing Traefik")
         .explain("Docker loads its image and starts it; it answers a few seconds later");
-    let up = docker_compose(host.as_ref(), &["up", "-d", "--quiet-pull"]);
+    let up = crate::compose::up(host.as_ref(), DIR, UP_TIMEOUT);
     if let Err(why) = up {
         task.end(false, &why);
         return Err(why);

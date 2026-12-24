@@ -144,7 +144,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
             host.write(&file, text.as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
         }
     }
-    compose(host.as_ref(), &["up", "-d", "--quiet-pull"])?;
+    crate::compose::up(host.as_ref(), DIR, UP_TIMEOUT)?;
     let started = host.monotonic();
     let mut last = String::from("its container has no address yet");
     let client = Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(5));

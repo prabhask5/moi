@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::kuma::Kuma;
 use crate::docker::Docker;
-use crate::host::{Cmd, Host};
+use crate::host::Host;
 
 pub const IMAGE: &str = "louislam/uptime-kuma";
 /// The release moi installs: the one the integration stage runs every test of this module against
@@ -194,13 +194,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, port: u16) 
     host.create_dir_all(&dir.join("data"), 0o755).map_err(|e| format!("cannot create {DIR}/data: {e}"))?;
     crate::selinux::label_volume(host.as_ref(), dir, &[dir.to_path_buf()])
         .map_err(|e| format!("cannot label {DIR} for containers: {e}"))?;
-    let up = Cmd::new("docker")
-        .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
-        .timeout(UP_TIMEOUT);
-    let out = host.run(&up).map_err(|e| format!("cannot run docker compose: {e}"))?;
-    if out.status != 0 {
-        return Err(format!("docker compose up in {DIR} failed: {}", out.stderr_str().trim()));
-    }
+    crate::compose::up(host.as_ref(), DIR, UP_TIMEOUT)?;
     crate::talk::changed(
         host.as_ref(),
         crate::talk::Change::new(
