@@ -202,6 +202,44 @@ fn exclude_paths_and_entrypoints_are_honoured() {
     assert!(!public.urls.iter().any(|u| u.contains("database.example.com")), "websecure only");
 }
 
+/// The address of a pull request's preview is the pull request's to watch: it is not derived, while the
+/// app's own is.
+#[test]
+fn the_address_of_a_preview_is_not_probed() {
+    let doc = traefik::parse(
+        Path::new("previews.yml"),
+        "http:
+  routers:
+    shelf:
+      rule: Host(`shelf.example.com`)
+      service: shelf
+      entryPoints: [web]
+    preview:
+      rule: Host(`preview-shelf.example.com`)
+      service: preview
+      entryPoints: [web]
+  services:
+    shelf:
+      loadBalancer:
+        servers:
+          - url: http://shelfmark-app-p9q1:3000
+    preview:
+      loadBalancer:
+        servers:
+          - url: http://preview-shelfmark-app-p9q1-r0fvwy:3000
+",
+    );
+    let file = common::fixture_dir("atlas").join("docker/services.json");
+    let mut services: Vec<Value> = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    services.push(json!({ "Spec": { "Name": "preview-shelfmark-app-p9q1-r0fvwy" } }));
+    let paths = BTreeMap::new();
+    let entrypoints = ["web".to_string()];
+    let how = traefik::Derive { entrypoints: &entrypoints, paths: &paths, exclude: &[], ending: "home" };
+    let public = traefik::public(&traefik::file_routers(&doc, "previews.yml"), &[], &services, &how);
+    assert_eq!(public.urls, ["http://shelf.example.com/"]);
+    assert!(public.paused.is_empty(), "{:?}", public.paused);
+}
+
 #[test]
 fn a_host_that_does_not_resolve_is_reported_as_today() {
     let host = server("edge-traefik-dns");

@@ -59,6 +59,37 @@ pub struct App {
     /// starts with one's is a generation of it (`querylog.json.1`). They are written again as the app
     /// runs, so no backup takes them.
     pub logs: &'static [&'static str],
+    /// How the app names the short-lived Swarm services it deploys, where it deploys some
+    /// ([`Previews`]).
+    pub previews: Option<Previews>,
+}
+
+/// The services an app that deploys others makes for a pull request and takes away with it (Dokploy's
+/// preview deployments). Dokploy puts no label on one that says so, so its name is what tells:
+/// `<prefix><the app's service>-<random>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Previews {
+    /// What the name begins with.
+    pub prefix: &'static str,
+    /// How many random letters and digits the name of a service of the app ends in, a preview's and an
+    /// app's alike.
+    pub random: usize,
+}
+
+impl Previews {
+    /// The service `name` is a preview of, or `None` where it is none. It is one where the app itself is
+    /// among `services`; where it is not deployed, only a name that ends in the app's own random part
+    /// says so, and that has to hold a digit: an app somebody called `preview-my-worker` is an app.
+    pub fn of<'a>(&self, name: &'a str, services: &[&str]) -> Option<&'a str> {
+        let drawn = |part: &str| {
+            part.len() == self.random && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        };
+        let (app, random) = name.strip_prefix(self.prefix)?.rsplit_once('-')?;
+        let made = |app: &str| {
+            app.rsplit_once('-').is_some_and(|(_, own)| drawn(own) && own.bytes().any(|b| b.is_ascii_digit()))
+        };
+        (drawn(random) && (services.contains(&app) || made(app))).then_some(app)
+    }
 }
 
 /// The keys of an app with a key it gives to every browser that talks to it, as a part of every page
@@ -124,6 +155,7 @@ const APP: App = App {
     serves: &[],
     keys: None,
     logs: &[],
+    previews: None,
 };
 
 /// The table, by name. Every health address was asked of a fresh container of the app; the pull
@@ -194,6 +226,7 @@ pub static APPS: &[App] = &[
         icon: "dokploy",
         port: 3000,
         health: "/api/trpc/settings.health",
+        previews: Some(Previews { prefix: "preview-", random: 6 }),
         ..APP
     },
     App { images: &["amir20/dozzle"], name: "Dozzle", icon: "dozzle", port: 8080, health: "/healthcheck", ..APP },

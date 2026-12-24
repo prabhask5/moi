@@ -710,8 +710,10 @@ impl Collector for Docker {
             out.stable("docker/networks.json", dump(&networks));
             out.stable("docker/volumes.json", dump(&normalize_volumes(&cx.docker.volumes().map_err(fail)?)));
 
+            let previews = crate::deployers::previews(&cx.docker.services().unwrap_or_default());
             let mut ps: Vec<String> = raw_containers
                 .iter()
+                .filter(|c| !previews.contains_key(crate::docker::service_of(c)))
                 .map(|c| {
                     format!(
                         "{}\t{}\t{}\t{}",
@@ -737,6 +739,9 @@ impl Collector for Docker {
             if info["Swarm"]["LocalNodeState"] == "active" {
                 out.stable("docker/swarm-state", "active\n");
                 let raw_services = cx.docker.services().map_err(fail)?;
+                // a pull request's preview comes and goes with it: no part of how this server is set up
+                let raw_services: Vec<Value> =
+                    raw_services.into_iter().filter(|s| !previews.contains_key(text(&s["Spec"]["Name"]))).collect();
                 let services = normalize_services(&raw_services, &networks);
                 out.stable("docker/services.json", dump(&services));
                 let mut stacks: BTreeMap<String, usize> = BTreeMap::new();
