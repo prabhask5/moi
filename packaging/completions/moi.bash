@@ -265,6 +265,9 @@ _moi() {
             moi__subcmd__devbox,help)
                 cmd="moi__subcmd__devbox__subcmd__help"
                 ;;
+            moi__subcmd__devbox,log)
+                cmd="moi__subcmd__devbox__subcmd__log"
+                ;;
             moi__subcmd__devbox,ntfy)
                 cmd="moi__subcmd__devbox__subcmd__ntfy"
                 ;;
@@ -312,6 +315,9 @@ _moi() {
                 ;;
             moi__subcmd__devbox__subcmd__help,help)
                 cmd="moi__subcmd__devbox__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__devbox__subcmd__help,log)
+                cmd="moi__subcmd__devbox__subcmd__help__subcmd__log"
                 ;;
             moi__subcmd__devbox__subcmd__help,ntfy)
                 cmd="moi__subcmd__devbox__subcmd__help__subcmd__ntfy"
@@ -660,6 +666,9 @@ _moi() {
                 ;;
             moi__subcmd__help__subcmd__devbox,down)
                 cmd="moi__subcmd__help__subcmd__devbox__subcmd__down"
+                ;;
+            moi__subcmd__help__subcmd__devbox,log)
+                cmd="moi__subcmd__help__subcmd__devbox__subcmd__log"
                 ;;
             moi__subcmd__help__subcmd__devbox,ntfy)
                 cmd="moi__subcmd__help__subcmd__devbox__subcmd__ntfy"
@@ -1987,7 +1996,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep doctor pair ssh ntfy archive password help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep doctor pair ssh ntfy archive password log help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2143,7 +2152,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__help)
-            opts="up down update status sleep doctor pair ssh ntfy archive password help"
+            opts="up down update status sleep doctor pair ssh ntfy archive password log help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2213,6 +2222,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__help__subcmd__log)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2471,6 +2494,28 @@ _moi() {
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__log)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -4003,7 +4048,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__devbox)
-            opts="up down update status sleep doctor pair ssh ntfy archive password"
+            opts="up down update status sleep doctor pair ssh ntfy archive password log"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4059,6 +4104,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__devbox__subcmd__down)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__devbox__subcmd__log)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

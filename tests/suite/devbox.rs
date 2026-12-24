@@ -1251,6 +1251,19 @@ fn a_change_both_records_hold_is_shown_once_and_the_log_is_newest_first() {
     let (_, json) = s.moi(&["log", "the monitor", "--json"]);
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["devbox_changes"].as_array().map(Vec::len), Some(1), "{json}");
+
+    // `moi devbox log`: devbox's record, with what moi did inside devbox's commands and nothing else of moi's
+    let (code, log) = s.moi(&["devbox", "log", "the monitor"]);
+    assert_eq!(code, 0, "{log}");
+    assert_eq!(log.matches("the monitor Devbox Record").count(), 1, "{log}");
+    assert!(log.contains("the monitor Between") && !log.contains("the monitor Earlier"), "{log}");
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
+    cestmoi::talk::store(&db, at(300), &[change("the monitor Moi's own", "moi devbox up")]).unwrap();
+    let (_, json) = s.moi(&["devbox", "log", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let kept =
+        json.as_array().unwrap().iter().filter(|k| k["what"].as_str().unwrap().starts_with("the monitor")).count();
+    assert_eq!(kept, 3, "{json:#}");
 }
 
 #[test]

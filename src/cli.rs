@@ -271,6 +271,11 @@ pub enum DevboxCommand {
         #[arg(long, value_name = "FILE")]
         password_file: Option<PathBuf>,
     },
+    /// Show every change devbox made here, with what made it and why (everything moi changed: `moi log`)
+    Log {
+        /// Only the changes that say this word
+        word: Option<String>,
+    },
 }
 
 impl DevboxCommand {
@@ -288,6 +293,7 @@ impl DevboxCommand {
             DevboxCommand::Ntfy(_) => "ntfy",
             DevboxCommand::Archive { .. } => "archive",
             DevboxCommand::Password { .. } => "password",
+            DevboxCommand::Log { .. } => "log",
         }
     }
 }
@@ -1942,6 +1948,19 @@ fn open_history(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<
     Ok(Some((History::open(host.as_ref(), &state)?, loaded.masker)))
 }
 
+/// A kept time as seconds; 0 for one that is none.
+fn seconds(time: &str) -> i64 {
+    crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds)
+}
+
+/// Whether two records hold the same change: moi's and devbox's, or one of them twice.
+fn same_change(a: &crate::talk::Kept, b: &crate::talk::Kept) -> bool {
+    a.change.what == b.change.what
+        && a.change.before == b.change.before
+        && a.change.after == b.change.after
+        && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
+}
+
 fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -1984,21 +2003,14 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         .collect();
     // a change is shown once: one that both records hold (moi made it inside a devbox command) is
     // moi's, and one a record holds twice is its first
-    let seconds = |time: &str| crate::host::parse_rfc3339(time).map_or(0, crate::host::unix_seconds);
-    let same = |a: &crate::talk::Kept, b: &crate::talk::Kept| {
-        a.change.what == b.change.what
-            && a.change.before == b.change.before
-            && a.change.after == b.change.after
-            && seconds(&a.time).abs_diff(seconds(&b.time)) <= 60
-    };
     let mut once: Vec<crate::talk::Kept> = Vec::new();
     for kept in changes {
-        if !once.iter().any(|shown| same(shown, &kept)) {
+        if !once.iter().any(|shown| same_change(shown, &kept)) {
             once.push(kept);
         }
     }
     let changes = once;
-    devbox_changes.retain(|kept| !changes.iter().any(|shown| same(shown, kept)));
+    devbox_changes.retain(|kept| !changes.iter().any(|shown| same_change(shown, kept)));
     devbox_changes.sort_by_key(|kept| std::cmp::Reverse(seconds(&kept.time)));
     devbox_changes.truncate(count);
     if cli.json {
@@ -5974,6 +5986,21 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Archive { action } => devbox::run(host.as_ref(), |front| {
             commands::archive(front, ArchiveCommand::devbox(action.as_ref()), json, out)
         })?,
+        DevboxCommand::Log { word } => {
+            // what moi itself did inside these commands (the DNS record, the monitor) is in moi's record; what
+            // both hold is devbox's
+            let theirs = devbox::kept_changes(host.as_ref());
+            let mine: Vec<_> = if host.exists(&state.db()) {
+                crate::talk::stored(&state.open_db(host.as_ref())?, None, usize::MAX)?
+                    .into_iter()
+                    .filter(|kept| kept.change.by.starts_with("moi devbox"))
+                    .filter(|kept| !theirs.iter().any(|other| same_change(kept, other)))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            devbox::run(host.as_ref(), |front| commands::log(front, mine, (word.as_deref(), json), out))?
+        }
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => {
             state.ensure(host.as_ref())?;
