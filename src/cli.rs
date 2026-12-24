@@ -674,7 +674,8 @@ pub enum CertificateCommand {
         action: String,
         /// The record's name
         name: String,
-        /// The record's value
+        /// The record's value: random text, which may begin with a dash
+        #[arg(allow_hyphen_values = true)]
         value: Option<String>,
     },
 }
