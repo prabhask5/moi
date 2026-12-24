@@ -1640,7 +1640,7 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':action -- `present` or `cleanup`:_default' \
 ':name -- The record'\''s name:_default' \
-'::value -- The record'\''s value:_default' \
+'::value -- The record'\''s value\: random text, which may begin with a dash:_default' \
 && ret=0
 ;;
 (help)
