@@ -136,7 +136,7 @@ pub struct PortFile {
     pub key: &'static str,
 }
 
-const APP: App = App {
+pub(crate) const APP: App = App {
     images: &[],
     name: "",
     lan: None,

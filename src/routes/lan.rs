@@ -258,7 +258,7 @@ pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option
     let book = Book::load(db);
     let entry = book.names.iter().find(|e| e.name.eq_ignore_ascii_case(site))?;
     let c = docker.container(&entry.container).ok()?;
-    let app = apps::lookup(text(&c, &["Config", "Image"]))?;
+    let app = app_of(&c)?;
     let key = app.hosts_env?;
     let listed = app.hosts_listed(&c["Config"]["Env"])?;
     let on = listed.iter().any(|n| n.split(':').next().unwrap_or_default().eq_ignore_ascii_case(site));
@@ -297,6 +297,14 @@ fn whose(owner: &Owner, source: &str) -> String {
 
 fn key_of(app: &App) -> &'static str {
     app.hosts_env.unwrap_or_default()
+}
+
+/// The app a container is: by its image, and moi's own Traefik by its name.
+fn app_of(c: &Value) -> Option<&'static App> {
+    if name_of(c) == proxy::own::CONTAINER {
+        return Some(&proxy::own::PAGE);
+    }
+    apps::lookup(text(c, &["Config", "Image"]))
 }
 
 /// The container whose network one lives in: itself, or the one its `container:<id>` names.
@@ -353,7 +361,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     let found = |c: &Value| {
         let others = images_of(&project(c));
         let front = apps::fronted(&image(c), others.iter().map(String::as_str));
-        (front, apps::lookup(&image(c)))
+        (front, app_of(c))
     };
     // an app on the host's network: where its processes listen, and where its own settings say
     let sockets = if containers.iter().any(|c| running(c) && on_host_network(c)) {
@@ -418,7 +426,8 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             seen.push(no(one, true, "it is not running".to_string()));
             continue;
         }
-        if proxies.contains(&container) {
+        // moi's own shows its page at home, for looking only
+        if proxies.contains(&container) && container != proxy::own::CONTAINER {
             seen.push(no(one, true, "it is the reverse proxy".to_string()));
             continue;
         }

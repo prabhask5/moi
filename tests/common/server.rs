@@ -168,7 +168,7 @@ pub fn volume(name: &str) -> Value {
 }
 
 /// The server being described.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Build {
     files: Vec<(String, String, u32)>,
     dirs: Vec<String>,

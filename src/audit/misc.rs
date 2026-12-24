@@ -286,11 +286,12 @@ pub(super) fn pieces(
 ) -> Option<Section> {
     use crate::backup::Coverage;
     let mut s = Section::new("pieces", "What moi made");
-    let apps: [(&str, &str, bool); 4] = [
+    let apps: [(&str, &str, bool); 5] = [
         ("Uptime Kuma", crate::monitors::install::DIR, crate::monitors::install::installed(host)),
         ("AdGuard Home", crate::house::DIR, crate::init::adguard::installed(host)),
         ("Homepage", crate::homepage::first::DIR, crate::homepage::install::installed(host)),
         ("Beszel's hub", crate::beszel::install::DIR, crate::beszel::install::installed(host)),
+        ("Traefik", crate::proxy::own::DIR, crate::proxy::own::installed(host)),
     ];
     for (name, dir, _) in apps.iter().filter(|(_, _, ours)| *ours) {
         match identity.coverage(dir) {

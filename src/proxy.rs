@@ -6,6 +6,7 @@
 //! Spec: ARCHITECTURE.md § Proxy routes. A building block: no command uses it yet.
 
 pub mod npm;
+pub mod own;
 pub mod traefik;
 
 use std::fmt::Write as _;

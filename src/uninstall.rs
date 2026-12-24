@@ -91,7 +91,7 @@ pub fn own_stacks(host: &dyn Host) -> Vec<&'static str> {
     APPS.iter().filter(|app| (app.ours)(host)).map(|app| app.dir).collect()
 }
 
-const APPS: [App; 4] = [
+const APPS: [App; 5] = [
     App {
         name: "Uptime Kuma",
         dir: crate::monitors::install::DIR,
@@ -123,6 +123,14 @@ const APPS: [App; 4] = [
         does: "shows the CPU, memory and disks of this server (and the devbox) over time",
         means: "every system's history and the hub's users go with it",
         again: "`moi init beszel` installs a new one (empty)",
+    },
+    App {
+        name: "Traefik",
+        dir: crate::proxy::own::DIR,
+        ours: crate::proxy::own::installed,
+        does: "is this server's reverse proxy: every name of an app goes through it",
+        means: "its compose file and the routes moi wrote into it",
+        again: "`moi route proxy install` installs a new one",
     },
 ];
 

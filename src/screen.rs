@@ -902,6 +902,10 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
             add(what, &command);
         }
     }
+    // a reverse proxy that came after moi's own: only one can have the ports
+    if let Some(other) = crate::proxy::own::standing(db) {
+        add(format!("two reverse proxies, moi's Traefik and {other}: say which carries the names with"), "moi doctor");
+    }
     // a key into the devbox that nothing logged in with for weeks: a phone or computer that is gone
     for (name, weeks) in crate::devbox::unused_keys(host, config, db) {
         add(

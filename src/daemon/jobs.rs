@@ -143,6 +143,7 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             let cx = crate::routes::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
             let docker = crate::docker::Docker::new(Arc::clone(&core.host));
             let kept = crate::routes::lan::keep(&cx, &docker, false);
+            crate::proxy::own::look(core.host.as_ref(), &docker, &db);
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
             let job = [("job", "routes")];
             // the names saved, asked as they are served: a wrong one is said once, and stays on the screen
