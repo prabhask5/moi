@@ -1832,9 +1832,9 @@ _arguments "${_arguments_options[@]}" : \
 '--code-host=[The editor'\''s host, when it is not code.<domain>]:HOST:_default' \
 '--ssh-host=[The SSH host, when it is not devbox.<domain>]:HOST:_default' \
 '--instance=[The Incus instance \[default\: devbox\]]:NAME:_default' \
-'--cpu=[vCPUs of a new devbox'\''s VM \[default\: 3\]]:CPU:_default' \
-'--memory=[Memory of a new devbox'\''s VM \[default\: 5GiB\]]:MEMORY:_default' \
-'--disk=[Disk of a new devbox'\''s VM \[default\: 60GiB\]]:DISK:_default' \
+'--cpu=[The devbox'\''s vCPUs, of a new one or the one that is there \[default\: 3\]]:CPU:_default' \
+'--memory=[The devbox'\''s memory, of a new one or the one that is there \[default\: 5GiB\]]:MEMORY:_default' \
+'--disk=[The devbox'\''s disk, of a new one or the one that is there\: a size, never smaller than it is, or auto, with which this server'\''s disk is 85% full when the devbox'\''s is \[default\: 60GiB\]]:DISK:_default' \
 '--image=[Image of a new devbox'\''s VM \[default\: images\:ubuntu/26.04/cloud\]]:IMAGE:_default' \
 '--user=[The user in the devbox \[default\: the user who ran sudo\]]:USER:_default' \
 '--dotfiles=[Your dotfiles repository, cloned into the devbox and applied]:GIT URL:_default' \
@@ -1858,6 +1858,7 @@ _arguments "${_arguments_options[@]}" : \
 '--host-user=[Your own user on this server, whom the server'\''s own shell logs in as \[default\: the one it was, else the user who ran sudo\]]:USER:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--now[Restart the devbox now for another size, instead of giving it at its next sleep]' \
 '--keep-asleep[Leave a sleeping devbox asleep when all it lacks is this server'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this server, instead of installing a release]' \
 '--no-metrics[Remove the metrics agent from the devbox]' \

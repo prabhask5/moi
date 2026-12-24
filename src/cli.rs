@@ -436,15 +436,19 @@ pub struct DevboxUpArgs {
     /// The Incus instance [default: devbox]
     #[arg(long, value_name = "NAME")]
     pub instance: Option<String>,
-    /// vCPUs of a new devbox's VM [default: 3]
+    /// The devbox's vCPUs, of a new one or the one that is there [default: 3]
     #[arg(long)]
     pub cpu: Option<u32>,
-    /// Memory of a new devbox's VM [default: 5GiB]
+    /// The devbox's memory, of a new one or the one that is there [default: 5GiB]
     #[arg(long)]
     pub memory: Option<String>,
-    /// Disk of a new devbox's VM [default: 60GiB]
+    /// The devbox's disk, of a new one or the one that is there: a size, never smaller than it is,
+    /// or auto, with which this server's disk is 85% full when the devbox's is [default: 60GiB]
     #[arg(long)]
     pub disk: Option<String>,
+    /// Restart the devbox now for another size, instead of giving it at its next sleep
+    #[arg(long)]
+    pub now: bool,
     /// Image of a new devbox's VM [default: images:ubuntu/26.04/cloud]
     #[arg(long)]
     pub image: Option<String>,
@@ -5945,6 +5949,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 cpu: args.cpu,
                 memory: args.memory.clone(),
                 disk: args.disk.clone(),
+                now: args.now,
                 image: args.image.clone(),
                 user: args.user.clone(),
                 dotfiles: args.dotfiles.clone(),
