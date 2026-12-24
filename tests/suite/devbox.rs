@@ -3264,3 +3264,74 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
         assert!(flat.contains(promised), "{promised} is missing:\n{screen}");
     }
 }
+
+/// A key into the devbox that nothing logged in with for two weeks waits for the user on the screen,
+/// with the command that takes it away; `moi keep key:<name>` says it is meant to be there. One that
+/// was used lately, and one that never was, say nothing.
+#[test]
+fn a_devbox_key_not_used_for_weeks_waits_on_the_screen_until_it_is_removed_or_kept() {
+    let s = server("devbox-unused-key");
+    assert_eq!(s.up().0, 0);
+    s.write(KEYS, "ssh-ed25519 AAAAlaptopFAKEFAKEFAKE Ada's MacBook Pro paired 2026-09-22\nssh-rsa AAAAserverFAKEFAKE build server paired 2026-09-23\n", 0o640);
+    let used = |days: u64| {
+        let at = cestmoi::host::unix_seconds(s.host.now()) - i64::try_from(days).unwrap() * 86_400;
+        let text = format!(r#"{{"v": 1, "keys": [{{"fingerprint": "SHA256:laptopFAKEFAKEFAKE", "at": {at}000}}]}}"#);
+        s.write(&format!("{GATEWAY_SSH}/keys-used.json"), &text, 0o600);
+    };
+    let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+    let waiting = || {
+        let loaded = cestmoi::config::load(s.host.as_ref(), &paths).unwrap();
+        let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+        let db = state.open_db(s.host.as_ref()).unwrap();
+        let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+        let keys = facts.waiting.into_iter().filter(|w| w.what.contains("devbox key"));
+        keys.map(|w| (w.what, w.command)).collect::<Vec<_>>()
+    };
+    used(13);
+    assert_eq!(waiting(), []);
+    used(36);
+    let what = "the devbox key Ada's MacBook Pro, not used for 5 weeks (keep it, and say no more: `moi keep 'key:Ada'\\''s MacBook Pro'`): if its device is gone, take it away with";
+    let remove = "moi devbox ssh keys remove 'Ada'\\''s MacBook Pro'";
+    assert_eq!(waiting(), [(what.to_string(), remove.to_string())]);
+    // not looked up again while no key file changed: listing runs ssh-keygen for every key
+    let listed = |s: &Server| s.fixture.commands_run().iter().filter(|c| c.contains("ssh-keygen -l")).count();
+    let before = listed(&s);
+    assert_eq!(waiting().len(), 1);
+    assert_eq!(listed(&s), before);
+
+    // a name no key has is refused, and nothing is kept
+    let (code, out) = s.moi(&["keep", "key:phone"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("no key into the devbox is named phone") && out.contains("`moi devbox ssh keys` lists them"),
+        "{out}"
+    );
+
+    let (code, out) = s.moi(&["keep", "key:Ada's MacBook Pro"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.starts_with(
+            "kept as yours: the devbox key Ada's MacBook Pro. moi's screen says no more that it was not used"
+        ),
+        "{out}"
+    );
+    assert_eq!(waiting(), []);
+    let (_, out) = s.moi(&["keep", "--list"]);
+    assert!(out.contains("\n  the devbox key Ada's MacBook Pro\n"), "{out}");
+    // its undo makes the screen say it again
+    let (_, log) = s.moi(&["log", "devbox key"]);
+    let code = log.split("moi undo ").nth(1).unwrap().split(['`', ' ', '\n']).next().unwrap().to_string();
+    let (done, out) = s.moi(&["undo", &code, "--yes"]);
+    assert_eq!(done, 0, "{code}: {out}");
+    assert_eq!(waiting().len(), 1);
+
+    // the command it names takes the key away, and with it the line and what was kept
+    assert_eq!(s.moi(&["keep", "key:Ada's MacBook Pro"]).0, 0);
+    let words = cestmoi::cli::split_words(remove.strip_prefix("moi ").unwrap());
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (code, out) = s.moi(&words);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(waiting(), []);
+    let (_, out) = s.moi(&["keep", "--list"]);
+    assert!(out.contains("Nothing is kept"), "{out}");
+}

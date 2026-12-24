@@ -1969,7 +1969,7 @@ pub fn handshake(host: &Arc<dyn Host>, hostname: &str) -> Result<u64, crate::net
 // ------------------------------------------------------------------------------------------------ the client side
 
 /// Quote for a POSIX shell.
-fn quoted(value: &str) -> String {
+pub(crate) fn quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 

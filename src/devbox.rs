@@ -302,6 +302,65 @@ pub fn sleeps_warning(host: &dyn Host, config: &Config, db: &Db) -> Option<(Stri
     Some((warning, format!("moi devbox up --idle {}m", minutes * 2)))
 }
 
+/// The setting in `moi.db` that holds devbox's keys as last listed, and of which key files.
+const KEYS_KEPT: &str = "devbox.keys";
+
+/// From how many weeks without a login a key waits for the user on the screen: as devbox's own list
+/// of keys (`moi devbox ssh keys`) begins to say it.
+const UNUSED_WEEKS: i64 = 2;
+
+/// The keys let in to the devbox: each one's name and when it last logged in (Unix seconds), where
+/// it ever did. devbox lists them (`devbox_core::setup::ssh::keys`), which runs `ssh-keygen` for each:
+/// the list is kept in `moi.db` and made again when one of the files it is read from changed.
+fn keys_kept(host: &dyn Host, config: &Config, db: &Db) -> Vec<(String, Option<i64>)> {
+    if !enabled(host, config) {
+        return Vec::new();
+    }
+    let system = DevboxHost(host);
+    let paths = Paths::from_env(&system);
+    let of: Vec<String> =
+        [paths.authorized_keys(), paths.host_authorized_keys(), paths.gateway_ssh().join("keys-used.json")]
+            .iter()
+            .map(|path| host.read_to_string(path).unwrap_or_default())
+            .collect();
+    if let Some(kept) = db.setting(KEYS_KEPT)
+        && let Ok(kept) = serde_json::from_str::<serde_json::Value>(&kept)
+        && kept["of"] == serde_json::json!(of)
+        && let Ok(keys) = serde_json::from_value(kept["keys"].clone())
+    {
+        return keys;
+    }
+    let options = setup::ssh::SshOptions { paths };
+    let Ok(listed) = setup::ssh::keys(&system, &options) else { return Vec::new() };
+    let keys: Vec<(String, Option<i64>)> =
+        listed.keys.into_iter().map(|key| (key.name, key.last_used.map(|ms| ms / 1000))).collect();
+    db.set_setting(KEYS_KEPT, &serde_json::json!({ "of": of, "keys": keys }).to_string());
+    keys
+}
+
+/// The keys let in to the devbox that were not used for weeks, each with how many: what the screen
+/// asks about. One that never logged in is not said, as devbox's own list says nothing of it, and
+/// neither is one the user keeps (`moi keep key:<name>`). Nothing takes a key away but the user.
+pub fn unused_keys(host: &dyn Host, config: &Config, db: &Db) -> Vec<(String, i64)> {
+    let now = crate::host::unix_seconds(host.now());
+    keys_kept(host, config, db)
+        .into_iter()
+        .filter_map(|(name, used)| Some((name, (now - used?) / (7 * 86_400))))
+        .filter(|(name, weeks)| *weeks >= UNUSED_WEEKS && !crate::clean::is_kept(db, &format!("key:{name}")))
+        .collect()
+}
+
+/// A key's name as one word of a command, quoted only where the shell needs it.
+pub(crate) fn key_word(name: &str) -> String {
+    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.@:".contains(c));
+    if plain { name.to_string() } else { crate::ssh::quoted(name) }
+}
+
+/// Whether a key let in to the devbox has this name.
+pub fn has_key(host: &dyn Host, config: &Config, db: &Db, name: &str) -> bool {
+    keys_kept(host, config, db).iter().any(|(key, _)| key == name)
+}
+
 /// How the devbox stands on the screen, in devbox's words: asleep since when, or awake and why
 /// (what runs, or when it sleeps and what last kept it up); and the addresses the gateway's SSH server has banned that could be the user's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
