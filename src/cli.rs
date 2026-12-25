@@ -23,7 +23,7 @@ use crate::state::history::{self, History};
 
 /// moi — run a Linux server from one binary.
 #[derive(Debug, Parser)]
-#[command(name = "moi", version = crate::VERSION_LONG, about, long_about = None, propagate_version = true)]
+#[command(name = "moi", version = crate::VERSION_LONG, about, long_about = None, propagate_version = true, disable_help_subcommand = true)]
 pub struct Cli {
     /// Config file
     #[arg(long, global = true, env = "MOI_CONFIG", default_value = "/etc/moi/moi.toml")]
@@ -1289,16 +1289,21 @@ pub fn run() -> ExitCode {
     }
 }
 
-/// The command line; without a command it is the screen.
+/// The command line; without a command it is the screen. Help is asked for as devbox's is
+/// ([`devbox_core::help`]): with `--help`, and `help` is no command.
 fn command_line(mut args: Vec<std::ffi::OsString>) -> Result<Cli, clap::Error> {
     use clap::error::ErrorKind;
-    Cli::try_parse_from(&args).or_else(|e| {
+    use clap::{CommandFactory, FromArgMatches};
+    let given = |args: &[std::ffi::OsString]| {
+        devbox_core::help::parse(&Cli::command(), args.to_vec()).and_then(|given| Cli::from_arg_matches(&given))
+    };
+    given(&args).or_else(|e| {
         if !matches!(e.kind(), ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand) {
             return Err(e);
         }
         // `moi devbox` lacks one too: there `screen` is none, and the first error stands
         args.push("screen".into());
-        Cli::try_parse_from(&args).map_err(|_| e)
+        given(&args).map_err(|_| e)
     })
 }
 

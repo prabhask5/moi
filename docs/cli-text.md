@@ -1770,6 +1770,7 @@ The messages of the checks are a contract with monitors and people (`tests/check
 | src/screen.rs `waiting` | `{n} left over, nobody's, that still {works\|work}: say whether {it stays\|each stays} with` `moi doctor` · `the monitor of {it} paused, deleted on {day} unless it is back, see` `moi monitors list`; items joined by `; ` |
 | src/screen.rs `write` | waiting: `the recovery card's secrets to keep elsewhere, see` `moi recovery-card` |
 | src/screen.rs `problems` (the house) | `this server's address {address} is a lease from AdGuard Home, which runs on it: after a restart where AdGuard Home comes up late, nothing at home has an address` with `moi init adguard` |
+| `src/cli.rs` `command_line` (devbox's `help::parse`) | `help` typed as a command, before or after one: ``error: there is no `help` command: type `moi {command} --help` `` |
 | src/cli.rs `screen` | on a server that is not set up: ``this server is not set up yet: `moi init` does that, `moi --help` lists the commands`` |
 
 ### moi's screen at login (src/screen/login.rs; asked by `moi init login`)

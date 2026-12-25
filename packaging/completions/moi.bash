@@ -67,9 +67,6 @@ _moi() {
             moi,firewall)
                 cmd="moi__subcmd__firewall"
                 ;;
-            moi,help)
-                cmd="moi__subcmd__help"
-                ;;
             moi,init)
                 cmd="moi__subcmd__init"
                 ;;
@@ -136,38 +133,14 @@ _moi() {
             moi__subcmd__archive,clean)
                 cmd="moi__subcmd__archive__subcmd__clean"
                 ;;
-            moi__subcmd__archive,help)
-                cmd="moi__subcmd__archive__subcmd__help"
-                ;;
-            moi__subcmd__archive__subcmd__help,clean)
-                cmd="moi__subcmd__archive__subcmd__help__subcmd__clean"
-                ;;
-            moi__subcmd__archive__subcmd__help,help)
-                cmd="moi__subcmd__archive__subcmd__help__subcmd__help"
-                ;;
             moi__subcmd__boot,add)
                 cmd="moi__subcmd__boot__subcmd__add"
-                ;;
-            moi__subcmd__boot,help)
-                cmd="moi__subcmd__boot__subcmd__help"
                 ;;
             moi__subcmd__boot,remove)
                 cmd="moi__subcmd__boot__subcmd__remove"
                 ;;
-            moi__subcmd__boot__subcmd__help,add)
-                cmd="moi__subcmd__boot__subcmd__help__subcmd__add"
-                ;;
-            moi__subcmd__boot__subcmd__help,help)
-                cmd="moi__subcmd__boot__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__boot__subcmd__help,remove)
-                cmd="moi__subcmd__boot__subcmd__help__subcmd__remove"
-                ;;
             moi__subcmd__certificate,dns)
                 cmd="moi__subcmd__certificate__subcmd__dns"
-                ;;
-            moi__subcmd__certificate,help)
-                cmd="moi__subcmd__certificate__subcmd__help"
                 ;;
             moi__subcmd__certificate,renew)
                 cmd="moi__subcmd__certificate__subcmd__renew"
@@ -175,65 +148,20 @@ _moi() {
             moi__subcmd__certificate,status)
                 cmd="moi__subcmd__certificate__subcmd__status"
                 ;;
-            moi__subcmd__certificate__subcmd__help,dns)
-                cmd="moi__subcmd__certificate__subcmd__help__subcmd__dns"
-                ;;
-            moi__subcmd__certificate__subcmd__help,help)
-                cmd="moi__subcmd__certificate__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__certificate__subcmd__help,renew)
-                cmd="moi__subcmd__certificate__subcmd__help__subcmd__renew"
-                ;;
-            moi__subcmd__certificate__subcmd__help,status)
-                cmd="moi__subcmd__certificate__subcmd__help__subcmd__status"
-                ;;
-            moi__subcmd__cloudflare,help)
-                cmd="moi__subcmd__cloudflare__subcmd__help"
-                ;;
             moi__subcmd__cloudflare,r2)
                 cmd="moi__subcmd__cloudflare__subcmd__r2"
                 ;;
             moi__subcmd__cloudflare,status)
                 cmd="moi__subcmd__cloudflare__subcmd__status"
                 ;;
-            moi__subcmd__cloudflare__subcmd__help,help)
-                cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__cloudflare__subcmd__help,r2)
-                cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__r2"
-                ;;
-            moi__subcmd__cloudflare__subcmd__help,status)
-                cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__status"
-                ;;
             moi__subcmd__config,check)
                 cmd="moi__subcmd__config__subcmd__check"
-                ;;
-            moi__subcmd__config,help)
-                cmd="moi__subcmd__config__subcmd__help"
                 ;;
             moi__subcmd__config,path)
                 cmd="moi__subcmd__config__subcmd__path"
                 ;;
-            moi__subcmd__config__subcmd__help,check)
-                cmd="moi__subcmd__config__subcmd__help__subcmd__check"
-                ;;
-            moi__subcmd__config__subcmd__help,help)
-                cmd="moi__subcmd__config__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__config__subcmd__help,path)
-                cmd="moi__subcmd__config__subcmd__help__subcmd__path"
-                ;;
-            moi__subcmd__context,help)
-                cmd="moi__subcmd__context__subcmd__help"
-                ;;
             moi__subcmd__context,share)
                 cmd="moi__subcmd__context__subcmd__share"
-                ;;
-            moi__subcmd__context__subcmd__help,help)
-                cmd="moi__subcmd__context__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__context__subcmd__help,share)
-                cmd="moi__subcmd__context__subcmd__help__subcmd__share"
                 ;;
             moi__subcmd__data,forget)
                 cmd="moi__subcmd__data__subcmd__forget"
@@ -241,23 +169,8 @@ _moi() {
             moi__subcmd__data,fungible)
                 cmd="moi__subcmd__data__subcmd__fungible"
                 ;;
-            moi__subcmd__data,help)
-                cmd="moi__subcmd__data__subcmd__help"
-                ;;
             moi__subcmd__data,keep)
                 cmd="moi__subcmd__data__subcmd__keep"
-                ;;
-            moi__subcmd__data__subcmd__help,forget)
-                cmd="moi__subcmd__data__subcmd__help__subcmd__forget"
-                ;;
-            moi__subcmd__data__subcmd__help,fungible)
-                cmd="moi__subcmd__data__subcmd__help__subcmd__fungible"
-                ;;
-            moi__subcmd__data__subcmd__help,help)
-                cmd="moi__subcmd__data__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__data__subcmd__help,keep)
-                cmd="moi__subcmd__data__subcmd__help__subcmd__keep"
                 ;;
             moi__subcmd__devbox,archive)
                 cmd="moi__subcmd__devbox__subcmd__archive"
@@ -267,9 +180,6 @@ _moi() {
                 ;;
             moi__subcmd__devbox,down)
                 cmd="moi__subcmd__devbox__subcmd__down"
-                ;;
-            moi__subcmd__devbox,help)
-                cmd="moi__subcmd__devbox__subcmd__help"
                 ;;
             moi__subcmd__devbox,log)
                 cmd="moi__subcmd__devbox__subcmd__log"
@@ -301,90 +211,6 @@ _moi() {
             moi__subcmd__devbox__subcmd__archive,clean)
                 cmd="moi__subcmd__devbox__subcmd__archive__subcmd__clean"
                 ;;
-            moi__subcmd__devbox__subcmd__archive,help)
-                cmd="moi__subcmd__devbox__subcmd__archive__subcmd__help"
-                ;;
-            moi__subcmd__devbox__subcmd__archive__subcmd__help,clean)
-                cmd="moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__clean"
-                ;;
-            moi__subcmd__devbox__subcmd__archive__subcmd__help,help)
-                cmd="moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__devbox__subcmd__help,archive)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__archive"
-                ;;
-            moi__subcmd__devbox__subcmd__help,doctor)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__doctor"
-                ;;
-            moi__subcmd__devbox__subcmd__help,down)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__down"
-                ;;
-            moi__subcmd__devbox__subcmd__help,help)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__devbox__subcmd__help,log)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__log"
-                ;;
-            moi__subcmd__devbox__subcmd__help,ntfy)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ntfy"
-                ;;
-            moi__subcmd__devbox__subcmd__help,pair)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__pair"
-                ;;
-            moi__subcmd__devbox__subcmd__help,password)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__password"
-                ;;
-            moi__subcmd__devbox__subcmd__help,sleep)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__sleep"
-                ;;
-            moi__subcmd__devbox__subcmd__help,ssh)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh"
-                ;;
-            moi__subcmd__devbox__subcmd__help,status)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__status"
-                ;;
-            moi__subcmd__devbox__subcmd__help,up)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__up"
-                ;;
-            moi__subcmd__devbox__subcmd__help,update)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__update"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__archive,clean)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__archive__subcmd__clean"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ntfy,rotate)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__rotate"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ntfy,show)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__show"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ntfy,test)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__test"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh,connect)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__connect"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh,keys)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh,status)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__status"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh,unban)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__unban"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys,add)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys,pair)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__pair"
-                ;;
-            moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys,remove)
-                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove"
-                ;;
-            moi__subcmd__devbox__subcmd__ntfy,help)
-                cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__help"
-                ;;
             moi__subcmd__devbox__subcmd__ntfy,rotate)
                 cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__rotate"
                 ;;
@@ -394,23 +220,8 @@ _moi() {
             moi__subcmd__devbox__subcmd__ntfy,test)
                 cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__test"
                 ;;
-            moi__subcmd__devbox__subcmd__ntfy__subcmd__help,help)
-                cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__devbox__subcmd__ntfy__subcmd__help,rotate)
-                cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__rotate"
-                ;;
-            moi__subcmd__devbox__subcmd__ntfy__subcmd__help,show)
-                cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__show"
-                ;;
-            moi__subcmd__devbox__subcmd__ntfy__subcmd__help,test)
-                cmd="moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__test"
-                ;;
             moi__subcmd__devbox__subcmd__ssh,connect)
                 cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__connect"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh,help)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help"
                 ;;
             moi__subcmd__devbox__subcmd__ssh,keys)
                 cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys"
@@ -421,53 +232,14 @@ _moi() {
             moi__subcmd__devbox__subcmd__ssh,unban)
                 cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__unban"
                 ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help,connect)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__connect"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help,help)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help,keys)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help,status)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help,unban)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__unban"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys,add)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys,pair)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__pair"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys,remove)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove"
-                ;;
             moi__subcmd__devbox__subcmd__ssh__subcmd__keys,add)
                 cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys,help)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help"
                 ;;
             moi__subcmd__devbox__subcmd__ssh__subcmd__keys,pair)
                 cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair"
                 ;;
             moi__subcmd__devbox__subcmd__ssh__subcmd__keys,remove)
                 cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,add)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__add"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,help)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,pair)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__pair"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,remove)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove"
                 ;;
             moi__subcmd__firewall,apply)
                 cmd="moi__subcmd__firewall__subcmd__apply"
@@ -478,9 +250,6 @@ _moi() {
             moi__subcmd__firewall,diff)
                 cmd="moi__subcmd__firewall__subcmd__diff"
                 ;;
-            moi__subcmd__firewall,help)
-                cmd="moi__subcmd__firewall__subcmd__help"
-                ;;
             moi__subcmd__firewall,open)
                 cmd="moi__subcmd__firewall__subcmd__open"
                 ;;
@@ -490,383 +259,11 @@ _moi() {
             moi__subcmd__firewall,status)
                 cmd="moi__subcmd__firewall__subcmd__status"
                 ;;
-            moi__subcmd__firewall__subcmd__help,apply)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__apply"
-                ;;
-            moi__subcmd__firewall__subcmd__help,close)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__close"
-                ;;
-            moi__subcmd__firewall__subcmd__help,diff)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__diff"
-                ;;
-            moi__subcmd__firewall__subcmd__help,help)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__firewall__subcmd__help,open)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__open"
-                ;;
-            moi__subcmd__firewall__subcmd__help,restore)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__restore"
-                ;;
-            moi__subcmd__firewall__subcmd__help,status)
-                cmd="moi__subcmd__firewall__subcmd__help__subcmd__status"
-                ;;
-            moi__subcmd__help,archive)
-                cmd="moi__subcmd__help__subcmd__archive"
-                ;;
-            moi__subcmd__help,audit)
-                cmd="moi__subcmd__help__subcmd__audit"
-                ;;
-            moi__subcmd__help,backup)
-                cmd="moi__subcmd__help__subcmd__backup"
-                ;;
-            moi__subcmd__help,boot)
-                cmd="moi__subcmd__help__subcmd__boot"
-                ;;
-            moi__subcmd__help,certificate)
-                cmd="moi__subcmd__help__subcmd__certificate"
-                ;;
-            moi__subcmd__help,check)
-                cmd="moi__subcmd__help__subcmd__check"
-                ;;
-            moi__subcmd__help,clean)
-                cmd="moi__subcmd__help__subcmd__clean"
-                ;;
-            moi__subcmd__help,cloudflare)
-                cmd="moi__subcmd__help__subcmd__cloudflare"
-                ;;
-            moi__subcmd__help,completions)
-                cmd="moi__subcmd__help__subcmd__completions"
-                ;;
-            moi__subcmd__help,config)
-                cmd="moi__subcmd__help__subcmd__config"
-                ;;
-            moi__subcmd__help,context)
-                cmd="moi__subcmd__help__subcmd__context"
-                ;;
-            moi__subcmd__help,daemon)
-                cmd="moi__subcmd__help__subcmd__daemon"
-                ;;
-            moi__subcmd__help,data)
-                cmd="moi__subcmd__help__subcmd__data"
-                ;;
-            moi__subcmd__help,devbox)
-                cmd="moi__subcmd__help__subcmd__devbox"
-                ;;
-            moi__subcmd__help,diff)
-                cmd="moi__subcmd__help__subcmd__diff"
-                ;;
-            moi__subcmd__help,doctor)
-                cmd="moi__subcmd__help__subcmd__doctor"
-                ;;
-            moi__subcmd__help,firewall)
-                cmd="moi__subcmd__help__subcmd__firewall"
-                ;;
-            moi__subcmd__help,help)
-                cmd="moi__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__help,init)
-                cmd="moi__subcmd__help__subcmd__init"
-                ;;
-            moi__subcmd__help,keep)
-                cmd="moi__subcmd__help__subcmd__keep"
-                ;;
-            moi__subcmd__help,log)
-                cmd="moi__subcmd__help__subcmd__log"
-                ;;
-            moi__subcmd__help,man)
-                cmd="moi__subcmd__help__subcmd__man"
-                ;;
-            moi__subcmd__help,mcp)
-                cmd="moi__subcmd__help__subcmd__mcp"
-                ;;
-            moi__subcmd__help,monitors)
-                cmd="moi__subcmd__help__subcmd__monitors"
-                ;;
-            moi__subcmd__help,notes)
-                cmd="moi__subcmd__help__subcmd__notes"
-                ;;
-            moi__subcmd__help,pull)
-                cmd="moi__subcmd__help__subcmd__pull"
-                ;;
-            moi__subcmd__help,push)
-                cmd="moi__subcmd__help__subcmd__push"
-                ;;
-            moi__subcmd__help,recovery-card)
-                cmd="moi__subcmd__help__subcmd__recovery__subcmd__card"
-                ;;
-            moi__subcmd__help,restore)
-                cmd="moi__subcmd__help__subcmd__restore"
-                ;;
-            moi__subcmd__help,route)
-                cmd="moi__subcmd__help__subcmd__route"
-                ;;
-            moi__subcmd__help,screen)
-                cmd="moi__subcmd__help__subcmd__screen"
-                ;;
-            moi__subcmd__help,secret)
-                cmd="moi__subcmd__help__subcmd__secret"
-                ;;
-            moi__subcmd__help,snapshot)
-                cmd="moi__subcmd__help__subcmd__snapshot"
-                ;;
-            moi__subcmd__help,ssh)
-                cmd="moi__subcmd__help__subcmd__ssh"
-                ;;
-            moi__subcmd__help,status)
-                cmd="moi__subcmd__help__subcmd__status"
-                ;;
-            moi__subcmd__help,undo)
-                cmd="moi__subcmd__help__subcmd__undo"
-                ;;
-            moi__subcmd__help,uninstall)
-                cmd="moi__subcmd__help__subcmd__uninstall"
-                ;;
-            moi__subcmd__help,updates)
-                cmd="moi__subcmd__help__subcmd__updates"
-                ;;
-            moi__subcmd__help,verify)
-                cmd="moi__subcmd__help__subcmd__verify"
-                ;;
-            moi__subcmd__help__subcmd__archive,clean)
-                cmd="moi__subcmd__help__subcmd__archive__subcmd__clean"
-                ;;
-            moi__subcmd__help__subcmd__boot,add)
-                cmd="moi__subcmd__help__subcmd__boot__subcmd__add"
-                ;;
-            moi__subcmd__help__subcmd__boot,remove)
-                cmd="moi__subcmd__help__subcmd__boot__subcmd__remove"
-                ;;
-            moi__subcmd__help__subcmd__certificate,dns)
-                cmd="moi__subcmd__help__subcmd__certificate__subcmd__dns"
-                ;;
-            moi__subcmd__help__subcmd__certificate,renew)
-                cmd="moi__subcmd__help__subcmd__certificate__subcmd__renew"
-                ;;
-            moi__subcmd__help__subcmd__certificate,status)
-                cmd="moi__subcmd__help__subcmd__certificate__subcmd__status"
-                ;;
-            moi__subcmd__help__subcmd__cloudflare,r2)
-                cmd="moi__subcmd__help__subcmd__cloudflare__subcmd__r2"
-                ;;
-            moi__subcmd__help__subcmd__cloudflare,status)
-                cmd="moi__subcmd__help__subcmd__cloudflare__subcmd__status"
-                ;;
-            moi__subcmd__help__subcmd__config,check)
-                cmd="moi__subcmd__help__subcmd__config__subcmd__check"
-                ;;
-            moi__subcmd__help__subcmd__config,path)
-                cmd="moi__subcmd__help__subcmd__config__subcmd__path"
-                ;;
-            moi__subcmd__help__subcmd__context,share)
-                cmd="moi__subcmd__help__subcmd__context__subcmd__share"
-                ;;
-            moi__subcmd__help__subcmd__data,forget)
-                cmd="moi__subcmd__help__subcmd__data__subcmd__forget"
-                ;;
-            moi__subcmd__help__subcmd__data,fungible)
-                cmd="moi__subcmd__help__subcmd__data__subcmd__fungible"
-                ;;
-            moi__subcmd__help__subcmd__data,keep)
-                cmd="moi__subcmd__help__subcmd__data__subcmd__keep"
-                ;;
-            moi__subcmd__help__subcmd__devbox,archive)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__archive"
-                ;;
-            moi__subcmd__help__subcmd__devbox,doctor)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__doctor"
-                ;;
-            moi__subcmd__help__subcmd__devbox,down)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__down"
-                ;;
-            moi__subcmd__help__subcmd__devbox,log)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__log"
-                ;;
-            moi__subcmd__help__subcmd__devbox,ntfy)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ntfy"
-                ;;
-            moi__subcmd__help__subcmd__devbox,pair)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__pair"
-                ;;
-            moi__subcmd__help__subcmd__devbox,password)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__password"
-                ;;
-            moi__subcmd__help__subcmd__devbox,sleep)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__sleep"
-                ;;
-            moi__subcmd__help__subcmd__devbox,ssh)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh"
-                ;;
-            moi__subcmd__help__subcmd__devbox,status)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__status"
-                ;;
-            moi__subcmd__help__subcmd__devbox,up)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__up"
-                ;;
-            moi__subcmd__help__subcmd__devbox,update)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__update"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__archive,clean)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__archive__subcmd__clean"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ntfy,rotate)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__rotate"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ntfy,show)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__show"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ntfy,test)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__test"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh,connect)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__connect"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh,keys)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh,status)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__status"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh,unban)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__unban"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys,add)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys,pair)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair"
-                ;;
-            moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys,remove)
-                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove"
-                ;;
-            moi__subcmd__help__subcmd__firewall,apply)
-                cmd="moi__subcmd__help__subcmd__firewall__subcmd__apply"
-                ;;
-            moi__subcmd__help__subcmd__firewall,close)
-                cmd="moi__subcmd__help__subcmd__firewall__subcmd__close"
-                ;;
-            moi__subcmd__help__subcmd__firewall,diff)
-                cmd="moi__subcmd__help__subcmd__firewall__subcmd__diff"
-                ;;
-            moi__subcmd__help__subcmd__firewall,open)
-                cmd="moi__subcmd__help__subcmd__firewall__subcmd__open"
-                ;;
-            moi__subcmd__help__subcmd__firewall,restore)
-                cmd="moi__subcmd__help__subcmd__firewall__subcmd__restore"
-                ;;
-            moi__subcmd__help__subcmd__firewall,status)
-                cmd="moi__subcmd__help__subcmd__firewall__subcmd__status"
-                ;;
-            moi__subcmd__help__subcmd__mcp,commands)
-                cmd="moi__subcmd__help__subcmd__mcp__subcmd__commands"
-                ;;
-            moi__subcmd__help__subcmd__mcp,grants)
-                cmd="moi__subcmd__help__subcmd__mcp__subcmd__grants"
-                ;;
-            moi__subcmd__help__subcmd__mcp,passkey)
-                cmd="moi__subcmd__help__subcmd__mcp__subcmd__passkey"
-                ;;
-            moi__subcmd__help__subcmd__mcp,pin)
-                cmd="moi__subcmd__help__subcmd__mcp__subcmd__pin"
-                ;;
-            moi__subcmd__help__subcmd__mcp,revoke)
-                cmd="moi__subcmd__help__subcmd__mcp__subcmd__revoke"
-                ;;
-            moi__subcmd__help__subcmd__mcp,serve)
-                cmd="moi__subcmd__help__subcmd__mcp__subcmd__serve"
-                ;;
-            moi__subcmd__help__subcmd__monitors,list)
-                cmd="moi__subcmd__help__subcmd__monitors__subcmd__list"
-                ;;
-            moi__subcmd__help__subcmd__monitors,managed)
-                cmd="moi__subcmd__help__subcmd__monitors__subcmd__managed"
-                ;;
-            moi__subcmd__help__subcmd__monitors,manual)
-                cmd="moi__subcmd__help__subcmd__monitors__subcmd__manual"
-                ;;
-            moi__subcmd__help__subcmd__monitors,rename)
-                cmd="moi__subcmd__help__subcmd__monitors__subcmd__rename"
-                ;;
-            moi__subcmd__help__subcmd__monitors,sync)
-                cmd="moi__subcmd__help__subcmd__monitors__subcmd__sync"
-                ;;
-            moi__subcmd__help__subcmd__monitors,test)
-                cmd="moi__subcmd__help__subcmd__monitors__subcmd__test"
-                ;;
-            moi__subcmd__help__subcmd__route,add)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__add"
-                ;;
-            moi__subcmd__help__subcmd__route,edit)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__edit"
-                ;;
-            moi__subcmd__help__subcmd__route,list)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__list"
-                ;;
-            moi__subcmd__help__subcmd__route,proxy)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__proxy"
-                ;;
-            moi__subcmd__help__subcmd__route,remove)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__remove"
-                ;;
-            moi__subcmd__help__subcmd__route,test)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__test"
-                ;;
-            moi__subcmd__help__subcmd__route__subcmd__proxy,install)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install"
-                ;;
-            moi__subcmd__help__subcmd__route__subcmd__proxy,remove)
-                cmd="moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove"
-                ;;
-            moi__subcmd__help__subcmd__secret,list)
-                cmd="moi__subcmd__help__subcmd__secret__subcmd__list"
-                ;;
-            moi__subcmd__help__subcmd__secret,set)
-                cmd="moi__subcmd__help__subcmd__secret__subcmd__set"
-                ;;
-            moi__subcmd__help__subcmd__secret,unset)
-                cmd="moi__subcmd__help__subcmd__secret__subcmd__unset"
-                ;;
-            moi__subcmd__help__subcmd__ssh,authorize)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__authorize"
-                ;;
-            moi__subcmd__help__subcmd__ssh,confirm)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__confirm"
-                ;;
-            moi__subcmd__help__subcmd__ssh,connect)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__connect"
-                ;;
-            moi__subcmd__help__subcmd__ssh,down)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__down"
-                ;;
-            moi__subcmd__help__subcmd__ssh,session)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__session"
-                ;;
-            moi__subcmd__help__subcmd__ssh,status)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__status"
-                ;;
-            moi__subcmd__help__subcmd__ssh,up)
-                cmd="moi__subcmd__help__subcmd__ssh__subcmd__up"
-                ;;
-            moi__subcmd__help__subcmd__updates,bump)
-                cmd="moi__subcmd__help__subcmd__updates__subcmd__bump"
-                ;;
-            moi__subcmd__help__subcmd__updates,now)
-                cmd="moi__subcmd__help__subcmd__updates__subcmd__now"
-                ;;
-            moi__subcmd__help__subcmd__updates,unwatch)
-                cmd="moi__subcmd__help__subcmd__updates__subcmd__unwatch"
-                ;;
-            moi__subcmd__help__subcmd__updates,watch)
-                cmd="moi__subcmd__help__subcmd__updates__subcmd__watch"
-                ;;
             moi__subcmd__mcp,commands)
                 cmd="moi__subcmd__mcp__subcmd__commands"
                 ;;
             moi__subcmd__mcp,grants)
                 cmd="moi__subcmd__mcp__subcmd__grants"
-                ;;
-            moi__subcmd__mcp,help)
-                cmd="moi__subcmd__mcp__subcmd__help"
                 ;;
             moi__subcmd__mcp,passkey)
                 cmd="moi__subcmd__mcp__subcmd__passkey"
@@ -879,30 +276,6 @@ _moi() {
                 ;;
             moi__subcmd__mcp,serve)
                 cmd="moi__subcmd__mcp__subcmd__serve"
-                ;;
-            moi__subcmd__mcp__subcmd__help,commands)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__commands"
-                ;;
-            moi__subcmd__mcp__subcmd__help,grants)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__grants"
-                ;;
-            moi__subcmd__mcp__subcmd__help,help)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__mcp__subcmd__help,passkey)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__passkey"
-                ;;
-            moi__subcmd__mcp__subcmd__help,pin)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__pin"
-                ;;
-            moi__subcmd__mcp__subcmd__help,revoke)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__revoke"
-                ;;
-            moi__subcmd__mcp__subcmd__help,serve)
-                cmd="moi__subcmd__mcp__subcmd__help__subcmd__serve"
-                ;;
-            moi__subcmd__monitors,help)
-                cmd="moi__subcmd__monitors__subcmd__help"
                 ;;
             moi__subcmd__monitors,list)
                 cmd="moi__subcmd__monitors__subcmd__list"
@@ -922,35 +295,11 @@ _moi() {
             moi__subcmd__monitors,test)
                 cmd="moi__subcmd__monitors__subcmd__test"
                 ;;
-            moi__subcmd__monitors__subcmd__help,help)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__monitors__subcmd__help,list)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__list"
-                ;;
-            moi__subcmd__monitors__subcmd__help,managed)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__managed"
-                ;;
-            moi__subcmd__monitors__subcmd__help,manual)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__manual"
-                ;;
-            moi__subcmd__monitors__subcmd__help,rename)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__rename"
-                ;;
-            moi__subcmd__monitors__subcmd__help,sync)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__sync"
-                ;;
-            moi__subcmd__monitors__subcmd__help,test)
-                cmd="moi__subcmd__monitors__subcmd__help__subcmd__test"
-                ;;
             moi__subcmd__route,add)
                 cmd="moi__subcmd__route__subcmd__add"
                 ;;
             moi__subcmd__route,edit)
                 cmd="moi__subcmd__route__subcmd__edit"
-                ;;
-            moi__subcmd__route,help)
-                cmd="moi__subcmd__route__subcmd__help"
                 ;;
             moi__subcmd__route,list)
                 cmd="moi__subcmd__route__subcmd__list"
@@ -964,53 +313,11 @@ _moi() {
             moi__subcmd__route,test)
                 cmd="moi__subcmd__route__subcmd__test"
                 ;;
-            moi__subcmd__route__subcmd__help,add)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__add"
-                ;;
-            moi__subcmd__route__subcmd__help,edit)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__edit"
-                ;;
-            moi__subcmd__route__subcmd__help,help)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__route__subcmd__help,list)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__list"
-                ;;
-            moi__subcmd__route__subcmd__help,proxy)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__proxy"
-                ;;
-            moi__subcmd__route__subcmd__help,remove)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__remove"
-                ;;
-            moi__subcmd__route__subcmd__help,test)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__test"
-                ;;
-            moi__subcmd__route__subcmd__help__subcmd__proxy,install)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install"
-                ;;
-            moi__subcmd__route__subcmd__help__subcmd__proxy,remove)
-                cmd="moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove"
-                ;;
-            moi__subcmd__route__subcmd__proxy,help)
-                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help"
-                ;;
             moi__subcmd__route__subcmd__proxy,install)
                 cmd="moi__subcmd__route__subcmd__proxy__subcmd__install"
                 ;;
             moi__subcmd__route__subcmd__proxy,remove)
                 cmd="moi__subcmd__route__subcmd__proxy__subcmd__remove"
-                ;;
-            moi__subcmd__route__subcmd__proxy__subcmd__help,help)
-                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__route__subcmd__proxy__subcmd__help,install)
-                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install"
-                ;;
-            moi__subcmd__route__subcmd__proxy__subcmd__help,remove)
-                cmd="moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove"
-                ;;
-            moi__subcmd__secret,help)
-                cmd="moi__subcmd__secret__subcmd__help"
                 ;;
             moi__subcmd__secret,list)
                 cmd="moi__subcmd__secret__subcmd__list"
@@ -1020,18 +327,6 @@ _moi() {
                 ;;
             moi__subcmd__secret,unset)
                 cmd="moi__subcmd__secret__subcmd__unset"
-                ;;
-            moi__subcmd__secret__subcmd__help,help)
-                cmd="moi__subcmd__secret__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__secret__subcmd__help,list)
-                cmd="moi__subcmd__secret__subcmd__help__subcmd__list"
-                ;;
-            moi__subcmd__secret__subcmd__help,set)
-                cmd="moi__subcmd__secret__subcmd__help__subcmd__set"
-                ;;
-            moi__subcmd__secret__subcmd__help,unset)
-                cmd="moi__subcmd__secret__subcmd__help__subcmd__unset"
                 ;;
             moi__subcmd__ssh,authorize)
                 cmd="moi__subcmd__ssh__subcmd__authorize"
@@ -1045,9 +340,6 @@ _moi() {
             moi__subcmd__ssh,down)
                 cmd="moi__subcmd__ssh__subcmd__down"
                 ;;
-            moi__subcmd__ssh,help)
-                cmd="moi__subcmd__ssh__subcmd__help"
-                ;;
             moi__subcmd__ssh,session)
                 cmd="moi__subcmd__ssh__subcmd__session"
                 ;;
@@ -1057,35 +349,8 @@ _moi() {
             moi__subcmd__ssh,up)
                 cmd="moi__subcmd__ssh__subcmd__up"
                 ;;
-            moi__subcmd__ssh__subcmd__help,authorize)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__authorize"
-                ;;
-            moi__subcmd__ssh__subcmd__help,confirm)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__confirm"
-                ;;
-            moi__subcmd__ssh__subcmd__help,connect)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__connect"
-                ;;
-            moi__subcmd__ssh__subcmd__help,down)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__down"
-                ;;
-            moi__subcmd__ssh__subcmd__help,help)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__ssh__subcmd__help,session)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__session"
-                ;;
-            moi__subcmd__ssh__subcmd__help,status)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__status"
-                ;;
-            moi__subcmd__ssh__subcmd__help,up)
-                cmd="moi__subcmd__ssh__subcmd__help__subcmd__up"
-                ;;
             moi__subcmd__updates,bump)
                 cmd="moi__subcmd__updates__subcmd__bump"
-                ;;
-            moi__subcmd__updates,help)
-                cmd="moi__subcmd__updates__subcmd__help"
                 ;;
             moi__subcmd__updates,now)
                 cmd="moi__subcmd__updates__subcmd__now"
@@ -1096,21 +361,6 @@ _moi() {
             moi__subcmd__updates,watch)
                 cmd="moi__subcmd__updates__subcmd__watch"
                 ;;
-            moi__subcmd__updates__subcmd__help,bump)
-                cmd="moi__subcmd__updates__subcmd__help__subcmd__bump"
-                ;;
-            moi__subcmd__updates__subcmd__help,help)
-                cmd="moi__subcmd__updates__subcmd__help__subcmd__help"
-                ;;
-            moi__subcmd__updates__subcmd__help,now)
-                cmd="moi__subcmd__updates__subcmd__help__subcmd__now"
-                ;;
-            moi__subcmd__updates__subcmd__help,unwatch)
-                cmd="moi__subcmd__updates__subcmd__help__subcmd__unwatch"
-                ;;
-            moi__subcmd__updates__subcmd__help,watch)
-                cmd="moi__subcmd__updates__subcmd__help__subcmd__watch"
-                ;;
             *)
                 ;;
         esac
@@ -1118,7 +368,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1140,7 +390,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__archive)
-            opts="-q -h -V --config --secrets --json --quiet --help --version clean help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version clean"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1180,48 +430,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__archive__subcmd__help)
-            opts="clean help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__archive__subcmd__help__subcmd__clean)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__archive__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -1278,7 +486,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__boot)
-            opts="-q -h -V --config --secrets --json --quiet --help --version remove add help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version remove add"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1321,62 +529,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__boot__subcmd__help)
-            opts="remove add help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__boot__subcmd__help__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__boot__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__boot__subcmd__help__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__boot__subcmd__remove)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1400,7 +552,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__certificate)
-            opts="-q -h -V --config --secrets --json --quiet --help --version status renew dns help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version status renew dns"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1436,76 +588,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__certificate__subcmd__help)
-            opts="status renew dns help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__certificate__subcmd__help__subcmd__dns)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__certificate__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__certificate__subcmd__help__subcmd__renew)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__certificate__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -1606,7 +688,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__cloudflare)
-            opts="-q -h -V --config --secrets --json --quiet --help --version status r2 help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version status r2"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1620,62 +702,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__cloudflare__subcmd__help)
-            opts="status r2 help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__cloudflare__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__cloudflare__subcmd__help__subcmd__r2)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__cloudflare__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -1762,7 +788,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__config)
-            opts="-q -h -V --config --secrets --json --quiet --help --version check path help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version check path"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1805,62 +831,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__config__subcmd__help)
-            opts="check path help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__config__subcmd__help__subcmd__check)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__config__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__config__subcmd__help__subcmd__path)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__config__subcmd__path)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1884,7 +854,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__context)
-            opts="-q -h -V --config --secrets --json --quiet --help --version share help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version share"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1898,48 +868,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__context__subcmd__help)
-            opts="share help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__context__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__context__subcmd__help__subcmd__share)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -1996,7 +924,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__data)
-            opts="-q -h -V --config --secrets --json --quiet --help --version fungible keep forget help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version fungible keep forget"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2065,76 +993,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__data__subcmd__help)
-            opts="fungible keep forget help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__data__subcmd__help__subcmd__forget)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__data__subcmd__help__subcmd__fungible)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__data__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__data__subcmd__help__subcmd__keep)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__data__subcmd__keep)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2158,7 +1016,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep doctor pair ssh ntfy archive log password help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep doctor pair ssh ntfy archive log password"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2180,7 +1038,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__archive)
-            opts="-q -h -V --config --secrets --json --quiet --help --version clean help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version clean"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2220,48 +1078,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__archive__subcmd__help)
-            opts="clean help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__clean)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -2313,356 +1129,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__devbox__subcmd__help)
-            opts="up down update status sleep doctor pair ssh ntfy archive log password help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__archive)
-            opts="clean"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__archive__subcmd__clean)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__doctor)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__down)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__log)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ntfy)
-            opts="show test rotate"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__rotate)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__show)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__pair)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__password)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__sleep)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh)
-            opts="keys connect status unban"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__connect)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys)
-            opts="add pair remove"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__pair)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__unban)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__up)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__help__subcmd__update)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__devbox__subcmd__log)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2686,7 +1152,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__ntfy)
-            opts="-q -h -V --config --secrets --json --quiet --help --version show test rotate help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version show test rotate"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2700,76 +1166,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ntfy__subcmd__help)
-            opts="show test rotate help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__rotate)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__show)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -2926,7 +1322,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__ssh)
-            opts="-q -h -V --config --secrets --json --quiet --help --version keys connect status unban help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version keys connect status unban"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2977,134 +1373,8 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help)
-            opts="keys connect status unban help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__connect)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys)
-            opts="add pair remove"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__pair)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__unban)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__devbox__subcmd__ssh__subcmd__keys)
-            opts="-q -h -V --host --config --secrets --json --quiet --help --version add pair remove help"
+            opts="-q -h -V --host --config --secrets --json --quiet --help --version add pair remove"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3144,76 +1414,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help)
-            opts="add pair remove help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__pair)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -3544,7 +1744,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__firewall)
-            opts="-q -h -V --config --secrets --json --quiet --help --version apply diff restore status open close help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version apply diff restore status open close"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3635,118 +1835,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__firewall__subcmd__help)
-            opts="apply diff restore status open close help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__apply)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__close)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__diff)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__open)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__restore)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__firewall__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__firewall__subcmd__open)
             opts="-q -h -V --from --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -3810,1644 +1898,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help)
-            opts="init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__archive)
-            opts="clean"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__archive__subcmd__clean)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__audit)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__backup)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__boot)
-            opts="remove add"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__boot__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__boot__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__certificate)
-            opts="status renew dns"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__certificate__subcmd__dns)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__certificate__subcmd__renew)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__certificate__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__check)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__clean)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__cloudflare)
-            opts="status r2"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__cloudflare__subcmd__r2)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__cloudflare__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__completions)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__config)
-            opts="check path"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__config__subcmd__check)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__config__subcmd__path)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__context)
-            opts="share"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__context__subcmd__share)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__daemon)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__data)
-            opts="fungible keep forget"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__data__subcmd__forget)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__data__subcmd__fungible)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__data__subcmd__keep)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox)
-            opts="up down update status sleep doctor pair ssh ntfy archive log password"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__archive)
-            opts="clean"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__archive__subcmd__clean)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__doctor)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__down)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__log)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ntfy)
-            opts="show test rotate"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__rotate)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__show)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__pair)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__password)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__sleep)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh)
-            opts="keys connect status unban"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__connect)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys)
-            opts="add pair remove"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__unban)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__up)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__devbox__subcmd__update)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__diff)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__doctor)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall)
-            opts="apply diff restore status open close"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall__subcmd__apply)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall__subcmd__close)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall__subcmd__diff)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall__subcmd__open)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall__subcmd__restore)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__firewall__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__init)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__keep)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__log)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__man)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp)
-            opts="commands grants revoke passkey pin serve"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp__subcmd__commands)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp__subcmd__grants)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp__subcmd__passkey)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp__subcmd__pin)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp__subcmd__revoke)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__mcp__subcmd__serve)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors)
-            opts="sync list test manual managed rename"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors__subcmd__list)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors__subcmd__managed)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors__subcmd__manual)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors__subcmd__rename)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors__subcmd__sync)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__monitors__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__notes)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__pull)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__push)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__recovery__subcmd__card)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__restore)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route)
-            opts="add list edit remove test proxy"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__edit)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__list)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__proxy)
-            opts="install remove"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__route__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__screen)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__secret)
-            opts="set list unset"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__secret__subcmd__list)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__secret__subcmd__set)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__secret__subcmd__unset)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__snapshot)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh)
-            opts="up status connect authorize confirm down session"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__authorize)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__confirm)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__connect)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__down)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__session)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__ssh__subcmd__up)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__undo)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__uninstall)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__updates)
-            opts="watch unwatch now bump"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__updates__subcmd__bump)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__updates__subcmd__now)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__updates__subcmd__unwatch)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__updates__subcmd__watch)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__help__subcmd__verify)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -5672,7 +2122,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__mcp)
-            opts="-q -h -V --config --secrets --json --quiet --help --version commands grants revoke passkey pin serve help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version commands grants revoke passkey pin serve"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5730,118 +2180,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help)
-            opts="commands grants revoke passkey pin serve help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__commands)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__grants)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__passkey)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__pin)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__revoke)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__help__subcmd__serve)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -5946,7 +2284,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__monitors)
-            opts="-q -h -V --config --secrets --json --quiet --help --version sync list test manual managed rename help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version sync list test manual managed rename"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5960,118 +2298,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help)
-            opts="sync list test manual managed rename help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__list)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__managed)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__manual)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__rename)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__sync)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__monitors__subcmd__help__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -6350,7 +2576,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route)
-            opts="-q -h -V --config --secrets --json --quiet --help --version add list edit remove test proxy help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version add list edit remove test proxy"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6515,146 +2741,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__route__subcmd__help)
-            opts="add list edit remove test proxy help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__add)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__edit)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__list)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__proxy)
-            opts="install remove"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__help__subcmd__test)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__route__subcmd__list)
             opts="-q -h -V --all --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -6678,7 +2764,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route__subcmd__proxy)
-            opts="-q -h -V --config --secrets --json --quiet --help --version install remove help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version install remove"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6692,62 +2778,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__proxy__subcmd__help)
-            opts="install remove help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -6866,7 +2896,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__secret)
-            opts="-q -h -V --config --secrets --json --quiet --help --version set list unset help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version set list unset"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -6880,76 +2910,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__secret__subcmd__help)
-            opts="set list unset help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__secret__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__secret__subcmd__help__subcmd__list)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__secret__subcmd__help__subcmd__set)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__secret__subcmd__help__subcmd__unset)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -7054,7 +3014,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down session help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down session"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -7164,132 +3124,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help)
-            opts="up status connect authorize confirm down session help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__authorize)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__confirm)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__connect)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__down)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__session)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__status)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__help__subcmd__up)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -7442,7 +3276,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__updates)
-            opts="-q -h -V --config --secrets --json --quiet --help --version watch unwatch now bump help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version watch unwatch now bump"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -7482,90 +3316,6 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__updates__subcmd__help)
-            opts="watch unwatch now bump help"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__updates__subcmd__help__subcmd__bump)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__updates__subcmd__help__subcmd__help)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__updates__subcmd__help__subcmd__now)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__updates__subcmd__help__subcmd__unwatch)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__updates__subcmd__help__subcmd__watch)
-            opts=""
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;

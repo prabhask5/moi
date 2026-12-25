@@ -167,30 +167,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__archive__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-archive-help-command-$line[1]:"
-        case $line[1] in
-            (clean)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -261,30 +237,6 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__context__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-context-help-command-$line[1]:"
-        case $line[1] in
-            (share)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -408,38 +360,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':path -- The directory:_default' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__data__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-data-help-command-$line[1]:"
-        case $line[1] in
-            (fungible)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(keep)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(forget)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -566,50 +486,6 @@ _arguments "${_arguments_options[@]}" : \
 '::name -- The name it is to have:_default' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__monitors__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-monitors-help-command-$line[1]:"
-        case $line[1] in
-            (sync)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(list)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(manual)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(managed)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(rename)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -707,42 +583,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':container -- The container:_default' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__updates__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-updates-help-command-$line[1]:"
-        case $line[1] in
-            (watch)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unwatch)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(now)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(bump)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -859,34 +699,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':dir -- The directory of the stack'\''s compose file:_default' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__boot__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-boot-help-command-$line[1]:"
-        case $line[1] in
-            (remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -1009,50 +821,6 @@ _arguments "${_arguments_options[@]}" : \
 ':port -- The port, as it was opened:_default' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__firewall__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-firewall-help-command-$line[1]:"
-        case $line[1] in
-            (apply)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(diff)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(restore)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(open)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(close)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -1103,34 +871,6 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__config__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-config-help-command-$line[1]:"
-        case $line[1] in
-            (check)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(path)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -1199,38 +939,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':name -- Secret name:_default' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__secret__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-secret-help-command-$line[1]:"
-        case $line[1] in
-            (set)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(list)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unset)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -1416,54 +1124,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__ssh__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-ssh-help-command-$line[1]:"
-        case $line[1] in
-            (up)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(connect)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(authorize)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(confirm)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(down)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(session)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -1520,34 +1180,6 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__cloudflare__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-cloudflare-help-command-$line[1]:"
-        case $line[1] in
-            (status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(r2)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -1725,98 +1357,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__route__subcmd__proxy__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-route-proxy-help-command-$line[1]:"
-        case $line[1] in
-            (install)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-        esac
-    ;;
-esac
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__route__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-route-help-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(list)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(edit)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(proxy)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__route__subcmd__help__subcmd__proxy_commands" \
-"*::: :->proxy" \
-&& ret=0
-
-    case $state in
-    (proxy)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-route-help-proxy-command-$line[1]:"
-        case $line[1] in
-            (install)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
         esac
     ;;
 esac
@@ -1887,38 +1427,6 @@ _arguments "${_arguments_options[@]}" : \
 ':name -- The record'\''s name:_default' \
 '::value -- The record'\''s value\: random text, which may begin with a dash:_default' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__certificate__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-certificate-help-command-$line[1]:"
-        case $line[1] in
-            (status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(renew)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(dns)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -2177,38 +1685,6 @@ _arguments "${_arguments_options[@]}" : \
 ':which -- The name or the fingerprint:_default' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-ssh-keys-help-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pair)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -2254,66 +1730,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':address -- The address, like 203.0.113.7:_default' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-ssh-help-command-$line[1]:"
-        case $line[1] in
-            (keys)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands" \
-"*::: :->keys" \
-&& ret=0
-
-    case $state in
-    (keys)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-ssh-help-keys-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pair)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(connect)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unban)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -2379,38 +1795,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__ntfy__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-ntfy-help-command-$line[1]:"
-        case $line[1] in
-            (show)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(rotate)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -2451,30 +1835,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__archive__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-archive-help-command-$line[1]:"
-        case $line[1] in
-            (clean)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -2507,166 +1867,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 ':which -- Which password to rotate:((wake\:"The password that wakes the devbox"))' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-help-command-$line[1]:"
-        case $line[1] in
-            (up)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(down)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(update)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(sleep)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(doctor)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pair)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(ssh)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands" \
-"*::: :->ssh" \
-&& ret=0
-
-    case $state in
-    (ssh)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-help-ssh-command-$line[1]:"
-        case $line[1] in
-            (keys)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands" \
-"*::: :->keys" \
-&& ret=0
-
-    case $state in
-    (keys)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-help-ssh-keys-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pair)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(connect)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unban)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(ntfy)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands" \
-"*::: :->ntfy" \
-&& ret=0
-
-    case $state in
-    (ntfy)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-help-ntfy-command-$line[1]:"
-        case $line[1] in
-            (show)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(rotate)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(archive)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__devbox__subcmd__help__subcmd__archive_commands" \
-"*::: :->archive" \
-&& ret=0
-
-    case $state in
-    (archive)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-help-archive-command-$line[1]:"
-        case $line[1] in
-            (clean)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(log)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(password)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -2774,50 +1974,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__mcp__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-mcp-help-command-$line[1]:"
-        case $line[1] in
-            (commands)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(grants)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(revoke)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(passkey)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pin)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(serve)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
         esac
     ;;
 esac
@@ -2861,726 +2017,6 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help_commands" \
-"*::: :->help" \
-&& ret=0
-
-    case $state in
-    (help)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-command-$line[1]:"
-        case $line[1] in
-            (init)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(snapshot)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(log)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(archive)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__archive_commands" \
-"*::: :->archive" \
-&& ret=0
-
-    case $state in
-    (archive)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-archive-command-$line[1]:"
-        case $line[1] in
-            (clean)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(undo)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(diff)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(context)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__context_commands" \
-"*::: :->context" \
-&& ret=0
-
-    case $state in
-    (context)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-context-command-$line[1]:"
-        case $line[1] in
-            (share)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(notes)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(audit)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(clean)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(keep)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(data)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__data_commands" \
-"*::: :->data" \
-&& ret=0
-
-    case $state in
-    (data)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-data-command-$line[1]:"
-        case $line[1] in
-            (fungible)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(keep)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(forget)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(check)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(monitors)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__monitors_commands" \
-"*::: :->monitors" \
-&& ret=0
-
-    case $state in
-    (monitors)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-monitors-command-$line[1]:"
-        case $line[1] in
-            (sync)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(list)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(manual)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(managed)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(rename)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(backup)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(updates)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__updates_commands" \
-"*::: :->updates" \
-&& ret=0
-
-    case $state in
-    (updates)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-updates-command-$line[1]:"
-        case $line[1] in
-            (watch)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unwatch)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(now)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(bump)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(push)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pull)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(restore)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(verify)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(boot)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__boot_commands" \
-"*::: :->boot" \
-&& ret=0
-
-    case $state in
-    (boot)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-boot-command-$line[1]:"
-        case $line[1] in
-            (remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(recovery-card)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(firewall)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__firewall_commands" \
-"*::: :->firewall" \
-&& ret=0
-
-    case $state in
-    (firewall)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-firewall-command-$line[1]:"
-        case $line[1] in
-            (apply)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(diff)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(restore)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(open)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(close)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(config)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__config_commands" \
-"*::: :->config" \
-&& ret=0
-
-    case $state in
-    (config)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-config-command-$line[1]:"
-        case $line[1] in
-            (check)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(path)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(secret)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__secret_commands" \
-"*::: :->secret" \
-&& ret=0
-
-    case $state in
-    (secret)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-secret-command-$line[1]:"
-        case $line[1] in
-            (set)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(list)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unset)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(doctor)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(daemon)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(uninstall)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(ssh)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__ssh_commands" \
-"*::: :->ssh" \
-&& ret=0
-
-    case $state in
-    (ssh)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-ssh-command-$line[1]:"
-        case $line[1] in
-            (up)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(connect)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(authorize)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(confirm)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(down)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(session)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(cloudflare)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__cloudflare_commands" \
-"*::: :->cloudflare" \
-&& ret=0
-
-    case $state in
-    (cloudflare)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-cloudflare-command-$line[1]:"
-        case $line[1] in
-            (status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(r2)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(route)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__route_commands" \
-"*::: :->route" \
-&& ret=0
-
-    case $state in
-    (route)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-route-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(list)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(edit)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(proxy)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__route__subcmd__proxy_commands" \
-"*::: :->proxy" \
-&& ret=0
-
-    case $state in
-    (proxy)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-route-proxy-command-$line[1]:"
-        case $line[1] in
-            (install)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-        esac
-    ;;
-esac
-;;
-(certificate)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__certificate_commands" \
-"*::: :->certificate" \
-&& ret=0
-
-    case $state in
-    (certificate)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-certificate-command-$line[1]:"
-        case $line[1] in
-            (status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(renew)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(dns)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(devbox)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__devbox_commands" \
-"*::: :->devbox" \
-&& ret=0
-
-    case $state in
-    (devbox)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-devbox-command-$line[1]:"
-        case $line[1] in
-            (up)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(down)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(update)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(sleep)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(doctor)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pair)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(ssh)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands" \
-"*::: :->ssh" \
-&& ret=0
-
-    case $state in
-    (ssh)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-devbox-ssh-command-$line[1]:"
-        case $line[1] in
-            (keys)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands" \
-"*::: :->keys" \
-&& ret=0
-
-    case $state in
-    (keys)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-devbox-ssh-keys-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pair)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(connect)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(unban)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(ntfy)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands" \
-"*::: :->ntfy" \
-&& ret=0
-
-    case $state in
-    (ntfy)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-devbox-ntfy-command-$line[1]:"
-        case $line[1] in
-            (show)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(test)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(rotate)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(archive)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__devbox__subcmd__archive_commands" \
-"*::: :->archive" \
-&& ret=0
-
-    case $state in
-    (archive)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-devbox-archive-command-$line[1]:"
-        case $line[1] in
-            (clean)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(log)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(password)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(mcp)
-_arguments "${_arguments_options[@]}" : \
-":: :_moi__subcmd__help__subcmd__mcp_commands" \
-"*::: :->mcp" \
-&& ret=0
-
-    case $state in
-    (mcp)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-help-mcp-command-$line[1]:"
-        case $line[1] in
-            (commands)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(grants)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(revoke)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(passkey)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(pin)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(serve)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(completions)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(screen)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(man)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(help)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
         esac
     ;;
@@ -3628,7 +2064,6 @@ _moi_commands() {
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi commands' commands "$@"
 }
@@ -3636,7 +2071,6 @@ _moi_commands() {
 _moi__subcmd__archive_commands() {
     local commands; commands=(
 'clean:Remove what it holds for good, once you type delete' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi archive commands' commands "$@"
 }
@@ -3644,24 +2078,6 @@ _moi__subcmd__archive_commands() {
 _moi__subcmd__archive__subcmd__clean_commands() {
     local commands; commands=()
     _describe -t commands 'moi archive clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__archive__subcmd__help_commands] )) ||
-_moi__subcmd__archive__subcmd__help_commands() {
-    local commands; commands=(
-'clean:Remove what it holds for good, once you type delete' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi archive help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__archive__subcmd__help__subcmd__clean_commands] )) ||
-_moi__subcmd__archive__subcmd__help__subcmd__clean_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi archive help clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__archive__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__archive__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi archive help help commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__audit_commands] )) ||
 _moi__subcmd__audit_commands() {
@@ -3678,7 +2094,6 @@ _moi__subcmd__boot_commands() {
     local commands; commands=(
 'remove:Take a stack off what moi brings up after a boot' \
 'add:Put a stack back on what moi brings up after a boot' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi boot commands' commands "$@"
 }
@@ -3686,30 +2101,6 @@ _moi__subcmd__boot_commands() {
 _moi__subcmd__boot__subcmd__add_commands() {
     local commands; commands=()
     _describe -t commands 'moi boot add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__boot__subcmd__help_commands] )) ||
-_moi__subcmd__boot__subcmd__help_commands() {
-    local commands; commands=(
-'remove:Take a stack off what moi brings up after a boot' \
-'add:Put a stack back on what moi brings up after a boot' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi boot help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__add_commands] )) ||
-_moi__subcmd__boot__subcmd__help__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi boot help add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__boot__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi boot help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__remove_commands] )) ||
-_moi__subcmd__boot__subcmd__help__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi boot help remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__boot__subcmd__remove_commands] )) ||
 _moi__subcmd__boot__subcmd__remove_commands() {
@@ -3722,7 +2113,6 @@ _moi__subcmd__certificate_commands() {
 'status:The names it is for, until when it holds, and why the last try failed' \
 'renew:Ask Let'\''s Encrypt for it now, whatever its dates say' \
 'dns:What the ACME client calls for the proof in DNS' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi certificate commands' commands "$@"
 }
@@ -3730,36 +2120,6 @@ _moi__subcmd__certificate_commands() {
 _moi__subcmd__certificate__subcmd__dns_commands() {
     local commands; commands=()
     _describe -t commands 'moi certificate dns commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__certificate__subcmd__help_commands] )) ||
-_moi__subcmd__certificate__subcmd__help_commands() {
-    local commands; commands=(
-'status:The names it is for, until when it holds, and why the last try failed' \
-'renew:Ask Let'\''s Encrypt for it now, whatever its dates say' \
-'dns:What the ACME client calls for the proof in DNS' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi certificate help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__dns_commands] )) ||
-_moi__subcmd__certificate__subcmd__help__subcmd__dns_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi certificate help dns commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__certificate__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi certificate help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__renew_commands] )) ||
-_moi__subcmd__certificate__subcmd__help__subcmd__renew_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi certificate help renew commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__certificate__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi certificate help status commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__certificate__subcmd__renew_commands] )) ||
 _moi__subcmd__certificate__subcmd__renew_commands() {
@@ -3786,33 +2146,8 @@ _moi__subcmd__cloudflare_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
 'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi cloudflare commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__cloudflare__subcmd__help_commands] )) ||
-_moi__subcmd__cloudflare__subcmd__help_commands() {
-    local commands; commands=(
-'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
-'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi cloudflare help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__cloudflare__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi cloudflare help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__r2_commands] )) ||
-_moi__subcmd__cloudflare__subcmd__help__subcmd__r2_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi cloudflare help r2 commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__cloudflare__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi cloudflare help status commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__cloudflare__subcmd__r2_commands] )) ||
 _moi__subcmd__cloudflare__subcmd__r2_commands() {
@@ -3834,7 +2169,6 @@ _moi__subcmd__config_commands() {
     local commands; commands=(
 'check:Validate config and secrets, print the effective config (secrets masked)' \
 'path:Print the path of the config and secrets files' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi config commands' commands "$@"
 }
@@ -3842,30 +2176,6 @@ _moi__subcmd__config_commands() {
 _moi__subcmd__config__subcmd__check_commands() {
     local commands; commands=()
     _describe -t commands 'moi config check commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__config__subcmd__help_commands] )) ||
-_moi__subcmd__config__subcmd__help_commands() {
-    local commands; commands=(
-'check:Validate config and secrets, print the effective config (secrets masked)' \
-'path:Print the path of the config and secrets files' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi config help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__config__subcmd__help__subcmd__check_commands] )) ||
-_moi__subcmd__config__subcmd__help__subcmd__check_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi config help check commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__config__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__config__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi config help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__config__subcmd__help__subcmd__path_commands] )) ||
-_moi__subcmd__config__subcmd__help__subcmd__path_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi config help path commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__config__subcmd__path_commands] )) ||
 _moi__subcmd__config__subcmd__path_commands() {
@@ -3876,27 +2186,8 @@ _moi__subcmd__config__subcmd__path_commands() {
 _moi__subcmd__context_commands() {
     local commands; commands=(
 'share:Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi context commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__context__subcmd__help_commands] )) ||
-_moi__subcmd__context__subcmd__help_commands() {
-    local commands; commands=(
-'share:Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi context help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__context__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__context__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi context help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__context__subcmd__help__subcmd__share_commands] )) ||
-_moi__subcmd__context__subcmd__help__subcmd__share_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi context help share commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__context__subcmd__share_commands] )) ||
 _moi__subcmd__context__subcmd__share_commands() {
@@ -3914,7 +2205,6 @@ _moi__subcmd__data_commands() {
 'fungible:Declare a path data that can be had again\: never backed up, never a gap, never cleaned up' \
 'keep:Keep a path in the backup, from the next one on' \
 'forget:Take a path out of the backup, or out of the data that can be had again' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi data commands' commands "$@"
 }
@@ -3927,36 +2217,6 @@ _moi__subcmd__data__subcmd__forget_commands() {
 _moi__subcmd__data__subcmd__fungible_commands() {
     local commands; commands=()
     _describe -t commands 'moi data fungible commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__data__subcmd__help_commands] )) ||
-_moi__subcmd__data__subcmd__help_commands() {
-    local commands; commands=(
-'fungible:Declare a path data that can be had again\: never backed up, never a gap, never cleaned up' \
-'keep:Keep a path in the backup, from the next one on' \
-'forget:Take a path out of the backup, or out of the data that can be had again' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi data help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__forget_commands] )) ||
-_moi__subcmd__data__subcmd__help__subcmd__forget_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi data help forget commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__fungible_commands] )) ||
-_moi__subcmd__data__subcmd__help__subcmd__fungible_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi data help fungible commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__data__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi data help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__data__subcmd__help__subcmd__keep_commands] )) ||
-_moi__subcmd__data__subcmd__help__subcmd__keep_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi data help keep commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__data__subcmd__keep_commands] )) ||
 _moi__subcmd__data__subcmd__keep_commands() {
@@ -3978,7 +2238,6 @@ _moi__subcmd__devbox_commands() {
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
 'log:Show every change devbox made here, with what made it and why' \
 'password:Rotate the password that wakes the devbox' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox commands' commands "$@"
 }
@@ -3986,7 +2245,6 @@ _moi__subcmd__devbox_commands() {
 _moi__subcmd__devbox__subcmd__archive_commands() {
     local commands; commands=(
 'clean:Remove what it holds for good, once you type delete' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox archive commands' commands "$@"
 }
@@ -3994,24 +2252,6 @@ _moi__subcmd__devbox__subcmd__archive_commands() {
 _moi__subcmd__devbox__subcmd__archive__subcmd__clean_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox archive clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__archive__subcmd__help_commands() {
-    local commands; commands=(
-'clean:Remove what it holds for good, once you type delete' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi devbox archive help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__clean_commands] )) ||
-_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__clean_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox archive help clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox archive help help commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__doctor_commands] )) ||
 _moi__subcmd__devbox__subcmd__doctor_commands() {
@@ -4022,160 +2262,6 @@ _moi__subcmd__devbox__subcmd__doctor_commands() {
 _moi__subcmd__devbox__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__help_commands() {
-    local commands; commands=(
-'up:Set up or rebuild everything on this server' \
-'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
-'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the devbox, gateway, routing and health on one screen' \
-'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
-'doctor:Run every check and print the fix for each failure' \
-'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
-'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
-'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
-'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'log:Show every change devbox made here, with what made it and why' \
-'password:Rotate the password that wakes the devbox' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi devbox help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__archive_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__archive_commands() {
-    local commands; commands=(
-'clean:Remove what it holds for good, once you type delete' \
-    )
-    _describe -t commands 'moi devbox help archive commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__archive__subcmd__clean_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__archive__subcmd__clean_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help archive clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__doctor_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__doctor_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help doctor commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__down_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__down_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__log_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__log_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help log commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands() {
-    local commands; commands=(
-'show:How to subscribe your phone' \
-'test:Send a test push' \
-'rotate:Make a new topic, for when the old one got out' \
-    )
-    _describe -t commands 'moi devbox help ntfy commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__rotate_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__rotate_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ntfy rotate commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__show_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__show_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ntfy show commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__test_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ntfy test commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__pair_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__pair_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help pair commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__password_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__password_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help password commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__sleep_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__sleep_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help sleep commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands() {
-    local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
-'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
-'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
-    )
-    _describe -t commands 'moi devbox help ssh commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__connect_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ssh connect commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands() {
-    local commands; commands=(
-'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
-'pair:Let a device in\: the same as \`moi devbox pair\`' \
-'remove:Take a key away, by its name or its fingerprint' \
-    )
-    _describe -t commands 'moi devbox help ssh keys commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ssh keys add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__pair_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__pair_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ssh keys pair commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ssh keys remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__status_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ssh status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__unban_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__unban_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help ssh unban commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__up_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__up_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help up commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__update_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__update_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help update commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__log_commands] )) ||
 _moi__subcmd__devbox__subcmd__log_commands() {
@@ -4188,39 +2274,8 @@ _moi__subcmd__devbox__subcmd__ntfy_commands() {
 'show:How to subscribe your phone' \
 'test:Send a test push' \
 'rotate:Make a new topic, for when the old one got out' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ntfy commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__ntfy__subcmd__help_commands() {
-    local commands; commands=(
-'show:How to subscribe your phone' \
-'test:Send a test push' \
-'rotate:Make a new topic, for when the old one got out' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi devbox ntfy help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ntfy help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__rotate_commands] )) ||
-_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__rotate_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ntfy help rotate commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__show_commands] )) ||
-_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__show_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ntfy help show commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__test_commands] )) ||
-_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ntfy help test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands] )) ||
 _moi__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands() {
@@ -4259,7 +2314,6 @@ _moi__subcmd__devbox__subcmd__ssh_commands() {
 'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
 'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
 'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ssh commands' commands "$@"
 }
@@ -4268,68 +2322,12 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__connect_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox ssh connect commands' commands "$@"
 }
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands() {
-    local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
-'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
-'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi devbox ssh help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__connect_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help connect commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands() {
-    local commands; commands=(
-'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
-'pair:Let a device in\: the same as \`moi devbox pair\`' \
-'remove:Take a key away, by its name or its fingerprint' \
-    )
-    _describe -t commands 'moi devbox ssh help keys commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help keys add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__pair_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__pair_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help keys pair commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help keys remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__unban_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__unban_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh help unban commands' commands "$@"
-}
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
 'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
 'pair:Let a device in\: the same as \`moi devbox pair\`' \
 'remove:Take a key away, by its name or its fingerprint' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ssh keys commands' commands "$@"
 }
@@ -4337,36 +2335,6 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox ssh keys add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands() {
-    local commands; commands=(
-'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
-'pair:Let a device in\: the same as \`moi devbox pair\`' \
-'remove:Take a key away, by its name or its fingerprint' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi devbox ssh keys help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__add_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh keys help add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh keys help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__pair_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__pair_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh keys help pair commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh keys help remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands() {
@@ -4422,7 +2390,6 @@ _moi__subcmd__firewall_commands() {
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi firewall commands' commands "$@"
 }
@@ -4441,54 +2408,6 @@ _moi__subcmd__firewall__subcmd__diff_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall diff commands' commands "$@"
 }
-(( $+functions[_moi__subcmd__firewall__subcmd__help_commands] )) ||
-_moi__subcmd__firewall__subcmd__help_commands() {
-    local commands; commands=(
-'apply:Apply the managed chains (auto-rollback when run over SSH)' \
-'diff:Show the difference between live and configured rules' \
-'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
-'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
-'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
-'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi firewall help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__apply_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__apply_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help apply commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__close_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__close_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help close commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__diff_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__diff_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help diff commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__open_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__open_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help open commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__restore_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__restore_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help restore commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__firewall__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi firewall help status commands' commands "$@"
-}
 (( $+functions[_moi__subcmd__firewall__subcmd__open_commands] )) ||
 _moi__subcmd__firewall__subcmd__open_commands() {
     local commands; commands=()
@@ -4503,728 +2422,6 @@ _moi__subcmd__firewall__subcmd__restore_commands() {
 _moi__subcmd__firewall__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help_commands] )) ||
-_moi__subcmd__help_commands() {
-    local commands; commands=(
-'init:Discover the server, write config, install the service, take the first snapshot' \
-'snapshot:Capture the full server state into the versioned state dir' \
-'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
-'archive:What moi kept before it removed or replaced something, and emptying it for good' \
-'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
-'diff:Show what changed in a snapshot (default\: the latest)' \
-'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
-'notes:Edit your notes merged into CONTEXT.md' \
-'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
-'clean:Show what is left over that is nobody'\''s and how it goes, and remove it now after a yes' \
-'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
-'data:The data that can be had again\: list it, declare a path, keep one in the backup, take either back' \
-'check:Run health checks' \
-'monitors:Uptime Kuma monitors' \
-'backup:Back up databases and identity data locally and off-site' \
-'updates:The images of your containers\: which ones moi keeps up to date, and what is newer. moi updates each night, after the backup\: it copies what an app keeps, waits until the app is well on its new image, and puts everything back if it is not' \
-'push:Upload the encrypted state bundle off-site' \
-'pull:Download the latest state bundle (on a new machine)' \
-'restore:Rebuild this machine from a state bundle and the data backup' \
-'verify:Check that everything that should run, runs (also after every boot)' \
-'boot:The stacks moi brings up after a boot\: list them, take one off or put one back' \
-'recovery-card:Print what you must keep outside the server to rebuild it' \
-'firewall:Host firewall rules managed by moi' \
-'config:Configuration' \
-'secret:Set, list and unset secrets in secrets.toml without editing it' \
-'status:Daemon status, last results and next scheduled jobs' \
-'doctor:What this system is, and which parts of moi work on it; offers to install what is missing' \
-'daemon:Run the daemon (used by moi.service)' \
-'uninstall:Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too' \
-'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox\: \`moi devbox ssh\`)' \
-'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
-'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
-'certificate:The certificate for the names that are answered at home\: what there is, or a new one now' \
-'devbox:Set up and run a devbox (devbox'\''s own commands, with moi'\''s firewall and records)' \
-'mcp:moi'\''s connector for Claude and ChatGPT\: what a session may run, and its grants' \
-'completions:Print a shell completion script (bash, zsh, fish)' \
-'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
-'man:Print the man page (roff)' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__archive_commands] )) ||
-_moi__subcmd__help__subcmd__archive_commands() {
-    local commands; commands=(
-'clean:Remove what it holds for good, once you type delete' \
-    )
-    _describe -t commands 'moi help archive commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__archive__subcmd__clean_commands] )) ||
-_moi__subcmd__help__subcmd__archive__subcmd__clean_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help archive clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__audit_commands] )) ||
-_moi__subcmd__help__subcmd__audit_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help audit commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__backup_commands] )) ||
-_moi__subcmd__help__subcmd__backup_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help backup commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__boot_commands] )) ||
-_moi__subcmd__help__subcmd__boot_commands() {
-    local commands; commands=(
-'remove:Take a stack off what moi brings up after a boot' \
-'add:Put a stack back on what moi brings up after a boot' \
-    )
-    _describe -t commands 'moi help boot commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__boot__subcmd__add_commands] )) ||
-_moi__subcmd__help__subcmd__boot__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help boot add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__boot__subcmd__remove_commands] )) ||
-_moi__subcmd__help__subcmd__boot__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help boot remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__certificate_commands] )) ||
-_moi__subcmd__help__subcmd__certificate_commands() {
-    local commands; commands=(
-'status:The names it is for, until when it holds, and why the last try failed' \
-'renew:Ask Let'\''s Encrypt for it now, whatever its dates say' \
-'dns:What the ACME client calls for the proof in DNS' \
-    )
-    _describe -t commands 'moi help certificate commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__certificate__subcmd__dns_commands] )) ||
-_moi__subcmd__help__subcmd__certificate__subcmd__dns_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help certificate dns commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__certificate__subcmd__renew_commands] )) ||
-_moi__subcmd__help__subcmd__certificate__subcmd__renew_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help certificate renew commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__certificate__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__certificate__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help certificate status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__check_commands] )) ||
-_moi__subcmd__help__subcmd__check_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help check commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__clean_commands] )) ||
-_moi__subcmd__help__subcmd__clean_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__cloudflare_commands] )) ||
-_moi__subcmd__help__subcmd__cloudflare_commands() {
-    local commands; commands=(
-'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
-'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
-    )
-    _describe -t commands 'moi help cloudflare commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__cloudflare__subcmd__r2_commands] )) ||
-_moi__subcmd__help__subcmd__cloudflare__subcmd__r2_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help cloudflare r2 commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__cloudflare__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__cloudflare__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help cloudflare status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__completions_commands] )) ||
-_moi__subcmd__help__subcmd__completions_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help completions commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__config_commands] )) ||
-_moi__subcmd__help__subcmd__config_commands() {
-    local commands; commands=(
-'check:Validate config and secrets, print the effective config (secrets masked)' \
-'path:Print the path of the config and secrets files' \
-    )
-    _describe -t commands 'moi help config commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__config__subcmd__check_commands] )) ||
-_moi__subcmd__help__subcmd__config__subcmd__check_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help config check commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__config__subcmd__path_commands] )) ||
-_moi__subcmd__help__subcmd__config__subcmd__path_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help config path commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__context_commands] )) ||
-_moi__subcmd__help__subcmd__context_commands() {
-    local commands; commands=(
-'share:Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)' \
-    )
-    _describe -t commands 'moi help context commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__context__subcmd__share_commands] )) ||
-_moi__subcmd__help__subcmd__context__subcmd__share_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help context share commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__daemon_commands] )) ||
-_moi__subcmd__help__subcmd__daemon_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help daemon commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__data_commands] )) ||
-_moi__subcmd__help__subcmd__data_commands() {
-    local commands; commands=(
-'fungible:Declare a path data that can be had again\: never backed up, never a gap, never cleaned up' \
-'keep:Keep a path in the backup, from the next one on' \
-'forget:Take a path out of the backup, or out of the data that can be had again' \
-    )
-    _describe -t commands 'moi help data commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__data__subcmd__forget_commands] )) ||
-_moi__subcmd__help__subcmd__data__subcmd__forget_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help data forget commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__data__subcmd__fungible_commands] )) ||
-_moi__subcmd__help__subcmd__data__subcmd__fungible_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help data fungible commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__data__subcmd__keep_commands] )) ||
-_moi__subcmd__help__subcmd__data__subcmd__keep_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help data keep commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
-_moi__subcmd__help__subcmd__devbox_commands() {
-    local commands; commands=(
-'up:Set up or rebuild everything on this server' \
-'down:Remove what \`devbox up\` set up on this server; the devbox'\''s VM stays unless you ask for it to go' \
-'update:Install the newest release of devbox, set it up, and go back if that fails' \
-'status:Show the devbox, gateway, routing and health on one screen' \
-'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
-'doctor:Run every check and print the fix for each failure' \
-'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
-'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
-'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
-'archive:What devbox kept before it removed or replaced something, and emptying it' \
-'log:Show every change devbox made here, with what made it and why' \
-'password:Rotate the password that wakes the devbox' \
-    )
-    _describe -t commands 'moi help devbox commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__archive_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__archive_commands() {
-    local commands; commands=(
-'clean:Remove what it holds for good, once you type delete' \
-    )
-    _describe -t commands 'moi help devbox archive commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__archive__subcmd__clean_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__archive__subcmd__clean_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox archive clean commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox doctor commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__down_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__down_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__log_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__log_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox log commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands() {
-    local commands; commands=(
-'show:How to subscribe your phone' \
-'test:Send a test push' \
-'rotate:Make a new topic, for when the old one got out' \
-    )
-    _describe -t commands 'moi help devbox ntfy commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ntfy rotate commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__show_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__show_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ntfy show commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__test_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ntfy test commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__pair_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__pair_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox pair commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__password_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__password_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox password commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__sleep_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__sleep_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox sleep commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands() {
-    local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
-'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
-'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
-'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
-    )
-    _describe -t commands 'moi help devbox ssh commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__connect_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ssh connect commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
-    local commands; commands=(
-'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
-'pair:Let a device in\: the same as \`moi devbox pair\`' \
-'remove:Take a key away, by its name or its fingerprint' \
-    )
-    _describe -t commands 'moi help devbox ssh keys commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ssh keys add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ssh keys pair commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ssh keys remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ssh status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__unban_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__unban_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox ssh unban commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__up_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__up_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox up commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__update_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__update_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox update commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__diff_commands] )) ||
-_moi__subcmd__help__subcmd__diff_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help diff commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__doctor_commands] )) ||
-_moi__subcmd__help__subcmd__doctor_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help doctor commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall_commands] )) ||
-_moi__subcmd__help__subcmd__firewall_commands() {
-    local commands; commands=(
-'apply:Apply the managed chains (auto-rollback when run over SSH)' \
-'diff:Show the difference between live and configured rules' \
-'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
-'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
-'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
-'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
-    )
-    _describe -t commands 'moi help firewall commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__apply_commands] )) ||
-_moi__subcmd__help__subcmd__firewall__subcmd__apply_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help firewall apply commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__close_commands] )) ||
-_moi__subcmd__help__subcmd__firewall__subcmd__close_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help firewall close commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__diff_commands] )) ||
-_moi__subcmd__help__subcmd__firewall__subcmd__diff_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help firewall diff commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__open_commands] )) ||
-_moi__subcmd__help__subcmd__firewall__subcmd__open_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help firewall open commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__restore_commands] )) ||
-_moi__subcmd__help__subcmd__firewall__subcmd__restore_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help firewall restore commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__firewall__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help firewall status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__init_commands] )) ||
-_moi__subcmd__help__subcmd__init_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help init commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__keep_commands] )) ||
-_moi__subcmd__help__subcmd__keep_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help keep commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__log_commands] )) ||
-_moi__subcmd__help__subcmd__log_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help log commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__man_commands] )) ||
-_moi__subcmd__help__subcmd__man_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help man commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp_commands] )) ||
-_moi__subcmd__help__subcmd__mcp_commands() {
-    local commands; commands=(
-'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
-'grants:Who holds which grant, and the windows open' \
-'revoke:End a grant\: its next call is refused, a running exec command stopped' \
-'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
-'pin:Set or change the moi PIN, for devices where no passkey works' \
-'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
-    )
-    _describe -t commands 'moi help mcp commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__commands_commands] )) ||
-_moi__subcmd__help__subcmd__mcp__subcmd__commands_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help mcp commands commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__grants_commands] )) ||
-_moi__subcmd__help__subcmd__mcp__subcmd__grants_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help mcp grants commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__passkey_commands] )) ||
-_moi__subcmd__help__subcmd__mcp__subcmd__passkey_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help mcp passkey commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__pin_commands] )) ||
-_moi__subcmd__help__subcmd__mcp__subcmd__pin_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help mcp pin commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__revoke_commands] )) ||
-_moi__subcmd__help__subcmd__mcp__subcmd__revoke_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help mcp revoke commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__serve_commands] )) ||
-_moi__subcmd__help__subcmd__mcp__subcmd__serve_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help mcp serve commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors_commands] )) ||
-_moi__subcmd__help__subcmd__monitors_commands() {
-    local commands; commands=(
-'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
-'list:List monitors and whose each is' \
-'test:Send a test through every place moi'\''s alerts go' \
-'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
-'managed:Give a monitor you took over, or kept, back to moi' \
-'rename:Give one of moi'\''s monitors your own name, in place (its history stays); moi keeps it' \
-    )
-    _describe -t commands 'moi help monitors commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__list_commands] )) ||
-_moi__subcmd__help__subcmd__monitors__subcmd__list_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help monitors list commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__managed_commands] )) ||
-_moi__subcmd__help__subcmd__monitors__subcmd__managed_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help monitors managed commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__manual_commands] )) ||
-_moi__subcmd__help__subcmd__monitors__subcmd__manual_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help monitors manual commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__rename_commands] )) ||
-_moi__subcmd__help__subcmd__monitors__subcmd__rename_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help monitors rename commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__sync_commands] )) ||
-_moi__subcmd__help__subcmd__monitors__subcmd__sync_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help monitors sync commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__test_commands] )) ||
-_moi__subcmd__help__subcmd__monitors__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help monitors test commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__notes_commands] )) ||
-_moi__subcmd__help__subcmd__notes_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help notes commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__pull_commands] )) ||
-_moi__subcmd__help__subcmd__pull_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help pull commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__push_commands] )) ||
-_moi__subcmd__help__subcmd__push_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help push commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__recovery-card_commands] )) ||
-_moi__subcmd__help__subcmd__recovery-card_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help recovery-card commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__restore_commands] )) ||
-_moi__subcmd__help__subcmd__restore_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help restore commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route_commands] )) ||
-_moi__subcmd__help__subcmd__route_commands() {
-    local commands; commands=(
-'add:Give an app a name on the internet under your domain at Cloudflare (photos.example.com)\: a DNS record and this server'\''s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal' \
-'list:Every name, at home and public, and why a container has none' \
-'edit:Change a name\: a public one'\''s name, port, sign-in or paths; a name at home'\''s first part or port, switched off or on, shown on Homepage or not' \
-'remove:Take a public name away at once\: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor' \
-'test:Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing' \
-'proxy:moi'\''s own reverse proxy, for a server that has none\: Traefik, on ports 80 and 443' \
-    )
-    _describe -t commands 'moi help route commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__add_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__edit_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__edit_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route edit commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__list_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__list_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route list commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__proxy_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__proxy_commands() {
-    local commands; commands=(
-'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
-'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
-    )
-    _describe -t commands 'moi help route proxy commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__install_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route proxy install commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__proxy__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route proxy remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__remove_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__test_commands] )) ||
-_moi__subcmd__help__subcmd__route__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help route test commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__screen_commands] )) ||
-_moi__subcmd__help__subcmd__screen_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help screen commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__secret_commands] )) ||
-_moi__subcmd__help__subcmd__secret_commands() {
-    local commands; commands=(
-'set:Store a secret\: asked for without echo, or from --stdin or --from-file' \
-'list:List the secrets and the settings that use them (never their values)' \
-'unset:Remove a secret' \
-    )
-    _describe -t commands 'moi help secret commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__secret__subcmd__list_commands] )) ||
-_moi__subcmd__help__subcmd__secret__subcmd__list_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help secret list commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__secret__subcmd__set_commands] )) ||
-_moi__subcmd__help__subcmd__secret__subcmd__set_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help secret set commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__secret__subcmd__unset_commands] )) ||
-_moi__subcmd__help__subcmd__secret__subcmd__unset_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help secret unset commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__snapshot_commands] )) ||
-_moi__subcmd__help__subcmd__snapshot_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help snapshot commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh_commands] )) ||
-_moi__subcmd__help__subcmd__ssh_commands() {
-    local commands; commands=(
-'up:Make this server'\''s tunnel, the sign-in in front of the name, its rule and record (idempotent)' \
-'status:Connector, rule, record, the look from outside, keys' \
-'connect:Print the one command to run on a computer' \
-'authorize:Allow a computer'\''s key to log in' \
-'confirm:Keep a change made over the tunnel' \
-'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
-'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
-    )
-    _describe -t commands 'moi help ssh commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__authorize_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__authorize_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh authorize commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__confirm_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__confirm_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh confirm commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__connect_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh connect commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__down_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__down_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__session_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__session_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh session commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__ssh__subcmd__up_commands] )) ||
-_moi__subcmd__help__subcmd__ssh__subcmd__up_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help ssh up commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__undo_commands] )) ||
-_moi__subcmd__help__subcmd__undo_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help undo commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__uninstall_commands] )) ||
-_moi__subcmd__help__subcmd__uninstall_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help uninstall commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__updates_commands] )) ||
-_moi__subcmd__help__subcmd__updates_commands() {
-    local commands; commands=(
-'watch:Keep these containers up to date' \
-'unwatch:Update these no more' \
-'now:Look and update now, as each night' \
-'bump:Take a newer release that moi does not take by itself\: one your compose file pins, a new major version. Asks first' \
-    )
-    _describe -t commands 'moi help updates commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__bump_commands] )) ||
-_moi__subcmd__help__subcmd__updates__subcmd__bump_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help updates bump commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__now_commands] )) ||
-_moi__subcmd__help__subcmd__updates__subcmd__now_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help updates now commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__unwatch_commands] )) ||
-_moi__subcmd__help__subcmd__updates__subcmd__unwatch_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help updates unwatch commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__updates__subcmd__watch_commands] )) ||
-_moi__subcmd__help__subcmd__updates__subcmd__watch_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help updates watch commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__verify_commands] )) ||
-_moi__subcmd__help__subcmd__verify_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help verify commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__init_commands] )) ||
 _moi__subcmd__init_commands() {
@@ -5255,7 +2452,6 @@ _moi__subcmd__mcp_commands() {
 'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
 'pin:Set or change the moi PIN, for devices where no passkey works' \
 'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi mcp commands' commands "$@"
 }
@@ -5268,54 +2464,6 @@ _moi__subcmd__mcp__subcmd__commands_commands() {
 _moi__subcmd__mcp__subcmd__grants_commands() {
     local commands; commands=()
     _describe -t commands 'moi mcp grants commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help_commands] )) ||
-_moi__subcmd__mcp__subcmd__help_commands() {
-    local commands; commands=(
-'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
-'grants:Who holds which grant, and the windows open' \
-'revoke:End a grant\: its next call is refused, a running exec command stopped' \
-'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
-'pin:Set or change the moi PIN, for devices where no passkey works' \
-'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi mcp help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__commands_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__commands_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help commands commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__grants_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__grants_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help grants commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__passkey_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__passkey_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help passkey commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__pin_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__pin_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help pin commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__revoke_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__revoke_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help revoke commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__serve_commands] )) ||
-_moi__subcmd__mcp__subcmd__help__subcmd__serve_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp help serve commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__mcp__subcmd__passkey_commands] )) ||
 _moi__subcmd__mcp__subcmd__passkey_commands() {
@@ -5346,57 +2494,8 @@ _moi__subcmd__monitors_commands() {
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
 'rename:Give one of moi'\''s monitors your own name, in place (its history stays); moi keeps it' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi monitors commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help_commands] )) ||
-_moi__subcmd__monitors__subcmd__help_commands() {
-    local commands; commands=(
-'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
-'list:List monitors and whose each is' \
-'test:Send a test through every place moi'\''s alerts go' \
-'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
-'managed:Give a monitor you took over, or kept, back to moi' \
-'rename:Give one of moi'\''s monitors your own name, in place (its history stays); moi keeps it' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi monitors help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__list_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__list_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help list commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__managed_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__managed_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help managed commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__manual_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__manual_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help manual commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__rename_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__rename_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help rename commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__sync_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__sync_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help sync commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__test_commands] )) ||
-_moi__subcmd__monitors__subcmd__help__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi monitors help test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__monitors__subcmd__list_commands] )) ||
 _moi__subcmd__monitors__subcmd__list_commands() {
@@ -5462,7 +2561,6 @@ _moi__subcmd__route_commands() {
 'remove:Take a public name away at once\: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor' \
 'test:Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing' \
 'proxy:moi'\''s own reverse proxy, for a server that has none\: Traefik, on ports 80 and 443' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi route commands' commands "$@"
 }
@@ -5476,67 +2574,6 @@ _moi__subcmd__route__subcmd__edit_commands() {
     local commands; commands=()
     _describe -t commands 'moi route edit commands' commands "$@"
 }
-(( $+functions[_moi__subcmd__route__subcmd__help_commands] )) ||
-_moi__subcmd__route__subcmd__help_commands() {
-    local commands; commands=(
-'add:Give an app a name on the internet under your domain at Cloudflare (photos.example.com)\: a DNS record and this server'\''s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal' \
-'list:Every name, at home and public, and why a container has none' \
-'edit:Change a name\: a public one'\''s name, port, sign-in or paths; a name at home'\''s first part or port, switched off or on, shown on Homepage or not' \
-'remove:Take a public name away at once\: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor' \
-'test:Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing' \
-'proxy:moi'\''s own reverse proxy, for a server that has none\: Traefik, on ports 80 and 443' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi route help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__add_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__edit_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__edit_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help edit commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__list_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__list_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help list commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__proxy_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__proxy_commands() {
-    local commands; commands=(
-'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
-'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
-    )
-    _describe -t commands 'moi route help proxy commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__install_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help proxy install commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__proxy__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help proxy remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__remove_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__test_commands] )) ||
-_moi__subcmd__route__subcmd__help__subcmd__test_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route help test commands' commands "$@"
-}
 (( $+functions[_moi__subcmd__route__subcmd__list_commands] )) ||
 _moi__subcmd__route__subcmd__list_commands() {
     local commands; commands=()
@@ -5547,33 +2584,8 @@ _moi__subcmd__route__subcmd__proxy_commands() {
     local commands; commands=(
 'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
 'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi route proxy commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help_commands] )) ||
-_moi__subcmd__route__subcmd__proxy__subcmd__help_commands() {
-    local commands; commands=(
-'install:Install Traefik as this server'\''s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it' \
-'remove:Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi'\''s own or another'\''s' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi route proxy help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route proxy help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install_commands] )) ||
-_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__install_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route proxy help install commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove_commands] )) ||
-_moi__subcmd__route__subcmd__proxy__subcmd__help__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi route proxy help remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__route__subcmd__proxy__subcmd__install_commands] )) ||
 _moi__subcmd__route__subcmd__proxy__subcmd__install_commands() {
@@ -5606,39 +2618,8 @@ _moi__subcmd__secret_commands() {
 'set:Store a secret\: asked for without echo, or from --stdin or --from-file' \
 'list:List the secrets and the settings that use them (never their values)' \
 'unset:Remove a secret' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi secret commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__secret__subcmd__help_commands] )) ||
-_moi__subcmd__secret__subcmd__help_commands() {
-    local commands; commands=(
-'set:Store a secret\: asked for without echo, or from --stdin or --from-file' \
-'list:List the secrets and the settings that use them (never their values)' \
-'unset:Remove a secret' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi secret help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__secret__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__secret__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi secret help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__secret__subcmd__help__subcmd__list_commands] )) ||
-_moi__subcmd__secret__subcmd__help__subcmd__list_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi secret help list commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__secret__subcmd__help__subcmd__set_commands] )) ||
-_moi__subcmd__secret__subcmd__help__subcmd__set_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi secret help set commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__secret__subcmd__help__subcmd__unset_commands] )) ||
-_moi__subcmd__secret__subcmd__help__subcmd__unset_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi secret help unset commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__secret__subcmd__list_commands] )) ||
 _moi__subcmd__secret__subcmd__list_commands() {
@@ -5670,7 +2651,6 @@ _moi__subcmd__ssh_commands() {
 'confirm:Keep a change made over the tunnel' \
 'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
 'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi ssh commands' commands "$@"
 }
@@ -5693,60 +2673,6 @@ _moi__subcmd__ssh__subcmd__connect_commands() {
 _moi__subcmd__ssh__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi ssh down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help_commands] )) ||
-_moi__subcmd__ssh__subcmd__help_commands() {
-    local commands; commands=(
-'up:Make this server'\''s tunnel, the sign-in in front of the name, its rule and record (idempotent)' \
-'status:Connector, rule, record, the look from outside, keys' \
-'connect:Print the one command to run on a computer' \
-'authorize:Allow a computer'\''s key to log in' \
-'confirm:Keep a change made over the tunnel' \
-'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
-'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi ssh help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__authorize_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__authorize_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help authorize commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__confirm_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__confirm_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help confirm commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__connect_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help connect commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__down_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__down_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__session_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__session_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help session commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__status_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__help__subcmd__up_commands] )) ||
-_moi__subcmd__ssh__subcmd__help__subcmd__up_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh help up commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__ssh__subcmd__session_commands] )) ||
 _moi__subcmd__ssh__subcmd__session_commands() {
@@ -5785,7 +2711,6 @@ _moi__subcmd__updates_commands() {
 'unwatch:Update these no more' \
 'now:Look and update now, as each night' \
 'bump:Take a newer release that moi does not take by itself\: one your compose file pins, a new major version. Asks first' \
-'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi updates commands' commands "$@"
 }
@@ -5793,42 +2718,6 @@ _moi__subcmd__updates_commands() {
 _moi__subcmd__updates__subcmd__bump_commands() {
     local commands; commands=()
     _describe -t commands 'moi updates bump commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__updates__subcmd__help_commands] )) ||
-_moi__subcmd__updates__subcmd__help_commands() {
-    local commands; commands=(
-'watch:Keep these containers up to date' \
-'unwatch:Update these no more' \
-'now:Look and update now, as each night' \
-'bump:Take a newer release that moi does not take by itself\: one your compose file pins, a new major version. Asks first' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'moi updates help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__bump_commands] )) ||
-_moi__subcmd__updates__subcmd__help__subcmd__bump_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi updates help bump commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__help_commands] )) ||
-_moi__subcmd__updates__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi updates help help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__now_commands] )) ||
-_moi__subcmd__updates__subcmd__help__subcmd__now_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi updates help now commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__unwatch_commands] )) ||
-_moi__subcmd__updates__subcmd__help__subcmd__unwatch_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi updates help unwatch commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__updates__subcmd__help__subcmd__watch_commands] )) ||
-_moi__subcmd__updates__subcmd__help__subcmd__watch_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi updates help watch commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__updates__subcmd__now_commands] )) ||
 _moi__subcmd__updates__subcmd__now_commands() {

@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+use cestmoi::cli;
+
 fn moi(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_moi")).args(args).output().unwrap_or_else(|e| panic!("run moi: {e}"))
 }
@@ -47,6 +49,39 @@ fn help_lists_every_command() {
     ] {
         assert!(help.contains(&format!("  {cmd} ")), "missing command `{cmd}` in --help:\n{help}");
     }
+}
+
+/// `--help` is the one way to ask, for every command at any depth, devbox's among them: after the
+/// command and before it. The word `help` is no command, and is refused with the line that works
+/// wherever a name could not stand.
+#[test]
+fn help_is_asked_for_with_the_flag_alone() {
+    fn look(cmd: &clap::Command, path: &[&str], seen: &mut usize) {
+        let says = |args: &[&str]| cli::parse(args).err().unwrap_or_else(|| panic!("{args:?} is a command"));
+        let typed = [&["moi"], path].concat().join(" ");
+        let help = says(&[path, &["--help"]].concat());
+        assert!(help.contains(&format!("Usage: {typed}")), "{typed}: {help}");
+        assert!(!help.contains("\n  help "), "{typed} lists a help command: {help}");
+        assert_eq!(says(&[&["--help"], path].concat()), help, "--help before {typed}");
+        let refused = format!("error: there is no `help` command: type `{typed} --help`\n");
+        assert_eq!(says(&[&["help"], path].concat()), refused);
+        if cmd.get_positionals().next().is_none() {
+            assert_eq!(says(&[path, &["help"]].concat()), refused);
+        }
+        *seen += 1;
+        for sub in cmd.get_subcommands() {
+            look(sub, &[path, &[sub.get_name()]].concat(), seen);
+        }
+    }
+    let mut seen = 0;
+    look(&<cli::Cli as clap::CommandFactory>::command(), &[], &mut seen);
+    assert!(seen > 90, "only {seen} commands");
+    // a name may be `help`
+    assert!(cli::parse(&["check", "help"]).is_ok());
+    // one of a fixed set of words, and `help` is none of them
+    assert!(cli::parse(&["completions", "help"]).unwrap_err().contains("type `moi completions --help`"));
+    // a command that is not there is said to be missing, with the flag before it too
+    assert!(cli::parse(&["--help", "bakcup"]).unwrap_err().contains("unrecognized subcommand 'bakcup'"));
 }
 
 #[test]
