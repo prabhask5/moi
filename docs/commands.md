@@ -1,6 +1,6 @@
 # moi's commands
 
-What every command does, with its flags, for whoever changes one. The clap definitions in `src/cli.rs` are the authority and `moi <command> --help` says the same in fewer words; how a command works inside is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+What every command does, with its flags, for whoever changes one. The clap definitions in `src/cli.rs` are the authority and `moi <command> --help` says the same in fewer words (the one way to ask, and there is no `help` command: ARCHITECTURE.md § devbox, Asking for help); how a command works inside is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 | Command | What it does |
 |---|---|

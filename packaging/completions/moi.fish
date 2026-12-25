@@ -68,7 +68,6 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "mcp" -d 'moi\'s connector f
 complete -c moi -n "__fish_moi_needs_command" -f -a "completions" -d 'Print a shell completion script (bash, zsh, fish)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "screen" -d 'How the server is, at a glance: what `moi` shows without a command'
 complete -c moi -n "__fish_moi_needs_command" -f -a "man" -d 'Print the man page (roff)'
-complete -c moi -n "__fish_moi_needs_command" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand init" -l network -d 'The Docker network the proxy and the containers with a web page share (made if it is not there)' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l backup-dir -d 'Switch backups on, with the nightly archive in this directory' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l ending -d 'What names on the home network end in (`home`, `lan`, `internal`, …); asked when left out' -r
@@ -157,14 +156,13 @@ complete -c moi -n "__fish_moi_using_subcommand log" -l json -d 'Machine-readabl
 complete -c moi -n "__fish_moi_using_subcommand log" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand log" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand log" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -f -a "clean" -d 'Remove what it holds for good, once you type delete'
-complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -f -a "clean" -d 'Remove what it holds for good, once you type delete'
 complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from clean" -l older-than -d 'Only what was kept longer ago than this: 30d, 12h, 2w' -r
 complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from clean" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from clean" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -173,8 +171,6 @@ complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from clean" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from clean" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from clean" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from help" -f -a "clean" -d 'Remove what it holds for good, once you type delete'
-complete -c moi -n "__fish_moi_using_subcommand archive; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand undo" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand undo" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand undo" -l yes -d 'Do it without asking (without a terminal, nothing is undone unless this is given)'
@@ -189,14 +185,13 @@ complete -c moi -n "__fish_moi_using_subcommand diff" -l json -d 'Machine-readab
 complete -c moi -n "__fish_moi_using_subcommand diff" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand diff" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand diff" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l ttl -d 'Link lifetime such as 30m or 2h (default from config, capped at context.share.max_ttl)' -r
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -206,8 +201,6 @@ complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from help" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
-complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand notes" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand notes" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand notes" -l json -d 'Machine-readable JSON output where supported'
@@ -234,16 +227,15 @@ complete -c moi -n "__fish_moi_using_subcommand keep" -l json -d 'Machine-readab
 complete -c moi -n "__fish_moi_using_subcommand keep" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand keep" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand keep" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -f -a "fungible" -d 'Declare a path data that can be had again: never backed up, never a gap, never cleaned up'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -f -a "keep" -d 'Keep a path in the backup, from the next one on'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -f -a "forget" -d 'Take a path out of the backup, or out of the data that can be had again'
-complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -f -a "fungible" -d 'Declare a path data that can be had again: never backed up, never a gap, never cleaned up'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -f -a "keep" -d 'Keep a path in the backup, from the next one on'
+complete -c moi -n "__fish_moi_using_subcommand data; and not __fish_seen_subcommand_from fungible keep forget" -f -a "forget" -d 'Take a path out of the backup, or out of the data that can be had again'
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from fungible" -l why -d 'Why it can be had again, shown wherever the path is' -r
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from fungible" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from fungible" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -263,10 +255,6 @@ complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from forget" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from forget" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from forget" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from help" -f -a "fungible" -d 'Declare a path data that can be had again: never backed up, never a gap, never cleaned up'
-complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from help" -f -a "keep" -d 'Keep a path in the backup, from the next one on'
-complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from help" -f -a "forget" -d 'Take a path out of the backup, or out of the data that can be had again'
-complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand check" -l ack -d 'storage only: make the disks\' current SMART counters their new baseline and acknowledge a failed self-test (every disk, or the one named by device or serial number)' -r
 complete -c moi -n "__fish_moi_using_subcommand check" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand check" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -275,19 +263,18 @@ complete -c moi -n "__fish_moi_using_subcommand check" -l json -d 'Machine-reada
 complete -c moi -n "__fish_moi_using_subcommand check" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand check" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand check" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "list" -d 'List monitors and whose each is'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -f -a "list" -d 'List monitors and whose each is'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l dry-run -d 'Print what a sync would do and ask, without logging in (reads kuma.db)'
@@ -326,13 +313,6 @@ complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "list" -d 'List monitors and whose each is'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand backup" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand backup" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand backup" -l dry-run -d 'Show what would be backed up (paths, dumps, sizes, why) and run every guard, without writing'
@@ -341,17 +321,16 @@ complete -c moi -n "__fish_moi_using_subcommand backup" -l json -d 'Machine-read
 complete -c moi -n "__fish_moi_using_subcommand backup" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand backup" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand backup" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -f -a "watch" -d 'Keep these containers up to date'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -f -a "unwatch" -d 'Update these no more'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -f -a "now" -d 'Look and update now, as each night'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -f -a "bump" -d 'Take a newer release that moi does not take by itself: one your compose file pins, a new major version. Asks first'
-complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -f -a "watch" -d 'Keep these containers up to date'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -f -a "unwatch" -d 'Update these no more'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -f -a "now" -d 'Look and update now, as each night'
+complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -f -a "bump" -d 'Take a newer release that moi does not take by itself: one your compose file pins, a new major version. Asks first'
 complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from watch" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from watch" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from watch" -l json -d 'Machine-readable JSON output where supported'
@@ -378,11 +357,6 @@ complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from bump" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from bump" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from bump" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from help" -f -a "watch" -d 'Keep these containers up to date'
-complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from help" -f -a "unwatch" -d 'Update these no more'
-complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from help" -f -a "now" -d 'Look and update now, as each night'
-complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from help" -f -a "bump" -d 'Take a newer release that moi does not take by itself: one your compose file pins, a new major version. Asks first'
-complete -c moi -n "__fish_moi_using_subcommand updates; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand push" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand push" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand push" -l force -d 'Push even if nothing changed'
@@ -418,15 +392,14 @@ complete -c moi -n "__fish_moi_using_subcommand verify" -l json -d 'Machine-read
 complete -c moi -n "__fish_moi_using_subcommand verify" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand verify" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand verify" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -f -a "remove" -d 'Take a stack off what moi brings up after a boot'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -f -a "add" -d 'Put a stack back on what moi brings up after a boot'
-complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -f -a "remove" -d 'Take a stack off what moi brings up after a boot'
+complete -c moi -n "__fish_moi_using_subcommand boot; and not __fish_seen_subcommand_from remove add" -f -a "add" -d 'Put a stack back on what moi brings up after a boot'
 complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from remove" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from remove" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from remove" -l json -d 'Machine-readable JSON output where supported'
@@ -439,28 +412,24 @@ complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from add" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from add" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from add" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Take a stack off what moi brings up after a boot'
-complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from help" -f -a "add" -d 'Put a stack back on what moi brings up after a boot'
-complete -c moi -n "__fish_moi_using_subcommand boot; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "diff" -d 'Show the difference between live and configured rules'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -f -a "diff" -d 'Show the difference between live and configured rules'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from apply" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from apply" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from apply" -l json -d 'Machine-readable JSON output where supported'
@@ -499,22 +468,14 @@ complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from close" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from close" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from close" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "diff" -d 'Show the difference between live and configured rules'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -f -a "check" -d 'Validate config and secrets, print the effective config (secrets masked)'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -f -a "path" -d 'Print the path of the config and secrets files'
-complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -f -a "check" -d 'Validate config and secrets, print the effective config (secrets masked)'
+complete -c moi -n "__fish_moi_using_subcommand config; and not __fish_seen_subcommand_from check path" -f -a "path" -d 'Print the path of the config and secrets files'
 complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from check" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from check" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from check" -l json -d 'Machine-readable JSON output where supported'
@@ -527,19 +488,15 @@ complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from path" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from path" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from path" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "check" -d 'Validate config and secrets, print the effective config (secrets masked)'
-complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "path" -d 'Print the path of the config and secrets files'
-complete -c moi -n "__fish_moi_using_subcommand config; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -f -a "set" -d 'Store a secret: asked for without echo, or from --stdin or --from-file'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -f -a "list" -d 'List the secrets and the settings that use them (never their values)'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -f -a "unset" -d 'Remove a secret'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -f -a "set" -d 'Store a secret: asked for without echo, or from --stdin or --from-file'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -f -a "list" -d 'List the secrets and the settings that use them (never their values)'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list unset" -f -a "unset" -d 'Remove a secret'
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from set" -l from-file -d 'Read the value from a file (a trailing newline is dropped)' -r -F
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from set" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from set" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -560,10 +517,6 @@ complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from unset" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from unset" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from unset" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from help" -f -a "set" -d 'Store a secret: asked for without echo, or from --stdin or --from-file'
-complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from help" -f -a "list" -d 'List the secrets and the settings that use them (never their values)'
-complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from help" -f -a "unset" -d 'Remove a secret'
-complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand status" -l json -d 'Machine-readable JSON output where supported'
@@ -589,20 +542,19 @@ complete -c moi -n "__fish_moi_using_subcommand uninstall" -l json -d 'Machine-r
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "connect" -d 'Print the one command to run on a computer'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "connect" -d 'Print the one command to run on a computer'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "authorize" -d 'Allow a computer\'s key to log in'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "confirm" -d 'Keep a change made over the tunnel'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l hostname -d 'The public host name that answers SSH (default: `[ssh] hostname`, else `ssh.<your domain>`)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l user -d 'Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l inner -d 'Used by moi itself: apply the way in into this record (the unit behind the rollback timer)' -r -F
@@ -659,23 +611,14 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "connect" -d 'Print the one command to run on a computer'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
@@ -694,22 +637,18 @@ complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subc
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from help" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from help" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "list" -d 'Every name, at home and public, and why a container has none'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "proxy" -d 'moi\'s own reverse proxy, for a server that has none: Traefik, on ports 80 and 443'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -f -a "list" -d 'Every name, at home and public, and why a container has none'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test proxy" -f -a "proxy" -d 'moi\'s own reverse proxy, for a server that has none: Traefik, on ports 80 and 443'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l name -d 'Its public name: a word (`photos` becomes photos.<your domain>) or the whole name; default: the app\'s usual name' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l port -d 'The port of the app\'s web page inside its container, when moi found none or another; default: the port where moi found a web page' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l who -d 'Who may open it. `me`: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. `anyone`: everybody on the internet; only the app\'s own login protects it. Default: me' -r -f -a "me\t'Only you, after the sign-in of Cloudflare Access'
@@ -786,24 +725,15 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from proxy" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from proxy" -f -a "install" -d 'Install Traefik as this server\'s reverse proxy, where none runs and nothing else has ports 80 and 443, and write every name into it'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from proxy" -f -a "remove" -d 'Take the Traefik moi installed away. moi remembers every name and writes it into the next reverse proxy that runs here, moi\'s own or another\'s'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from proxy" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "list" -d 'Every name, at home and public, and why a container has none'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "proxy" -d 'moi\'s own reverse proxy, for a server that has none: Traefik, on ports 80 and 443'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -f -a "status" -d 'The names it is for, until when it holds, and why the last try failed'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -f -a "status" -d 'The names it is for, until when it holds, and why the last try failed'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
+complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
@@ -822,29 +752,24 @@ complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "status" -d 'The names it is for, until when it holds, and why the last try failed'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
-complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "up" -d 'Set up or rebuild everything on this server'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "password" -d 'Rotate the password that wakes the devbox'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "up" -d 'Set up or rebuild everything on this server'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy archive log password" -f -a "password" -d 'Rotate the password that wakes the devbox'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: the editor is at code.<domain>, SSH at devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
@@ -950,7 +875,6 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "connect" -d 'Print one block to paste on a computer: it pins the gateway\'s host key and writes `Host <name>` into ~/.ssh/config'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'The SSH host, the gateway\'s host key and whether the devbox lets the gateway in'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "unban" -d 'Lift the gateway\'s SSH ban of an address (`moi devbox status` lists the banned ones)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l json -d 'Machine-readable JSON output where supported'
@@ -960,7 +884,6 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -f -a "show" -d 'How to subscribe your phone'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -f -a "test" -d 'Send a test push'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -f -a "rotate" -d 'Make a new topic, for when the old one got out'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l json -d 'Machine-readable JSON output where supported'
@@ -968,7 +891,6 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -f -a "clean" -d 'Remove what it holds for good, once you type delete'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -l json -d 'Machine-readable JSON output where supported'
@@ -982,32 +904,18 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up or rebuild everything on this server'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the devbox'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "grants" -d 'Who holds which grant, and the windows open'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "grants" -d 'Who holds which grant, and the windows open'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l json -d 'Machine-readable JSON output where supported'
@@ -1046,13 +954,6 @@ complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "grants" -d 'Who holds which grant, and the windows open'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand completions" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand completions" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand completions" -l json -d 'Machine-readable JSON output where supported'
@@ -1071,106 +972,3 @@ complete -c moi -n "__fish_moi_using_subcommand man" -l json -d 'Machine-readabl
 complete -c moi -n "__fish_moi_using_subcommand man" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand man" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand man" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "init" -d 'Discover the server, write config, install the service, take the first snapshot'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "snapshot" -d 'Capture the full server state into the versioned state dir'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "log" -d 'Every change moi made (what, before → after, why, the copy and the undo) and the snapshots'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "archive" -d 'What moi kept before it removed or replaced something, and emptying it for good'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "undo" -d 'Undo a change moi made, by the code its undo names (without one: what can be undone)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "diff" -d 'Show what changed in a snapshot (default: the latest)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "context" -d 'Regenerate CONTEXT.md for AI assistants, or share it with an expiring link'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "notes" -d 'Edit your notes merged into CONTEXT.md'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "audit" -d 'Find what is not backed up, not restorable, lost on reboot, or on the wrong disk'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "clean" -d 'Show what is left over that is nobody\'s and how it goes, and remove it now after a yes'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "keep" -d 'Keep something that is left over as yours: the cleanup leaves it from then on'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "data" -d 'The data that can be had again: list it, declare a path, keep one in the backup, take either back'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "check" -d 'Run health checks'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "monitors" -d 'Uptime Kuma monitors'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "backup" -d 'Back up databases and identity data locally and off-site'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "updates" -d 'The images of your containers: which ones moi keeps up to date, and what is newer. moi updates each night, after the backup: it copies what an app keeps, waits until the app is well on its new image, and puts everything back if it is not'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "push" -d 'Upload the encrypted state bundle off-site'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "pull" -d 'Download the latest state bundle (on a new machine)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "restore" -d 'Rebuild this machine from a state bundle and the data backup'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "verify" -d 'Check that everything that should run, runs (also after every boot)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "boot" -d 'The stacks moi brings up after a boot: list them, take one off or put one back'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "recovery-card" -d 'Print what you must keep outside the server to rebuild it'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "firewall" -d 'Host firewall rules managed by moi'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "config" -d 'Configuration'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "secret" -d 'Set, list and unset secrets in secrets.toml without editing it'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "status" -d 'Daemon status, last results and next scheduled jobs'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "doctor" -d 'What this system is, and which parts of moi work on it; offers to install what is missing'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "daemon" -d 'Run the daemon (used by moi.service)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "uninstall" -d 'Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "ssh" -d 'SSH to this server itself from anywhere, through a tunnel (keys for the devbox: `moi devbox ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "cloudflare" -d 'What moi has at Cloudflare: the tunnel, its rules, records, applications and policies'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "route" -d 'Names for the apps: one on the LAN for every container with a page, public ones by `route add`'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "certificate" -d 'The certificate for the names that are answered at home: what there is, or a new one now'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "devbox" -d 'Set up and run a devbox (devbox\'s own commands, with moi\'s firewall and records)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "mcp" -d 'moi\'s connector for Claude and ChatGPT: what a session may run, and its grants'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "completions" -d 'Print a shell completion script (bash, zsh, fish)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "screen" -d 'How the server is, at a glance: what `moi` shows without a command'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "man" -d 'Print the man page (roff)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log archive undo diff context notes audit clean keep data check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from archive" -f -a "clean" -d 'Remove what it holds for good, once you type delete'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from context" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from data" -f -a "fungible" -d 'Declare a path data that can be had again: never backed up, never a gap, never cleaned up'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from data" -f -a "keep" -d 'Keep a path in the backup, from the next one on'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from data" -f -a "forget" -d 'Take a path out of the backup, or out of the data that can be had again'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "list" -d 'List monitors and whose each is'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from updates" -f -a "watch" -d 'Keep these containers up to date'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from updates" -f -a "unwatch" -d 'Update these no more'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from updates" -f -a "now" -d 'Look and update now, as each night'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from updates" -f -a "bump" -d 'Take a newer release that moi does not take by itself: one your compose file pins, a new major version. Asks first'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from boot" -f -a "remove" -d 'Take a stack off what moi brings up after a boot'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from boot" -f -a "add" -d 'Put a stack back on what moi brings up after a boot'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "diff" -d 'Show the difference between live and configured rules'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from config" -f -a "check" -d 'Validate config and secrets, print the effective config (secrets masked)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from config" -f -a "path" -d 'Print the path of the config and secrets files'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from secret" -f -a "set" -d 'Store a secret: asked for without echo, or from --stdin or --from-file'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from secret" -f -a "list" -d 'List the secrets and the settings that use them (never their values)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from secret" -f -a "unset" -d 'Remove a secret'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "connect" -d 'Print the one command to run on a computer'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "authorize" -d 'Allow a computer\'s key to log in'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "list" -d 'Every name, at home and public, and why a container has none'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "proxy" -d 'moi\'s own reverse proxy, for a server that has none: Traefik, on ports 80 and 443'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "status" -d 'The names it is for, until when it holds, and why the last try failed'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "up" -d 'Set up or rebuild everything on this server'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the devbox'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "grants" -d 'Who holds which grant, and the windows open'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'

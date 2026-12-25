@@ -9,9 +9,6 @@ use clap::CommandFactory;
 
 fn paths(cmd: &clap::Command, prefix: &str, out: &mut Vec<String>) {
     for sub in cmd.get_subcommands() {
-        if sub.get_name() == "help" {
-            continue;
-        }
         let path = if prefix.is_empty() { sub.get_name().to_string() } else { format!("{prefix} {}", sub.get_name()) };
         out.push(path.clone());
         paths(sub, &path, out);
