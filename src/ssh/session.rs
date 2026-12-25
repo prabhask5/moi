@@ -244,12 +244,17 @@ impl State {
 /// drawn again: a tab that reads nothing neither fills the memory nor makes Ctrl-C wait.
 const BEHIND: u8 = 1;
 
-/// What is asked to draw the session: its state, and the three pictures.
-fn whole() -> String {
+/// How long after a terminal connected its size may still be the one before the page's own: a page
+/// connects with a size it assumes, and says the real one once it is laid out.
+const SETTLING: Duration = Duration::from_secs(10);
+
+/// What is asked to draw the session: its state, and the three pictures. `turn` comes back with the
+/// state, so that the answers to an earlier asking are told from these.
+fn whole(turn: u32) -> String {
     let fields: Vec<String> = FIELDS.iter().map(|field| format!("#{{{field}}}")).collect();
     let target = format!("-t ={NAME}:");
     format!(
-        "display-message -p {target} '{STATE} {}'\ncapture-pane -p -e -J {target} -S - -E -1\ncapture-pane -p -e -q -a {target}\ncapture-pane -p -e {target}\n",
+        "display-message -p {target} '{STATE} {turn} {}'\ncapture-pane -p -e -J {target} -S - -E -1\ncapture-pane -p -e -q -a {target}\ncapture-pane -p -e {target}\n",
         fields.join(" ")
     )
 }
@@ -274,11 +279,16 @@ pub struct Client {
     state: Option<State>,
     /// The pane, once it is known.
     pane: String,
+    /// Which asking for the whole session the answer is awaited of.
+    turn: u32,
     /// The three pictures after the state: the lines above, the screen under a full-screen program, the
     /// screen.
     pictures: Vec<Vec<Vec<u8>>>,
     drawn: bool,
-    /// tmux gave up what the terminal was too slow for: all of it is drawn again.
+    /// Something was drawn by its place on the screen, not only passed on.
+    placed: bool,
+    /// What the terminal shows goes, and all of it is drawn again: tmux gave up what the terminal was too
+    /// slow for, or it was drawn for another size than the terminal has.
     again: bool,
     questions: Questions,
 }
@@ -287,7 +297,7 @@ impl Client {
     /// The client, and what it asks first.
     pub fn new(size: (u16, u16)) -> (Self, String) {
         let ask =
-            format!("refresh-client -C {},{}\nrefresh-client -f pause-after={BEHIND}\n{}", size.0, size.1, whole());
+            format!("refresh-client -C {},{}\nrefresh-client -f pause-after={BEHIND}\n{}", size.0, size.1, whole(0));
         (Self { size, ..Self::default() }, ask)
     }
 
@@ -318,14 +328,22 @@ impl Client {
                 }
             }
         } else if line.strip_prefix(b"%pause ").is_some_and(|pane| pane == self.pane.as_bytes()) {
-            (self.state, self.drawn, self.again) = (None, false, true);
-            self.pictures.clear();
-            self.questions = Questions::default();
-            heard.tell = format!("refresh-client -A '{}:continue'\n{}", self.pane, whole());
+            self.again = true;
+            let whole = self.anew();
+            heard.tell = format!("refresh-client -A '{}:continue'\n{whole}", self.pane);
         } else if line == b"%exit" || line.starts_with(b"%exit ") {
             heard.over = true;
         }
         heard
+    }
+
+    /// Forget what was asked, and ask for the whole session.
+    fn anew(&mut self) -> String {
+        (self.state, self.drawn) = (None, false);
+        self.pictures.clear();
+        self.questions = Questions::default();
+        self.turn += 1;
+        whole(self.turn)
     }
 
     fn answered(&mut self, lines: Vec<Vec<u8>>) -> Vec<u8> {
@@ -334,8 +352,8 @@ impl Client {
         }
         let Some(state) = &self.state else {
             let words = lines.first().map(|line| String::from_utf8_lossy(line).to_string()).unwrap_or_default();
-            if let Some(rest) = words.strip_prefix(STATE) {
-                let state = State(rest.trim_start().split(' ').map(str::to_string).collect());
+            if let Some(rest) = words.strip_prefix(&format!("{STATE} {} ", self.turn)) {
+                let state = State(rest.split(' ').map(str::to_string).collect());
                 state.text("pane_id").clone_into(&mut self.pane);
                 self.state = Some(state);
             }
@@ -344,6 +362,7 @@ impl Client {
         self.pictures.push(lines);
         let [above, under, screen] = self.pictures.as_slice() else { return Vec::new() };
         let mut picture = picture(state, self.size.1, above, under, screen);
+        self.placed |= !picture.is_empty();
         if std::mem::take(&mut self.again) {
             picture.splice(..0, [AS_NEW, EMPTY].concat());
         }
@@ -367,12 +386,20 @@ impl Client {
         out
     }
 
-    /// The terminal's size, where it changed.
-    pub fn resized(&mut self, size: (u16, u16)) -> Option<String> {
-        (size != self.size && size.0 > 0 && size.1 > 0).then(|| {
-            self.size = size;
-            format!("refresh-client -C {},{}\n", size.0, size.1)
-        })
+    /// The terminal's size, where it changed. A picture is made for one height: on a terminal of another,
+    /// lines that should be above the screen are still on it, and drawing the screen wipes them. So what is
+    /// not drawn yet is asked for again, and so is what was drawn while the size was `settling`.
+    pub fn resized(&mut self, size: (u16, u16), settling: bool) -> Option<String> {
+        if size == self.size || size.0 == 0 || size.1 == 0 {
+            return None;
+        }
+        self.size = size;
+        let mut tell = format!("refresh-client -C {},{}\n", size.0, size.1);
+        if !self.drawn || settling && self.placed {
+            self.again |= self.placed;
+            tell.push_str(&self.anew());
+        }
+        Some(tell)
     }
 }
 
@@ -614,13 +641,14 @@ pub fn show(terminal: RawTerminal, pipes: Pipes) -> Result<bool, String> {
     let (mut client, ask) = Client::new(size());
     let began = std::time::Instant::now();
     let mut early = Vec::new();
+    let mut settled = false;
     let gone = |e: std::io::Error| format!("tmux went away: {e}");
     say.write_all(ask.as_bytes()).and_then(|()| say.flush()).map_err(gone)?;
     let end = loop {
         if !client.ready() && began.elapsed() > PATIENCE {
             return Err("tmux did not answer".to_string());
         }
-        let commands = match events.recv_timeout(Duration::from_millis(250)) {
+        let mut commands = match events.recv_timeout(Duration::from_millis(250)) {
             // typed before the session is there: it gets it once it is
             Ok(Event::Typed(bytes)) if !client.ready() => {
                 early.extend(bytes);
@@ -644,8 +672,13 @@ pub fn show(terminal: RawTerminal, pipes: Pipes) -> Result<bool, String> {
             Ok(Event::Closed) | Err(RecvTimeoutError::Disconnected) => break false,
             Ok(Event::Silent) if client.ready() => break false,
             Ok(Event::Silent) => return Err("tmux ended before it had a session".to_string()),
-            Err(RecvTimeoutError::Timeout) => client.resized(size()).unwrap_or_default(),
+            Err(RecvTimeoutError::Timeout) => String::new(),
         };
+        // looked at after whatever came: a program that prints all the time leaves no quiet moment
+        if let Some(tell) = client.resized(size(), !settled || began.elapsed() < SETTLING) {
+            settled = true;
+            commands.push_str(&tell);
+        }
         if !commands.is_empty() && say.write_all(commands.as_bytes()).and_then(|()| say.flush()).is_err() {
             break false;
         }
