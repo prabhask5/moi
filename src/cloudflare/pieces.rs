@@ -352,6 +352,10 @@ impl Account<'_> {
                 .put_configuration(self.id, tunnel, &config)
                 .map_err(|e| format!("the tunnel's rules cannot be written: {e}"))?;
             self.rules_changed(tunnel, &rules, &new);
+            if host.planning() {
+                // a plan sent nothing that could be read once more
+                return Ok(true);
+            }
             written = true;
         }
         Err("the tunnel's rules keep being replaced by another writer: try again when it is done".to_string())

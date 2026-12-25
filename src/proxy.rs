@@ -530,8 +530,12 @@ fn probed(
     Ok(())
 }
 
-/// Ask until the proxy has taken a change up, or [`SETTLE`] has passed.
+/// Ask until the proxy has taken a change up, or [`SETTLE`] has passed. A plan changed nothing the proxy
+/// could take up: there the change counts as taken.
 fn settled(host: &Arc<dyn Host>, ask: impl Fn() -> std::result::Result<(), String>) -> std::result::Result<(), String> {
+    if host.planning() {
+        return Ok(());
+    }
     let start = host.monotonic();
     loop {
         match ask() {

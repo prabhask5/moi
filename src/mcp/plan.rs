@@ -9,7 +9,9 @@
 //! different digest means the server changed, and the new plan is given instead of applying the old.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
 
 use clap::Parser;
 use serde::{Deserialize, Serialize};
@@ -51,6 +53,9 @@ pub struct Plan {
     /// Where the plan stops short: a request it did not send, whose answer what follows depends on.
     /// The changes and effects are those before it; the output is all the command said.
     pub partial: Option<String>,
+    /// When it was made, in seconds: made again for its apply, it is made as at that time.
+    #[serde(default)]
+    pub clock: u64,
     pub digest: String,
 }
 
@@ -108,16 +113,32 @@ pub fn answered(q: &Asked) -> Option<Why> {
 /// # Errors
 /// When the command line is not offered to a session, or is not one clap takes.
 pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, String>) -> Result<Plan, String> {
+    let now = host.now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    make_at(host, words, answers, now)
+}
+
+fn make_at(
+    host: &Arc<dyn Host>,
+    words: &[String],
+    answers: &BTreeMap<String, String>,
+    clock: u64,
+) -> Result<Plan, String> {
     let (_, tier) = tiers::classify(words)?;
     let cli = parse(words)?;
     let printed = Arc::new(Mutex::new(Vec::new()));
-    let dry = Arc::new(DryHost::new(Arc::clone(host), answers.clone()).printing_into(Arc::clone(&printed)));
+    let dry = Arc::new(
+        DryHost::new(Arc::clone(host), answers.clone())
+            .printing_into(Arc::clone(&printed))
+            .at(UNIX_EPOCH + Duration::from_secs(clock)),
+    );
     let as_host: Arc<dyn Host> = Arc::clone(&dry) as Arc<dyn Host>;
     let mut out = Shared(Arc::clone(&printed));
     let (result, changes) = crate::cli::execute_by(&cli, as_host, &mut out, &cli.command.label());
     let mut out = printed.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let mut done = dry.done();
     let mut changes = changes;
+    // it ran to its end and says what it found: nothing stopped it
+    let found = matches!(result, Err(crate::error::Error::ProblemsFound));
     let mut error = result.err().map(|e| e.to_string());
     let mut partial = None;
     if let (Some(why), Some((before, effects, to))) = (&error, done.first_send.clone()) {
@@ -132,6 +153,14 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
         partial = Some(format!(
             "The plan goes as far as {to}: what comes after depends on its answer. (Run on with a made-up answer, it stopped: {})",
             why.lines().next().unwrap_or(why)
+        ));
+        error = None;
+    }
+    // a command that looks whether its change took finds none of it: a plan makes nothing
+    if let Some(it) = error.as_ref().filter(|_| !found && partial.is_none() && !done.effects.is_empty()) {
+        partial = Some(format!(
+            "The plan goes as far as what is listed here: what comes after depends on it being made. (It stopped: {})",
+            it.lines().next().unwrap_or(it)
         ));
         error = None;
     }
@@ -184,20 +213,34 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
         output: String::from_utf8_lossy(&out).to_string(),
         error,
         partial,
+        clock,
         digest: String::new(),
     };
-    plan.digest = digest(&plan);
+    let state = crate::config::load(host.as_ref(), &cli.paths())
+        .map_or_else(|_| "/var/lib/moi".to_string(), |l| l.config.state.dir.clone());
+    plan.digest = digest(&plan, &state);
     Ok(plan)
 }
 
 /// The digest of what a plan would do: the same when it is made again on a server that has not
-/// changed, different when anything it would change is not as it was.
-fn digest(plan: &Plan) -> String {
+/// changed, different when anything it would change is not as it was. What moi writes down for itself
+/// in its state directory (`state`: what it saw of the server, which moves all the time) counts by its
+/// path only, and the order does not count: a snapshot's parts run side by side.
+fn digest(plan: &Plan, state: &str) -> String {
+    let mut effects: Vec<String> = plan
+        .effects
+        .iter()
+        .map(|e| match e {
+            Effect::Write { path, .. } if Path::new(path).starts_with(state) => format!("writes {path}"),
+            other => serde_json::to_string(other).unwrap_or_default(),
+        })
+        .collect();
+    effects.sort_unstable();
     let mut hash = sha2::Sha256::new();
     let part = serde_json::json!({
         "words": plan.words,
         "changes": plan.changes.iter().map(|c| (c.place.key(), &c.what, &c.before, &c.after)).collect::<Vec<_>>(),
-        "effects": plan.effects,
+        "effects": effects,
         "asked": plan.asked.iter().map(|q| (&q.id, &q.answer)).collect::<Vec<_>>(),
         "error": plan.error,
         "partial": plan.partial,
@@ -228,9 +271,9 @@ pub fn apply(
     by: &str,
     progress: Option<crate::host::answering::Progress>,
 ) -> Result<Applied, String> {
-    let again = make(host, &plan.words, &plan.answers)?;
+    let again = make_at(host, &plan.words, &plan.answers, plan.clock)?;
     if again.digest != plan.digest {
-        return Ok(Applied::Changed { plan: Box::new(again) });
+        return Ok(Applied::Changed { plan: Box::new(make(host, &plan.words, &plan.answers)?) });
     }
     let cli = parse(&plan.words)?;
     // each question is answered as in the plan: a given answer, or Enter for its default

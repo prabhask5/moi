@@ -357,3 +357,76 @@ fn a_question_reads_in_one_line() {
     );
     assert_eq!(ask("One line?", "line", &[]).question(), "One line?");
 }
+
+/// The apply of a plan makes what the plan said, an hour later too: the longest an approval waits. What
+/// moi looks at after a change (does the proxy still answer? are the tunnel's rules the new ones?) finds
+/// it made in the plan as well, so the plan shows every change and not only the first.
+#[test]
+fn an_apply_an_hour_later_makes_every_change_its_plan_listed() {
+    let s = Server::open("plans-parity");
+    known(&s);
+    for line in ["route add seerr --name media-requests --yes", "snapshot"] {
+        let args = words(line);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        cestmoi::cli::execute(&cestmoi::cli::parse(&args).unwrap(), s.host.clone(), &mut Vec::new()).unwrap();
+    }
+    let mut made = 0;
+    for line in [
+        "route add dozzle --name logs --yes",
+        "route edit logs.example.com --public /qa --yes",
+        "route edit logs.example.com --who anyone --yes",
+        "route remove logs.example.com",
+        "route remove media-requests.example.com",
+        "snapshot",
+        "context",
+        "push",
+        "firewall open 8080",
+        "firewall close 8080",
+        "keep outline",
+        "data keep /opt/x",
+        "data fungible /srv/media",
+        "data forget /opt/x",
+        "archive clean",
+        "updates now",
+        "secret unset cloudflare_api_token",
+    ] {
+        let plan = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        assert_eq!((&plan.error, &plan.partial), (&None, &None), "`moi {line}` stops before its end");
+        s.fixture.advance(std::time::Duration::from_secs(3600));
+        let Applied::Done { changes, error, .. } =
+            plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap()
+        else {
+            panic!("the plan of `moi {line}` is another one an hour later, on the same server");
+        };
+        assert_eq!(error, None, "`moi {line}`");
+        assert_eq!(whats(&changes), whats(&plan.changes), "`moi {line}`");
+        made += changes.len();
+    }
+    assert!(made >= 25, "only {made} changes were compared");
+}
+
+/// What a snapshot reads with, it reads in a plan too: a plan that held one back would write down a
+/// server with less on it.
+#[test]
+fn a_plan_runs_what_only_reads() {
+    let s = Server::open("plans-reads");
+    for line in ["snapshot", "context"] {
+        let plan = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        let held: Vec<&Effect> = plan.effects.iter().filter(|e| matches!(e, Effect::Run { .. })).collect();
+        assert!(held.is_empty(), "`moi {line}`: {held:#?}");
+    }
+    for line in [
+        "incus admin init --preseed",
+        "incus snapshot create devbox x",
+        "incus config set devbox limits.cpu 4",
+        "resolvectl revert eth0",
+        "tailscale up",
+        "cscli bouncers delete x",
+        "ipset destroy x",
+        "dnf install -y x",
+        "zypper --non-interactive install x",
+        "ufw allow 22",
+    ] {
+        assert!(!dry::only_reads_line(line), "`{line}` changes something");
+    }
+}

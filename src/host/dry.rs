@@ -121,6 +121,8 @@ struct Shared {
     asked: Vec<Asked>,
     /// Time skipped by waits that were not waited for.
     skipped: Duration,
+    /// Random bytes given so far.
+    random: u64,
     /// Changes announced so far.
     changes: usize,
     /// The first request that was not sent, and how many changes and effects came before it: what
@@ -165,6 +167,8 @@ pub struct DryHost {
     answers: BTreeMap<String, String>,
     shared: Arc<Mutex<Shared>>,
     record: Record,
+    /// The time the plan is made at, where it is made again.
+    clock: Option<SystemTime>,
 }
 
 /// What a run on a [`DryHost`] did instead of changing the machine.
@@ -182,7 +186,7 @@ impl DryHost {
     /// A host that reads `inner` and changes nothing; questions are answered from `answers` (by
     /// [`question_id`]), each one not there by its default.
     pub fn new(inner: Arc<dyn Host>, answers: BTreeMap<String, String>) -> Self {
-        Self { inner, answers, shared: Arc::default(), record: Record::default() }
+        Self { inner, answers, shared: Arc::default(), record: Record::default(), clock: None }
     }
 
     /// Watch what the command prints into `output`, to tell how far it had got at the first request
@@ -190,6 +194,13 @@ impl DryHost {
     #[must_use]
     pub fn printing_into(self, output: Arc<Mutex<Vec<u8>>>) -> Self {
         self.lock().output = Some(output);
+        self
+    }
+
+    /// Make the plan as at `clock`: made again later, a name or a text that holds the time is the same.
+    #[must_use]
+    pub fn at(mut self, clock: SystemTime) -> Self {
+        self.clock = Some(clock);
         self
     }
 
@@ -358,8 +369,25 @@ fn only_reads(cmd: &Cmd) -> bool {
             _ => false,
         },
         "ip" => !args.iter().any(|a| matches!(*a, "add" | "del" | "delete" | "set" | "flush" | "change" | "replace")),
-        "ss" | "lsblk" | "blkid" | "uname" | "smartctl" | "lvs" | "pvs" | "vgs" | "rpm" | "apt-cache" | "getent"
-        | "id" | "iptables-save" | "ip6tables-save" | "sshd" | "wg" | "hostname" => true,
+        "ss"
+        | "lsblk"
+        | "blkid"
+        | "uname"
+        | "smartctl"
+        | "lvs"
+        | "pvs"
+        | "vgs"
+        | "rpm"
+        | "apt-cache"
+        | "getent"
+        | "id"
+        | "iptables-save"
+        | "ip6tables-save"
+        | "sshd"
+        | "wg"
+        | "hostname"
+        | "df"
+        | "systemd-detect-virt" => true,
         "iptables" | "ip6tables" => args.iter().any(|a| matches!(*a, "-S" | "-L" | "--list" | "--list-rules")),
         "nft" => first == "list",
         "firewall-cmd" => {
@@ -373,18 +401,28 @@ fn only_reads(cmd: &Cmd) -> bool {
             }) && !args.is_empty()
                 && !args.iter().all(|a| a.starts_with("--zone") || a.starts_with("--permanent"))
         }
-        "ufw" => first == "status",
-        "fail2ban-client" | "cscli" | "tailscale" | "resolvectl" => {
-            matches!(first, "status" | "list" | "query" | "version" | "ping" | "metrics" | "decisions" | "alerts")
-        }
+        "ufw" => matches!(first, "status" | "show"),
+        "ipset" => first == "list",
+        "cscli" => args.get(1) == Some(&"list"),
+        "tailscale" => matches!(first, "status" | "ip" | "version"),
+        "resolvectl" => matches!(args.as_slice(), [] | ["status" | "dns"] | ["query", ..]),
+        "fail2ban-client" => matches!(first, "status" | "version" | "ping"),
         "mdadm" => has("--detail") || has("--examine") || has("--query"),
         "zfs" | "zpool" => matches!(first, "list" | "get" | "status"),
         "btrfs" => args.iter().any(|a| matches!(*a, "show" | "list" | "usage" | "df")),
         "restic" => matches!(first, "version" | "snapshots" | "stats" | "ls" | "cat" | "check" | "find"),
-        "incus" => matches!(first, "list" | "info" | "version") || args.windows(2).any(|w| w[1] == "show"),
+        "incus" => {
+            matches!(first, "list" | "info" | "version")
+                || args.get(1) == Some(&"show")
+                || args.starts_with(&["snapshot", "list"])
+                || args == ["admin", "init", "--dump"]
+        }
         "apt-get" => has("-s") || has("--simulate"),
-        "dnf" => has("-C") && !args.iter().any(|a| matches!(*a, "install" | "remove" | "upgrade")),
+        "dnf" => {
+            (has("-C") || first == "repoquery") && !args.iter().any(|a| matches!(*a, "install" | "remove" | "upgrade"))
+        }
         "pacman" => args.first().is_some_and(|a| a.starts_with("-Q") || a.starts_with("-Sl") || a.starts_with("-Si")),
+        "zypper" => matches!(first, "list-updates" | "packages" | "search"),
         "crontab" => has("-l"),
         "systemd-tmpfiles" => has("--cat-config"),
         "timedatectl" | "hostnamectl" | "loginctl" => matches!(first, "show" | "status" | "list-sessions" | ""),
@@ -442,6 +480,7 @@ impl Drop for Keeping {
             answers: BTreeMap::new(),
             shared: Arc::clone(&self.host),
             record: Record::default(),
+            clock: None,
         };
         dry.keep_file(&self.path, std::mem::take(&mut self.data), self.mode);
     }
@@ -705,11 +744,20 @@ impl Host for DryHost {
     }
 
     fn random_bytes(&self, count: usize) -> io::Result<Vec<u8>> {
-        self.inner.random_bytes(count)
+        // never used: the apply makes its own. The same each time, so that a plan made again is the same
+        use sha2::Digest as _;
+        let mut shared = self.lock();
+        let mut out = Vec::with_capacity(count + 32);
+        while out.len() < count {
+            shared.random += 1;
+            out.extend_from_slice(&sha2::Sha256::digest(format!("a plan's random bytes, {}", shared.random)));
+        }
+        out.truncate(count);
+        Ok(out)
     }
 
     fn now(&self) -> SystemTime {
-        self.inner.now() + self.lock().skipped
+        self.clock.unwrap_or_else(|| self.inner.now()) + self.lock().skipped
     }
 
     fn env(&self, name: &str) -> Option<String> {
