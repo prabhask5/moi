@@ -868,7 +868,7 @@ pub fn man_page() -> String {
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Set up only these groups, asking again about what is already set: server, network, domain, r2,
-    /// backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing
+    /// backup, monitors, adguard, homepage, beszel, login, mcp, cleanup; without any, everything missing
     #[arg(value_name = "GROUP")]
     pub groups: Vec<String>,
     /// Print what was found and the configuration; write nothing
@@ -1126,6 +1126,27 @@ pub enum SecretCommand {
 pub enum McpCommand {
     /// Every command and what it is to a session: read, write, waits for you, or not offered
     Commands,
+    /// Who holds which grant, and the windows open
+    Grants,
+    /// End a grant: its next call is refused, a running exec command stopped
+    Revoke {
+        /// The grant's id, from `moi mcp grants`
+        grant: String,
+    },
+    /// A one-time link that makes a passkey for moi's pages, for when every device is lost
+    Passkey,
+    /// Set or change the moi PIN, for devices where no passkey works
+    Pin,
+    /// moi-mcp: the connector's front door, as moi-mcp.service runs it
+    #[command(hide = true)]
+    Serve {
+        /// Where to listen: only an address of this machine
+        #[arg(long, default_value = "127.0.0.1:8471")]
+        listen: String,
+        /// Answer here rather than through the daemon, served from this origin (a fixture server)
+        #[arg(long, value_name = "ORIGIN")]
+        here: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1151,6 +1172,87 @@ fn mcp_commands(cli: &Cli, out: &mut dyn Write) -> Result<(), Error> {
         writeln!(out, "{command:width$}  {tier}{why}")?;
     }
     Ok(())
+}
+
+fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::mcp::{auth, store};
+    let paths = cli.paths();
+    if let McpCommand::Serve { listen, here } = command {
+        return crate::mcp::serve::run(&host, &paths, listen, here.as_deref())
+            .map_err(|e| Error::host(format!("cannot serve on {listen}"), e));
+    }
+    let loaded = crate::config::load(host.as_ref(), &paths)?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let s = store::Store::new(&db);
+    let now = store::now(host.as_ref());
+    match command {
+        McpCommand::Grants => {
+            let grants = s.grants(now)?;
+            let windows = s.windows(now)?;
+            if cli.json {
+                writeln!(out, "{}", json!({ "ok": true, "grants": grants, "windows": windows }))?;
+                return Ok(());
+            }
+            if grants.is_empty() {
+                writeln!(out, "No grant: nobody may use moi through its connector.")?;
+            }
+            for g in &grants {
+                let days = (g.until - now) / 86_400;
+                writeln!(
+                    out,
+                    "{}  {}  {} on {}, {} days left  ({})",
+                    g.id,
+                    g.name,
+                    g.level.name(),
+                    g.server_words(),
+                    days,
+                    g.app
+                )?;
+                for w in windows.iter().filter(|w| w.grant == g.id) {
+                    writeln!(out, "    a {} window, {} left", w.kind, crate::mcp::pages::left(w.until - now))?;
+                }
+            }
+            Ok(())
+        }
+        McpCommand::Revoke { grant } => {
+            if s.end_grant(grant, now)? {
+                writeln!(out, "Ended: its next call is refused.")?;
+                Ok(())
+            } else {
+                Err(Error::Usage(format!("no grant {grant} is live: `moi mcp grants` lists them")))
+            }
+        }
+        McpCommand::Passkey => {
+            let name = crate::mcp::app::hostname(&loaded)
+                .ok_or_else(|| Error::Usage("moi's connector has no name: `moi init mcp` gives it one".into()))?;
+            let code = auth::setup_link(host.as_ref(), &db).map_err(Error::Usage)?;
+            writeln!(
+                out,
+                "Open this on the device to add, within 15 minutes; it works once:\n\n  https://{name}/setup/{code}\n"
+            )?;
+            Ok(())
+        }
+        McpCommand::Pin => {
+            if !host.at_terminal() {
+                return Err(Error::Usage("the PIN is typed at a terminal: run `moi mcp pin` there".into()));
+            }
+            let question = crate::talk::Question::secret("Your moi PIN", "PIN", "the PIN stays as it is.").now(
+                "moi's pages ask for it only on a device where no passkey works: 6 digits; 5 wrong tries lock it for 15 minutes.",
+            );
+            let Some(first) = crate::talk::ask_line(host.as_ref(), &question) else { return Ok(()) };
+            let again = crate::talk::Question::secret("The same PIN again", "PIN", "the PIN stays as it is.");
+            let Some(second) = crate::talk::ask_line(host.as_ref(), &again) else { return Ok(()) };
+            if first != second {
+                return Err(Error::Usage("the two PINs are not the same: nothing changed".into()));
+            }
+            auth::set_pin(host.as_ref(), &db, first.trim()).map_err(Error::Usage)?;
+            writeln!(out, "The moi PIN is set.")?;
+            Ok(())
+        }
+        McpCommand::Commands | McpCommand::Serve { .. } => Ok(()),
+    }
 }
 
 /// Parse arguments and run the command. Returns the process exit code.
@@ -1366,7 +1468,7 @@ impl Command {
             | Command::Data { .. }
             | Command::Daemon
             | Command::Completions { .. }
-            | Command::Mcp(McpCommand::Commands)
+            | Command::Mcp(_)
             | Command::Screen
             | Command::Man => return None,
         })
@@ -1383,7 +1485,7 @@ impl Command {
                 | Command::RecoveryCard
                 | Command::Config(_)
                 | Command::Completions { .. }
-                | Command::Mcp(McpCommand::Commands)
+                | Command::Mcp(McpCommand::Commands | McpCommand::Grants | McpCommand::Serve { .. })
                 | Command::Screen
                 | Command::Man
                 | Command::Daemon
@@ -1856,6 +1958,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         }
         Command::Screen => screen(cli, host.as_ref(), out),
         Command::Mcp(McpCommand::Commands) => mcp_commands(cli, out),
+        Command::Mcp(command) => mcp(cli, command, host, out),
         Command::Man => {
             let _ = write!(out, "{}", man_page());
             Ok(())

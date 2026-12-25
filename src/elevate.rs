@@ -36,7 +36,7 @@ pub fn needs_root(command: &Command) -> bool {
             | Command::Screen
             | Command::Man
             | Command::Config(ConfigCommand::Path)
-            | Command::Mcp(McpCommand::Commands)
+            | Command::Mcp(McpCommand::Commands | McpCommand::Serve { .. })
             | Command::Ssh(SshCommand::Session)
     )
 }

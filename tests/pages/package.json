@@ -1,0 +1,16 @@
+{
+  "name": "moi-pages",
+  "private": true,
+  "description": "moi's own pages, driven in Chrome as a person and an app do (ARCHITECTURE.md § The connector, Testing)",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@fontsource/inter": "5.2.8",
+    "@fontsource/jetbrains-mono": "5.2.8",
+    "@fontsource/newsreader": "5.2.10",
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

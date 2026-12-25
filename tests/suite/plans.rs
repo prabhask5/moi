@@ -156,7 +156,7 @@ fn a_plan_says_why_it_waits() {
         ("route proxy install", None, true),
     ] {
         let made = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
-        assert_eq!(made.why, why, "`moi {line}`");
+        assert_eq!(made.why.as_deref(), why, "`moi {line}`");
         assert_eq!(made.tier, if why.is_some() { "waits" } else { "write" }, "`moi {line}`");
         assert_eq!(made.window_lets_through, window, "`moi {line}`");
         assert_eq!(made.waits.is_some(), why.is_some());
@@ -169,7 +169,7 @@ fn a_plan_says_why_it_waits() {
 fn a_secret_is_left_for_the_approval_page() {
     let s = Server::open("plans-secret");
     let made = plan::make(&s.host, &words("secret set cloudflare_api_token"), &BTreeMap::new()).unwrap();
-    assert_eq!(made.why, Some("secret"));
+    assert_eq!(made.why.as_deref(), Some("secret"));
     assert_eq!(made.secrets.len(), 1, "{:#?}", made.asked);
     let asked = made.asked.iter().find(|q| q.kind == "secret").unwrap();
     assert_eq!(asked.answer, None);
@@ -256,7 +256,7 @@ fn questions_come_back_and_answers_are_taken() {
         "{second:#?}"
     );
     // a yes to a question asked with no by default waits for the user
-    assert_eq!(second.why, Some("answer"));
+    assert_eq!(second.why.as_deref(), Some("answer"));
     assert!(second.window_lets_through);
     // with --yes, moi's own question is not asked, and nothing waits
     let mut yes = line.clone();

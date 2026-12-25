@@ -74,6 +74,7 @@ gix = { version = "0.90", default-features = false, features = ["sha1", "revisio
 rustix = { version = "1", features = ["fs", "net", "termios"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+ring = "0.17"
 sha2 = "0.11"
 tar = { version = "0.4", default-features = false }
 serde = { version = "1", features = ["derive"] }

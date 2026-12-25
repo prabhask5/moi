@@ -995,21 +995,63 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the devbox'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "grants" -d 'Who holds which grant, and the windows open'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from grants" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from grants" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from grants" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from grants" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from grants" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from grants" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -l listen -d 'Where to listen: only an address of this machine' -r
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -l here -d 'Answer here rather than through the daemon, served from this origin (a fixture server)' -r
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from serve" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "grants" -d 'Who holds which grant, and the windows open'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand completions" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand completions" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -1127,3 +1169,8 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the devbox'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "grants" -d 'Who holds which grant, and the windows open'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from mcp" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'

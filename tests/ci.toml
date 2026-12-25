@@ -18,6 +18,17 @@ runner = "nextest"
 tests = ["--run-ignored=only", "--test-threads=1"]
 services = ["tests/it/services.sh"]
 
+# moi's own pages in Chrome, with a virtual passkey: every flow, the board's look and every screen.
+[build.moi]
+script = "cargo build --bin moi"
+files = ["target/debug/moi"]
+
+[suite.e2e-pages]
+dir = "tests/pages"
+runner = "playwright"
+needs = ["build:moi"]
+devices = "browser:chromium"
+
 [suite.budgets]
 run = "python3 tests/perf/run.py"
 budgets = "budgets.toml"
@@ -55,8 +66,9 @@ needs = ["release"]
 nightly = "only"
 
 [hygiene]
-# (A fixture host's root/ imitates a server's filesystem, where such files and words are the point.)
-allow = ["tests/fixtures/hosts/*/root/*", "tests/fixtures/cases/*/root/*"]
+# (A fixture host's root/ imitates a server's filesystem, where such files and words are the point; the
+# pages' suite installs its packages next to it, which are not moi's.)
+allow = ["tests/fixtures/hosts/*/root/*", "tests/fixtures/cases/*/root/*", "tests/pages/node_modules/*"]
 # The code, the docs and the tests describe moi as it is. A line that needs one of these words for what
 # it is about ends with `words-ok: <reason>`.
 forbid = [

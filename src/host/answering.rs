@@ -167,6 +167,9 @@ impl Host for AnsweringHost {
     fn listen_unix(&self, path: &Path, mode: u32) -> io::Result<Box<dyn Listener>> {
         self.inner.listen_unix(path, mode)
     }
+    fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn Listener>> {
+        self.inner.listen_tcp(address)
+    }
     fn notify(&self, _state: &str) -> io::Result<bool> {
         Ok(false)
     }

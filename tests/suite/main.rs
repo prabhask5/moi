@@ -28,6 +28,7 @@ mod cli;
 mod cloudflare;
 mod compose;
 mod config;
+mod connector;
 mod context;
 mod daemon;
 mod deployers;

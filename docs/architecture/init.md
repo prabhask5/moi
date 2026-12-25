@@ -131,6 +131,17 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `heal[].when` | `docker_event`, `path_changed` | nothing by default; no question yet | a rule of another kind |
 | `heal[].when` | `failing`, `network_hang` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
 | `homepage` | `enabled` | asked (homepage) | whether moi keeps a card in Homepage for every name at home |
+| `mcp` | `approval_ttl` | default | an hour: then an approval nobody answered runs out |
+| `mcp` | `approvals` | asked (mcp) | the channels that bring an approval to the phone |
+| `mcp` | `email` | asked (mcp) | the address of Uptime Kuma's e-mail notification |
+| `mcp` | `enabled` | asked (mcp) | the connector for Claude and ChatGPT |
+| `mcp.grant_days` | `exec`, `plan`, `read`, `write` | default |  |
+| `mcp` | `hostname` | default | moi.<cloudflare.domain> |
+| `mcp` | `listen` | default | moi-mcp listens on this machine only, behind moi's tunnel |
+| `mcp` | `ntfy` | asked (mcp) | the topic Uptime Kuma pushes to, kept as a secret |
+| `mcp` | `plan_ttl` | default | 15 minutes: then a plan is made again |
+| `mcp` | `smtp` | asked (mcp) | Uptime Kuma's e-mail settings, kept as a secret |
+| `mcp` | `windows` | default | 1, 4 and 12 hours |
 | `monitors.healthchecks` | `expect_watchdog` | asked (monitors) | on with a watchdog, moi's or one that is there |
 | `monitors.healthchecks` | `ping_url` | asked (monitors) | hidden, tried, kept as a secret; asked only when none works; Enter: no watchdog, or the stored one stays |
 | `monitors.kuma` | `container` | found on the machine (monitors) | the Kuma container, asked for its address each time; moi's own when it installed one |

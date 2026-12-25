@@ -171,6 +171,7 @@ dependencies = [
  "flate2",
  "gix",
  "md-5",
+ "ring",
  "rusqlite",
  "rustix",
  "rustls",
