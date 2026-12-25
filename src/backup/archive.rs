@@ -63,6 +63,9 @@ fn is_sqlite(host: &dyn Host, path: &Path, meta: &Metadata) -> bool {
 /// stopping the application. The source is opened read-only, as a second choice immutable (when even
 /// its lock files may not be created).
 pub fn stage_sqlite(host: &dyn Host, source: &Path, staged: &Path) -> Result<(), String> {
+    if host.planning() {
+        return Ok(());
+    }
     let (source, target) =
         (host.real_path(source).map_err(|e| e.to_string())?, host.real_path(staged).map_err(|e| e.to_string())?);
     let mut last = String::new();

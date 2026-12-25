@@ -1,0 +1,227 @@
+//! A plan: what a command line would change, made by running it on a host that changes nothing, and
+//! the apply of exactly that plan.
+//!
+//! Spec: ARCHITECTURE.md § The connector (Plans).
+//!
+//! A plan holds the changes the command announced (what, before → after, why, its undo), what it
+//! would have done underneath (files, programs, requests), each question it asked with its id, choices
+//! and default, its output, and a digest of all of that. The apply makes the plan again first: a
+//! different digest means the server changed, and the new plan is given instead of applying the old.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use clap::Parser;
+use serde::Serialize;
+use sha2::Digest;
+
+use super::tiers::{self, Tier, Why};
+use crate::host::Host;
+use crate::host::answering::AnsweringHost;
+use crate::host::dry::{Asked, DryHost, Effect};
+use crate::talk::Change;
+
+/// What a command line would do.
+#[derive(Debug, Clone, Serialize)]
+pub struct Plan {
+    /// The command line, without `moi`.
+    pub words: Vec<String>,
+    /// `read`, `write` or `waits`.
+    pub tier: &'static str,
+    /// Why it waits for the user, in words; `None` when it does not.
+    pub waits: Option<String>,
+    /// The key of why it waits (`removal`, `root`, …), for the rules of write windows.
+    pub why: Option<&'static str>,
+    /// Whether a write window lets it through.
+    pub window_lets_through: bool,
+    /// The changes the command announced, as `moi log` will show them.
+    pub changes: Vec<Change>,
+    /// What it would have done underneath.
+    pub effects: Vec<Effect>,
+    /// Every question it asked, in order.
+    pub asked: Vec<Asked>,
+    /// The answers given, by question id.
+    pub answers: BTreeMap<String, String>,
+    /// Secrets it asks for, typed on the approval page: their questions' ids.
+    pub secrets: Vec<String>,
+    /// What it printed.
+    pub output: String,
+    /// Its error, if it ended with one.
+    pub error: Option<String>,
+    /// Where the plan stops short: a request it did not send, whose answer what follows depends on.
+    /// The changes and effects are those before it; the output is all the command said.
+    pub partial: Option<String>,
+    pub digest: String,
+}
+
+/// The line in a partial plan's output after which what it says stands on made-up answers.
+pub const MADE_UP: &str = "\n--- from here on, the plan ran on answers it made up ---\n";
+
+/// What a command prints, kept where the host can see how far it got.
+struct Shared(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A command line turned into the arguments clap parses.
+fn parse(words: &[String]) -> Result<crate::cli::Cli, String> {
+    let argv = std::iter::once("moi".to_string()).chain(words.iter().cloned());
+    crate::cli::Cli::try_parse_from(argv).map_err(|e| {
+        let text = e.render().to_string();
+        text.lines().next().unwrap_or("not a moi command line").trim_start_matches("error: ").to_string()
+    })
+}
+
+/// Make the plan of `words` (the command line without `moi`) on `host`, which is only read.
+///
+/// # Errors
+/// When the command line is not offered to a session, or is not one clap takes.
+pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, String>) -> Result<Plan, String> {
+    let (_, tier) = tiers::classify(words)?;
+    let cli = parse(words)?;
+    let printed = Arc::new(Mutex::new(Vec::new()));
+    let dry = Arc::new(DryHost::new(Arc::clone(host), answers.clone()).printing_into(Arc::clone(&printed)));
+    let as_host: Arc<dyn Host> = Arc::clone(&dry) as Arc<dyn Host>;
+    let mut out = Shared(Arc::clone(&printed));
+    let (result, changes) = crate::cli::execute_by(&cli, as_host, &mut out, &cli.command.label());
+    let mut out = printed.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let mut done = dry.done();
+    let mut changes = changes;
+    let mut error = result.err().map(|e| e.to_string());
+    let mut partial = None;
+    if let (Some(why), Some((before, effects, to))) = (&error, done.first_send.clone()) {
+        // what came after a request that was not sent stands on an answer the plan made up
+        changes.truncate(before);
+        done.effects.truncate(effects + 1);
+        if done.printed < out.len() {
+            let rest = out.split_off(done.printed);
+            out.extend_from_slice(MADE_UP.as_bytes());
+            out.extend_from_slice(&rest);
+        }
+        partial = Some(format!(
+            "The plan goes as far as {to}: what comes after depends on its answer. (Run on with a made-up answer, it stopped: {})",
+            why.lines().next().unwrap_or(why)
+        ));
+        error = None;
+    }
+    let mut why = match tier {
+        Tier::Waits(w) => Some(w),
+        _ => None,
+    };
+    // moi's rule: `--yes` answers moi's own questions; what it still asks after a no-by-default (what
+    // moi did not make) only the user says yes to
+    if why.is_none()
+        && done.asked.iter().any(|q| {
+            q.kind == "yes_no" && q.given && q.answer.as_deref() == Some("yes") && q.default.as_deref() == Some("no")
+        })
+    {
+        why = Some(Why::Answer);
+    }
+    let secrets: Vec<String> = done.asked.iter().filter(|q| q.kind == "secret").map(|q| q.id.clone()).collect();
+    if !secrets.is_empty() && why.is_none_or(Why::window_lets_through) {
+        why = Some(Why::Secret);
+    }
+    let tier_word = match (tier, why) {
+        (_, Some(_)) => "waits",
+        (Tier::Read, None) => "read",
+        _ => "write",
+    };
+    let mut plan = Plan {
+        words: words.to_vec(),
+        tier: tier_word,
+        waits: why.map(|w| w.because().to_string()),
+        why: why.map(Why::key),
+        window_lets_through: why.is_none_or(Why::window_lets_through),
+        changes: changes
+            .into_iter()
+            .map(|mut c| {
+                c.by.clear();
+                c
+            })
+            .collect(),
+        effects: done.effects,
+        asked: done.asked,
+        answers: answers.clone(),
+        secrets,
+        output: String::from_utf8_lossy(&out).to_string(),
+        error,
+        partial,
+        digest: String::new(),
+    };
+    plan.digest = digest(&plan);
+    Ok(plan)
+}
+
+/// The digest of what a plan would do: the same when it is made again on a server that has not
+/// changed, different when anything it would change is not as it was.
+fn digest(plan: &Plan) -> String {
+    let mut hash = sha2::Sha256::new();
+    let part = serde_json::json!({
+        "words": plan.words,
+        "changes": plan.changes.iter().map(|c| (c.place.key(), &c.what, &c.before, &c.after)).collect::<Vec<_>>(),
+        "effects": plan.effects,
+        "asked": plan.asked.iter().map(|q| (&q.id, &q.answer)).collect::<Vec<_>>(),
+        "error": plan.error,
+        "partial": plan.partial,
+    });
+    hash.update(part.to_string().as_bytes());
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// How an apply ended.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Applied {
+    /// It ran: its changes, each with its undo, and its output.
+    Done { changes: Vec<Change>, output: String, error: Option<String>, unanswered: Vec<String> },
+    /// The server changed since the plan: nothing was applied; here is the plan now.
+    Changed { plan: Box<Plan> },
+}
+
+/// Apply `plan` on `host` as `by` (the session's name, for `moi log`), with `secrets` typed on the
+/// approval page. The plan is made again first, and only applied if it is still the same.
+///
+/// # Errors
+/// When the command line is no longer one moi takes.
+pub fn apply(
+    host: &Arc<dyn Host>,
+    plan: &Plan,
+    secrets: &BTreeMap<String, String>,
+    by: &str,
+    progress: Option<crate::host::answering::Progress>,
+) -> Result<Applied, String> {
+    let again = make(host, &plan.words, &plan.answers)?;
+    if again.digest != plan.digest {
+        return Ok(Applied::Changed { plan: Box::new(again) });
+    }
+    let cli = parse(&plan.words)?;
+    // each question is answered as in the plan: a given answer, or Enter for its default
+    let answers: BTreeMap<String, String> = plan
+        .asked
+        .iter()
+        .filter(|q| q.kind != "secret")
+        .map(|q| (q.id.clone(), if q.given { q.answer.clone().unwrap_or_default() } else { String::new() }))
+        .collect();
+    let mut answering = AnsweringHost::new(Arc::clone(host), answers, secrets.clone());
+    if let Some(progress) = progress {
+        answering = answering.with_progress(progress);
+    }
+    let answering = Arc::new(answering);
+    let mut out = Vec::new();
+    let label = format!("{by}: {}", cli.command.label());
+    let (result, changes) = crate::cli::execute_by(&cli, Arc::clone(&answering) as Arc<dyn Host>, &mut out, &label);
+    Ok(Applied::Done {
+        changes,
+        output: String::from_utf8_lossy(&out).to_string(),
+        error: result.err().map(|e| e.to_string()),
+        unanswered: answering.unanswered(),
+    })
+}

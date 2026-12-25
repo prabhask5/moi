@@ -1682,27 +1682,41 @@ pub fn parse(args: &[&str]) -> Result<Cli, String> {
 
 /// Run one parsed command against a host, writing its result to `out`.
 pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    let by = cli.command.label();
+    execute_by(cli, host, out, &cli.command.label()).0
+}
+
+/// [`execute`], with what made its changes named `by` (a session of the connector: `Claude: moi route
+/// add`), and the changes it made. On a host that only plans, nothing is stored or summed up.
+pub fn execute_by(
+    cli: &Cli,
+    host: Arc<dyn Host>,
+    out: &mut dyn Write,
+    by: &str,
+) -> (Result<(), Error>, Vec<crate::talk::Change>) {
     let result = {
-        let _by = crate::talk::by(by.clone());
+        let _by = crate::talk::by(by.to_string());
+        let _change = match crate::mcp::lock::take(host.as_ref(), &cli.command.label(), by) {
+            Ok(guard) => guard,
+            Err(e) => return (Err(e), Vec::new()),
+        };
         dispatch(cli, Arc::clone(&host), out)
     };
-    keep_changes(cli, host.as_ref(), &by, out);
-    result
+    let changes = keep_changes(cli, host.as_ref(), by, out);
+    (result, changes)
 }
 
 /// What the command changed: summed up at the end of its output, grouped by where (not with `--json`,
 /// whose document stands alone), and stored for `moi log` where there is a state directory
 /// (ARCHITECTURE.md § How moi talks).
-fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
+fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) -> Vec<crate::talk::Change> {
     let changes = crate::undo::taken(host, by);
-    if changes.is_empty() {
-        return;
+    if changes.is_empty() || host.planning() {
+        return changes;
     }
     if !cli.json {
         let _ = write!(out, "\n{}", crate::talk::summary(&changes, crate::talk::width()));
     }
-    let Ok(loaded) = crate::config::load(host, &cli.paths()) else { return };
+    let Ok(loaded) = crate::config::load(host, &cli.paths()) else { return changes };
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     if state.ensure(host).is_ok()
         && let Ok(db) = state.open_db(host)
@@ -1710,6 +1724,7 @@ fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
     {
         let _ = writeln!(out, "The changes above could not be kept for `moi log`: {e}");
     }
+    changes
 }
 
 /// `moi devbox up` as another command runs it as one of its steps (`moi init`, turning Beszel on):

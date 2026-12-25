@@ -8,6 +8,8 @@
 //! wherever its root really is. Symlinks (also absolute ones) and `..` are resolved inside the root and
 //! can never escape it.
 
+pub mod answering;
+pub mod dry;
 mod fake_docker;
 mod fake_net;
 mod fixture;
@@ -206,6 +208,12 @@ pub trait Listener: Send + fmt::Debug {
 
 /// The operating system as moi sees it.
 pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
+    /// Whether this host only plans: it changes nothing (`dry::DryHost`). What writes past the host
+    /// (moi.db, the history) then works on a copy or not at all.
+    fn planning(&self) -> bool {
+        false
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
     fn read_to_string(&self, path: &Path) -> io::Result<String> {

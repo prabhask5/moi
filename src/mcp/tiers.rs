@@ -1,7 +1,7 @@
 //! What each command is to a session that uses moi through its connector: one table, read by the
 //! connector to decide what a grant may run and what waits for the user.
 //!
-//! Spec: ARCHITECTURE.md § The connector (**Flags**).
+//! Spec: ARCHITECTURE.md § The connector (Tiers).
 //!
 //! The table names every command of the command line by its path (`route remove`). `tests/suite/mcp.rs`
 //! walks clap's tree and fails on a command that has no row, and on a row that names no command.
@@ -38,6 +38,9 @@ pub enum Why {
     SendsOut,
     /// It changes who may come in.
     Access,
+    /// The session answered yes where moi asks before it touches what it did not make: moi's rule is
+    /// that only the user says that yes.
+    Answer,
 }
 
 impl Why {
@@ -52,6 +55,7 @@ impl Why {
             Why::Secret => "a secret is typed on your page",
             Why::SendsOut => "it sends something out that others can open",
             Why::Access => "it changes who may come in",
+            Why::Answer => "the answer lets moi change something it didn't make",
         }
     }
 
@@ -73,6 +77,7 @@ impl Why {
             Why::Secret => "secret",
             Why::SendsOut => "sends-out",
             Why::Access => "access",
+            Why::Answer => "answer",
         }
     }
 }
@@ -226,6 +231,8 @@ fn refused_flag(flag: &str) -> Option<&'static str> {
     match flag {
         "--binaries" => Some("installs programs from a directory on the server"),
         "--ssh-keys" | "--github-token-from" => Some("reads credentials on the server"),
+        "--config" | "--secrets" => Some("moi's own configuration is the one used"),
+        "--help" | "--version" => Some("`moi_commands` tells what each command takes"),
         _ => None,
     }
 }
@@ -257,15 +264,13 @@ pub fn row_of(path: &str) -> Option<&'static Row> {
 pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
     let mut path = String::new();
     let mut found: Option<&'static Row> = None;
-    let mut used = 0;
-    for (i, word) in words.iter().enumerate() {
+    for word in words {
         if word.starts_with('-') {
             break;
         }
         let candidate = if path.is_empty() { word.clone() } else { format!("{path} {word}") };
         if let Some(r) = row_of(&candidate) {
             found = Some(r);
-            used = i + 1;
             path = candidate;
         } else {
             break;
@@ -279,7 +284,10 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
         return Err(format!("`moi {}` is not offered here: {why}", row.path));
     }
     let flags: Vec<&str> =
-        words[used..].iter().filter(|w| w.starts_with("--")).map(|w| w.split('=').next().unwrap_or(w)).collect();
+        words.iter().filter(|w| w.starts_with("--")).map(|w| w.split('=').next().unwrap_or(w)).collect();
+    if words.iter().any(|w| w == "-h") {
+        return Err("`-h` is not offered here: `moi_commands` tells what each command takes".into());
+    }
     for flag in &flags {
         if let Some(why) = refused_flag(flag) {
             return Err(format!("`{flag}` is not offered here: {why}"));

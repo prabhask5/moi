@@ -23,14 +23,14 @@ use serde_json::{Value, json};
 const DYNAMIC: &str = "/etc/dokploy/traefik/dynamic";
 const FILE: &str = "moi.yml";
 const DOMAIN: &str = "example.com";
-const EMAIL: &str = "owner@example.com";
+pub(crate) const EMAIL: &str = "owner@example.com";
 const METRICS: &str = "127.0.0.1:20241";
 
-struct Server {
-    fixture: Arc<FixtureHost>,
-    host: Arc<dyn Host>,
-    api: FakeCloudflare,
-    overlay: PathBuf,
+pub(crate) struct Server {
+    pub(crate) fixture: Arc<FixtureHost>,
+    pub(crate) host: Arc<dyn Host>,
+    pub(crate) api: FakeCloudflare,
+    pub(crate) overlay: PathBuf,
     /// While set, the played Traefik keeps what it loaded last.
     frozen: Arc<AtomicBool>,
 }
@@ -75,7 +75,7 @@ fn played_traefik(overlay: PathBuf, frozen: Arc<AtomicBool>) -> HttpHandler {
 }
 
 impl Server {
-    fn open(test: &str) -> Self {
+    pub(crate) fn open(test: &str) -> Self {
         let overlay = common::scratch(test);
         let fixture =
             Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
@@ -88,7 +88,7 @@ impl Server {
         Self { host: fixture.clone(), fixture, api, overlay, frozen }
     }
 
-    fn moi(&self, args: &[&str]) -> (u8, String) {
+    pub(crate) fn moi(&self, args: &[&str]) -> (u8, String) {
         let mut out = Vec::new();
         match cli::execute(&cli::parse(args).unwrap(), self.host.clone(), &mut out) {
             Ok(()) => (0, String::from_utf8(out).unwrap()),
@@ -97,7 +97,7 @@ impl Server {
         }
     }
 
-    fn write(&self, path: &str, text: &str, mode: u32) {
+    pub(crate) fn write(&self, path: &str, text: &str, mode: u32) {
         self.host.create_dir_all(Path::new(path).parent().unwrap(), 0o755).unwrap();
         self.host.write(Path::new(path), text.as_bytes(), mode).unwrap();
     }
@@ -108,7 +108,7 @@ impl Server {
         self.host.remove_file(Path::new(path)).unwrap();
     }
 
-    fn read(&self, path: &str) -> String {
+    pub(crate) fn read(&self, path: &str) -> String {
         self.host.read_to_string(Path::new(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
     }
 
@@ -129,22 +129,22 @@ impl Server {
         all.as_array().unwrap().iter().find(|n| n["Name"] == name).unwrap()["Id"].as_str().unwrap().to_string()
     }
 
-    fn file(&self) -> String {
+    pub(crate) fn file(&self) -> String {
         self.host.read_to_string(&Path::new(DYNAMIC).join(FILE)).unwrap_or_default()
     }
 
-    fn loaded(&self) -> cestmoi::config::Loaded {
+    pub(crate) fn loaded(&self) -> cestmoi::config::Loaded {
         cestmoi::config::load(self.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
             .unwrap()
     }
 
-    fn db(&self) -> cestmoi::state::db::Db {
+    pub(crate) fn db(&self) -> cestmoi::state::db::Db {
         let state = cestmoi::state::StateDir::new(self.loaded().config.state.dir.clone());
         state.ensure(self.host.as_ref()).unwrap();
         state.open_db(self.host.as_ref()).unwrap()
     }
 
-    fn book(&self) -> Book {
+    pub(crate) fn book(&self) -> Book {
         Book::load(&self.db())
     }
 
@@ -158,7 +158,7 @@ impl Server {
     }
 
     /// A token among the secrets, the domain, and everything a public name talks to on this machine.
-    fn public(&self) {
+    pub(crate) fn public(&self) {
         let secrets = self.read("/etc/moi/secrets.toml");
         self.write(
             "/etc/moi/secrets.toml",
@@ -733,7 +733,7 @@ fn a_file_of_dokploys_that_stops_every_reload_is_repaired_by_the_look() {
 
 // ------------------------------------------------------------------------------------------------ public names
 
-const NAME: &str = "media-requests.example.com";
+pub(crate) const NAME: &str = "media-requests.example.com";
 
 /// Whether a name answers a visitor from outside without Access in front: Cloudflare has a record
 /// for it, a tunnel has a rule that takes it, Traefik serves it, and no application with an Allow
@@ -811,7 +811,7 @@ impl Server {
         state.records.iter().any(|r| r["name"] == NAME) && rule && self.file().contains(&format!("Host(`{NAME}`)"))
     }
 
-    fn add(&self) -> (u8, String) {
+    pub(crate) fn add(&self) -> (u8, String) {
         self.moi(&["route", "add", "seerr", "--name", "media-requests", "--email", EMAIL, "--yes"])
     }
 
