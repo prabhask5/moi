@@ -95,7 +95,7 @@ impl History {
         // isolated from the machine's git configuration; the identity is for reflog lines only
         let options =
             gix::open::Options::isolated().config_overrides(["committer.name=moi", "committer.email=moi@localhost"]);
-        let repo = if real.join(".git").is_dir() {
+        let repo = if real.join(".git").is_dir() || host.planning() {
             gix::ThreadSafeRepository::open_opts(&real, options).map_err(git)?
         } else {
             gix::ThreadSafeRepository::init_opts(
@@ -120,6 +120,10 @@ impl History {
     /// Commit the current `snapshot/`, `NOTES.md` and `.gitignore` if they differ from the last commit.
     /// Returns the new commit, or `None` when nothing changed.
     pub fn commit(&self, host: &dyn Host, state: &StateDir) -> Result<Option<Entry>, Error> {
+        if host.planning() {
+            // a plan commits nothing; the snapshot's files it would write are in the plan
+            return Ok(None);
+        }
         let root = state.state();
         let mut files: Vec<String> = crate::snapshot::list_tree(host, &root, "snapshot");
         files.extend([".gitignore", "NOTES.md"].iter().filter(|f| host.exists(&root.join(f))).map(ToString::to_string));

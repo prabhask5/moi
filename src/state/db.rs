@@ -22,10 +22,11 @@ pub struct Migration {
 
 /// Every schema step, oldest first. Append only: the numbers need not start at 1, only their order
 /// matters.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 13,
-    name: "the schema",
-    sql: "
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 13,
+        name: "the schema",
+        sql: "
         -- last N results per check (§ Checks)
         CREATE TABLE check_results (
             id          INTEGER PRIMARY KEY,
@@ -184,7 +185,129 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         );
         CREATE INDEX monitor_sent_by_owner ON monitor_sent (owner, id);
     ",
-}];
+    },
+    Migration {
+        version: 14,
+        name: "the connector",
+        sql: "
+        -- ARCHITECTURE.md § The connector (Where it keeps things). Secrets (tokens, codes) are kept
+        -- only as their SHA-256; the PIN as its Argon2id hash.
+        CREATE TABLE mcp_clients (
+            id            TEXT PRIMARY KEY,            -- the client_id moi gave it
+            name          TEXT NOT NULL,               -- what the app calls itself
+            redirect_uris TEXT NOT NULL,               -- JSON array
+            made          INTEGER NOT NULL
+        );
+        CREATE TABLE mcp_grants (
+            id      TEXT PRIMARY KEY,
+            client  TEXT NOT NULL REFERENCES mcp_clients(id),
+            name    TEXT NOT NULL,                     -- e.g. Claude, laptop
+            level   TEXT NOT NULL,                     -- read, plan, write, exec
+            server  TEXT NOT NULL,                     -- real, or a test server's name
+            made    INTEGER NOT NULL,
+            until   INTEGER NOT NULL,
+            ended   INTEGER                            -- when the user or a session ended it
+        );
+        CREATE TABLE mcp_tokens (
+            hash    TEXT PRIMARY KEY,                  -- SHA-256 of the token, hex
+            grant_id TEXT NOT NULL REFERENCES mcp_grants(id),
+            kind    TEXT NOT NULL,                     -- access, refresh
+            until   INTEGER NOT NULL,
+            used    INTEGER                            -- a refresh token is used once
+        );
+        CREATE TABLE mcp_codes (
+            hash      TEXT PRIMARY KEY,                -- SHA-256 of the authorization code
+            client    TEXT NOT NULL,
+            redirect  TEXT NOT NULL,
+            challenge TEXT NOT NULL,                   -- PKCE S256
+            grant_id  TEXT NOT NULL,
+            until     INTEGER NOT NULL
+        );
+        CREATE TABLE mcp_plans (
+            id       TEXT PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            words    TEXT NOT NULL,                    -- JSON array: the command line
+            answers  TEXT NOT NULL,                    -- JSON object: question id -> answer
+            plan     TEXT NOT NULL,                    -- JSON: what the dry run showed
+            digest   TEXT NOT NULL,                    -- of what the plan read
+            tier     TEXT NOT NULL,
+            made     INTEGER NOT NULL,
+            until    INTEGER NOT NULL
+        );
+        CREATE TABLE mcp_approvals (
+            id       TEXT PRIMARY KEY,
+            plan     TEXT NOT NULL,
+            grant_id TEXT NOT NULL,
+            why      TEXT NOT NULL,
+            sent     TEXT NOT NULL,                    -- JSON array of the channels it went by
+            made     INTEGER NOT NULL,
+            until    INTEGER NOT NULL,
+            answer   TEXT,                             -- approved, denied, expired
+            reason   TEXT,
+            answered INTEGER,
+            window   INTEGER                           -- seconds of a write window opened with it
+        );
+        CREATE TABLE mcp_windows (
+            id       TEXT PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            kind     TEXT NOT NULL,                    -- writes, root
+            opened   INTEGER NOT NULL,
+            until    INTEGER NOT NULL,
+            closed   INTEGER,
+            why_closed TEXT
+        );
+        CREATE TABLE mcp_calls (
+            id       INTEGER PRIMARY KEY,
+            at       INTEGER NOT NULL,
+            grant_id TEXT NOT NULL,
+            tool     TEXT NOT NULL,
+            words    TEXT,
+            outcome  TEXT NOT NULL,
+            job      TEXT                              -- the job of a long run
+        );
+        CREATE INDEX mcp_calls_by_time ON mcp_calls (at);
+        CREATE TABLE mcp_jobs (
+            id       TEXT PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            kind     TEXT NOT NULL,                    -- apply, exec
+            words    TEXT NOT NULL,
+            state    TEXT NOT NULL,                    -- running, done, failed, stopped
+            output   TEXT NOT NULL DEFAULT '',
+            changes  TEXT NOT NULL DEFAULT '[]',
+            exit     INTEGER,
+            started  INTEGER NOT NULL,
+            ended    INTEGER,
+            window   TEXT
+        );
+        CREATE TABLE passkeys (
+            id         TEXT PRIMARY KEY,               -- credential id, base64url
+            name       TEXT NOT NULL,                  -- the device, e.g. iPhone
+            public_key BLOB NOT NULL,                  -- COSE key
+            alg        INTEGER NOT NULL,
+            sign_count INTEGER NOT NULL,
+            made       INTEGER NOT NULL,
+            used       INTEGER
+        );
+        CREATE TABLE mcp_secrets (
+            name  TEXT PRIMARY KEY,                    -- pin, setup
+            value TEXT NOT NULL,                       -- a hash, never the thing itself
+            until INTEGER,
+            tries INTEGER NOT NULL DEFAULT 0,
+            locked_until INTEGER
+        );
+        CREATE TABLE mcp_sessions (
+            hash  TEXT PRIMARY KEY,                    -- SHA-256 of the browser's cookie
+            made  INTEGER NOT NULL,
+            until INTEGER NOT NULL
+        );
+        CREATE TABLE mcp_challenges (
+            hash  TEXT PRIMARY KEY,                    -- SHA-256 of a WebAuthn challenge
+            purpose TEXT NOT NULL,
+            until INTEGER NOT NULL
+        );
+    ",
+    },
+];
 
 /// An open `moi.db` at the current schema.
 #[derive(Debug)]
@@ -210,13 +333,24 @@ impl Db {
                 bad[1].version, bad[0].version
             )));
         }
-        let real = host
-            .real_path(path)
-            .map_err(|e| Error::host(format!("cannot open state database {}", path.display()), e))?;
+        let real = host.real_path(path);
         let created = !host.exists(path);
-        let mut conn =
-            Connection::open(&real).map_err(|e| Error::Db(format!("cannot open {}: {e}", path.display())))?;
-        if created {
+        let mut conn = if host.planning() {
+            // a plan works on a copy in memory: what it would store is not stored
+            let mut copy = Connection::open_in_memory().map_err(db_err)?;
+            if let (false, Ok(real)) = (created, &real) {
+                let source = Connection::open_with_flags(real, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .map_err(|e| Error::Db(format!("cannot open {}: {e}", path.display())))?;
+                rusqlite::backup::Backup::new(&source, &mut copy)
+                    .and_then(|b| b.run_to_completion(256, Duration::ZERO, None))
+                    .map_err(db_err)?;
+            }
+            copy
+        } else {
+            let real = real.map_err(|e| Error::host(format!("cannot open state database {}", path.display()), e))?;
+            Connection::open(&real).map_err(|e| Error::Db(format!("cannot open {}: {e}", path.display())))?
+        };
+        if created && !host.planning() {
             // Before anything is stored: check results and push tokens are nobody else's business.
             host.set_mode(path, 0o600)
                 .map_err(|e| Error::host(format!("cannot protect state database {}", path.display()), e))?;

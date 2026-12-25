@@ -54,6 +54,7 @@ mod notes;
 mod offsite;
 mod own_proxy;
 mod packaging;
+mod plans;
 mod ports;
 mod probe;
 mod proxy;

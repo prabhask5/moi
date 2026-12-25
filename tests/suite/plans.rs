@@ -1,0 +1,266 @@
+//! Plans (ARCHITECTURE.md § The connector, **Plans**): a command line run on a host that changes
+//! nothing tells what it would do, and the apply of that plan does exactly that.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use cestmoi::host::dry::{self, Effect};
+use cestmoi::mcp::plan::{self, Applied};
+
+use crate::routes::{EMAIL, NAME, Server};
+
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_string).collect()
+}
+
+/// Every file under `dir` with its content: what the machine is.
+fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut all = BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                all.insert(
+                    path.strip_prefix(dir).unwrap().display().to_string(),
+                    std::fs::read(&path).unwrap_or_default(),
+                );
+            }
+        }
+    }
+    all
+}
+
+fn whats(changes: &[cestmoi::talk::Change]) -> Vec<String> {
+    changes.iter().map(|c| c.what.clone()).collect()
+}
+
+#[test]
+fn a_plan_changes_nothing_and_its_apply_makes_what_it_said() {
+    let s = Server::open("plans-route-add");
+    s.public();
+    let before = tree(&s.overlay);
+    let line = words(&format!("route add seerr --name media-requests --email {EMAIL} --yes"));
+    let made = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
+    assert_eq!(made.error, None, "{}", made.output);
+    assert_eq!(tree(&s.overlay), before, "a plan wrote on the machine");
+    assert!(s.api.records_of(NAME).is_empty(), "a plan made a record at Cloudflare");
+    assert!(made.output.contains("media-requests.example.com → seerr:5055"), "{}", made.output);
+    assert!(
+        made.effects.iter().any(|e| matches!(e, Effect::Send { to, .. } if to.contains("api.cloudflare.com"))),
+        "{:#?}",
+        made.effects
+    );
+    assert_eq!(made.tier, "write");
+
+    let Applied::Done { changes, error, .. } = plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap()
+    else {
+        panic!("the server did not change, and the plan was not applied");
+    };
+    assert_eq!(error, None);
+    let (done, planned) = (whats(&changes), whats(&made.changes));
+    match &made.partial {
+        // the plan stopped short at Cloudflare: what it shows comes first
+        Some(_) => assert_eq!(done[..planned.len()], planned[..], "the apply did not begin as the plan said"),
+        None => assert_eq!(done, planned, "the apply did not do what the plan said"),
+    }
+    assert_eq!(s.api.records_of(NAME).len(), 1);
+    let (_, log) = s.moi(&["log", NAME]);
+    assert!(log.contains("Claude: moi route add"), "{log}");
+}
+
+/// Every command that writes or waits, planned on the fixture server with the arguments a session
+/// would give: nothing on the machine changes, no program that changes something runs, no request
+/// that is not a read reaches Docker or Cloudflare.
+#[test]
+fn no_plan_of_any_command_changes_the_machine() {
+    let s = Server::open("plans-sweep");
+    s.public();
+    let before = tree(&s.overlay);
+    let examples = [
+        "route add seerr --name media-requests --email owner@example.com --yes",
+        "route remove media-requests.example.com",
+        "route edit media-requests.example.com --who anyone",
+        "route proxy install",
+        "route proxy remove",
+        "init",
+        "init domain",
+        "init monitors",
+        "init backup",
+        "snapshot",
+        "context",
+        "keep /srv/photos",
+        "data keep /srv/photos",
+        "data fungible /srv/media",
+        "data forget /srv/photos",
+        "monitors sync",
+        "monitors rename dozzle logs",
+        "backup",
+        "push",
+        "undo AB12CD",
+        "doctor --fix",
+        "clean",
+        "archive clean",
+        "boot add dozzle",
+        "boot remove dozzle",
+        "firewall apply",
+        "firewall open 8080",
+        "firewall close 8080",
+        "secret set cloudflare_api_token",
+        "secret unset cloudflare_api_token",
+        "ssh up",
+        "ssh down",
+        "ssh authorize ssh-ed25519-AAAAFAKE",
+        "certificate renew",
+        "cloudflare r2",
+        "updates now",
+        "updates bump dozzle",
+        "devbox up",
+        "devbox down",
+        "devbox sleep",
+        "devbox update",
+        "devbox ntfy rotate",
+        "context share CONTEXT.md",
+    ];
+    let mut planned = 0;
+    for line in examples {
+        let ran_before = s.fixture.commands_run().len();
+        let Ok(made) = plan::make(&s.host, &words(line), &BTreeMap::new()) else { continue };
+        planned += 1;
+        assert_eq!(tree(&s.overlay), before, "the plan of `moi {line}` wrote on the machine");
+        let ran = s.fixture.commands_run();
+        let changing: Vec<&String> = ran[ran_before..].iter().filter(|l| !dry::only_reads_line(l)).collect();
+        assert!(changing.is_empty(), "the plan of `moi {line}` ran {changing:?}");
+        let sent: Vec<String> = s.fixture.docker_requests().into_iter().filter(|r| !r.starts_with("GET")).collect();
+        assert!(sent.is_empty(), "the plan of `moi {line}` sent Docker {sent:?}");
+        assert!(s.api.records_of(NAME).is_empty(), "the plan of `moi {line}` made a record");
+        assert!(!made.digest.is_empty());
+    }
+    assert!(planned >= 30, "only {planned} of the examples were planned");
+}
+
+/// A plan says why it waits, in words, and which waits a write window lets through.
+#[test]
+fn a_plan_says_why_it_waits() {
+    let s = Server::open("plans-waits");
+    s.public();
+    for (line, why, window) in [
+        ("route remove media-requests.example.com", Some("removal"), true),
+        ("archive clean", Some("data"), false),
+        ("firewall open 8080", Some("firewall"), true),
+        ("ssh authorize ssh-ed25519-AAAAFAKE", Some("root"), false),
+        ("route proxy install", None, true),
+    ] {
+        let made = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        assert_eq!(made.why, why, "`moi {line}`");
+        assert_eq!(made.tier, if why.is_some() { "waits" } else { "write" }, "`moi {line}`");
+        assert_eq!(made.window_lets_through, window, "`moi {line}`");
+        assert_eq!(made.waits.is_some(), why.is_some());
+    }
+}
+
+/// A secret a command asks for is not answered by the plan: the plan says it is typed on the
+/// approval page, and waits.
+#[test]
+fn a_secret_is_left_for_the_approval_page() {
+    let s = Server::open("plans-secret");
+    let made = plan::make(&s.host, &words("secret set cloudflare_api_token"), &BTreeMap::new()).unwrap();
+    assert_eq!(made.why, Some("secret"));
+    assert_eq!(made.secrets.len(), 1, "{:#?}", made.asked);
+    let asked = made.asked.iter().find(|q| q.kind == "secret").unwrap();
+    assert_eq!(asked.answer, None);
+    assert!(!made.window_lets_through);
+}
+
+/// The server changes between the plan and its apply: nothing is applied, and the plan now is given.
+#[test]
+fn a_changed_server_refuses_the_plan() {
+    let s = Server::open("plans-changed");
+    s.public();
+    let line = words(&format!("route add seerr --name media-requests --email {EMAIL} --yes"));
+    let made = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
+    // meanwhile somebody else points the name somewhere
+    s.api.add(serde_json::json!({ "type": "A", "name": NAME, "content": "192.0.2.7", "proxied": false, "ttl": 1 }));
+    let Applied::Changed { plan: now } = plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap() else {
+        panic!("a plan of a server that changed was applied");
+    };
+    assert_ne!(now.digest, made.digest);
+    assert_eq!(s.api.records_of(NAME).len(), 1, "something was applied");
+}
+
+/// The same plan made twice on a server that did not change is the same plan: its apply goes ahead.
+#[test]
+fn a_plan_made_again_on_the_same_server_is_the_same() {
+    let s = Server::open("plans-again");
+    s.public();
+    for line in
+        ["route add seerr --name media-requests --email owner@example.com", "keep /srv/photos", "boot add dozzle"]
+    {
+        let one = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        let two = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        assert_eq!(
+            one.digest, two.digest,
+            "`moi {line}` planned twice differs: {:#?}\n{:#?}",
+            one.effects, two.effects
+        );
+    }
+}
+
+/// What a session may not pass is refused before anything runs.
+#[test]
+fn what_a_session_may_not_pass_is_refused_before_anything_runs() {
+    let s = Server::open("plans-refused");
+    for line in [
+        "uninstall",
+        "recovery-card",
+        "--config /tmp/x.toml status",
+        "status --config /tmp/x.toml",
+        "secret set x --value-file /etc/shadow",
+        "route add --help",
+        "notes",
+        "daemon",
+        "nothing-like-this",
+    ] {
+        assert!(plan::make(&s.host, &words(line), &BTreeMap::new()).is_err(), "`moi {line}` was planned");
+    }
+    assert!(s.fixture.commands_run().is_empty());
+}
+
+/// Each question the terminal would ask comes back with its id, choices and default; planned again
+/// with answers, the plan takes them. A yes where moi asks with no by default waits for the user.
+#[test]
+fn questions_come_back_and_answers_are_taken() {
+    let s = Server::open("plans-questions");
+    s.public();
+    let line = words(&format!("route add seerr --name media-requests --email {EMAIL}"));
+    let first = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
+    let who = first.asked.iter().find(|q| q.kind == "choice").unwrap();
+    assert_eq!(who.choices, ["Me", "Anyone"]);
+    assert_eq!(who.default.as_deref(), Some("Me"));
+    let go = first.asked.iter().find(|q| q.kind == "yes_no").unwrap();
+    assert_eq!((go.default.as_deref(), go.given), (Some("no"), false));
+    assert!(go.text.contains("Make it?"), "{}", go.text);
+    assert!(first.output.contains("was not made"), "{}", first.output);
+    // the session says Anyone, and yes to moi's own question
+    let answers = BTreeMap::from([(who.id.clone(), "Anyone".to_string()), (go.id.clone(), "yes".to_string())]);
+    let second = plan::make(&s.host, &line, &answers).unwrap();
+    let asked = second.asked.iter().find(|q| q.id == who.id).unwrap();
+    assert_eq!((asked.answer.as_deref(), asked.given), (Some("Anyone"), true));
+    assert!(
+        second.output.contains("anyone on the internet opens it")
+            || second.asked.iter().any(|q| q.text.contains("anyone on the internet opens it")),
+        "{second:#?}"
+    );
+    // a yes to a question asked with no by default waits for the user
+    assert_eq!(second.why, Some("answer"));
+    assert!(second.window_lets_through);
+    // with --yes, moi's own question is not asked, and nothing waits
+    let mut yes = line.clone();
+    yes.push("--yes".into());
+    let third = plan::make(&s.host, &yes, &BTreeMap::new()).unwrap();
+    assert_eq!(third.why, None);
+}

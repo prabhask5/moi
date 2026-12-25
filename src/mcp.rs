@@ -3,8 +3,11 @@
 //!
 //! Spec: ARCHITECTURE.md § The connector.
 //!
-//! `tiers` is what each command is to a session.
+//! `tiers` is what each command is to a session; `plan` makes and applies plans; `lock` lets one change
+//! run at a time.
 
+pub mod lock;
+pub mod plan;
 pub mod tiers;
 
 use serde_json::{Value, json};
