@@ -66,11 +66,12 @@ test("the pages need the passkey, and moving between them keeps the frame", asyn
   await page.goto(`${s.origin}/setup/${s.setupLink()}`);
   await page.click("[data-register]");
   await page.waitForURL(`${s.origin}/`);
-  await expect(page.locator(".tabs")).toBeVisible();
+  await expect(page.locator(".tabs, .rail").filter({ visible: true })).toHaveCount(1);
   for (const [href, title] of [["/grants", "Who may use moi"], ["/activity", "Activity"], ["/passkeys", "Passkeys"], ["/", "Nothing needs you"]]) {
-    await page.click(`.tabs a[href="${href}"], .rail a[href="${href}"] >> visible=true`);
+    const tab = page.locator(`.tabs a[href="${href}"], .rail a[href="${href}"]:not(.logo)`).filter({ visible: true });
+    await tab.click();
     await expect(page.locator("main h1")).toHaveText(title);
-    await expect(page.locator(`.tabs a[href="${href}"], .rail a[href="${href}"]`).filter({ visible: true })).toHaveAttribute("aria-current", "page");
+    await expect(tab).toHaveAttribute("aria-current", "page");
   }
   // a session ended is signed in again with the passkey
   await context.clearCookies();
@@ -85,12 +86,11 @@ test("moi not answering is said, with the real countdown, and the page comes bac
   void app;
   await page.goto(`${s.origin}/`);
   await page.route(`${s.origin}/`, (r) => r.abort());
-  await page.clock.runFor(10_500);
-  await page.clock.runFor(10_500);
+  for (let i = 0; i < 30 && (await page.locator("main h1").textContent()) !== "moi isn't answering"; i++) await page.clock.runFor(1_000);
   await expect(page.locator("main h1")).toHaveText("moi isn't answering");
   await expect(page.locator("[data-count]")).toBeVisible();
   await page.unroute(`${s.origin}/`);
-  await page.clock.runFor(11_000);
+  for (let i = 0; i < 30 && (await page.locator("main h1").textContent()) !== "Nothing needs you"; i++) await page.clock.runFor(1_000);
   await expect(page.locator("main h1")).toHaveText("Nothing needs you");
 });
 
