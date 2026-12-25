@@ -25,6 +25,7 @@ files = ["target/debug/moi"]
 
 [suite.e2e-pages]
 dir = "tests/pages"
+runner = "playwright"
 needs = ["build:moi"]
 devices = "browser:chromium"
 
