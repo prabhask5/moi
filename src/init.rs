@@ -12,6 +12,7 @@ pub mod edit;
 pub mod groups;
 pub mod homepage;
 pub mod keys;
+pub mod mcp;
 pub mod monitors;
 pub mod observed;
 

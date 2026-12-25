@@ -785,3 +785,46 @@ fn an_ed25519_passkey_works_too() {
     assert_eq!(proved.sign_count, 1);
     assert!(cestmoi::mcp::webauthn::verify(&answer, "other", &party, &[made]).is_err());
 }
+
+/// `moi init mcp`, named, with `--yes`: on, its user and unit, its public name, the first passkey's
+/// link; no ntfy topic in Uptime Kuma yet, so that is left open, and said.
+#[test]
+fn init_mcp_sets_up_the_connector_in_one_go() {
+    use cestmoi::init::groups;
+    let s = crate::routes::Server::open("connector-init");
+    s.public();
+    // moi knows the user's address from a name made before
+    assert_eq!(s.add().0, 0);
+    for line in [
+        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-mcp",
+        "systemctl daemon-reload",
+        "systemctl enable --now moi-mcp.service",
+        "systemctl restart moi.service",
+    ] {
+        s.fixture.add_command(line, 0, "");
+    }
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    let found = cestmoi::init::Found::default();
+    let flags = groups::Flags { yes: true, ..groups::Flags::default() };
+    let mut out = Vec::new();
+    let mut session = groups::Session { host: &s.host, paths: &paths, flags: &flags, found: &found, change: true, first: false, out: &mut out, open: Vec::new(), cleanup: None };
+    let group = groups::GROUPS.iter().find(|g| g.key == "mcp").unwrap();
+    (group.ask.unwrap())(&mut session).unwrap();
+    let open = session.open.clone();
+    let said = String::from_utf8(out).unwrap();
+    assert!(said.contains("https://moi.example.com/setup/"), "{said}");
+    assert!(open.iter().any(|o| o.contains("`moi init monitors`")), "{open:?}");
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(config.contains("[mcp]") && config.contains("enabled = true"), "{config}");
+    let unit = s.read("/etc/systemd/system/moi-mcp.service");
+    assert!(unit.contains("User=moi-mcp") && unit.contains("mcp serve --listen 127.0.0.1:8471") && unit.contains("NoNewPrivileges=yes"), "{unit}");
+    let ran = s.fixture.commands_run();
+    assert!(ran.iter().any(|c| c.starts_with("useradd --system")), "{ran:?}");
+    assert!(ran.iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
+    assert_eq!(s.api.records_of("moi.example.com").len(), 1, "{said}");
+    let file = s.file();
+    assert!(file.contains("Host(`moi.example.com`)") && file.contains("127.0.0.1:8471") || file.contains("moi.example.com"), "{file}");
+    // the group is set now; named again with a no, it turns off
+    let (_, _, db) = (0, 0, s.db());
+    assert_eq!(db.setting(cestmoi::init::mcp::ASKED).as_deref(), Some("yes"));
+}

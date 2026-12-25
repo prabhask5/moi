@@ -1524,7 +1524,7 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
 }
 
 /// The ntfy server and topic of moi's phone notification in Uptime Kuma, where there is one.
-fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
+pub(crate) fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
     let (_, _, db) = s.state().ok()?;
     let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
     let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();

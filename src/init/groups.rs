@@ -224,6 +224,16 @@ pub const GROUPS: &[Group] = &[
         ask: Some(login_ask),
     },
     Group {
+        key: "mcp",
+        title: "the connector",
+        what: "moi's connector for Claude and ChatGPT, and the push that brings an approval to your phone",
+        needs: "the domain and the service: its pages have a public name, and the daemon answers them",
+        stage: Stage::Running,
+        first: None,
+        look: Some(super::mcp::look),
+        ask: Some(super::mcp::ask),
+    },
+    Group {
         key: "cleanup",
         title: "the cleanup",
         what: "what is left over on this server, and whether what still works stays",
