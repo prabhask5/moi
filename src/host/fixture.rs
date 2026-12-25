@@ -996,6 +996,11 @@ impl Host for FixtureHost {
         super::real::bind_unix(&self.writable(path)?, mode)
     }
 
+    fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn super::Listener>> {
+        // a real socket on loopback, as a real unix socket is made in the overlay
+        super::real::bind_tcp(address)
+    }
+
     fn notify(&self, state: &str) -> io::Result<bool> {
         let mut inner = self.state();
         // as under systemd: only a service started with a notify socket is listened to

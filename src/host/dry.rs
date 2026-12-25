@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Cmd, CmdOutput, Conn, FileKind, FsUsage, Host, Listener, Metadata, Watch};
 use crate::talk::{Change, Record, Terminal};
@@ -28,7 +28,7 @@ enum Kept {
 }
 
 /// Something the command would have done to the machine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Effect {
     /// A file written: its text before and after where it is short text, else only its size.
@@ -63,13 +63,13 @@ pub enum Effect {
 }
 
 /// A question the command asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {
     /// What a session gives the answer as: the question's text, hashed.
     pub id: String,
     pub text: String,
     /// `yes_no`, `choice`, `line` or `secret`.
-    pub kind: &'static str,
+    pub kind: String,
     /// The answer Enter gives: `yes`, `no`, a choice's name, or nothing.
     pub default: Option<String>,
     pub choices: Vec<String>,
@@ -244,17 +244,17 @@ fn parse_question(prompt: &str, secret: bool) -> Asked {
     let trimmed = prompt.trim_end();
     let id = question_id(prompt);
     let text = strip_hint(prompt).trim().to_string();
-    let mut asked = Asked { id, text, kind: "line", default: None, choices: Vec::new(), answer: None, given: false };
+    let mut asked = Asked { id, text, kind: "line".into(), default: None, choices: Vec::new(), answer: None, given: false };
     if secret {
-        asked.kind = "secret";
+        asked.kind = "secret".into();
     } else if trimmed.ends_with("[Y/n]") {
-        asked.kind = "yes_no";
+        asked.kind = "yes_no".into();
         asked.default = Some("yes".into());
     } else if trimmed.ends_with("[y/N]") {
-        asked.kind = "yes_no";
+        asked.kind = "yes_no".into();
         asked.default = Some("no".into());
     } else if let Some(at) = trimmed.rfind("Number or name [") {
-        asked.kind = "choice";
+        asked.kind = "choice".into();
         for line in trimmed.lines() {
             let line = line.trim_start();
             if let Some((n, rest)) = line.split_once(". ")

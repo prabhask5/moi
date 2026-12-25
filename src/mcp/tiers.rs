@@ -220,6 +220,11 @@ pub const TABLE: &[Row] = &[
     row("screen", Read, "moi's screen"),
     row("mcp", Read, ""),
     row("mcp commands", Read, "this table"),
+    row("mcp grants", Read, "who holds which grant"),
+    row("mcp revoke", Write, "a session may end its own grant"),
+    row("mcp passkey", NotATool("at the terminal only: a one-time link to add a passkey"), ""),
+    row("mcp pin", NotATool("at the terminal only: the PIN is typed there"), ""),
+    row("mcp serve", NotATool("run by systemd as moi-mcp"), ""),
 ];
 
 /// Flags never offered over the connector, whatever the command: they name a file on the server that

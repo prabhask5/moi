@@ -46,6 +46,7 @@ pub struct Config {
     pub devbox: Devbox,
     pub beszel: Beszel,
     pub monitors: Monitors,
+    pub mcp: Mcp,
 }
 
 impl Config {
@@ -76,6 +77,7 @@ impl Config {
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             beszel: Beszel::read(root.table(cx, "beszel"), cx),
             monitors,
+            mcp: Mcp::read(root.table(cx, "mcp"), cx),
         };
         used.report(cx);
         config
@@ -1565,6 +1567,81 @@ impl Ssh {
         };
         t.finish(cx);
         this
+    }
+}
+
+/// The connector for Claude and ChatGPT (ARCHITECTURE.md § The connector): off until `moi init mcp`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mcp {
+    pub enabled: bool,
+    /// The public name of moi's own pages and the connector; default `moi.<cloudflare.domain>`.
+    pub hostname: Option<String>,
+    /// Where moi-mcp listens, behind moi's tunnel: only this machine.
+    pub listen: String,
+    /// How an approval reaches the user: any of `devbox`, `ntfy`, `email`.
+    pub approvals: Vec<String>,
+    /// The ntfy topic an approval is pushed to, the one Uptime Kuma pushes to: a reference to a
+    /// secret, since whoever knows the topic reads its pushes.
+    pub ntfy: Option<Secret>,
+    /// Where an approval is e-mailed, through Uptime Kuma's own SMTP settings.
+    pub email: Option<String>,
+    /// The lengths a write or root window may be opened for, in hours.
+    pub windows: Vec<u64>,
+    /// How long a plan may be applied, in minutes.
+    pub plan_ttl: u64,
+    /// How long an approval waits for an answer, in minutes.
+    pub approval_ttl: u64,
+    /// How long a grant lasts unless the user says otherwise, in days, by its level.
+    pub grant_days: GrantDays,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GrantDays {
+    pub read: u64,
+    pub plan: u64,
+    pub write: u64,
+    pub exec: u64,
+}
+
+fn approval_channel(s: &str) -> Result<(), String> {
+    match s {
+        "devbox" | "ntfy" | "email" => Ok(()),
+        _ => Err("must be devbox, ntfy or email".into()),
+    }
+}
+
+fn window_length(s: &str) -> Result<(), String> {
+    match s.strip_suffix('h').and_then(|n| n.parse::<u64>().ok()) {
+        Some(1..=12) => Ok(()),
+        _ => Err("must be hours from 1h to 12h".into()),
+    }
+}
+
+impl Mcp {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let enabled = t.bool_or(cx, "enabled", false);
+        let hostname = t.checked(cx, "hostname", host_name);
+        let listen = t.string_opt(cx, "listen").unwrap_or_else(|| "127.0.0.1:8471".into());
+        let approvals = t.checked_list(cx, "approvals", &["ntfy"], approval_channel);
+        let ntfy = t.secret(cx, "ntfy", true);
+        let email = t.string_opt(cx, "email");
+        let windows = t
+            .checked_list(cx, "windows", &["1h", "4h", "12h"], window_length)
+            .iter()
+            .filter_map(|w| w.trim_end_matches('h').parse().ok())
+            .collect();
+        let plan_ttl = t.int_or(cx, "plan_ttl", 15, 1, 60);
+        let approval_ttl = t.int_or(cx, "approval_ttl", 60, 5, 24 * 60);
+        let mut days = t.table(cx, "grant_days");
+        let grant_days = GrantDays {
+            read: days.int_or(cx, "read", 30, 1, 365),
+            plan: days.int_or(cx, "plan", 30, 1, 365),
+            write: days.int_or(cx, "write", 7, 1, 90),
+            exec: days.int_or(cx, "exec", 7, 1, 30),
+        };
+        days.finish(cx);
+        t.finish(cx);
+        Self { enabled, hostname, listen, approvals, ntfy, email, windows, plan_ttl, approval_ttl, grant_days }
     }
 }
 

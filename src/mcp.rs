@@ -6,9 +6,24 @@
 //! `tiers` is what each command is to a session; `plan` makes and applies plans; `lock` lets one change
 //! run at a time.
 
+pub mod app;
+pub mod approvals;
+pub mod auth;
+pub mod b64;
+pub mod cbor;
+pub mod http;
+pub mod jobs;
 pub mod lock;
+pub mod oauth;
+pub mod pages;
 pub mod plan;
+pub mod push;
+pub mod serve;
+pub mod store;
 pub mod tiers;
+pub mod tools;
+pub mod webauthn;
+pub mod widgets;
 
 use serde_json::{Value, json};
 

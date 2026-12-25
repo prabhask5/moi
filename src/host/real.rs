@@ -318,6 +318,13 @@ impl Host for RealHost {
         bind_unix(path, mode)
     }
 
+    fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn super::Listener>> {
+        if !self.is_system() {
+            return Err(self.refuse(&format!("listen on {address}")));
+        }
+        bind_tcp(address)
+    }
+
     fn notify(&self, state: &str) -> io::Result<bool> {
         let Some(target) = std::env::var_os("NOTIFY_SOCKET").filter(|t| !t.is_empty()) else { return Ok(false) };
         if !self.is_system() {
@@ -561,6 +568,29 @@ pub(crate) fn bind_unix(real: &Path, mode: u32) -> io::Result<Box<dyn super::Lis
     let listener = std::os::unix::net::UnixListener::bind(real)?;
     fs::set_permissions(real, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
     Ok(Box::new(listener))
+}
+
+/// A TCP listener on `address`; only loopback addresses are taken (what faces the internet is the
+/// tunnel in front of it).
+pub(crate) fn bind_tcp(address: &str) -> io::Result<Box<dyn super::Listener>> {
+    let parsed: std::net::SocketAddr = address
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{address} is not an address and port: {e}")))?;
+    if !parsed.ip().is_loopback() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{address} is not on this machine alone: moi listens only on 127.0.0.1 or ::1"),
+        ));
+    }
+    Ok(Box::new(std::net::TcpListener::bind(parsed)?))
+}
+
+impl super::Listener for std::net::TcpListener {
+    fn accept(&self) -> io::Result<Box<dyn Conn>> {
+        let (stream, _) = std::net::TcpListener::accept(self)?;
+        stream.set_nodelay(true)?;
+        Ok(Box::new(stream))
+    }
 }
 
 impl super::Listener for std::os::unix::net::UnixListener {

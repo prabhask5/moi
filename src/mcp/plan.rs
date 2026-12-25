@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clap::Parser;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::Digest;
 
 use super::tiers::{self, Tier, Why};
@@ -22,16 +22,16 @@ use crate::host::dry::{Asked, DryHost, Effect};
 use crate::talk::Change;
 
 /// What a command line would do.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
     /// The command line, without `moi`.
     pub words: Vec<String>,
     /// `read`, `write` or `waits`.
-    pub tier: &'static str,
+    pub tier: String,
     /// Why it waits for the user, in words; `None` when it does not.
     pub waits: Option<String>,
     /// The key of why it waits (`removal`, `root`, …), for the rules of write windows.
-    pub why: Option<&'static str>,
+    pub why: Option<String>,
     /// Whether a write window lets it through.
     pub window_lets_through: bool,
     /// The changes the command announced, as `moi log` will show them.
@@ -136,9 +136,9 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
     };
     let mut plan = Plan {
         words: words.to_vec(),
-        tier: tier_word,
+        tier: tier_word.to_string(),
         waits: why.map(|w| w.because().to_string()),
-        why: why.map(Why::key),
+        why: why.map(|w| w.key().to_string()),
         window_lets_through: why.is_none_or(Why::window_lets_through),
         changes: changes
             .into_iter()
