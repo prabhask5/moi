@@ -76,6 +76,76 @@ fn flags_change_the_tier() {
     assert_eq!(tier("mcp revoke 0a1b2c"), Ok(Tier::Waits(Why::Access)));
 }
 
+/// A flag is no way round a question that is the user's: each that opens something, sends something
+/// elsewhere or lets somebody in waits, with its value after a space or an equals sign.
+#[test]
+fn a_flag_that_opens_something_waits() {
+    let tier = |line: &str| tiers::classify(&words(line)).map(|(_, t)| t);
+    for (line, why) in [
+        ("route add photos --who anyone", Why::Access),
+        ("route add photos --who=anyone --yes", Why::Access),
+        ("route edit photos --who anyone", Why::Access),
+        ("route add photos --email else@example.com", Why::Access),
+        ("route add photos --public /", Why::Access),
+        ("route add photos --health /admin", Why::Access),
+        ("route add photos --block none", Why::Access),
+        ("route edit photos --block /other", Why::Access),
+        ("route edit photos --only none", Why::Access),
+        ("route add photos --video public", Why::Answer),
+        ("ssh up --user alex", Why::Access),
+        ("ssh up --passwords", Why::Access),
+        ("devbox up --metrics-key ssh-ed25519-AAAAFAKE", Why::Access),
+        ("devbox up --image images:other", Why::Root),
+        ("init monitoring --smtp-host mail.example.com", Why::SendsOut),
+        ("init monitoring --email-to else@example.com", Why::SendsOut),
+        // the reason that no window lets through is the one that counts, in either order
+        ("init monitoring --beszel-remove x --ntfy-server https://ntfy.example.com", Why::Data),
+        ("init monitoring --ntfy-server https://ntfy.example.com --beszel-remove x", Why::Data),
+    ] {
+        assert_eq!(tier(line), Ok(Tier::Waits(why)), "`{line}`");
+    }
+    for line in [
+        "route add photos --who me --yes",
+        "route add photos --block /admin --only /share",
+        "route add photos --health none --public none",
+        "ssh up --keys-only",
+    ] {
+        assert_eq!(tier(line), Ok(Tier::Write), "`{line}`");
+    }
+}
+
+/// Every flag of a command that writes at once is known here: a new one is looked at before a session
+/// can pass it without the user.
+#[test]
+fn every_flag_that_writes_at_once_was_looked_at() {
+    fn look(cmd: &clap::Command, path: &str, out: &mut Vec<String>) {
+        for sub in cmd.get_subcommands() {
+            let path = format!("{path} {}", sub.get_name()).trim().to_string();
+            if tiers::row_of(&path).is_some_and(|r| r.tier == Tier::Write) {
+                for arg in sub.get_arguments().filter(|a| !a.is_global_set()) {
+                    let Some(long) = arg.get_long().filter(|l| !["help", "version", "dry-run"].contains(l)) else {
+                        continue;
+                    };
+                    let line = format!("{path} --{long} x");
+                    if tiers::classify(&words(&line)).is_ok_and(|(_, t)| t == Tier::Write) {
+                        out.push(format!("{path} --{long}"));
+                    }
+                }
+            }
+            look(sub, &path, out);
+        }
+    }
+    let mut cmd = Cli::command();
+    cmd.build();
+    let mut all = Vec::new();
+    look(&cmd, "", &mut all);
+    all.sort();
+    crate::common::assert_golden(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/mcp-write-flags.txt"),
+        &format!("{}\n", all.join("\n")),
+    );
+}
+
 #[test]
 fn what_is_never_offered_is_refused_with_its_reason() {
     for line in ["uninstall", "recovery-card", "notes", "daemon", "completions bash", "ssh session", "man"] {

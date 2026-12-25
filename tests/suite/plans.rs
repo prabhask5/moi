@@ -39,12 +39,21 @@ fn whats(changes: &[cestmoi::talk::Change]) -> Vec<String> {
     changes.iter().map(|c| c.what.clone()).collect()
 }
 
+/// The server with a domain at Cloudflare, and the address that may open what is only for the user known.
+fn known(s: &Server) {
+    s.public();
+    let db = s.db();
+    let mut pieces = cestmoi::cloudflare::pieces::Pieces::load(&db);
+    pieces.email = Some(EMAIL.to_string());
+    pieces.save(&db);
+}
+
 #[test]
 fn a_plan_changes_nothing_and_its_apply_makes_what_it_said() {
     let s = Server::open("plans-route-add");
-    s.public();
+    known(&s);
     let before = tree(&s.overlay);
-    let line = words(&format!("route add seerr --name media-requests --email {EMAIL} --yes"));
+    let line = words("route add seerr --name media-requests --yes");
     let made = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
     assert_eq!(made.error, None, "{}", made.output);
     assert_eq!(tree(&s.overlay), before, "a plan wrote on the machine");
@@ -235,8 +244,8 @@ fn what_a_session_may_not_pass_is_refused_before_anything_runs() {
 #[test]
 fn questions_come_back_and_answers_are_taken() {
     let s = Server::open("plans-questions");
-    s.public();
-    let line = words(&format!("route add seerr --name media-requests --email {EMAIL}"));
+    known(&s);
+    let line = words("route add seerr --name media-requests");
     let first = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
     let who = first.asked.iter().find(|q| q.kind == "choice").unwrap();
     assert_eq!(who.choices, ["Me", "Anyone"]);
@@ -310,7 +319,8 @@ fn an_answer_that_cannot_be_undone_always_asks() {
         (ask(back, "yes_no", Some("yes"), "yes"), None),
         (ask(typed, "line", None, "devbox"), Some("data")),
         (ask("Type \"backups\" to delete it: ", "line", None, "backups"), Some("data")),
-        (ask("The domain: ", "line", None, "example.com"), None),
+        (ask("Your e-mail address: ", "line", Some("owner@example.com"), "owner@example.com"), None),
+        (ask("Your e-mail address: ", "line", Some("owner@example.com"), "else@example.com"), Some("answer")),
     ] {
         assert_eq!(plan::answered(&asked).map(cestmoi::mcp::tiers::Why::key), why, "{asked:?}");
     }

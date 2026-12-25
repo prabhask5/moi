@@ -111,7 +111,7 @@ const fn row(path: &'static str, tier: Tier, note: &'static str) -> Row {
 }
 
 use Tier::{NotATool, Read, Waits, Write};
-use Why::{Access, Data, Firewall, Removal, Root, Secret, SendsOut, TakesBack};
+use Why::{Access, Answer, Data, Firewall, Removal, Root, Secret, SendsOut, TakesBack};
 
 /// Every command, by its path.
 pub const TABLE: &[Row] = &[
@@ -249,14 +249,30 @@ fn refused_flag(flag: &str) -> Option<&'static str> {
     }
 }
 
-/// Flags that make a command wait for the user, whatever its row says.
-fn waiting_flag(flag: &str) -> Option<Why> {
-    match ((), flag) {
-        (_, "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release") => Some(Root),
+/// Why a flag of the command at `path` makes it wait for the user, whatever its row says: with the
+/// value it was given, empty when it takes none. What the terminal would ask with another default waits
+/// as its answer does (`plan::answered`): a flag is no way round it.
+fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
+    let route = matches!(path, "route add" | "route edit");
+    match flag {
+        "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release" | "--image" => Some(Root),
         // a yes to history gone for good, which its question asks with no as its default
-        (_, "--beszel-remove") => Some(Data),
-        (_, "--ntfy-url" | "--ntfy-topic" | "--ntfy-server" | "--kuma-updates-url") => Some(SendsOut),
-        (_, "--router-port") => Some(Firewall),
+        "--beszel-remove" => Some(Data),
+        "--ntfy-url" | "--ntfy-topic" | "--ntfy-server" | "--kuma-updates-url" => Some(SendsOut),
+        // where what moi sends goes, the approvals' links with it
+        "--email-provider" | "--email-user" | "--email-from" | "--email-to" | "--smtp-host" | "--smtp-port" => {
+            Some(SendsOut)
+        }
+        "--router-port" => Some(Firewall),
+        "--metrics-key" => Some(Access),
+        "--user" | "--passwords" if path == "ssh up" => Some(Access),
+        "--who" if route && value != "me" => Some(Access),
+        "--email" if route => Some(Access),
+        // each opens a path to everybody
+        "--public" | "--health" if route && value != "none" => Some(Access),
+        // a path the name refused may open with it
+        "--block" | "--only" if route && (path == "route edit" || value == "none") => Some(Access),
+        "--video" if route && value != "home" => Some(Answer),
         _ => None,
     }
 }
@@ -424,12 +440,14 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
         _ => {}
     }
     if !dry {
-        for flag in &flags {
-            if let Some(why) = waiting_flag(flag) {
-                tier = match tier {
-                    Waits(Root) => tier,
-                    _ => Waits(why),
-                };
+        for (n, word) in words.iter().enumerate().filter(|(_, w)| w.starts_with("--")) {
+            let next = words.get(n + 1).map_or("", String::as_str);
+            let (flag, value) = word.split_once('=').unwrap_or((word, next));
+            // a reason that no window lets through stays the reason
+            if let Some(why) = waiting_flag(row.path, flag, value)
+                && !matches!(tier, Waits(now) if !now.window_lets_through())
+            {
+                tier = Waits(why);
             }
         }
     }

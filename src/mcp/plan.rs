@@ -88,7 +88,8 @@ pub fn answered(q: &Asked) -> Option<Why> {
     let answer = q.answer.as_deref().filter(|a| q.given && !a.is_empty())?;
     let consents = match q.kind.as_str() {
         "yes_no" => answer != "no" && q.default.as_deref() != Some("yes"),
-        "choice" => q.default.as_deref() != Some(answer),
+        // an address let in, a path opened: what is typed is another thing than what moi knows
+        "choice" | "line" => q.default.as_deref() != Some(answer),
         _ => false,
     };
     let gone = q.text.lines().any(|l| l.trim().strip_prefix("Undo:").is_some_and(|u| u.trim().starts_with("none")));
