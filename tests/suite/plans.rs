@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use cestmoi::host::Host as _;
 use cestmoi::host::dry::{self, Effect};
 use cestmoi::mcp::plan::{self, Applied};
 
@@ -469,4 +470,41 @@ fn what_grew_old_enough_since_the_plan_is_not_removed_with_it() {
         plan::apply(&s.host, &now, &BTreeMap::new(), "Claude", None).unwrap(),
         Applied::Done { error: None, .. }
     ));
+}
+
+/// A plan that goes only as far as a request it does not send still says what is removed after it, and
+/// holds the apply to that.
+#[test]
+fn what_goes_after_the_plan_s_end_is_said_and_held_to() {
+    let s = Server::open("plans-gone");
+    s.moi(&["snapshot"]);
+    let run = |days: u64| {
+        let at = s.host.now() - std::time::Duration::from_secs(days * 86_400);
+        format!("/mnt/storage/backups/{}_1700", &cestmoi::host::format_rfc3339(at)[..10])
+    };
+    // moi keeps local backups for 7 days here: the old one goes today, the other within the week
+    let (old, young) = (run(9), run(5));
+    for dir in [&old, &young] {
+        s.write(&format!("{dir}/etc.tar.gz"), "x", 0o600);
+    }
+    let plan = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
+    let said = plan.partial.clone().unwrap();
+    assert!(said.contains(&format!("After that it also removes {old}")) && !said.contains(&young), "{said}");
+    s.fixture.advance(std::time::Duration::from_secs(4 * 86_400));
+    assert!(matches!(
+        plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap(),
+        Applied::Changed { plan: now } if now.partial.as_deref().unwrap().contains(&young)
+    ));
+    assert_eq!(s.read(&format!("{old}/etc.tar.gz")), "x", "nothing went");
+}
+
+/// A request that is signed with the time is signed with the real one, also in a plan made as at another.
+#[test]
+fn a_plan_keeps_the_real_time_beside_its_own() {
+    let s = Server::open("plans-clock");
+    let then = s.host.now();
+    let planning = dry::DryHost::new(s.host.clone(), BTreeMap::new()).at(then);
+    s.fixture.advance(std::time::Duration::from_secs(3000));
+    assert_eq!(planning.now(), then);
+    assert_eq!(planning.wall_clock(), s.host.now());
 }

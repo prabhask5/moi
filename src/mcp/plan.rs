@@ -144,7 +144,14 @@ fn make_at(
     if let (Some(why), Some((before, effects, to))) = (&error, done.first_send.clone()) {
         // what came after a request that was not sent stands on an answer the plan made up
         changes.truncate(before);
-        done.effects.truncate(effects + 1);
+        // but what it takes away after it is said and held to, as far as the plan can see it
+        let after = done.effects.split_off((effects + 1).min(done.effects.len()));
+        let written = written(done.effects.iter().chain(&after));
+        let gone: Vec<String> = after
+            .iter()
+            .filter_map(|e| if let Effect::Remove { path } = e { Some(path.clone()) } else { None })
+            .filter(|path| !written.contains(path.as_str()))
+            .collect();
         if done.printed < out.len() {
             let rest = out.split_off(done.printed);
             out.extend_from_slice(MADE_UP.as_bytes());
@@ -154,6 +161,10 @@ fn make_at(
             "The plan goes as far as {to}: what comes after depends on its answer. (Run on with a made-up answer, it stopped: {})",
             why.lines().next().unwrap_or(why)
         ));
+        if let (Some(said), false) = (&mut partial, gone.is_empty()) {
+            said.push_str(&format!(" After that it also removes {}.", gone.join(", ")));
+        }
+        done.effects.extend(gone.into_iter().map(|path| Effect::Remove { path }));
         error = None;
     }
     let mut why = match tier {
@@ -253,6 +264,11 @@ fn state_dir(host: &dyn Host, cli: &crate::cli::Cli) -> String {
         .map_or_else(|_| "/var/lib/moi".to_string(), |loaded| loaded.config.state.dir.clone())
 }
 
+/// The files a plan wrote: one it takes away again is no loss, and can be named by the time.
+fn written<'a>(effects: impl Iterator<Item = &'a Effect>) -> BTreeSet<&'a str> {
+    effects.filter_map(|e| if let Effect::Write { path, .. } = e { Some(path.as_str()) } else { None }).collect()
+}
+
 /// What of a plan must not have moved with the time alone, when the plan is made at two times: every
 /// change, program, request and file, their numbers aside (a name or a text can hold the time), and what
 /// is deleted by its whole path. What moi writes into its own state directory (`state`: a copy of the
@@ -270,12 +286,7 @@ fn shape(plan: &Plan, state: &str) -> Vec<String> {
         }
         out
     };
-    // what the plan itself wrote and took away again is no loss, and can be named by the time
-    let written: BTreeSet<&str> = plan
-        .effects
-        .iter()
-        .filter_map(|e| if let Effect::Write { path, .. } = e { Some(path.as_str()) } else { None })
-        .collect();
+    let written = written(plan.effects.iter());
     let own = |e: &&Effect| matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state));
     let effects = plan.effects.iter().filter(|e| !own(e)).map(|e| match e {
         Effect::Remove { path } if !written.contains(path.as_str()) => format!("removes {path}"),
