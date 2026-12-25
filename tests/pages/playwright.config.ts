@@ -2,7 +2,10 @@ import { defineConfig } from "@playwright/test";
 
 // Chrome only: a virtual passkey is a Chrome DevTools feature. The phone is an iPhone's size and
 // name, so the pages say Face ID; the computer a Mac's, so they say Touch ID.
-const chrome = process.env.CHROME ? { executablePath: process.env.CHROME } : {};
+// A sandboxed frame (the widget's, as a chat shows it) gets a process of its own in Chrome, which a
+// container that limits processes may not start: here it shares the page's, which changes nothing
+// the widget can see (it talks to the chat by messages either way).
+const chrome = { args: ["--disable-features=IsolateSandboxedIframes"], ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) };
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.ts/,
@@ -11,7 +14,7 @@ export default defineConfig({
   reporter: [["list"]],
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02, animations: "disabled" } },
   // the service worker is a target of its own, which has no emulated device: it is tested on its own
-  use: { trace: "retain-on-failure", launchOptions: chrome, serviceWorkers: "block" },
+  use: { trace: "retain-on-failure", launchOptions: chrome, serviceWorkers: "block", timezoneId: "UTC" },
   projects: [
     {
       name: "phone",

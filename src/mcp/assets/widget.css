@@ -1,0 +1,28 @@
+/* moi's widget in the chat: the pages' Riso look (moi.css comes first), sized for a chat column. */
+:root.dark{--paper:#17181F;--board:#0F1015;--ink:#E6E3F4;--ink2:#A8A6C2;--soft:#7E8FE0;--pink:#FF8CC0;--stamp:#FF8CC0;--line:#9DB0FF;--mis:rgba(255,140,192,.55);--field:#1E2030;--term:#24233A}
+:root.light{--paper:#F5F0E6;--board:#E8E2D6;--ink:#2B3A8F;--ink2:#56608F;--soft:#8FA0EA;--pink:#FF7EB6;--stamp:#E85A9A;--line:#2B3A8F;--mis:rgba(255,126,182,.6);--field:#F8F5EF;--term:#E9E4F2}
+:root{--term:#E9E4F2}
+@media (prefers-color-scheme:dark){:root{--term:#24233A}}
+html,body{background:transparent;min-height:0}
+body{padding:2px 6px 8px 2px}
+.w{border:1.5px solid var(--line);border-radius:16px;box-shadow:4px 4px 0 var(--mis);background:var(--paper) var(--grain);padding:18px 20px;position:relative;overflow:hidden}
+.w .top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;margin:0 0 12px;padding:0;position:static;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+.w .tag{font:italic 600 17px/1 var(--serif);text-shadow:1.5px 1px 0 var(--mis)}
+.w h2{margin:0 0 4px;overflow-wrap:anywhere}
+.w h2+.q,.w .lead{margin:0 0 var(--under)}
+.w .card{margin:0 0 var(--under)}.w .card:last-child,.w .q:last-child{margin-bottom:0}
+.w .foot{margin-top:var(--under)}
+.w .q{font-size:14.5px}.w .chip{font-size:13px;padding:4px 12px}
+.w .row{padding:12px 14px}.w .row b{font-size:16px}.w .row .sm{font-size:14.5px;margin-top:2px}
+.w .row .code{margin-left:auto}
+.w .stamp{position:absolute;top:14px;right:18px;font-size:16px;letter-spacing:3px;padding:4px 10px;border-width:2.5px;border-style:solid}
+.w .stamp.b{border-style:solid}
+.w .quote{font:italic 600 16px/1.4 var(--serif);color:var(--ink2)}
+.w .wline{height:4px;margin:4px 0 var(--under);background:radial-gradient(circle,var(--soft) 1.3px,transparent 1.7px) 0 50%/6px 4px repeat-x;animation:drift 1.2s linear infinite}
+.w .open{display:inline-flex;width:auto}
+.w .term{background:var(--term);border:1.5px solid var(--line);border-radius:16px;box-shadow:3px 3px 0 var(--mis);padding:16px 14px;font:12.5px/1.55 var(--mono);color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+.w .term .p{color:var(--ink);display:block;margin-bottom:8px}
+.w .json{font:12px/1.5 var(--mono);color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.w.changing{animation:swap 450ms var(--ease)}
+@keyframes swap{from{opacity:.25;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.w.changing{animation:fade 150ms linear}.w .wline{animation:none}}

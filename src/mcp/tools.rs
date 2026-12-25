@@ -36,7 +36,8 @@ fn tool(name: &str, title: &str, about: &str, input: Value, read_only: bool, des
         "title": title,
         "description": about,
         "inputSchema": input,
-        "annotations": { "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": read_only, "openWorldHint": false }
+        "annotations": { "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": read_only, "openWorldHint": false },
+        "_meta": { "ui": { "resourceUri": super::widgets::URI, "visibility": ["model", "app"] } }
     })
 }
 
@@ -122,6 +123,14 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Response {
     Response::json(200, &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }))
 }
 
+/// A tool's answer with the widget that shows it in the chat.
+fn widget(tool: &str, mut result: Value) -> Value {
+    if tool != "moi_commands" {
+        result["_meta"] = json!({ "ui": { "resourceUri": super::widgets::URI } });
+    }
+    result
+}
+
 /// A tool's answer: words for the model, the same as structured content.
 fn answer(words: &str, structured: Value, error: bool) -> Value {
     json!({ "content": [ { "type": "text", "text": format!("{words}\n\n{}", serde_json::to_string_pretty(&structured).unwrap_or_default()) } ], "structuredContent": structured, "isError": error })
@@ -190,8 +199,15 @@ pub fn handle(here: &Here<'_>) -> Response {
                     ),
                 );
             }
-            let (words, value, error) = call(here, &grant, name, args);
-            rpc(&id, answer(&words, value, error))
+            let (words, mut value, error) = call(here, &grant, name, args);
+            // what the widget in the chat says around the answer: which server, who, when
+            if let Some(map) = value.as_object_mut() {
+                map.insert(
+                    "by".into(),
+                    json!({ "name": grant.name, "level": grant.level.name(), "server": grant.server_words(), "at": here.now }),
+                );
+            }
+            rpc(&id, widget(name, answer(&words, value, error)))
         }
         _ => rpc_error(&id, -32601, "moi does not take this method"),
     }
@@ -355,8 +371,18 @@ fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, boo
     let ok = result.is_ok() || result.as_ref().is_err_and(|e| e.exit_code() == 1);
     log(here, grant, "moi_read", Some(&line), if ok { "read" } else { "failed" }, None);
     let error = result.err().map(|e| here.loaded.masker.mask(&e.to_string()));
+    let waits_for_you: Vec<String> = here
+        .store()
+        .waiting(here.now)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.grant == grant.id)
+        .filter_map(|a| here.store().plan(&a.plan).ok().flatten())
+        .map(|(_, p, _)| super::pages::command(&p))
+        .collect();
     let value = json!({
         "ok": ok,
+        "waits_for_you": waits_for_you,
         "command": format!("moi {line}"),
         "answer": data,
         "error": error,
@@ -426,7 +452,7 @@ fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> 
     }
     let n = made.changes.len();
     log(here, grant, "moi_plan", Some(&line), &format!("planned: {n} change{}", if n == 1 { "" } else { "s" }), None);
-    (plan_summary(&value), json!({ "ok": true, "plan": value }), false)
+    (plan_summary(&value), json!({ "ok": true, "plan": value, "until": here.now + ttl }), false)
 }
 
 /// What a plan shows of the server's secrets: nothing.
@@ -500,7 +526,7 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
                 "It waits for the user's approval on their phone ({}): moi_wait with id {aid} tells you when they answer.",
                 plan_json["waits"].as_str().unwrap_or("")
             ),
-            json!({ "ok": true, "waiting": aid, "link": link, "sent": sent, "until": here.now + ttl }),
+            json!({ "ok": true, "waiting": aid, "link": link, "sent": sent, "until": here.now + ttl, "command": format!("moi {line}"), "why": plan_json["waits"] }),
             false,
         );
     }
@@ -548,6 +574,18 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
             if a.grant != grant.id {
                 return ("This is another grant's.".into(), json!({ "ok": false }), true);
             }
+            let command = s
+                .plan(&a.plan)
+                .ok()
+                .flatten()
+                .map(|(_, p, _)| {
+                    if p["tier"] == "exec" {
+                        p["command"].as_str().unwrap_or_default().to_string()
+                    } else {
+                        format!("moi {}", super::pages::command(&p))
+                    }
+                })
+                .unwrap_or_default();
             match a.answer.as_deref() {
                 Some("denied") => {
                     let reason = a.reason.clone();
@@ -556,14 +594,14 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
                             "The user denied it{}. Nothing changed.",
                             reason.as_ref().map_or(String::new(), |r| format!(": “{r}”"))
                         ),
-                        json!({ "ok": true, "state": "denied", "reason": reason }),
+                        json!({ "ok": true, "state": "denied", "reason": reason, "command": command }),
                         false,
                     );
                 }
                 Some("expired") => {
                     return (
                         "Nobody answered within the hour: nothing changed. Ask again if it is still needed.".into(),
-                        json!({ "ok": true, "state": "expired" }),
+                        json!({ "ok": true, "state": "expired", "command": command }),
                         false,
                     );
                 }
@@ -602,6 +640,18 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
 }
 
 fn job_answer(j: &store::Job, lead: &str) -> (String, Value, bool) {
+    let (words, mut value, error) = job_value(j, lead);
+    if let Some(map) = value.as_object_mut() {
+        let command = if j.kind == "exec" { j.words.clone() } else { format!("moi {}", j.words) };
+        map.insert("command".into(), json!(command));
+        map.insert("kind".into(), json!(j.kind));
+        map.insert("seconds".into(), json!(j.ended.unwrap_or(j.started) - j.started));
+        map.insert("approved".into(), json!(!lead.is_empty()));
+    }
+    (words, value, error)
+}
+
+fn job_value(j: &store::Job, lead: &str) -> (String, Value, bool) {
     let changes = j.changes.as_array().cloned().unwrap_or_default();
     let undo: Vec<Value> = changes.iter().filter_map(|c| c["undo"].as_str().map(|u| json!(u))).collect();
     match j.state.as_str() {
@@ -693,7 +743,7 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
             format!(
                 "Root on the real server waits for the user's approval: moi_wait with id {aid} tells you when they answer."
             ),
-            json!({ "ok": true, "waiting": aid, "link": format!("{}/approve/{aid}", here.party.origin) }),
+            json!({ "ok": true, "waiting": aid, "link": format!("{}/approve/{aid}", here.party.origin), "sent": sent, "until": here.now + ttl, "command": shell, "why": "it runs as root on the real server, outside a root window", "kind": "exec" }),
             false,
         );
     }

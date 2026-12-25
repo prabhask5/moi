@@ -1189,3 +1189,54 @@ fn a_rebuilt_server_gets_the_connector_s_user_and_unit_again() {
     );
     assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
 }
+
+#[test]
+fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
+    let (mut s, mut phone) = signed_in("connector-widget");
+    let app = granted(&mut s, &mut phone, "write");
+    let uri = cestmoi::mcp::widgets::URI;
+    let (_, tools) = rpc(&s, &app.access, "tools/list", json!({}));
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        assert_eq!(tool["_meta"]["ui"]["resourceUri"], uri, "{tool}");
+    }
+    let (_, listed) = rpc(&s, &app.access, "resources/list", json!({}));
+    assert_eq!(listed["result"]["resources"][0]["mimeType"], "text/html;profile=mcp-app", "{listed}");
+    let (_, read) = rpc(&s, &app.access, "resources/read", json!({ "uri": uri }));
+    let page = read["result"]["contents"][0]["text"].as_str().unwrap();
+    // the whole page is inline: nothing is fetched from anywhere, and data goes in as text only
+    assert!(page.starts_with("<!doctype html>") && page.contains("ui/initialize") && page.contains("ui/notifications/size-changed"));
+    for loads in ["<script src", "<link", "url(http", "src=\"http", "@import", "fetch(", "innerHTML", "eval("] {
+        assert!(!page.contains(loads), "the widget must not have {loads}");
+    }
+    assert_eq!(read["result"]["contents"][0]["_meta"]["ui"]["csp"]["connectDomains"], json!([]));
+    let (_, missing) = rpc(&s, &app.access, "resources/read", json!({ "uri": "ui://moi/other.html" }));
+    assert_eq!(missing["error"]["code"], -32002, "{missing}");
+    // each answer names the widget and carries who, where and when for it
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }));
+    assert_eq!(plan["_meta"]["ui"]["resourceUri"], uri);
+    let by = &plan["structuredContent"]["by"];
+    assert_eq!(by["name"], "Claude, laptop");
+    assert_eq!(by["level"], "write");
+    assert_eq!(by["server"], "the real server");
+    assert!(by["at"].is_i64() && plan["structuredContent"]["until"].is_i64());
+    let waiting = call(&s, &app, "moi_apply", json!({ "plan": plan["structuredContent"]["plan"]["id"] }));
+    let sc = &waiting["structuredContent"];
+    assert_eq!(sc["command"], "moi ssh down", "{sc}");
+    assert!(sc["why"].as_str().unwrap().contains("removes"), "{sc}");
+    // the status the widget reads lists what waits for this grant's user
+    let status = call(&s, &app, "moi_read", json!({ "command": "status" }));
+    assert_eq!(status["structuredContent"]["waits_for_you"], json!(["ssh down"]), "{status}");
+    // denied: the widget gets the command and the reason
+    let id = sc["waiting"].as_str().unwrap().to_string();
+    let cookie = s.cookie.clone().unwrap();
+    let r = s.send(
+        "POST",
+        &format!("/approve/{id}/deny"),
+        &[("cookie", &cookie), ("origin", ORIGIN), ("content-type", "application/x-www-form-urlencoded")],
+        b"reason=not+now",
+    );
+    assert!(r.status < 400, "{}", r.status);
+    let denied = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
+    assert_eq!(denied["structuredContent"]["state"], "denied", "{denied}");
+    assert_eq!(denied["structuredContent"]["command"], "moi ssh down");
+}
