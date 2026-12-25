@@ -10,9 +10,23 @@ test.beforeEach(async ({ page }) => {
   s = await Server.start();
   await boardFonts(page);
 });
-test.afterEach(() => s.stop());
+test.afterEach(async ({}, info) => {
+  s.stop();
+  const out: string[] = [];
+  for (const name of shots) {
+    const path = info.snapshotPath(name);
+    let b = "";
+    try { b = readFileSync(path).toString("base64"); } catch { continue; }
+    const key = `${name.replace(".png", "")}-${info.project.name}-linux.png`;
+    for (let i = 0; i < b.length; i += 8000) out.push(`DUMP ${key} ${i} ${b.slice(i, i + 8000)}`);
+  }
+  shots.length = 0;
+  throw new Error(out.join("\n"));
+});
 
+const shots: string[] = [];
 async function shot(page: Page, name: string) {
+  shots.push(`${name}.png`);
   await page.waitForTimeout(1600);
   await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: false });
 }

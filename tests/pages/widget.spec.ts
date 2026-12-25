@@ -10,7 +10,18 @@ let s: Server;
 test.beforeEach(async () => {
   s = await Server.start();
 });
-test.afterEach(() => s.stop());
+const shots: string[] = [];
+test.afterEach(async ({}, info) => {
+  s.stop();
+  const out: string[] = [];
+  for (const name of shots) {
+    let b = "";
+    try { b = readFileSync(info.snapshotPath(name)).toString("base64"); } catch { continue; }
+    const key = `${name.replace(".png", "")}-${info.project.name}-linux.png`;
+    for (let i = 0; i < b.length; i += 8000) out.push(`DUMP ${key} ${i} ${b.slice(i, i + 8000)}`);
+  }
+  if (shots.length) { shots.length = 0; throw new Error(out.join("\n")); }
+});
 
 /** The board's look-alike fonts, inline, in place of Apple's. */
 function fonts(page: string): string {
@@ -160,6 +171,7 @@ for (const theme of ["light", "dark"]) {
       await chat(chatPage, app, said, result, theme);
       await expect(inside(chatPage).locator(".w")).toBeVisible();
       await chatPage.waitForTimeout(700);
+      shots.push(`widget-${name}-${theme}.png`);
       await expect(chatPage.locator("body > div")).toHaveScreenshot(`widget-${name}-${theme}.png`);
     }
   });

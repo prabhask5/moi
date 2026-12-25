@@ -12,6 +12,7 @@ export default defineConfig({
   timeout: 60_000,
   fullyParallel: true,
   reporter: [["list"]],
+  updateSnapshots: "all",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02, animations: "disabled" } },
   // the service worker is a target of its own, which has no emulated device: it is tested on its own
   use: { trace: "retain-on-failure", launchOptions: chrome, serviceWorkers: "block", timezoneId: "UTC" },
