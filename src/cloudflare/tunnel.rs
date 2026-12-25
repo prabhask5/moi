@@ -222,6 +222,10 @@ fn cause(host: &dyn Host, last: &Result<u64, String>) -> String {
 /// Wait up to a minute for the connector's first connection to Cloudflare's edge: how many it has, or
 /// why it has none, in words. Shown on a terminal while it waits.
 fn wait(host: &Arc<dyn Host>) -> Result<u64, String> {
+    if host.planning() {
+        // a plan started no connector that could connect
+        return Ok(1);
+    }
     let task = crate::ui::current()
         .task("waiting for the tunnel to connect to Cloudflare…")
         .explain("no name is pointed at the tunnel before its connector is connected")

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use cestmoi::host::Host as _;
 use cestmoi::host::dry::{self, Effect};
 use cestmoi::mcp::plan::{self, Applied};
 
@@ -356,4 +357,179 @@ fn a_question_reads_in_one_line() {
         ("Server", "Devbox", "9")
     );
     assert_eq!(ask("One line?", "line", &[]).question(), "One line?");
+}
+
+/// The apply of a plan makes what the plan said, an hour later too: the longest an approval waits. What
+/// moi looks at after a change (does the proxy still answer? are the tunnel's rules the new ones?) finds
+/// it made in the plan as well, so the plan shows every change and not only the first.
+#[test]
+fn an_apply_an_hour_later_makes_every_change_its_plan_listed() {
+    let s = Server::open("plans-parity");
+    known(&s);
+    for line in ["route add seerr --name media-requests --yes", "snapshot"] {
+        let args = words(line);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        cestmoi::cli::execute(&cestmoi::cli::parse(&args).unwrap(), s.host.clone(), &mut Vec::new()).unwrap();
+    }
+    let mut made = 0;
+    for line in [
+        "route add dozzle --name logs --yes",
+        "route edit logs.example.com --public /qa --yes",
+        "route edit logs.example.com --who anyone --yes",
+        "route remove logs.example.com",
+        "route remove media-requests.example.com",
+        "snapshot",
+        "context",
+        "push",
+        "firewall open 8080",
+        "firewall close 8080",
+        "keep outline",
+        "data keep /opt/x",
+        "data fungible /srv/media",
+        "data forget /opt/x",
+        "archive clean",
+        "updates now",
+        "secret unset cloudflare_api_token",
+    ] {
+        let plan = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        assert_eq!((&plan.error, &plan.partial), (&None, &None), "`moi {line}` stops before its end");
+        s.fixture.advance(std::time::Duration::from_secs(3600));
+        let applied = plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap();
+        let Applied::Done { changes, error, .. } = applied else {
+            panic!("the plan of `moi {line}` is another one an hour later, on the same server");
+        };
+        assert_eq!(error, None, "`moi {line}`");
+        assert_eq!(whats(&changes), whats(&plan.changes), "`moi {line}`");
+        made += changes.len();
+    }
+    assert!(made >= 25, "only {made} changes were compared");
+}
+
+/// What a snapshot reads with, it reads in a plan too: a plan that held one back would write down a
+/// server with less on it.
+#[test]
+fn a_plan_runs_what_only_reads() {
+    let s = Server::open("plans-reads");
+    for line in ["snapshot", "context"] {
+        let plan = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
+        let held: Vec<&Effect> = plan.effects.iter().filter(|e| matches!(e, Effect::Run { .. })).collect();
+        assert!(held.is_empty(), "`moi {line}`: {held:#?}");
+    }
+    for line in [
+        "incus admin init --preseed",
+        "incus snapshot create devbox x",
+        "incus config set devbox limits.cpu 4",
+        "resolvectl revert eth0",
+        "tailscale up",
+        "cscli bouncers delete x",
+        "ipset destroy x",
+        "dnf install -y x",
+        "zypper --non-interactive install x",
+        "ufw allow 22",
+        // the verb is known by its place: these name an instance, a service and a volume
+        "incus delete show",
+        "incus export show /tmp/x.tar.gz",
+        "docker compose -p app --project-directory /opt/app up -d --no-deps config",
+        "docker volume create ls",
+    ] {
+        assert!(!dry::only_reads_line(line), "`{line}` changes something");
+    }
+    for line in
+        ["docker compose --project-directory /opt/app config --images", "docker volume ls", "incus config show devbox"]
+    {
+        assert!(dry::only_reads_line(line), "`{line}` only reads");
+    }
+}
+
+/// What a command picks by its age is more an hour later: the yes was to what the page showed, so the
+/// plan as it is now is given, and nothing goes.
+#[test]
+fn what_grew_old_enough_since_the_plan_is_not_removed_with_it() {
+    let s = Server::open("plans-age");
+    drop(s.db());
+    let hours = |h: u64| s.host.now() - std::time::Duration::from_secs(h * 3600 + 1800);
+    let stamp = |t| cestmoi::host::format_rfc3339(t).replace(':', "");
+    let (old, young) = (stamp(hours(13)), stamp(hours(11)));
+    for name in [&old, &young] {
+        s.write(&format!("/var/lib/moi/archive/undo/{name}/x.toml"), "x = 1\n", 0o600);
+    }
+    let line = words("archive clean --older-than 12h");
+    let first = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
+    let answers: BTreeMap<String, String> = first.asked.iter().map(|q| (q.id.clone(), "delete".to_string())).collect();
+    let made = plan::make(&s.host, &line, &answers).unwrap();
+    let removed = |p: &plan::Plan| p.effects.iter().filter(|e| matches!(e, Effect::Remove { .. })).count();
+    assert!(removed(&made) > 0, "{made:#?}");
+    s.fixture.advance(std::time::Duration::from_secs(50 * 60));
+    let Applied::Changed { plan: now } = plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap() else {
+        panic!("more was removed than the plan showed");
+    };
+    assert!(removed(&now) > removed(&made), "{now:#?}");
+    assert_eq!(s.read(&format!("/var/lib/moi/archive/undo/{old}/x.toml")), "x = 1\n", "nothing went");
+    // the plan as it is now is one that can be applied
+    assert!(matches!(
+        plan::apply(&s.host, &now, &BTreeMap::new(), "Claude", None).unwrap(),
+        Applied::Done { error: None, .. }
+    ));
+}
+
+/// A plan that goes only as far as a request it does not send still says what is removed after it, and
+/// holds the apply to that.
+#[test]
+fn what_goes_after_the_plan_s_end_is_said_and_held_to() {
+    let s = Server::open("plans-gone");
+    s.moi(&["snapshot"]);
+    let run = |days: u64| {
+        let at = s.host.now() - std::time::Duration::from_secs(days * 86_400);
+        format!("/mnt/storage/backups/{}_1700", &cestmoi::host::format_rfc3339(at)[..10])
+    };
+    // moi keeps local backups for 7 days here: the old one goes today, the other within the week
+    let (old, young) = (run(9), run(5));
+    for dir in [&old, &young] {
+        s.write(&format!("{dir}/etc.tar.gz"), "x", 0o600);
+    }
+    let plan = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
+    let said = plan.partial.clone().unwrap();
+    assert!(said.contains(&format!("After that it also removes {old}")) && !said.contains(&young), "{said}");
+    s.fixture.advance(std::time::Duration::from_secs(4 * 86_400));
+    assert!(matches!(
+        plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap(),
+        Applied::Changed { plan: now } if now.partial.as_deref().unwrap().contains(&young)
+    ));
+    assert_eq!(s.read(&format!("{old}/etc.tar.gz")), "x", "nothing went");
+}
+
+/// A backup that needs room takes the oldest away: the plan, whose dumps are empty, takes its run to be
+/// as big as the last one, and names none of the folders it makes for itself.
+#[test]
+fn a_backup_s_plan_names_what_goes_for_room() {
+    let s = Server::open("plans-room");
+    s.moi(&["snapshot"]);
+    let config = s.read("/etc/moi/moi.toml");
+    let limited: Vec<String> = config
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("max_local"))
+        .map(|l| if l.trim() == "[backup]" { format!("{l}\nmax_local = \"300KB\"") } else { l.to_string() })
+        .collect();
+    s.write("/etc/moi/moi.toml", &limited.join("\n"), 0o644);
+    let run = |days: u64| {
+        let at = s.host.now() - std::time::Duration::from_secs(days * 86_400);
+        format!("/mnt/storage/backups/{}_1700", &cestmoi::host::format_rfc3339(at)[..10])
+    };
+    for days in [3, 2] {
+        s.write(&format!("{}/etc.tar.gz", run(days)), &"x".repeat(140_000), 0o600);
+    }
+    s.db().set_setting("offsite.last_upload", &cestmoi::host::unix_seconds(s.host.now()).to_string());
+    let said = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap().partial.unwrap();
+    assert!(said.contains(&run(3)) && !said.contains(&run(2)) && !said.contains("staging"), "{said}");
+}
+
+/// A request that is signed with the time is signed with the real one, also in a plan made as at another.
+#[test]
+fn a_plan_keeps_the_real_time_beside_its_own() {
+    let s = Server::open("plans-clock");
+    let then = s.host.now();
+    let planning = dry::DryHost::new(s.host.clone(), BTreeMap::new()).at(then);
+    s.fixture.advance(std::time::Duration::from_secs(3000));
+    assert_eq!(planning.now(), then);
+    assert_eq!(planning.wall_clock(), s.host.now());
 }

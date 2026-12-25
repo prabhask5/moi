@@ -214,6 +214,12 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
         false
     }
 
+    /// The time as it is now, also in a plan, whose [`Host::now`] stands at the time it was made: for a
+    /// request that the other side refuses when its time is off.
+    fn wall_clock(&self) -> SystemTime {
+        self.now()
+    }
+
     /// Whether a session of the connector runs the command here (`dry::DryHost`, `answering::AnsweringHost`),
     /// and not a person at the server: what only a person may do there is refused.
     fn session(&self) -> bool {
