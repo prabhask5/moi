@@ -499,6 +499,20 @@ impl<'a> Store<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
+    /// The latest window of `grant`, open or ended.
+    pub fn last_window(&self, grant: &str, kind: &str) -> Result<Option<Window>, Error> {
+        self.c()
+            .query_row(
+                &format!(
+                    "{WINDOW} WHERE grant_id = ?1 AND kind = ?2 ORDER BY closed IS NULL DESC, opened DESC LIMIT 1"
+                ),
+                [grant, kind],
+                window_row,
+            )
+            .optional()
+            .map_err(err)
+    }
+
     /// Mark the push before `id` ends as sent; false when it was already.
     pub fn warn_window(&self, id: &str, at: i64) -> Result<bool, Error> {
         let n = self
@@ -596,22 +610,35 @@ impl<'a> Store<'a> {
         self.c().execute("DELETE FROM mcp_calls WHERE at < ?1", [at - 90 * 86_400]).map(|_| ()).map_err(err)
     }
 
+    /// The latest calls. One that applied something says what came of it: how many changes were made.
     pub fn calls(&self, limit: usize) -> Result<Vec<Call>, Error> {
         let mut st = self
             .c()
             .prepare(
-                "SELECT c.at, c.grant_id, c.tool, c.words, c.outcome, c.job, g.name FROM mcp_calls c
-                 LEFT JOIN mcp_grants g ON g.id = c.grant_id ORDER BY c.at DESC, c.id DESC LIMIT ?1",
+                "SELECT c.at, c.grant_id, c.tool, c.words, c.outcome, c.job, g.name, j.state, j.changes FROM mcp_calls c
+                 LEFT JOIN mcp_grants g ON g.id = c.grant_id LEFT JOIN mcp_jobs j ON j.id = c.job ORDER BY c.at DESC, c.id DESC LIMIT ?1",
             )
             .map_err(err)?;
         let rows = st
             .query_map([limit as i64], |r| {
+                let outcome: String = r.get(4)?;
+                let changes: Value =
+                    r.get::<_, Option<String>>(8)?.and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
+                let came = match (r.get::<_, Option<String>>(7)?.as_deref(), changes.as_array().map_or(0, Vec::len)) {
+                    (Some("done"), 1) => Some("1 change".to_string()),
+                    (Some("done"), n) => Some(format!("{n} changes")),
+                    (Some("running") | None, _) => None,
+                    (Some(other), _) => Some(other.to_string()),
+                };
                 Ok(Call {
                     at: r.get(0)?,
                     grant: r.get(1)?,
                     tool: r.get(2)?,
                     words: r.get(3)?,
-                    outcome: r.get(4)?,
+                    outcome: match (outcome.strip_prefix("applying"), came) {
+                        (Some(note), Some(came)) => format!("{came}{note}"),
+                        _ => outcome,
+                    },
                     job: r.get(5)?,
                     who: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
                 })

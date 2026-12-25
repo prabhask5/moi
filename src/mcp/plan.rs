@@ -80,6 +80,29 @@ fn parse(words: &[String]) -> Result<crate::cli::Cli, String> {
     })
 }
 
+/// Why a question a plan asks makes it wait: `--yes` answers moi's own questions, so what is still asked
+/// is the user's to answer, with whatever answer the plan took, given or Enter's: a no can be kept as the
+/// user's too. An answer whose question says that it cannot be undone, and a word typed before such a
+/// thing (`crate::typed`: its question names it), is data gone for good. A secret is not one: it is typed
+/// on the approval page.
+#[must_use]
+pub fn answered(q: &Asked) -> Option<Why> {
+    if q.kind == "secret" {
+        return None;
+    }
+    let answer = q.answer.as_deref().unwrap_or_default();
+    let consents = match q.kind.as_str() {
+        "yes_no" => answer != "no",
+        _ => q.given && q.default.as_deref() != Some(answer),
+    };
+    let gone = q.text.lines().any(|l| l.trim().strip_prefix("Undo:").is_some_and(|u| u.trim().starts_with("none")));
+    let prompt = q.text.lines().last().unwrap_or_default().trim();
+    let typed = q.kind == "line"
+        && q.given
+        && (q.text.contains(&format!("\"{answer}\"")) || (prompt.starts_with("Type ") && prompt.contains(answer)));
+    Some(if typed || (consents && gone) { Why::Data } else { Why::Answer })
+}
+
 /// Make the plan of `words` (the command line without `moi`) on `host`, which is only read.
 ///
 /// # Errors
@@ -116,14 +139,10 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
         Tier::Waits(w) => Some(w),
         _ => None,
     };
-    // moi's rule: `--yes` answers moi's own questions; what it still asks after a no-by-default (what
-    // moi did not make) only the user says yes to
-    if why.is_none()
-        && done.asked.iter().any(|q| {
-            q.kind == "yes_no" && q.given && q.answer.as_deref() == Some("yes") && q.default.as_deref() == Some("no")
-        })
+    if let Some(answer) = done.asked.iter().filter_map(answered).max_by_key(|w| !w.window_lets_through())
+        && why.is_none_or(|w| w.window_lets_through() && !answer.window_lets_through())
     {
-        why = Some(Why::Answer);
+        why = Some(answer);
     }
     let secrets: Vec<String> = done.asked.iter().filter(|q| q.kind == "secret").map(|q| q.id.clone()).collect();
     // a command stops where its secret is not typed: the rest of it runs when the user types it
@@ -136,7 +155,7 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
     }
     let tier_word = match (tier, why) {
         (_, Some(_)) => "waits",
-        (Tier::Read, None) => "read",
+        (Tier::Read, None) if changes.is_empty() => "read",
         _ => "write",
     };
     let mut plan = Plan {
@@ -153,8 +172,14 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
             })
             .collect(),
         effects: done.effects,
+        // only what was asked here is answered when it is applied, and as it was taken here
+        answers: done
+            .asked
+            .iter()
+            .filter(|q| q.given)
+            .filter_map(|q| Some((q.id.clone(), q.answer.clone()?)))
+            .collect(),
         asked: done.asked,
-        answers: answers.clone(),
         secrets,
         output: String::from_utf8_lossy(&out).to_string(),
         error,

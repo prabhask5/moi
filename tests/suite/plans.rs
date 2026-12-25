@@ -39,12 +39,21 @@ fn whats(changes: &[cestmoi::talk::Change]) -> Vec<String> {
     changes.iter().map(|c| c.what.clone()).collect()
 }
 
+/// The server with a domain at Cloudflare, and the address that may open what is only for the user known.
+fn known(s: &Server) {
+    s.public();
+    let db = s.db();
+    let mut pieces = cestmoi::cloudflare::pieces::Pieces::load(&db);
+    pieces.email = Some(EMAIL.to_string());
+    pieces.save(&db);
+}
+
 #[test]
 fn a_plan_changes_nothing_and_its_apply_makes_what_it_said() {
     let s = Server::open("plans-route-add");
-    s.public();
+    known(&s);
     let before = tree(&s.overlay);
-    let line = words(&format!("route add seerr --name media-requests --email {EMAIL} --yes"));
+    let line = words("route add seerr --name media-requests --yes");
     let made = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
     assert_eq!(made.error, None, "{}", made.output);
     assert_eq!(tree(&s.overlay), before, "a plan wrote on the machine");
@@ -235,8 +244,8 @@ fn what_a_session_may_not_pass_is_refused_before_anything_runs() {
 #[test]
 fn questions_come_back_and_answers_are_taken() {
     let s = Server::open("plans-questions");
-    s.public();
-    let line = words(&format!("route add seerr --name media-requests --email {EMAIL}"));
+    known(&s);
+    let line = words("route add seerr --name media-requests");
     let first = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
     let who = first.asked.iter().find(|q| q.kind == "choice").unwrap();
     assert_eq!(who.choices, ["Me", "Anyone"]);
@@ -257,10 +266,94 @@ fn questions_come_back_and_answers_are_taken() {
     );
     // a yes to a question asked with no by default waits for the user
     assert_eq!(second.why.as_deref(), Some("answer"));
-    assert!(second.window_lets_through);
+    assert!(!second.window_lets_through);
+    // however the yes is written: the plan takes an answer as the command takes it
+    for (given, taken, why) in [
+        ("y", "yes", Some("answer")),
+        (" YES ", "yes", Some("answer")),
+        ("Y", "yes", Some("answer")),
+        ("maybe", "maybe", Some("answer")),
+        ("", "no", Some("answer")),
+        ("N", "no", Some("answer")),
+    ] {
+        let answers = BTreeMap::from([(who.id.clone(), "1".to_string()), (go.id.clone(), given.to_string())]);
+        let made = plan::make(&s.host, &line, &answers).unwrap();
+        assert_eq!(made.why.as_deref(), why, "{given:?}");
+        let answer = |id: &str| made.asked.iter().find(|q| q.id == id).unwrap().answer.clone().unwrap();
+        assert_eq!((answer(&who.id).as_str(), answer(&go.id).as_str()), ("Me", taken), "{given:?}");
+    }
+    // a choice other than the one Enter takes is the user's yes too
+    let answers = BTreeMap::from([(who.id.clone(), "Anyone".to_string())]);
+    assert_eq!(plan::make(&s.host, &line, &answers).unwrap().why.as_deref(), Some("answer"));
+    // an answer to a question the plan did not ask is not kept for the apply
+    let stray = BTreeMap::from([("0123456789ab".to_string(), "yes".to_string())]);
+    assert!(plan::make(&s.host, &line, &stray).unwrap().answers.is_empty());
     // with --yes, moi's own question is not asked, and nothing waits
     let mut yes = line.clone();
     yes.push("--yes".into());
     let third = plan::make(&s.host, &yes, &BTreeMap::new()).unwrap();
     assert_eq!(third.why, None);
+}
+
+/// An answer that lets something go for good asks the user, inside a write window too.
+#[test]
+fn an_answer_that_cannot_be_undone_always_asks() {
+    let ask = |text: &str, kind: &str, default: Option<&str>, answer: &str| dry::Asked {
+        id: String::new(),
+        text: text.into(),
+        kind: kind.into(),
+        default: default.map(str::to_string),
+        choices: Vec::new(),
+        answer: Some(answer.into()),
+        given: true,
+    };
+    let gone = "The old bucket\n  If yes:   it is deleted.\n  Undo:     none.\nDelete it?";
+    let back = "The old bucket\n  If yes:   it is set aside.\n  Undo:     `moi undo 0a1b2c`.\nSet it aside?";
+    let typed = "This deletes the devbox's VM.\nType devbox to delete it: ";
+    for (asked, why) in [
+        (ask(gone, "yes_no", Some("no"), "yes"), Some("data")),
+        (ask(gone, "choice", Some("Keep it"), "Delete it"), Some("data")),
+        // a no can be kept as the user's: it asks, but nothing goes
+        (ask(gone, "yes_no", Some("no"), "no"), Some("answer")),
+        (ask(gone, "choice", Some("Keep it"), "Keep it"), Some("answer")),
+        (ask(back, "yes_no", Some("no"), "yes"), Some("answer")),
+        (ask(back, "yes_no", Some("yes"), "yes"), Some("answer")),
+        // what Enter gives is an answer too
+        (dry::Asked { given: false, ..ask(back, "yes_no", Some("yes"), "yes") }, Some("answer")),
+        (dry::Asked { given: false, ..ask(back, "choice", Some("Keep it"), "Keep it") }, Some("answer")),
+        (ask(typed, "line", None, "devbox"), Some("data")),
+        (dry::Asked { answer: None, ..ask("The password: ", "secret", None, "") }, None),
+        (ask("Type \"backups\" to delete it: ", "line", None, "backups"), Some("data")),
+        (ask("Your e-mail address: ", "line", Some("owner@example.com"), "owner@example.com"), Some("answer")),
+        (ask("Your e-mail address: ", "line", Some("owner@example.com"), "else@example.com"), Some("answer")),
+    ] {
+        assert_eq!(plan::answered(&asked).map(cestmoi::mcp::tiers::Why::key), why, "{asked:?}");
+    }
+}
+
+/// A question in one line, and an answer as its command takes it.
+#[test]
+fn a_question_reads_in_one_line() {
+    let ask = |text: &str, kind: &str, choices: &[&str]| dry::Asked {
+        id: String::new(),
+        text: text.into(),
+        kind: kind.into(),
+        default: None,
+        choices: choices.iter().map(|c| (*c).to_string()).collect(),
+        answer: None,
+        given: false,
+    };
+    let yes_no = ask(
+        "The shell of this server is off, and\nstays so.\n  If yes:   it opens.\n            For you.\nTurn it on?",
+        "yes_no",
+        &[],
+    );
+    assert_eq!(yes_no.question(), "The shell of this server is off, and stays so. Turn it on?");
+    let choice = ask("What should it reach?\n  1. Devbox\n  2. Server  its own shell", "choice", &["Devbox", "Server"]);
+    assert_eq!(choice.question(), "What should it reach?");
+    assert_eq!(
+        (choice.means("2").as_str(), choice.means("dev").as_str(), choice.means("9").as_str()),
+        ("Server", "Devbox", "9")
+    );
+    assert_eq!(ask("One line?", "line", &[]).question(), "One line?");
 }

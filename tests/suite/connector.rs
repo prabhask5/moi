@@ -219,7 +219,19 @@ impl Server {
     }
 
     /// Ask for a challenge for `purpose`, and send the phone's signature over it with `form`.
-    pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, form: Value) -> (u16, Value) {
+    /// The page of an approval holds what ties the answer to the plan it shows.
+    pub(crate) fn shown(&self, id: &str) -> String {
+        let page = String::from_utf8(self.get(&format!("/approve/{id}")).body).unwrap();
+        page.split(r#"name="shown" value=""#).nth(1).map_or("", |v| v.split('"').next().unwrap()).to_string()
+    }
+
+    /// The passkey's answer for `purpose`; an approval's is given on its page as it is now.
+    pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, mut form: Value) -> (u16, Value) {
+        if let Some(id) = purpose.strip_prefix("approve:")
+            && form["shown"].is_null()
+        {
+            form["shown"] = json!(self.shown(id));
+        }
         let begun = self.json(&format!("/api/webauthn?purpose={}", cestmoi::mcp::http::encode(purpose)));
         let Some(challenge) = begun["get"]["challenge"].as_str().map(str::to_string) else { return (403, begun) };
         let credential = phone.get(&challenge);
@@ -491,7 +503,7 @@ fn only_the_users_passkey_approves() {
         std::mem::swap(&mut p.key, &mut phone.key);
         phone.count = p.count;
     }
-    assert!(s.json(&format!("/api/approve/{id}"))["state"] == "waiting");
+    assert!(String::from_utf8_lossy(&s.get(&format!("/approve/{id}")).body).contains("left to answer"));
 
     // the user's phone approves, once
     let begun = s.json(&format!("/api/webauthn?purpose={purpose}"));
@@ -499,7 +511,7 @@ fn only_the_users_passkey_approves() {
     let cred = phone.get(&challenge);
     let (status, said) = s.post(
         "/api/webauthn",
-        &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": {} }),
+        &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": { "shown": s.shown(&id) } }),
     );
     assert_eq!(status, 200, "{said}");
     // the same answer again: the challenge is gone
@@ -595,9 +607,18 @@ fn a_grant_never_does_more_than_it_says() {
         // reads only read, whatever the grant
         let r = call(&s, &app, "moi_read", json!({ "command": "route add photos --yes" }));
         assert_eq!(r["isError"], true, "{level}: {r}");
-        for never in
-            ["uninstall", "recovery-card", "notes", "daemon", "--config /etc/shadow status", "mcp passkey", "mcp pin"]
-        {
+        for never in [
+            "devbox ssh keys --host add /tmp/key.pub",
+            "data --json forget /srv",
+            "mcp --json passkey",
+            "uninstall",
+            "recovery-card",
+            "notes",
+            "daemon",
+            "--config /etc/shadow status",
+            "mcp passkey",
+            "mcp pin",
+        ] {
             let r = call(&s, &app, "moi_read", json!({ "command": never }));
             assert_eq!(r["isError"], true, "{level} read `{never}`: {r}");
         }
@@ -707,6 +728,15 @@ fn root_on_the_real_server_waits_outside_a_window() {
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let page = String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap();
     assert!(page.contains("Run as root: uptime?"), "{page}");
+    // the user's yes runs it, here, as root
+    let runs = |s: &Server| s.fixture.commands_run().iter().filter(|c| c.starts_with("systemd-run")).count();
+    assert_eq!(runs(&s), 0);
+    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({})).0, 200);
+    until_done(&s, &app, &id);
+    let ran = s.fixture.commands_run();
+    assert_eq!(runs(&s), 1, "{ran:?}");
+    assert!(ran.iter().any(|c| c.starts_with("systemd-run") && c.ends_with("sh -c uptime")), "{ran:?}");
+    assert!(!ran.iter().any(|c| c.starts_with("incus exec")), "{ran:?}");
     // the user opens root for an hour on Grants
     let grants = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
     let grant = grants["grants"][0]["id"].as_str().unwrap().to_string();
@@ -724,6 +754,142 @@ fn root_on_the_real_server_waits_outside_a_window() {
     let cookie = s.cookie.clone().unwrap();
     s.send("POST", &format!("/grants/{grant}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
     assert_eq!(rpc(&s, &app.access, "ping", json!({})).0, 401);
+}
+
+#[test]
+fn a_window_that_ended_still_shows_what_it_let_through() {
+    let (mut s, mut phone) = signed_in("connector-ended");
+    let app = granted(&mut s, &mut phone, "write");
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
+    let state = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
+    let (grant, window) = (state["grants"][0]["id"].as_str().unwrap(), state["windows"][0]["id"].as_str().unwrap());
+    let page = |s: &Server| String::from_utf8(s.get(&format!("/grants/{grant}/writes")).body).unwrap();
+    assert!(page(&s).contains("writes without asking") && page(&s).contains("End it now"));
+    let cookie = s.cookie.clone().unwrap();
+    s.send("POST", &format!("/windows/{window}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
+    let ended = page(&s);
+    assert!(ended.contains("wrote without asking") && ended.contains("ended at"), "{ended}");
+    assert!(ended.contains("ssh down") && !ended.contains("End it now"), "{ended}");
+}
+
+#[test]
+fn a_yes_is_to_the_plan_its_page_showed() {
+    let (mut s, mut phone) = signed_in("connector-shown");
+    let app = granted(&mut s, &mut phone, "write");
+    let ask = |s: &Server, line: &str| {
+        let plan = call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone();
+        let sc = call(s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"].clone();
+        (sc["waiting"].as_str().unwrap().to_string(), plan["id"].as_str().unwrap().to_string())
+    };
+    let (id, plan) = ask(&s, "ssh down");
+    let old = s.shown(&id);
+    assert_eq!(old.len(), 32);
+    // the plan is made again while the page is open: its yes is to the old one, and is not taken
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
+    let store = cestmoi::mcp::store::Store::new(&db);
+    let (_, mut now, _) = store.plan(&plan).unwrap().unwrap();
+    now["limit"] = json!("another plan");
+    store.replace_plan(&plan, &now).unwrap();
+    let purpose = format!("approve:{id}");
+    for form in [json!({ "shown": old }), json!({ "shown": "" })] {
+        let (status, said) = s.sign(&mut phone, &purpose, form);
+        assert_eq!(status, 409, "{said}");
+        assert!(said["error"].as_str().unwrap().contains("not the one this page showed"), "{said}");
+    }
+    // it still waits, and is approved on its page as it is now
+    assert_ne!(s.shown(&id), old);
+    assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 200);
+}
+
+/// An undo can let in again what the user shut out: every one asks, also of what the session made.
+#[test]
+fn an_undo_always_asks_the_user() {
+    let (mut s, mut phone) = signed_in("connector-undo");
+    let app = granted(&mut s, &mut phone, "write");
+    let made = call(&s, &app, "moi_plan", json!({ "command": "keep outline" }))["structuredContent"]["plan"].clone();
+    let applied = call(&s, &app, "moi_apply", json!({ "plan": made["id"] }));
+    until_done(&s, &app, applied["structuredContent"]["id"].as_str().unwrap());
+    // what can be undone is read
+    let listed = call(&s, &app, "moi_read", json!({ "command": "undo" }));
+    let mine = listed["structuredContent"]["answer"]["undoable"][0].clone();
+    assert!(mine["by"].as_str().unwrap().starts_with("Claude"), "{listed}");
+    let line = format!("undo {} --yes", mine["code"].as_str().unwrap());
+    let asked = call(&s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone();
+    assert_eq!((&asked["why"], &asked["window_lets_through"]), (&json!("takes-back"), &json!(false)), "{asked}");
+}
+
+/// The link that adds a passkey approves everything for whoever opens it: no session's command makes one,
+/// whichever way it comes to it.
+#[test]
+fn a_session_never_gets_a_link_that_adds_a_passkey() {
+    let (s, _) = signed_in("connector-link");
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
+    let host = s.cx.host.clone();
+    let none = std::collections::BTreeMap::new;
+    let answering = cestmoi::host::answering::AnsweringHost::new(host.clone(), none(), none());
+    let planning = cestmoi::host::dry::DryHost::new(host.clone(), none());
+    for session in [&answering as &dyn cestmoi::host::Host, &planning] {
+        assert!(cestmoi::mcp::auth::setup_link(session, &db).unwrap_err().contains("terminal only"));
+    }
+    // `init` comes to the group by an answer to its question too
+    let mut out = Vec::new();
+    let cli = cestmoi::cli::parse(&["init", "mcp", "--yes"]).unwrap();
+    let _ = cestmoi::cli::execute(&cli, std::sync::Arc::new(answering), &mut out);
+    let said = String::from_utf8(out).unwrap();
+    assert!(!said.is_empty() && !said.contains("/setup/"), "{said}");
+    assert!(cestmoi::mcp::auth::setup_link(host.as_ref(), &db).is_ok());
+}
+
+/// What a session reads leaves the server as it was: a dry run of what writes, and the updates, whose
+/// list the terminal and the daemon write down.
+#[test]
+fn what_a_session_reads_changes_nothing() {
+    let (mut s, mut phone) = signed_in("connector-reads");
+    let app = granted(&mut s, &mut phone, "read");
+    let config = |s: &Server| s.cx.host.read_to_string(std::path::Path::new("/etc/moi/moi.toml")).unwrap();
+    let before = config(&s);
+    for line in ["updates", "backup --dry-run", "archive clean --dry-run", "snapshot --dry-run"] {
+        call(&s, &app, "moi_read", json!({ "command": line }));
+        assert_eq!(config(&s), before, "`moi {line}` wrote");
+    }
+    let r = call(&s, &app, "moi_read", json!({ "command": "backup --dry-run --drill" }));
+    assert_eq!(r["isError"], true, "{r}");
+}
+
+#[test]
+fn a_line_that_would_not_read_as_it_runs_is_refused() {
+    let (mut s, mut phone) = signed_in("connector-unseen");
+    let app = granted(&mut s, &mut phone, "exec");
+    for hidden in ["\u{202e}", "\u{200b}", "\u{1b}", "\r", "\u{e0041}"] {
+        for (tool, line) in [("moi_exec", format!("echo a{hidden}b")), ("moi_plan", format!("route remove a{hidden}b"))]
+        {
+            let r = call(&s, &app, tool, json!({ "command": line }));
+            assert_eq!(r["isError"], true, "{tool}: {r}");
+        }
+    }
+    let r = call(&s, &app, "moi_plan", json!({ "command": "ssh down", "answers": { "0123456789ab": "a\u{202e}b" } }));
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(&s, &app, "moi_exec", json!({ "command": "echo é\necho 日本" }));
+    assert!(r["structuredContent"]["waiting"].is_string(), "{r}");
+}
+
+#[test]
+fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
+    let (mut s, mut phone) = signed_in("connector-nobody");
+    let app = granted(&mut s, &mut phone, "write");
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }));
+    assert!(String::from_utf8(s.get("/").body).unwrap().contains("<title>(1) "));
+    s.cookie = None;
+    for path in ["/", "/grants", "/signin", "/nowhere"] {
+        let page = String::from_utf8(s.get(path).body).unwrap();
+        assert!(!page.contains("<title>(") && !page.contains("Claude, laptop"), "{path}: {page}");
+    }
 }
 
 #[test]
@@ -797,7 +963,11 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
     // locked: the right PIN too, for 15 minutes
     assert_eq!(s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}") })).0, 423);
     s.fixture.advance(Duration::from_secs(15 * 60 + 1));
+    // a link to the PIN's page that names an approval gets nothing approved: the answer needs its page
     let (status, said) = s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}") }));
+    assert_eq!(status, 409, "{said}");
+    let form = json!({ "shown": s.shown(&id) });
+    let (status, said) = s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}"), "form": form }));
     assert_eq!(status, 200, "{said}");
     assert!(said["job"].is_string());
 }
@@ -1041,7 +1211,7 @@ fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
         first.contains("Title: moi needs you") && first.contains(&format!("Click: {ORIGIN}/approve/{id}")),
         "{first}"
     );
-    assert!(first.contains("Claude, laptop wants to"), "{first}");
+    assert!(first.contains("Claude, laptop wants to take down SSH from outside"), "{first}");
     assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
     let before = sent.lock().unwrap().len();
     // nothing is owed while the window has long to go
@@ -1209,6 +1379,8 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
             && page.contains("ui/initialize")
             && page.contains("ui/notifications/size-changed")
     );
+    // its prints come with it
+    assert!(page.contains("const PRINTS=\"") && page.contains("\"dns\""));
     for loads in ["<script src", "<link", "url(http", "src=\"http", "@import", "fetch(", "innerHTML", "eval("] {
         assert!(!page.contains(loads), "the widget must not have {loads}");
     }

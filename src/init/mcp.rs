@@ -101,6 +101,10 @@ fn question(name: &str) -> Question {
 }
 
 pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
+    if s.host.session() {
+        s.say("moi's connector is set up and changed at the server's terminal only, never by a session that uses it: `moi init mcp`.");
+        return Ok(());
+    }
     let (loaded, state, db) = s.state()?;
     let Some(name) = crate::mcp::app::hostname(&loaded) else {
         s.say("moi's connector needs your domain at Cloudflare first: `moi init domain`.");

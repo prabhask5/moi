@@ -18,6 +18,7 @@ pub mod mail;
 pub mod oauth;
 pub mod pages;
 pub mod plan;
+pub mod prints;
 pub mod push;
 pub mod serve;
 pub mod store;

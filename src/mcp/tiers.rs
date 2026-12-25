@@ -38,8 +38,10 @@ pub enum Why {
     SendsOut,
     /// It changes who may come in.
     Access,
-    /// The session answered yes where moi asks before it touches what it did not make: moi's rule is
-    /// that only the user says that yes.
+    /// It takes back a change: it can let in again what the user shut out.
+    TakesBack,
+    /// It holds an answer about what is the user's: moi's rule is that only the user gives it, so a
+    /// write window, like `--yes`, does not.
     Answer,
 }
 
@@ -55,15 +57,16 @@ impl Why {
             Why::Secret => "a secret is typed on your page",
             Why::SendsOut => "it sends something out that others can open",
             Why::Access => "it changes who may come in",
-            Why::Answer => "the answer lets moi change something it didn't make",
+            Why::TakesBack => "it takes back a change",
+            Why::Answer => "it holds an answer that is yours to give",
         }
     }
 
-    /// Whether a write window lets it through without asking. Root, secrets and data gone for good
-    /// always ask.
+    /// Whether a write window lets it through without asking. Root, secrets, data gone for good, an
+    /// undo and an answer that is the user's always ask.
     #[must_use]
     pub fn window_lets_through(self) -> bool {
-        !matches!(self, Why::Root | Why::Secret | Why::Data)
+        !matches!(self, Why::Root | Why::Secret | Why::Data | Why::TakesBack | Why::Answer)
     }
 
     /// The short name used in `--json` and the tables.
@@ -77,6 +80,7 @@ impl Why {
             Why::Secret => "secret",
             Why::SendsOut => "sends-out",
             Why::Access => "access",
+            Why::TakesBack => "takes-back",
             Why::Answer => "answer",
         }
     }
@@ -106,16 +110,16 @@ const fn row(path: &'static str, tier: Tier, note: &'static str) -> Row {
 }
 
 use Tier::{NotATool, Read, Waits, Write};
-use Why::{Access, Data, Firewall, Removal, Root, Secret, SendsOut};
+use Why::{Access, Answer, Data, Firewall, Removal, Root, Secret, SendsOut, TakesBack};
 
 /// Every command, by its path.
 pub const TABLE: &[Row] = &[
-    row("init", Write, "each question comes back in the plan; secrets on your page; removals at its end wait"),
+    row("init", Write, "waits when it asks a question or gets a flag that answers one; secrets on your page"),
     row("snapshot", Write, ""),
     row("log", Read, ""),
     row("archive", Read, "the list; emptying it waits"),
     row("archive clean", Waits(Data), "data gone for good"),
-    row("undo", Write, "puts back one of moi's changes"),
+    row("undo", Waits(TakesBack), "with no code it lists"),
     row("diff", Read, ""),
     row("context", Write, "rewrites CONTEXT.md"),
     row("context share", Waits(SendsOut), "a link others can open; --list only reads"),
@@ -124,12 +128,12 @@ pub const TABLE: &[Row] = &[
     row("clean", Waits(Removal), "removes what is left over after a yes"),
     row("keep", Write, ""),
     row("data", Read, "the list"),
-    row("data fungible", Write, ""),
+    row("data fungible", Waits(Data), "what is under the path leaves the backup"),
     row("data keep", Write, ""),
     row("data forget", Waits(Data), "a path leaves the backup"),
     row("check", Read, "runs checks and sends their results to Kuma, as the daemon does"),
     row("monitors", Read, ""),
-    row("monitors sync", Write, "waits only for monitors moi didn't make"),
+    row("monitors sync", Write, "waits when it asks: about monitors moi didn't make"),
     row("monitors list", Read, ""),
     row("monitors test", Write, ""),
     row("monitors manual", Write, ""),
@@ -168,7 +172,7 @@ pub const TABLE: &[Row] = &[
     row("daemon", NotATool("run by systemd"), ""),
     row("uninstall", NotATool("it removes the connector itself"), ""),
     row("ssh", Read, ""),
-    row("ssh up", Write, ""),
+    row("ssh up", Waits(Access), "a way in to this server from outside"),
     row("ssh status", Read, ""),
     row("ssh connect", Read, ""),
     row("ssh authorize", Waits(Root), "the key it adds can log in"),
@@ -221,7 +225,7 @@ pub const TABLE: &[Row] = &[
     row("mcp", Read, ""),
     row("mcp commands", Read, "this table"),
     row("mcp grants", Read, "who holds which grant"),
-    row("mcp revoke", Write, "a session may end its own grant"),
+    row("mcp revoke", Waits(Access), "any grant can be named"),
     row("mcp passkey", NotATool("at the terminal only: a one-time link to add a passkey"), ""),
     row("mcp pin", NotATool("at the terminal only: the PIN is typed there"), ""),
     row("mcp serve", NotATool("run by systemd as moi-mcp"), ""),
@@ -235,21 +239,119 @@ fn refused_flag(flag: &str) -> Option<&'static str> {
     }
     match flag {
         "--binaries" => Some("installs programs from a directory on the server"),
-        "--ssh-keys" | "--github-token-from" => Some("reads credentials on the server"),
+        "--state" | "--inner" | "--rollback" => Some("moi's own, for what it starts itself"),
+        "--ssh-keys" | "--github-token-from" | "--keys-from" => Some("reads credentials on the server"),
+        "--show-secrets" => Some("a session is never shown a secret"),
         "--config" | "--secrets" => Some("moi's own configuration is the one used"),
         "--help" | "--version" => Some("`moi_commands` tells what each command takes"),
         _ => None,
     }
 }
 
-/// Flags that make a command wait for the user, whatever its row says.
-fn waiting_flag(flag: &str) -> Option<Why> {
-    match ((), flag) {
-        (_, "--dotfiles" | "--host-shell" | "--host-shell-key" | "--release") => Some(Root),
-        (_, "--ntfy-url" | "--ntfy-server" | "--kuma-updates-url") => Some(SendsOut),
-        (_, "--router-port") => Some(Firewall),
+/// Why a flag of the command at `path` makes it wait for the user, whatever its row says: with the
+/// value it was given, empty when it takes none. What the terminal would ask with another default waits
+/// as its answer does (`plan::answered`): a flag is no way round it.
+fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
+    let route = matches!(path, "route add" | "route edit");
+    match flag {
+        "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release" | "--image" => Some(Root),
+        // a yes to history gone for good, which its question asks with no as its default
+        "--beszel-remove" => Some(Data),
+        "--ntfy-url" | "--ntfy-topic" | "--ntfy-server" | "--kuma-updates-url" => Some(SendsOut),
+        // where what moi sends goes, the approvals' links with it
+        "--email-provider" | "--email-user" | "--email-from" | "--email-to" | "--smtp-host" | "--smtp-port" => {
+            Some(SendsOut)
+        }
+        "--router-port" => Some(Firewall),
+        "--metrics-key" => Some(Access),
+        "--who" if route && value != "me" => Some(Access),
+        "--email" if route => Some(Access),
+        // each opens a path to everybody
+        "--public" | "--health" if route && value != "none" => Some(Access),
+        // a path the name refused may open with it
+        "--block" | "--only" if route && (path == "route edit" || value == "none") => Some(Access),
+        // another port of the app than the one the user opened
+        "--port" if path == "route edit" => Some(Access),
+        "--status-name" => Some(Access),
+        "--alerts" | "--notification" => Some(SendsOut),
+        // each flag of `init` is the answer to one of its questions about the server
+        _ if path == "init" && !matches!(flag, "--yes" | "--verbose" | "--no-start") => Some(Answer),
+        "--video" if route && value != "home" => Some(Answer),
         _ => None,
     }
+}
+
+/// What a waiting command line asks of the user, as the title of its page and its push say it:
+/// "Remove the name photos", to end in a question mark or to follow "wants to".
+#[must_use]
+pub fn asks(words: &[String]) -> String {
+    let said = |words: &[String]| format!("Run moi {}", words.join(" "));
+    let Ok((row, _)) = classify(words) else { return said(words) };
+    let of = argument(words);
+    let about = |start: &str, end: &str| of.as_ref().map_or_else(|| said(words), |of| format!("{start}{of}{end}"));
+    // the devbox, or the server's own shell, which some of devbox's commands reach too
+    let reach = flag(words, "--to").or_else(|| flag(words, "--from")).map(devbox_core::setup::pair::Reach::parse);
+    let place = match reach {
+        Some(Ok(devbox_core::setup::pair::Reach::Devbox)) => "the devbox",
+        Some(Ok(devbox_core::setup::pair::Reach::Server)) => "the server itself",
+        _ if words.iter().any(|w| w == "--host") => "the server itself",
+        // both, or what the command asks: then as far as it can reach
+        _ if matches!(row.path, "devbox pair" | "devbox ssh keys pair" | "devbox ssh keys remove") => {
+            "the devbox and the server itself"
+        }
+        _ => "the devbox",
+    };
+    match row.path {
+        "archive clean" => "Empty moi's archive".into(),
+        "context share" => "Share what moi knows of this server".into(),
+        "clean" => "Clean up what is left over".into(),
+        "data fungible" => about("Never back up ", ""),
+        "data forget" => about("Stop backing up ", ""),
+        "pull" => "Put back what a bundle holds".into(),
+        "restore" => "Rebuild this server from a bundle".into(),
+        "firewall apply" => "Turn on moi's firewall rules".into(),
+        "firewall restore" => "Put the firewall's old rules back".into(),
+        "firewall open" => about("Open port ", " in the firewall"),
+        "secret set" => about("Save a new secret, ", ""),
+        "secret unset" => about("Remove the secret ", ""),
+        "ssh authorize" => "Let a new key log in to the server".into(),
+        "ssh up" => "Open SSH from outside".into(),
+        "ssh down" => "Take down SSH from outside".into(),
+        "route remove" => about("Remove the name ", ""),
+        "route proxy remove" => "Remove the proxy of the names".into(),
+        "devbox down" => "Take down the devbox".into(),
+        "devbox pair" => format!("Let a new device into {place}"),
+        "devbox ssh keys add" | "devbox ssh keys pair" => format!("Let a new key into {place}"),
+        "devbox ssh keys remove" => about("Remove the key ", &format!(" from {place}")),
+        "devbox ssh unban" => about("Let ", " try the devbox again"),
+        "devbox archive clean" => "Empty the devbox's archive".into(),
+        "undo" => "Take back one of moi's changes".into(),
+        "mcp revoke" => "End a grant of moi's".into(),
+        "devbox password" => "Change the devbox's password".into(),
+        _ => said(words),
+    }
+}
+
+/// The value of a flag, as `--to server` or `--to=server`.
+fn flag<'a>(words: &'a [String], name: &str) -> Option<&'a str> {
+    words.iter().enumerate().find_map(|(i, w)| {
+        let rest = w.strip_prefix(name)?;
+        if rest.is_empty() { words.get(i + 1).map(String::as_str) } else { rest.strip_prefix('=') }
+    })
+}
+
+/// What a command line names: its first argument that is no flag's value, as the command line itself is
+/// read.
+fn argument(words: &[String]) -> Option<String> {
+    let mut cmd = <crate::cli::Cli as clap::CommandFactory>::command();
+    let argv = std::iter::once("moi").chain(words.iter().map(String::as_str));
+    let mut found = cmd.try_get_matches_from_mut(argv).ok()?;
+    while let Some((name, inner)) = found.remove_subcommand() {
+        cmd = cmd.find_subcommand(&name)?.clone();
+        found = inner;
+    }
+    let first = cmd.get_positionals().next()?.get_id().as_str().to_string();
+    found.get_raw(&first)?.next().map(|v| v.to_string_lossy().into_owned())
 }
 
 /// The row of a path. `None` when the table has none.
@@ -258,29 +360,50 @@ pub fn row_of(path: &str) -> Option<&'static Row> {
     TABLE.iter().find(|r| r.path == path)
 }
 
+/// The commands a command line comes to, as it is read when it runs, and whether it was given the
+/// `--dry-run` they take: `None` when it is not a command line.
+fn path_of(words: &[String]) -> Option<(String, bool)> {
+    let mut cmd = <crate::cli::Cli as clap::CommandFactory>::command();
+    let mut found =
+        cmd.try_get_matches_from_mut(std::iter::once("moi").chain(words.iter().map(String::as_str))).ok()?;
+    let mut path = Vec::new();
+    while let Some((name, inner)) = found.remove_subcommand() {
+        cmd = cmd.find_subcommand(&name)?.clone();
+        path.push(name);
+        found = inner;
+    }
+    let dry = cmd.get_arguments().find(|a| a.get_long() == Some("dry-run"));
+    let dry = dry.is_some_and(|a| found.try_get_one::<bool>(a.get_id().as_str()).ok().flatten() == Some(&true));
+    Some((path.join(" "), dry))
+}
+
+/// The row of the longest run of words the table knows, flags aside.
+fn walked(words: &[String]) -> Option<&'static Row> {
+    let mut path = String::new();
+    let mut found = None;
+    for word in words.iter().filter(|w| !w.starts_with('-')) {
+        let candidate = if path.is_empty() { word.clone() } else { format!("{path} {word}") };
+        let Some(row) = row_of(&candidate) else { break };
+        found = Some(row);
+        path = candidate;
+    }
+    found
+}
+
 /// What a command line (the words after `moi`, without global flags) is to a session.
 ///
-/// The path is the longest run of leading words that the table knows; the flags after it can make it
-/// wait, read only, or refuse it.
+/// The path is the one the command line itself comes to, wherever its flags stand (`data --json forget
+/// x` is `data forget`); its flags can make it wait, read only, or refuse it.
 ///
 /// # Errors
 /// The words of the refusal when the command line is not offered: an unknown command, a command that is
 /// not a tool, or a flag that is refused.
 pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
-    let mut path = String::new();
-    let mut found: Option<&'static Row> = None;
-    for word in words {
-        if word.starts_with('-') {
-            break;
-        }
-        let candidate = if path.is_empty() { word.clone() } else { format!("{path} {word}") };
-        if let Some(r) = row_of(&candidate) {
-            found = Some(r);
-            path = candidate;
-        } else {
-            break;
-        }
-    }
+    let (found, dry) = match path_of(words) {
+        Some((path, dry)) => (row_of(&path), dry),
+        // it does not read as a command line, so it cannot run either: its words say what it was to be
+        None => (walked(words), false),
+    };
     let row = found.ok_or_else(|| {
         let first = words.first().map_or("", String::as_str);
         format!("`{first}` is not a moi command: `moi_commands` lists what this grant may run")
@@ -290,8 +413,18 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
     }
     let flags: Vec<&str> =
         words.iter().filter(|w| w.starts_with("--")).map(|w| w.split('=').next().unwrap_or(w)).collect();
+    // it prints the one-time link that makes a passkey, as `mcp passkey` does
+    if row.path == "init" && words.iter().flat_map(|w| w.split(',')).any(|w| w.trim().eq_ignore_ascii_case("mcp")) {
+        return Err(
+            "`moi init mcp` is not offered here: at the terminal only, it prints a link that adds a passkey".into()
+        );
+    }
     if words.iter().any(|w| w == "-h") {
         return Err("`-h` is not offered here: `moi_commands` tells what each command takes".into());
+    }
+    // after it a flag is only a word: `updates watch x -- --dry-run` would read as one that changes nothing
+    if words.iter().any(|w| w == "--") {
+        return Err("`--` is not offered here: write each name as it is".into());
     }
     for flag in &flags {
         if let Some(why) = refused_flag(flag) {
@@ -299,21 +432,28 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
         }
     }
     let mut tier = row.tier;
-    let dry = flags.contains(&"--dry-run");
+    // the drill makes and starts containers, whatever else is asked for
+    let dry = dry && !flags.contains(&"--drill");
     match (row.path, tier) {
-        ("doctor", _) if flags.contains(&"--fix") => tier = Write,
+        ("doctor" | "devbox doctor", _) if flags.contains(&"--fix") => tier = Write,
+        // the list of what can be undone
+        ("undo", _) if words.iter().filter(|w| !w.starts_with('-')).count() == 1 => tier = Read,
+        ("audit", _) if flags.contains(&"--forget") => tier = Waits(Data),
+        ("check", _) if flags.contains(&"--ack") => tier = Write,
         ("context share", _) if flags.contains(&"--list") => tier = Read,
         ("context share", _) if flags.contains(&"--revoke") => tier = Write,
         (_, Write | Waits(_)) if dry => tier = Read,
         _ => {}
     }
     if !dry {
-        for flag in &flags {
-            if let Some(why) = waiting_flag(flag) {
-                tier = match tier {
-                    Waits(Root) => tier,
-                    _ => Waits(why),
-                };
+        for (n, word) in words.iter().enumerate().filter(|(_, w)| w.starts_with("--")) {
+            let next = words.get(n + 1).map_or("", String::as_str);
+            let (flag, value) = word.split_once('=').unwrap_or((word, next));
+            // a reason that no window lets through stays the reason
+            if let Some(why) = waiting_flag(row.path, flag, value)
+                && !matches!(tier, Waits(now) if !now.window_lets_through())
+            {
+                tier = Waits(why);
             }
         }
     }

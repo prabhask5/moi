@@ -3,7 +3,7 @@
 //! Spec: ARCHITECTURE.md § The connector (Approvals). An approval is
 //! answered once, with a passkey or the PIN, on moi's own page; approving applies the exact plan it
 //! showed, made again first. A write window lets a grant's writes through for up to 12 hours, but
-//! never root, secrets or data gone for good; a root window lets a grant's exec commands on the
+//! never root, secrets, undos, questions or data gone for good; a root window lets a grant's exec commands on the
 //! real server run without asking. Only the user opens either, on moi's page.
 
 use std::collections::BTreeMap;
@@ -78,10 +78,20 @@ pub fn standing(here: &Here<'_>, a: &Approval) -> (Standing, Value) {
         }
         (Some(_), Some(job)) if job.state == "done" => Standing::Done {
             at: job.ended.unwrap_or(job.started),
-            seconds: (job.ended.unwrap_or(job.started) - job.started) as f64,
+            seconds: job.ended.unwrap_or(job.started) - job.started,
         },
-        (Some(_), Some(job)) if job.state == "changed" => Standing::Changed,
-        (Some(_), Some(job)) => Standing::Failed(job.output.lines().last().unwrap_or("it stopped").to_string()),
+        // the plan made again is about to take the place of the old one, which is never shown as the new
+        (Some(_), Some(job)) if job.state == "changed" && here.now - job.ended.unwrap_or(job.started) < 10 => {
+            Standing::Applying(0)
+        }
+        (Some(_), Some(job)) if job.state == "changed" => Standing::Failed {
+            why: "The server changed since the plan, so nothing was applied. Ask for it again".into(),
+            made: false,
+        },
+        (Some(_), Some(job)) => Standing::Failed {
+            why: job.output.lines().last().unwrap_or("It did not finish").to_string(),
+            made: job.changes.as_array().is_some_and(|c| !c.is_empty()),
+        },
         (Some(_), None) => Standing::Applying(0),
     };
     let mut plan = plan;
@@ -117,26 +127,6 @@ pub fn page(here: &Here<'_>, id: &str) -> Response {
     let pin = s.secret("pin").ok().flatten().is_some();
     let view = pages::Approve { approval: &a, plan: &plan, grant: grant.as_ref(), standing, windows: &windows, pin };
     Response::html(pages::approve(&here.look(), &view))
-}
-
-/// The approval's state for its page's script: where it stands, how many changes are done.
-pub fn state(here: &Here<'_>, id: &str) -> Response {
-    let s = here.store();
-    let Ok(Some(a)) = s.approval(id) else { return refuse(404, "no approval has this id") };
-    let (standing, plan) = standing(here, &a);
-    let (word, done) = match standing {
-        Standing::Waiting => ("waiting", 0),
-        Standing::Changed => ("changed", 0),
-        Standing::Applying(n) => ("applying", n),
-        Standing::Done { .. } => ("done", plan["changes"].as_array().map_or(0, Vec::len)),
-        Standing::Failed(_) => ("failed", 0),
-        Standing::Denied { .. } => ("denied", 0),
-        Standing::Expired { .. } => ("expired", 0),
-    };
-    Response::json(
-        200,
-        &json!({ "ok": true, "state": word, "done": done, "total": plan["changes"].as_array().map_or(0, Vec::len) }),
-    )
 }
 
 /// Deny, from a signed-in page: nothing changes, and the session gets the reason.
@@ -185,6 +175,9 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     let a = s.approval(id).ok().flatten().ok_or("no approval has this id")?;
     let (grant_id, mut plan_json, _) = s.plan(&a.plan).ok().flatten().ok_or("its plan is gone")?;
     let grant = s.grant(&grant_id).ok().flatten().filter(|g| g.live(here.now)).ok_or("its grant ended")?;
+    if form.get("shown") != Some(&pages::shown(&plan_json)) {
+        return Err("the plan is not the one this page showed: read it as it is now, then answer".into());
+    }
     let hours = form.get("window").and_then(|w| w.parse::<u64>().ok()).filter(|h| *h > 0);
     let window_secs = match hours {
         Some(h)
@@ -218,7 +211,7 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     }
     let job = if plan_json["tier"] == "exec" {
         let command = plan_json["command"].as_str().unwrap_or_default().to_string();
-        let place = plan_json["where"].as_str().unwrap_or("real").to_string();
+        let place = plan_json["place"].as_str().unwrap_or("real").to_string();
         let limit = std::time::Duration::from_secs(plan_json["limit_seconds"].as_u64().unwrap_or(600));
         here.cx.jobs.exec(&grant.id, &command, &place, limit, None)
     } else {
@@ -239,12 +232,15 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
             let Ok(db) = crate::state::db::Db::open(host.as_ref(), &db) else { return };
             let s = store::Store::new(&db);
             let Ok(mut now) = serde_json::from_str::<Value>(&job.output) else { return };
+            let mut before = Value::Null;
             if let Ok(Some((_, old, _))) = s.plan(&plan_id) {
+                before = old["changes"].clone();
                 for kept in ["id", "until", "secrets_asked"] {
                     now[kept] = old[kept].clone();
                 }
             }
             now["remade"] = json!(true);
+            now["was"] = before;
             let _ = s.replace_plan(&plan_id, &now);
             let _ = s.reopen(&approval_id);
             if let Some(w) = window_id {
@@ -298,27 +294,12 @@ pub fn window_page(here: &Here<'_>, grant: &str, kind: &str) -> Response {
     let s = here.store();
     let kind = if kind == "root" { "root" } else { "writes" };
     let g = s.grant(grant).ok().flatten();
-    let w = s.window(grant, kind, here.now).ok().flatten().or_else(|| {
-        // the latest one, ended
-        s.windows(i64::MIN).ok().and_then(|all| all.into_iter().rev().find(|w| w.grant == grant && w.kind == kind))
-    });
-    let Some(w) = w else {
-        return Response::html(pages::trouble(&here.look(), "No window", "This grant has no window open."));
+    let Some(w) = s.last_window(grant, kind).ok().flatten() else {
+        return Response::html(pages::trouble(&here.look(), "No window", "This grant has had no window open."));
     };
     let jobs = s.jobs_of_window(&w.id).unwrap_or_default();
     let more = kind == "writes" && w.until - w.opened < 12 * 3600;
     Response::html(pages::window(&here.look(), &w, g.as_ref(), &jobs, more))
-}
-
-/// A window's state for its page's script.
-pub fn window_state(here: &Here<'_>, id: &str) -> Response {
-    let s = here.store();
-    let Ok(Some(w)) = s.window_by_id(id) else { return refuse(404, "no window has this id") };
-    let jobs = s.jobs_of_window(&w.id).unwrap_or_default();
-    Response::json(
-        200,
-        &json!({ "ok": true, "open": w.closed.is_none() && w.until > here.now, "until": w.until, "jobs": jobs }),
-    )
 }
 
 /// End a window now: a change already running finishes; a root command running is stopped.

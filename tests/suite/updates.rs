@@ -762,6 +762,12 @@ fn watchtowers_list_is_offered_once_and_then_watchtower_goes_from_its_compose_fi
     let (_, out) = home.moi(&["updates"]);
     assert!(out.contains("Watchtower updates 2 of these: `moi doctor`"), "{out}");
 
+    // a session that plans it takes the yes Enter gives, and that yes is the user's to give
+    let words = ["doctor".to_string()];
+    let plan = cestmoi::mcp::plan::make(&home.server.host, &words, &std::collections::BTreeMap::new()).unwrap();
+    assert_eq!((plan.tier.as_str(), plan.why.as_deref()), ("waits", Some("answer")), "{plan:#?}");
+    assert!(!plan.window_lets_through);
+
     home.server.fixture.answer("y");
     home.server.fixture.answer("y");
     let (_, out) = home.moi(&["doctor"]);

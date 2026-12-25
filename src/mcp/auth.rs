@@ -210,9 +210,12 @@ fn device_name(agent: &str) -> String {
 
 /// The setup page from the one-time link.
 pub fn setup_page(here: &Here<'_>, code: &str) -> Response {
-    let live = allowed(here, &format!("setup:{code}")).is_ok();
-    let html = pages::setup(&here.look(), live.then_some(code));
-    if live { Response::html(html) } else { Response::with(410, "text/html; charset=utf-8", html) }
+    let left = allowed(here, &format!("setup:{code}"))
+        .ok()
+        .and_then(|()| here.store().secret("setup").ok().flatten())
+        .and_then(|(_, until, ..)| Some(until? - here.now));
+    let html = pages::setup(&here.look(), left.map(|l| (code, l)));
+    if left.is_some() { Response::html(html) } else { Response::with(410, "text/html; charset=utf-8", html) }
 }
 
 /// The PIN pad.
@@ -242,7 +245,7 @@ pub fn pin(here: &Here<'_>) -> Response {
         return refuse(409, "moi has no PIN: `moi mcp pin` on the server sets one");
     };
     if locked.is_some_and(|l| l > here.now) {
-        return refuse(423, "the PIN is locked for 15 minutes after 5 wrong tries");
+        return locked_out("the PIN is locked for 15 minutes after 5 wrong tries");
     }
     let right = typed.len() == 6
         && typed.chars().all(|c| c.is_ascii_digit())
@@ -253,7 +256,7 @@ pub fn pin(here: &Here<'_>) -> Response {
         let _ = s.set_tries("pin", if locks { 0 } else { tries }, locks.then_some(here.now + PIN_LOCK));
         if locks {
             super::push::locked(here);
-            return refuse(423, "5 wrong tries: the PIN is locked for 15 minutes, and the push told you");
+            return locked_out("5 wrong tries: the PIN is locked for 15 minutes, and the push told you");
         }
         return Response::json(403, &json!({ "ok": false, "error": "that is not the PIN", "left": PIN_TRIES - tries }));
     }
@@ -268,6 +271,10 @@ pub fn pin(here: &Here<'_>) -> Response {
         }
         None => done(here, &json!({ "ok": true, "go": safe_then(f.get("then").map_or("/", String::as_str)) })),
     }
+}
+
+fn locked_out(words: &str) -> Response {
+    Response::json(423, &json!({ "ok": false, "error": words, "locked": true }))
 }
 
 /// What the PIN may do: what a passkey may, but make a passkey.
@@ -294,8 +301,11 @@ pub fn set_pin(host: &dyn crate::host::Host, db: &crate::state::db::Db, pin: &st
 /// A one-time link that makes a passkey: its code, kept hashed for 15 minutes.
 ///
 /// # Errors
-/// When it cannot be stored.
+/// When it cannot be stored, or a session asks for it: whoever opens it can approve everything.
 pub fn setup_link(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> Result<String, String> {
+    if host.session() {
+        return Err("a link that adds a passkey is made at the server's terminal only: `moi mcp passkey`".into());
+    }
     let code = store::random(host, 24).map_err(|e| e.to_string())?;
     let now = store::now(host);
     store::Store::new(db).set_secret("setup", &store::hash(&code), Some(now + SETUP)).map_err(|e| e.to_string())?;

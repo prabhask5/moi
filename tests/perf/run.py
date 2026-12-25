@@ -109,7 +109,9 @@ def connector(overlay: Path, env: dict[str, str]) -> None:
             get("/signin")
             took.append(time.perf_counter_ns() - began)
         print("mcp_page_ms", min(took) // 1_000_000)
-        print(f"mcp_assets_kb {(len(get('/assets/moi.css')) + len(get('/assets/moi.js'))) / 1024:.1f}")
+        assets = [len(get(f"/assets/{name}")) for name in ("moi.css", "moi.js", "prints.js")]
+        print(f"mcp_assets_kb {sum(assets) / 1024:.1f}")
+        print(f"mcp_prints_kb {len(get('/assets/prints.bin')) / 1024:.1f}")
         if Path("/proc/self/stat").exists():
             peak = next(x for x in Path(f"/proc/{proc.pid}/status").read_text().splitlines() if x.startswith("VmHWM:"))
             print(f"mcp_rss_mb {int(peak.split()[1]) / 1024:.1f}")

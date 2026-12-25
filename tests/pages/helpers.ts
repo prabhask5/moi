@@ -105,6 +105,12 @@ export class App {
   }
 }
 
+/** The title of the page that is there, not of one on its way out. */
+export const title = (page: Page) => page.locator("#main .body:not(.leave) h1");
+
+/** What the page's prints show: `picture inks` for each that can be seen. */
+export const prints = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#main>.series>canvas")].filter((c) => c.clientWidth).map((c) => `${c.dataset.n} ${c.dataset.v}`));
+
 /** A virtual passkey that verifies who holds it, as Face ID does. */
 export async function passkey(context: BrowserContext, page: Page) {
   const cdp = await context.newCDPSession(page);
@@ -159,6 +165,16 @@ export async function signedIn(page: Page, context: BrowserContext, s: Server, l
   return app;
 }
 
+/** Deny on the approval page: a phone asks why on a step of its own, a computer beside the question. */
+export async function deny(page: Page, reason: string) {
+  if (await page.locator("#why2").isVisible()) await page.fill("#why2", reason);
+  else {
+    await page.click(".answers button[value=deny]");
+    await page.fill("#why", reason);
+  }
+  await page.locator("button[value=deny]").filter({ visible: true }).click();
+}
+
 /** A plan that waits for the user, applied: the approval's id. */
 export async function waiting(app: App, command: string): Promise<string> {
   const plan = (await app.call("moi_plan", { command })).structuredContent.plan;
@@ -166,11 +182,16 @@ export async function waiting(app: App, command: string): Promise<string> {
   return applied.structuredContent.waiting;
 }
 
+/** The moi PIN 246810, as `moi mcp pin` keeps it: that command needs a terminal. */
+export const pin = (s: Server) => sql(s, "INSERT OR REPLACE INTO mcp_secrets (name, value) VALUES ('pin', '$argon2id$v=19$m=65536,t=3,p=1$MDEyMzQ1Njc4OWFiY2RlZg$PkA3UPgnC/4bRcK0twVtkUk5lf9oEbVrLniIviP3fEE')");
+
 /** Change a row of the server's moi.db, as time or another hand would: an approval that ran out. */
 export function sql(s: Server, statement: string) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { DatabaseSync } = require("node:sqlite");
   const db = new DatabaseSync(join(s.overlay, "var/lib/moi/moi.db"));
+  // the server writes it too
+  db.exec("PRAGMA busy_timeout = 5000");
   db.exec(statement);
   db.close();
 }

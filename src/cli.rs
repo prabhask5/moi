@@ -1797,7 +1797,10 @@ pub fn execute_by(
 ) -> (Result<(), Error>, Vec<crate::talk::Change>) {
     let result = {
         let _by = crate::talk::by(by.to_string());
-        let _change = match crate::mcp::lock::take(host.as_ref(), &cli.command.label(), by) {
+        // the list of what can be undone changes nothing, and does not wait for a change that runs
+        let lists = matches!(cli.command, Command::Undo { code: None, .. });
+        let label = if lists { String::new() } else { cli.command.label() };
+        let _change = match crate::mcp::lock::take(host.as_ref(), &label, by) {
             Ok(guard) => guard,
             Err(e) => return (Err(e), Vec::new()),
         };

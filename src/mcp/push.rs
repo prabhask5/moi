@@ -24,10 +24,15 @@ pub struct Push {
 /// Push an approval by every channel set; the channels it went by.
 pub fn approval(here: &Here<'_>, a: &Approval, plan: &Value, grant: &Grant) -> Vec<String> {
     let changes = plan["changes"].as_array().map_or(0, Vec::len);
-    let what = if plan["tier"] == "exec" {
-        format!("wants to run as root: {}", super::pages::command(plan))
-    } else {
-        format!("wants to {}: {changes} change{}", super::pages::command(plan), if changes == 1 { "" } else { "s" })
+    let mut asks = super::pages::asks(plan);
+    if let Some(first) = asks.get_mut(0..1) {
+        first.make_ascii_lowercase();
+    }
+    let what = match changes {
+        _ if plan["tier"] == "exec" => format!("wants to {asks}"),
+        0 => format!("wants to {asks}"),
+        1 => format!("wants to {asks}: 1 change"),
+        n => format!("wants to {asks}: {n} changes"),
     };
     let push = Push {
         title: "moi needs you".into(),
