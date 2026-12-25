@@ -3924,20 +3924,6 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 crate::clean::offer_each(&host, config, &state, &db, "moi doctor", out);
             }
         }
-        // moi's archive past what is worth a look: said once, with the command that empties it
-        if let Some(config) = &config {
-            let state = StateDir::new(PathBuf::from(&config.state.dir));
-            let entries = crate::archive::entries(host.as_ref(), &state, None);
-            let bytes = crate::archive::total(&entries);
-            if crate::archive::too_big(host.as_ref(), &state, bytes) {
-                let _ = writeln!(
-                    out,
-                    "\nmoi's archive holds {} in {} things, past 1 GiB or 5% of its disk: `moi archive` lists them with the undos that need each, and `moi archive clean` removes them for good once you type delete",
-                    crate::archive::size_words(bytes),
-                    entries.len()
-                );
-            }
-        }
         // a daemon of another release than the one installed: started again with `--fix`
         if let Some(status) = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }))
             && let Some(line) = daemon_outdated(&status)

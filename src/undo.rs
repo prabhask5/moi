@@ -87,6 +87,8 @@ pub enum Action {
     AdGuardDhcpOff,
     /// `moi.toml`: an entry (as TOML, `"/opt/x"`) taken out of the list `section.key` again.
     ConfigRemove { section: String, key: String, item: String },
+    /// `moi.toml`: an entry (as TOML) put into the list `section.key` again.
+    ConfigAdd { section: String, key: String, item: String },
     /// `moi.toml`: `section.key` set back to how it was (as TOML; `None`: it was not there).
     ConfigSet { section: String, key: String, value: Option<String> },
     /// A setting moi keeps in `moi.db` (what it asks again, what it remembers of the user's answers)
@@ -374,6 +376,9 @@ impl Action {
             Action::ConfigRemove { section, key, item } => {
                 format!("takes {item} out of {section}.{key} in moi.toml again")
             }
+            Action::ConfigAdd { section, key, item } => {
+                format!("puts {item} into {section}.{key} in moi.toml again")
+            }
             Action::ConfigSet { section, key, value: Some(value) } => {
                 format!("sets {section}.{key} in moi.toml back to {value}")
             }
@@ -522,6 +527,12 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
         Action::ConfigRemove { section, key, item } => {
             crate::init::edit::apply(host, &cx.loaded.paths, |text| {
                 crate::init::edit::remove(text, section, key, item)
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        Action::ConfigAdd { section, key, item } => {
+            crate::init::edit::apply(host, &cx.loaded.paths, |text| {
+                crate::init::edit::append(text, section, key, item)
             })
             .map_err(|e| e.to_string())?;
         }

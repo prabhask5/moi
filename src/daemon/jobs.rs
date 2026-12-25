@@ -435,6 +435,10 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
                 &[("job", "daily")],
             );
         }
+        let gone = crate::clean::names::tidy(host, &core.config, &core.paths, &db);
+        if !gone.is_empty() {
+            log.info(&format!("clean: names of containers that are gone: {}", gone.join(", ")), &[("job", "daily")]);
+        }
         // what waits for an answer, for the screen
         crate::clean::look(host, &core.config, &core.state, &db);
         let stale: Vec<&str> = report.failed().map(|c| c.name.as_str()).collect();

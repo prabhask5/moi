@@ -89,7 +89,7 @@ impl Home {
         fixture.set_programs(Arc::new(|cmd: &Cmd| {
             let line = cmd.line();
             let words: Vec<&str> = line.split(' ').collect();
-            assert!(matches!(words[0], "docker" | "cp" | "mv"), "{line}");
+            assert!(matches!(words[0], "docker" | "cp" | "mv" | "chown" | "chmod"), "{line}");
             let out = Command::new(words[0]).args(&words[1..]).output().unwrap();
             Some(CmdOutput {
                 status: out.status.code().unwrap_or(-1),
@@ -178,7 +178,11 @@ fn a_service_and_what_lives_in_its_network_are_made_again_and_a_bad_image_is_put
     let images = || docker(&["images", "--no-trunc", "--format", "{{.Repository}} {{.ID}}"]);
     assert_eq!(images().lines().filter(|l| l.contains("moi-before-update/moi-it-vpn")).count(), 1, "{}", images());
 
-    // the next one is taken, and its undo puts the image and the data back
+    // the next one is taken, and its undo puts the image and the data back, but not the app's logs,
+    // which no copy holds
+    let log = home.dir.join("config/logs/app.log");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "a line").unwrap();
     publish("moi-it-vpn", "1.2.1", false);
     let report = home.night(&watch);
     assert_eq!(report.updated.len(), 1, "{report:?}");
@@ -190,6 +194,9 @@ fn a_service_and_what_lives_in_its_network_are_made_again_and_a_bad_image_is_put
         .filter(|path| !path.display().to_string().ends_with("-since"))
         .max()
         .unwrap();
+    let copied = kept.join("data").join(home.path("config").trim_start_matches('/'));
+    assert!(copied.join("ran").is_file() && !copied.join("logs").exists(), "{copied:?}");
+    std::fs::write(&log, "a line, and another").unwrap();
     let file = home.dir.join("moi.toml");
     let undone = home.with(&file, |cx| {
         let record = updates::Kept::load(cx.db);
@@ -209,11 +216,13 @@ fn a_service_and_what_lives_in_its_network_are_made_again_and_a_bad_image_is_put
                 path: home.path("config"),
                 copy: format!("{}/data{}", last.kept, home.path("config")),
             }],
+            logs: vec![home.path("config/logs")],
         };
         updates::put_back(cx, &Docker::new(home.host.clone()), &back)
     });
     undone.unwrap();
     assert_eq!((version("moi-it-vpn").as_str(), ran().trim()), ("1.1.0", "1.1.0"));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "a line, and another");
     docker(&["compose", "--project-directory", &home.path(""), "down"]);
 }
 

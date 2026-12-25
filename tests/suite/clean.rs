@@ -972,6 +972,39 @@ fn what_a_replaced_app_left_says_what_it_was() {
     assert_eq!(kept["metrics-hub"].paths, ["/opt/services/monitoring/oldhub"]);
 }
 
+/// A name moi wrote into moi.toml for a container goes once no container of it has been there for two
+/// weeks, with an undo; one whose container is there, stopped or not, stays, and so does one that is
+/// back before that.
+#[test]
+fn the_name_of_a_container_that_is_gone_leaves_the_settings_after_two_weeks() {
+    let server = server::named("shared").open("clean-names");
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    let text = "[server]\nname = \"box\"\n\n[network]\nshared = \"web\"\nconnect = [\"wiki\", \"trial\"]\n\n[updates]\nwatch = [\"trial\", \"whoami\"]\n";
+    let loaded = config(&server, text);
+    let (_, db) = state(&server);
+    let read = || config::load(server.host.as_ref(), &paths).unwrap().config;
+    assert!(clean::names::tidy(&server.host, &loaded, &paths, &db).is_empty());
+    server.fixture.advance(13 * DAY);
+    assert!(clean::names::tidy(&server.host, &loaded, &paths, &db).is_empty());
+    assert_eq!(read().network.connect, ["wiki", "trial"]);
+
+    server.fixture.advance(2 * DAY);
+    assert_eq!(clean::names::tidy(&server.host, &loaded, &paths, &db), ["trial", "trial"]);
+    let now = read();
+    assert_eq!(
+        (now.network.connect.as_slice(), now.updates.watch.as_slice()),
+        (["wiki".into()].as_slice(), ["whoami".into()].as_slice())
+    );
+    let changes = server.host.changes().take();
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert!(
+        changes[0].undo.as_deref().unwrap().contains("puts \"trial\" into network.connect in moi.toml again"),
+        "{changes:?}"
+    );
+    // what was taken out is not looked for again
+    assert!(clean::names::tidy(&server.host, &now, &paths, &db).is_empty());
+}
+
 /// The screen's "to free with moi clean" is what the last look found, and the audit's look is one: after
 /// it, the screen and the audit's line say the same, however old the daily look was.
 #[test]

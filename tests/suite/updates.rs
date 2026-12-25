@@ -244,6 +244,7 @@ impl Home {
                     copy(fixture.as_ref(), Path::new(from), Path::new(to));
                     cestmoi::init::remove_tree(fixture.as_ref(), Path::new(from)).unwrap();
                 }
+                ["chown" | "chmod", like, _] if like.starts_with("--reference=") => {}
                 ["docker", "pull", "--quiet", tag] => {
                     let mut engine = of.lock().unwrap();
                     let from = engine.registry.get(&library(tag)).unwrap();
@@ -464,6 +465,35 @@ fn a_newer_image_is_taken_after_a_copy_of_what_the_app_keeps_and_can_be_undone()
     assert_eq!(home.night().updated.len(), 1);
 }
 
+/// An app's logs are in no copy of what it keeps, however large, and go on where they were when the
+/// app is put back.
+#[test]
+fn an_apps_logs_are_not_copied_and_stay_when_it_is_put_back() {
+    let home = library_stack("updates-logs");
+    home.put("/opt/reader/config/logs/reader.log", "a long year");
+    home.registry.has("example/reader:latest", "reader 1.5", Some("nightly"), &[]);
+    let report = home.night();
+    // a label that names no release is not said as one
+    assert!(report.updated[0].starts_with("reader updated to the build "), "{report:?}");
+    let kept = |what: &str| -> Vec<String> {
+        let root = Path::new("/var/lib/moi/archive/updates");
+        let host = &home.server.host;
+        let copies = host.read_dir(root).unwrap().into_iter();
+        // (what it wrote since is kept without the `data`)
+        let has =
+            |name: &str, data: &str| host.exists(&root.join(name).join(data).join("opt/reader/config").join(what));
+        copies.filter(|name| has(name, "data") || has(name, "")).collect()
+    };
+    assert_eq!((kept("app.db").len(), kept("logs").len()), (1, 0));
+    assert!(home.ran("chown --reference=/opt/reader/config ") == 1 && home.ran("chmod --reference=") == 1);
+
+    home.put("/opt/reader/config/logs/reader.log", "a long year and a day");
+    let (status, out) = home.moi(&["undo", &undo_code(&home.log()), "--yes"]);
+    assert_eq!(status, 0, "{out}");
+    assert_eq!(home.read("/opt/reader/config/logs/reader.log"), "a long year and a day");
+    assert_eq!((kept("app.db").len(), kept("logs").len()), (2, 0));
+}
+
 #[test]
 fn an_image_that_is_not_well_is_put_back_with_the_data_and_not_tried_again() {
     let home = library_stack("updates-bad");
@@ -600,11 +630,7 @@ fn the_list_is_kept_by_two_commands_each_the_others_undo_and_what_is_anothers_is
     registry.has("example/reader:latest", "reader 2", None, &[]);
     let (_, out) = home.moi(&["updates"]);
     let line = out.lines().find(|l| l.starts_with("reader ")).unwrap();
-    assert_eq!(
-        flat(line),
-        format!("reader example/reader:latest no {} is out", &server::id("reader 2")[..12]),
-        "{out}"
-    );
+    assert_eq!(flat(line), "reader example/reader:latest no a newer image is out", "{out}");
     assert!(
         out.contains("Not moi's to update:\n  ") && out.contains("site: deployed by the container deployer"),
         "{out}"

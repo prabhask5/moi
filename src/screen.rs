@@ -823,11 +823,6 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if !names.is_empty() {
         add(format!("{} about names, asked by", draw::count(names.len(), "question", "questions")), "moi doctor");
     }
-    // moi's archive, once it has grown past what is worth a look
-    let archive = crate::archive::total(&crate::archive::entries(host, state, None));
-    if crate::archive::too_big(host, state, archive) {
-        add(format!("{} in moi's archive, emptied with", crate::archive::size_words(archive)), "moi archive clean");
-    }
     let report = read(&state.audit());
     let gaps: Vec<&str> = report.lines().filter(|l| l.starts_with("- ✗")).collect();
     // one gap whose line names one command of moi's: that command closes it, and is the one to name

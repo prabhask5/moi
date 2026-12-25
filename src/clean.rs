@@ -9,6 +9,7 @@
 mod docker;
 pub mod files;
 pub mod held;
+pub mod names;
 pub mod replaced;
 pub mod stacks;
 mod works;

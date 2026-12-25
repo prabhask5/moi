@@ -9,8 +9,11 @@ pub struct Version {
     /// `v` or nothing.
     prefix: String,
     parts: Vec<u64>,
-    /// What follows the numbers: `-alpine`, `-ls257`, or nothing.
+    /// What follows the numbers: `-alpine`, `-ls#`, `-sha-#`, or nothing. What names one build (a
+    /// commit, a count of builds) is a `#`: it is another in each release of the same kind.
     suffix: String,
+    /// That count, where there is one.
+    build: u64,
 }
 
 /// How far it is from one release to another.
@@ -35,7 +38,8 @@ impl Version {
         let parts: Option<Vec<u64>> = numbers.split('.').map(|n| n.parse().ok()).collect();
         let plain = suffix.is_empty() || suffix.starts_with(['-', '+', '_']);
         plain.then_some(())?;
-        Some(Self { prefix: prefix.to_string(), parts: parts?, suffix: suffix.to_string() })
+        let (suffix, build) = kind(suffix);
+        Some(Self { prefix: prefix.to_string(), parts: parts?, suffix, build })
     }
 
     /// Whether a tag pins a release: `2.5.13` and `15.8` do; `2` follows a whole major version, and
@@ -52,7 +56,11 @@ impl Version {
     }
 
     fn newer_than(&self, than: &Self) -> bool {
-        self.parts.cmp(&than.parts) == Ordering::Greater
+        self.order(than) == Ordering::Greater
+    }
+
+    fn order(&self, other: &Self) -> Ordering {
+        self.parts.cmp(&other.parts).then(self.build.cmp(&other.build))
     }
 
     /// The same way of naming releases: the prefix, how many numbers, and what follows them. A
@@ -67,6 +75,39 @@ impl Version {
     }
 }
 
+/// What follows a release's numbers, with a `#` for what names one build, and the count of builds.
+/// Only what is known to be that: `-ls257` and `-r5` count the builds of one release, and a word of
+/// seven or more hexadecimal digits with both kinds of digit is a commit. `-pg16` or `-alpine3.21`
+/// name what the image is made of, and another of them is another flavour.
+fn kind(suffix: &str) -> (String, u64) {
+    let mut build = 0;
+    let named = |word: &str| -> Option<(&'static str, u64)> {
+        ["ls", "r"].into_iter().find_map(|counted| Some((counted, word.strip_prefix(counted)?.parse().ok()?)))
+    };
+    let commit = |word: &str| {
+        let hex = word.strip_prefix('g').unwrap_or(word);
+        (7..=40).contains(&hex.len())
+            && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && hex.bytes().any(|b| b.is_ascii_digit())
+            && (hex.bytes().any(|b| b.is_ascii_lowercase()) || suffix.contains("sha-"))
+    };
+    let mut kind = String::new();
+    for piece in suffix.split_inclusive(['-', '+', '_', '.']) {
+        let word = piece.trim_end_matches(['-', '+', '_', '.']);
+        if let Some((counted, n)) = named(word) {
+            build = n;
+            kind.push_str(counted);
+            kind.push('#');
+        } else if commit(word) {
+            kind.push('#');
+        } else {
+            kind.push_str(word);
+        }
+        kind.push_str(&piece[word.len()..]);
+    }
+    (kind, build)
+}
+
 /// The newest release among `tags` that is newer than the tag `now`, of the same kind. `near`: only
 /// one that is no [`Step::Major`] away.
 pub fn newest<'a>(now: &str, tags: impl IntoIterator<Item = &'a str>, near: bool) -> Option<String> {
@@ -75,7 +116,7 @@ pub fn newest<'a>(now: &str, tags: impl IntoIterator<Item = &'a str>, near: bool
         .filter_map(|tag| Some((Version::parse(tag)?, tag)))
         .filter(|(version, _)| version.like(&now) && version.newer_than(&now))
         .filter(|(version, _)| !near || now.step(version) == Step::Small)
-        .max_by(|(a, _), (b, _)| a.parts.cmp(&b.parts))
+        .max_by(|(a, _), (b, _)| a.order(b))
         .map(|(_, tag)| tag.to_string())
 }
 
@@ -115,6 +156,26 @@ mod tests {
         assert_eq!(newest("2.5.0-slim", tags, true).as_deref(), Some("2.6.0-slim"));
         // ten is more than nine
         assert_eq!(newest("1.9.0", ["1.10.0", "1.9.9"], true).as_deref(), Some("1.10.0"));
+    }
+
+    #[test]
+    fn a_tag_with_a_commit_or_a_count_of_builds_has_newer_ones_and_another_flavour_is_none() {
+        let days = [
+            "latest",
+            "2026.08.10-sha-5d1f0aa",
+            "2026.12.21-sha-1234567",
+            "2026.12.21-sha-1234567_arm64",
+            "2026.12.14-sha-342e6e2",
+        ];
+        assert_eq!(newest("2026.08.03-sha-022b374", days, false).as_deref(), Some("2026.12.21-sha-1234567"));
+        assert_eq!(newest("5.2.0-ls288", ["5.2.0-ls289", "5.2.0-ls99"], true).as_deref(), Some("5.2.0-ls289"));
+        assert_eq!(newest("5.2.0-ls289", ["5.2.0-ls288", "5.2.0"], true), None);
+        assert_eq!(
+            newest("16.2.0-debian-12-r5", ["16.3.0-debian-12-r0"], true).as_deref(),
+            Some("16.3.0-debian-12-r0")
+        );
+        let flavours = ["2.18.0-pg17", "2.18.0-alpine", "2.18.0-pg16-rc1"];
+        assert_eq!(newest("2.17.2-pg16", flavours, true), None);
     }
 
     #[test]

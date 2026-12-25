@@ -319,6 +319,9 @@ pub struct Back {
     /// The folder in moi's archive with the description of its container and its data.
     pub kept: String,
     pub data: Vec<Copied>,
+    /// The logs among that data: not in the copy, and left as they are when it is put back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<String>,
 }
 
 /// An update to do.
@@ -384,13 +387,14 @@ impl Group {
     }
 
     /// Where the app and its databases keep what makes them this server's: the folders and volumes
-    /// they write, less what moi was told can be had again, what other containers write too (a folder
-    /// of films, of downloads), the machine's own, and what is too large, which is named.
+    /// they write, less what moi was told can be had again, their `logs`, what other containers write
+    /// too (a folder of films, of downloads), the machine's own, and what is too large, which is named.
     fn data(
         &self,
         host: &dyn Host,
         config: &crate::config::Config,
         all: &[Value],
+        logs: &[String],
     ) -> Result<(Vec<String>, Vec<String>), String> {
         let writes = |c: &Value| -> Vec<String> {
             c["Mounts"]
@@ -412,6 +416,7 @@ impl Group {
                 if WIDE.contains(&path.as_str())
                     || crate::backup::HOST_SYSTEM_PATHS.iter().any(|system| under(&path, system))
                     || config.data.fungible.iter().any(|f| under(&path, f))
+                    || logs.iter().any(|log| under(&path, log))
                     || paths.iter().any(|p| under(&path, p))
                     || !host.exists(Path::new(&path))
                 {
@@ -422,7 +427,7 @@ impl Group {
                     left_out.push(format!("{path} (other apps write there too)"));
                     continue;
                 }
-                let size = crate::backup::run::tree_size(host, Path::new(&path));
+                let size = size_without(host, &path, logs);
                 if size > LARGE {
                     let words = crate::archive::size_words(size);
                     if database {
@@ -447,6 +452,35 @@ fn copy_tree(host: &dyn Host, from: &str, to: &str) -> Result<(), String> {
         host.create_dir_all(parent, 0o700).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
     ran(host, Cmd::new("cp").args(["-a", "--reflink=auto", "-T", from, to]).timeout(LONG))
+}
+
+/// How large a tree is without the logs in it.
+fn size_without(host: &dyn Host, path: &str, logs: &[String]) -> u64 {
+    let of = |path: &str| crate::backup::run::tree_size(host, Path::new(path));
+    of(path).saturating_sub(logs.iter().filter(|log| under(log, path)).map(|log| of(log)).sum())
+}
+
+/// [`copy_tree`] without the logs in it: a folder that holds one is made anew, as whose it is and
+/// with its permissions, and what else is in it copied piece by piece.
+fn copy_without(host: &dyn Host, from: &str, to: &str, logs: &[String]) -> Result<(), String> {
+    if !logs.iter().any(|log| under(log, from)) {
+        return copy_tree(host, from, to);
+    }
+    let mode = host.metadata(Path::new(from)).map_or(0o700, |m| m.mode & 0o7777);
+    host.create_dir_all(Path::new(to), mode).map_err(|e| format!("cannot create {to}: {e}"))?;
+    let like = format!("--reference={from}");
+    for program in ["chown", "chmod"] {
+        ran(host, Cmd::new(program).args([like.as_str(), to]))?;
+    }
+    let mut names = host.read_dir(Path::new(from)).map_err(|e| format!("cannot read {from}: {e}"))?;
+    names.sort();
+    for name in names {
+        let path = format!("{from}/{name}");
+        if !logs.iter().any(|log| under(&path, log)) {
+            copy_without(host, &path, &format!("{to}/{name}"), logs)?;
+        }
+    }
+    Ok(())
 }
 
 /// Make a container again on the image its reference names now. `anew`: also where nothing of its own
@@ -519,12 +553,17 @@ pub fn update(
         return Done::Not(format!("there is no container {container} any more"));
     };
     let group = Group::of(&all, main);
-    let (paths, left_out) = match group.data(host, &cx.loaded.config, &all) {
+    // what no backup takes either: an app writes its logs again
+    let logs: Vec<String> = crate::deployers::remade(host, &group.everyone().cloned().collect::<Vec<_>>())
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    let (paths, left_out) = match group.data(host, &cx.loaded.config, &all, &logs) {
         Ok(found) => found,
         Err(_) if large => (Vec::new(), vec!["its database, which is too large".to_string()]),
         Err(why) => return Done::Not(why),
     };
-    let size: u64 = paths.iter().map(|p| crate::backup::run::tree_size(host, Path::new(p))).sum();
+    let size: u64 = paths.iter().map(|p| size_without(host, p, &logs)).sum();
     if let Ok(space) = host.statvfs(&cx.state.archive()).or_else(|_| host.statvfs(Path::new("/")))
         && space.blocks_available * space.block_size < size + SPARE
     {
@@ -582,6 +621,7 @@ pub fn update(
         file: None,
         kept: kept.display().to_string(),
         data: Vec::new(),
+        logs: logs.into_iter().filter(|log| paths.iter().any(|path| under(log, path))).collect(),
     };
     let copied = stop_and_copy(cx, docker, &group, &kept, &paths, &mut back);
     let updated = copied.and_then(|()| {
@@ -633,7 +673,7 @@ fn stop_and_copy(
     }
     for path in paths {
         let copy = format!("{}/data{path}", kept.display());
-        copy_tree(host, path, &copy)?;
+        copy_without(host, path, &copy, &back.logs)?;
         back.data.push(Copied { path: path.clone(), copy });
     }
     Ok(())
@@ -729,6 +769,13 @@ pub fn put_back(cx: &Cx<'_>, docker: &Docker, back: &Back) -> Result<(), String>
         }
         ran(host, Cmd::new("mv").args(["-T", data.path.as_str(), aside.as_str()]).timeout(LONG))?;
         copy_tree(host, &data.copy, &data.path)?;
+        // the logs were in no copy: they go on where they are
+        for log in back.logs.iter().filter(|log| under(log, &data.path)) {
+            let there = format!("{}{log}", since.display());
+            if host.exists(Path::new(&there)) {
+                ran(host, Cmd::new("mv").args(["-T", there.as_str(), log.as_str()]).timeout(LONG))?;
+            }
+        }
     }
     if let Some(file) = &back.file {
         let text = host.read(Path::new(&file.copy)).map_err(|e| format!("cannot read {}: {e}", file.copy))?;
