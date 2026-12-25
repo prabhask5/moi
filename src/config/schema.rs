@@ -1585,8 +1585,8 @@ pub struct Mcp {
     pub ntfy: Option<Secret>,
     /// Where an approval is e-mailed, through Uptime Kuma's own SMTP settings.
     pub email: Option<String>,
-    /// The lengths a write or root window may be opened for, in hours.
-    pub windows: Vec<u64>,
+    /// The lengths a write or root window may be opened for: `1h` to `12h`.
+    pub windows: Vec<String>,
     /// How long a plan may be applied, in minutes.
     pub plan_ttl: u64,
     /// How long an approval waits for an answer, in minutes.
@@ -1618,6 +1618,11 @@ fn window_length(s: &str) -> Result<(), String> {
 }
 
 impl Mcp {
+    /// The lengths a window may be opened for, in hours.
+    pub fn hours(&self) -> Vec<u64> {
+        self.windows.iter().filter_map(|w| w.trim_end_matches('h').parse().ok()).collect()
+    }
+
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", false);
         let hostname = t.checked(cx, "hostname", host_name);
@@ -1625,11 +1630,7 @@ impl Mcp {
         let approvals = t.checked_list(cx, "approvals", &["ntfy"], approval_channel);
         let ntfy = t.secret(cx, "ntfy", true);
         let email = t.string_opt(cx, "email");
-        let windows = t
-            .checked_list(cx, "windows", &["1h", "4h", "12h"], window_length)
-            .iter()
-            .filter_map(|w| w.trim_end_matches('h').parse().ok())
-            .collect();
+        let windows = t.checked_list(cx, "windows", &["1h", "4h", "12h"], window_length);
         let plan_ttl = t.int_or(cx, "plan_ttl", 15, 1, 60);
         let approval_ttl = t.int_or(cx, "approval_ttl", 60, 5, 24 * 60);
         let mut days = t.table(cx, "grant_days");

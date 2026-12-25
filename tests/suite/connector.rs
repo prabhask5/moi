@@ -259,6 +259,19 @@ pub(crate) fn call(s: &Server, app: &App, tool: &str, args: Value) -> Value {
     body["result"].clone()
 }
 
+/// `moi_wait` until what `id` names ended: the fixture's clock jumps over waits, the apply's thread
+/// runs on the real one.
+pub(crate) fn until_done(s: &Server, app: &App, id: &str) -> Value {
+    for _ in 0..200 {
+        let r = call(s, app, "moi_wait", json!({ "id": id, "seconds": 1 }));
+        if r["structuredContent"]["state"] != "waiting" {
+            return r;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("{id} did not end");
+}
+
 /// The app's tokens, refreshed.
 pub(crate) fn refreshed(s: &Server, mut app: App) -> App {
     let r = s.send("POST", "/oauth/token", &[], format!("grant_type=refresh_token&refresh_token={}&client_id={}", app.refresh, app.client).as_bytes());
@@ -421,7 +434,7 @@ fn only_the_users_passkey_approves() {
     assert_eq!(s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred })).0, 403);
     // and a new one: it was answered
     assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 403);
-    let done = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 10 }));
+    let done = until_done(&s, &app, &id);
     assert_eq!(done["structuredContent"]["state"], "done", "{done}");
 }
 

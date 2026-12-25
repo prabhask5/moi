@@ -2706,6 +2706,74 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(grants)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':grant -- The grant'\''s id, from `moi mcp grants`:_default' \
+&& ret=0
+;;
+(passkey)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(pin)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(serve)
+_arguments "${_arguments_options[@]}" : \
+'--listen=[Where to listen\: only an address of this machine]:LISTEN:_default' \
+'--here=[Answer here rather than through the daemon, served from this origin (a fixture server)]:ORIGIN:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__mcp__subcmd__help_commands" \
@@ -2719,6 +2787,26 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:moi-mcp-help-command-$line[1]:"
         case $line[1] in
             (commands)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(grants)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(passkey)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pin)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(serve)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -3447,6 +3535,26 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:moi-help-mcp-command-$line[1]:"
         case $line[1] in
             (commands)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(grants)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(passkey)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pin)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(serve)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -4826,6 +4934,11 @@ _moi__subcmd__help__subcmd__man_commands() {
 _moi__subcmd__help__subcmd__mcp_commands() {
     local commands; commands=(
 'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
+'grants:Who holds which grant, and the windows open' \
+'revoke:End a grant\: its next call is refused, a running exec command stopped' \
+'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
+'pin:Set or change the moi PIN, for devices where no passkey works' \
+'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
     )
     _describe -t commands 'moi help mcp commands' commands "$@"
 }
@@ -4833,6 +4946,31 @@ _moi__subcmd__help__subcmd__mcp_commands() {
 _moi__subcmd__help__subcmd__mcp__subcmd__commands_commands() {
     local commands; commands=()
     _describe -t commands 'moi help mcp commands commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__grants_commands] )) ||
+_moi__subcmd__help__subcmd__mcp__subcmd__grants_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help mcp grants commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__passkey_commands] )) ||
+_moi__subcmd__help__subcmd__mcp__subcmd__passkey_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help mcp passkey commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__pin_commands] )) ||
+_moi__subcmd__help__subcmd__mcp__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help mcp pin commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__revoke_commands] )) ||
+_moi__subcmd__help__subcmd__mcp__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help mcp revoke commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__serve_commands] )) ||
+_moi__subcmd__help__subcmd__mcp__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help mcp serve commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__monitors_commands] )) ||
 _moi__subcmd__help__subcmd__monitors_commands() {
@@ -5112,6 +5250,11 @@ _moi__subcmd__man_commands() {
 _moi__subcmd__mcp_commands() {
     local commands; commands=(
 'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
+'grants:Who holds which grant, and the windows open' \
+'revoke:End a grant\: its next call is refused, a running exec command stopped' \
+'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
+'pin:Set or change the moi PIN, for devices where no passkey works' \
+'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi mcp commands' commands "$@"
@@ -5121,10 +5264,20 @@ _moi__subcmd__mcp__subcmd__commands_commands() {
     local commands; commands=()
     _describe -t commands 'moi mcp commands commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__mcp__subcmd__grants_commands] )) ||
+_moi__subcmd__mcp__subcmd__grants_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp grants commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__mcp__subcmd__help_commands] )) ||
 _moi__subcmd__mcp__subcmd__help_commands() {
     local commands; commands=(
 'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
+'grants:Who holds which grant, and the windows open' \
+'revoke:End a grant\: its next call is refused, a running exec command stopped' \
+'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
+'pin:Set or change the moi PIN, for devices where no passkey works' \
+'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi mcp help commands' commands "$@"
@@ -5134,10 +5287,55 @@ _moi__subcmd__mcp__subcmd__help__subcmd__commands_commands() {
     local commands; commands=()
     _describe -t commands 'moi mcp help commands commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__grants_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__grants_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help grants commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__help_commands] )) ||
 _moi__subcmd__mcp__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi mcp help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__passkey_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__passkey_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help passkey commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__pin_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help pin commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__revoke_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help revoke commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__serve_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help serve commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__passkey_commands] )) ||
+_moi__subcmd__mcp__subcmd__passkey_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp passkey commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__pin_commands] )) ||
+_moi__subcmd__mcp__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp pin commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__revoke_commands] )) ||
+_moi__subcmd__mcp__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp revoke commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__serve_commands] )) ||
+_moi__subcmd__mcp__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp serve commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__monitors_commands] )) ||
 _moi__subcmd__monitors_commands() {

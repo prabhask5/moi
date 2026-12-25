@@ -1,6 +1,6 @@
 //! Approvals, grants and windows: what waits for the user, how it is answered, what it lets through.
 //!
-//! Spec: ARCHITECTURE.md § The connector (Approvals; Write windows; Root windows). An approval is
+//! Spec: ARCHITECTURE.md § The connector (Approvals). An approval is
 //! answered once, with a passkey or the PIN, on moi's own page; approving applies the exact plan it
 //! showed, made again first. A write window lets a grant's writes through for up to 12 hours, but
 //! never root, secrets or data gone for good; a root window lets a grant's exec commands on the
@@ -97,7 +97,7 @@ pub fn page(here: &Here<'_>, id: &str) -> Response {
     let (standing, plan) = standing(here, &a);
     let grant = s.grant(&a.grant).ok().flatten();
     let windows = if plan["window_lets_through"] == true && grant.as_ref().is_some_and(|g| g.level >= Level::Write) && plan["tier"] != "exec" {
-        here.loaded.config.mcp.windows.clone()
+        here.loaded.config.mcp.hours()
     } else {
         Vec::new()
     };
@@ -161,7 +161,7 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     let grant = s.grant(&grant_id).ok().flatten().filter(|g| g.live(here.now)).ok_or("its grant ended")?;
     let hours = form.get("window").and_then(|w| w.parse::<u64>().ok()).filter(|h| *h > 0);
     let window_secs = match hours {
-        Some(h) if here.loaded.config.mcp.windows.contains(&h) && plan_json["window_lets_through"] == true && grant.level >= Level::Write => {
+        Some(h) if here.loaded.config.mcp.hours().contains(&h) && plan_json["window_lets_through"] == true && grant.level >= Level::Write => {
             Some(i64::try_from(h * 3600).unwrap_or(3600))
         }
         Some(_) => return Err("that write window is not one moi opens for this".into()),
@@ -210,7 +210,7 @@ pub fn grants_page(here: &Here<'_>) -> Response {
             (w, g, n)
         })
         .collect::<Vec<_>>();
-    Response::html(pages::grants(&here.look(), &grants, &windows, &here.loaded.config.mcp.windows))
+    Response::html(pages::grants(&here.look(), &grants, &windows, &here.loaded.config.mcp.hours()))
 }
 
 /// End a grant: its next call is refused, a running exec is stopped.
@@ -274,7 +274,7 @@ pub fn open_root(here: &Here<'_>, grant: &str, hours: u64) -> Result<String, Str
     if g.level != Level::Exec || g.server != "real" {
         return Err("root opens only for an exec grant on the real server".into());
     }
-    if !here.loaded.config.mcp.windows.contains(&hours) {
+    if !here.loaded.config.mcp.hours().contains(&hours) {
         return Err("that length is not one moi opens".into());
     }
     if let Ok(Some(open)) = s.window(grant, "root", here.now) {
