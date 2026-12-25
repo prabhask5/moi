@@ -258,8 +258,15 @@ fn waiting_flag(flag: &str) -> Option<Why> {
 pub fn asks(words: &[String]) -> String {
     let said = |words: &[String]| format!("Run moi {}", words.join(" "));
     let Ok((row, _)) = classify(words) else { return said(words) };
-    let of = words.iter().skip(row.path.split(' ').count()).find(|w| !w.starts_with('-')).map(String::as_str);
-    let about = |start: &str, end: &str| of.map_or_else(|| said(words), |of| format!("{start}{of}{end}"));
+    let of = argument(words);
+    let about = |start: &str, end: &str| of.as_ref().map_or_else(|| said(words), |of| format!("{start}{of}{end}"));
+    // the devbox, or the server's own shell, which some of devbox's commands reach too
+    let place = match flag(words, "--to").or_else(|| flag(words, "--from")) {
+        Some("server") => "the server itself",
+        Some("both") => "the devbox and the server itself",
+        _ if words.iter().any(|w| w == "--host") => "the server itself",
+        _ => "the devbox",
+    };
     match row.path {
         "archive clean" => "Empty moi's archive".into(),
         "context share" => "Share what moi knows of this server".into(),
@@ -277,14 +284,36 @@ pub fn asks(words: &[String]) -> String {
         "route remove" => about("Remove the name ", ""),
         "route proxy remove" => "Remove the proxy of the names".into(),
         "devbox down" => "Take down the devbox".into(),
-        "devbox pair" => "Let a new device into the devbox".into(),
-        "devbox ssh keys add" | "devbox ssh keys pair" => "Let a new key into the devbox".into(),
-        "devbox ssh keys remove" => about("Remove the key ", " from the devbox"),
+        "devbox pair" => format!("Let a new device into {place}"),
+        "devbox ssh keys add" | "devbox ssh keys pair" => format!("Let a new key into {place}"),
+        "devbox ssh keys remove" => about("Remove the key ", &format!(" from {place}")),
         "devbox ssh unban" => about("Let ", " try the devbox again"),
         "devbox archive clean" => "Empty the devbox's archive".into(),
         "devbox password" => "Change the devbox's password".into(),
         _ => said(words),
     }
+}
+
+/// The value of a flag, as `--to server` or `--to=server`.
+fn flag<'a>(words: &'a [String], name: &str) -> Option<&'a str> {
+    words.iter().enumerate().find_map(|(i, w)| {
+        let rest = w.strip_prefix(name)?;
+        if rest.is_empty() { words.get(i + 1).map(String::as_str) } else { rest.strip_prefix('=') }
+    })
+}
+
+/// What a command line names: its first argument that is no flag's value, as the command line itself is
+/// read.
+fn argument(words: &[String]) -> Option<String> {
+    let mut cmd = <crate::cli::Cli as clap::CommandFactory>::command();
+    let argv = std::iter::once("moi").chain(words.iter().map(String::as_str));
+    let mut found = cmd.try_get_matches_from_mut(argv).ok()?;
+    while let Some((name, inner)) = found.remove_subcommand() {
+        cmd = cmd.find_subcommand(&name)?.clone();
+        found = inner;
+    }
+    let first = cmd.get_positionals().next()?.get_id().as_str().to_string();
+    found.get_raw(&first)?.next().map(|v| v.to_string_lossy().into_owned())
 }
 
 /// The row of a path. `None` when the table has none.

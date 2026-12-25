@@ -80,7 +80,14 @@ pub fn standing(here: &Here<'_>, a: &Approval) -> (Standing, Value) {
             at: job.ended.unwrap_or(job.started),
             seconds: job.ended.unwrap_or(job.started) - job.started,
         },
-        (Some(_), Some(job)) if job.state == "changed" => Standing::Changed,
+        // the plan made again is about to take the place of the old one, which is never shown as the new
+        (Some(_), Some(job)) if job.state == "changed" && here.now - job.ended.unwrap_or(job.started) < 10 => {
+            Standing::Applying(0)
+        }
+        (Some(_), Some(job)) if job.state == "changed" => Standing::Failed {
+            why: "The server changed since the plan, so nothing was applied. Ask for it again".into(),
+            made: false,
+        },
         (Some(_), Some(job)) => Standing::Failed {
             why: job.output.lines().last().unwrap_or("It did not finish").to_string(),
             made: job.changes.as_array().is_some_and(|c| !c.is_empty()),
@@ -168,6 +175,9 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     let a = s.approval(id).ok().flatten().ok_or("no approval has this id")?;
     let (grant_id, mut plan_json, _) = s.plan(&a.plan).ok().flatten().ok_or("its plan is gone")?;
     let grant = s.grant(&grant_id).ok().flatten().filter(|g| g.live(here.now)).ok_or("its grant ended")?;
+    if form.get("shown") != Some(&pages::shown(&plan_json)) {
+        return Err("the plan is not the one this page showed: read it as it is now, then answer".into());
+    }
     let hours = form.get("window").and_then(|w| w.parse::<u64>().ok()).filter(|h| *h > 0);
     let window_secs = match hours {
         Some(h)

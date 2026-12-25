@@ -219,7 +219,19 @@ impl Server {
     }
 
     /// Ask for a challenge for `purpose`, and send the phone's signature over it with `form`.
-    pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, form: Value) -> (u16, Value) {
+    /// The page of an approval holds what ties the answer to the plan it shows.
+    pub(crate) fn shown(&self, id: &str) -> String {
+        let page = String::from_utf8(self.get(&format!("/approve/{id}")).body).unwrap();
+        page.split(r#"name="shown" value=""#).nth(1).map_or("", |v| v.split('"').next().unwrap()).to_string()
+    }
+
+    /// The passkey's answer for `purpose`; an approval's is given on its page as it is now.
+    pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, mut form: Value) -> (u16, Value) {
+        if let Some(id) = purpose.strip_prefix("approve:")
+            && form["shown"].is_null()
+        {
+            form["shown"] = json!(self.shown(id));
+        }
         let begun = self.json(&format!("/api/webauthn?purpose={}", cestmoi::mcp::http::encode(purpose)));
         let Some(challenge) = begun["get"]["challenge"].as_str().map(str::to_string) else { return (403, begun) };
         let credential = phone.get(&challenge);
@@ -499,7 +511,7 @@ fn only_the_users_passkey_approves() {
     let cred = phone.get(&challenge);
     let (status, said) = s.post(
         "/api/webauthn",
-        &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": {} }),
+        &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": { "shown": s.shown(&id) } }),
     );
     assert_eq!(status, 200, "{said}");
     // the same answer again: the challenge is gone
@@ -748,6 +760,50 @@ fn a_window_that_ended_still_shows_what_it_let_through() {
 }
 
 #[test]
+fn a_yes_is_to_the_plan_its_page_showed() {
+    let (mut s, mut phone) = signed_in("connector-shown");
+    let app = granted(&mut s, &mut phone, "write");
+    let ask = |s: &Server, line: &str| {
+        let plan = call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone();
+        let sc = call(s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"].clone();
+        (sc["waiting"].as_str().unwrap().to_string(), plan["id"].as_str().unwrap().to_string())
+    };
+    let (id, plan) = ask(&s, "ssh down");
+    let old = s.shown(&id);
+    assert_eq!(old.len(), 32);
+    // the plan is made again while the page is open: its yes is to the old one, and is not taken
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
+    let store = cestmoi::mcp::store::Store::new(&db);
+    let (_, mut now, _) = store.plan(&plan).unwrap().unwrap();
+    now["limit"] = json!("another plan");
+    store.replace_plan(&plan, &now).unwrap();
+    let purpose = format!("approve:{id}");
+    for form in [json!({ "shown": old }), json!({ "shown": "" })] {
+        let (status, said) = s.sign(&mut phone, &purpose, form);
+        assert_eq!(status, 409, "{said}");
+        assert!(said["error"].as_str().unwrap().contains("not the one this page showed"), "{said}");
+    }
+    // it still waits, and is approved on its page as it is now
+    assert_ne!(s.shown(&id), old);
+    assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 200);
+}
+
+#[test]
+fn a_line_that_would_not_read_as_it_runs_is_refused() {
+    let (mut s, mut phone) = signed_in("connector-unseen");
+    let app = granted(&mut s, &mut phone, "exec");
+    for hidden in ["\u{202e}", "\u{200b}", "\u{1b}", "\r", "\u{e0041}"] {
+        for (tool, line) in [("moi_exec", format!("echo a{hidden}b")), ("moi_plan", format!("route remove a{hidden}b"))]
+        {
+            let r = call(&s, &app, tool, json!({ "command": line }));
+            assert_eq!(r["isError"], true, "{tool}: {r}");
+        }
+    }
+    let r = call(&s, &app, "moi_exec", json!({ "command": "echo é\necho 日本" }));
+    assert!(r["structuredContent"]["waiting"].is_string(), "{r}");
+}
+
+#[test]
 fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
     let (mut s, mut phone) = signed_in("connector-nobody");
     let app = granted(&mut s, &mut phone, "write");
@@ -832,7 +888,11 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
     // locked: the right PIN too, for 15 minutes
     assert_eq!(s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}") })).0, 423);
     s.fixture.advance(Duration::from_secs(15 * 60 + 1));
+    // a link to the PIN's page that names an approval gets nothing approved: the answer needs its page
     let (status, said) = s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}") }));
+    assert_eq!(status, 409, "{said}");
+    let form = json!({ "shown": s.shown(&id) });
+    let (status, said) = s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}"), "form": form }));
     assert_eq!(status, 200, "{said}");
     assert!(said["job"].is_string());
 }

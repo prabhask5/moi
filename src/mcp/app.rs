@@ -7,7 +7,7 @@
 //! needs a signed-in session, made with a passkey or the PIN.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde_json::{Value, json};
 
@@ -22,8 +22,8 @@ use crate::state::db::Db;
 
 /// The stylesheet, the scripts and the pictures of the prints, built in.
 pub const CSS: &str = include_str!("assets/moi.css");
-pub const JS: &str = include_str!("assets/moi.js");
-pub const PRINTS_JS: &str = include_str!("assets/prints.js");
+pub static JS: LazyLock<String> = LazyLock::new(|| bare(include_str!("assets/moi.js")));
+pub static PRINTS_JS: LazyLock<String> = LazyLock::new(|| bare(include_str!("assets/prints.js")));
 pub const PRINTS: &[u8] = include_bytes!("assets/prints.bin");
 pub const ICON: &str = include_str!("assets/icon.svg");
 /// The icon on a phone's home screen, and on a computer's.
@@ -31,12 +31,29 @@ pub const ICON_180: &[u8] = include_bytes!("assets/icon-180.png");
 pub const ICON_512: &[u8] = include_bytes!("assets/icon-512.png");
 pub const WORKER: &str = include_str!("assets/sw.js");
 
+/// A script as a browser gets it: without its comments, which stand on lines of their own, and its
+/// indentation. (No string of the scripts goes over a line.)
+fn bare(script: &str) -> String {
+    let mut out = String::with_capacity(script.len());
+    let mut comment = false;
+    for line in script.lines().map(str::trim) {
+        let starts = line.starts_with("/*");
+        if starts || comment {
+            comment = !line.ends_with("*/");
+        } else if !line.is_empty() && !line.starts_with("//") {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// A short hash of the assets, in their addresses, so a new moi's are fetched at once.
 pub fn assets_version() -> &'static str {
     static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     V.get_or_init(|| {
         let pictures = super::b64::encode(PRINTS);
-        store::hash(&format!("{CSS}{JS}{PRINTS_JS}{ICON}{WORKER}{pictures}"))[..10].to_string()
+        store::hash(&format!("{CSS}{}{}{ICON}{WORKER}{pictures}", *JS, *PRINTS_JS))[..10].to_string()
     })
 }
 
@@ -170,8 +187,8 @@ pub fn handle(cx: &Cx, req: &Request) -> Response {
 fn static_file(path: &str) -> Option<Response> {
     Some(match path {
         "/assets/moi.css" => Response::with(200, "text/css; charset=utf-8", CSS),
-        "/assets/moi.js" => Response::with(200, "text/javascript; charset=utf-8", JS),
-        "/assets/prints.js" => Response::with(200, "text/javascript; charset=utf-8", PRINTS_JS),
+        "/assets/moi.js" => Response::with(200, "text/javascript; charset=utf-8", JS.as_str()),
+        "/assets/prints.js" => Response::with(200, "text/javascript; charset=utf-8", PRINTS_JS.as_str()),
         "/assets/prints.bin" => Response::with(200, "application/octet-stream", PRINTS.to_vec()),
         "/assets/icon.svg" => Response::with(200, "image/svg+xml", ICON),
         "/assets/icon-180.png" => Response::with(200, "image/png", ICON_180.to_vec()),

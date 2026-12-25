@@ -281,7 +281,11 @@ pub fn asks(plan: &Value) -> String {
     if plan["tier"] == "exec" {
         let line = command(plan);
         // a long command is read where it stands whole, not in a title
-        return if line.chars().count() > 40 { "Run a command as root".into() } else { format!("Run as root: {line}") };
+        return if line.chars().count() > 40 || line.contains('\n') {
+            "Run a command as root".into()
+        } else {
+            format!("Run as root: {line}")
+        };
     }
     let secret = plan["secrets_asked"].as_array().filter(|s| s.len() == 1).and_then(|s| s[0]["subject"].as_str());
     match (words(plan), secret) {
@@ -291,6 +295,15 @@ pub fn asks(plan: &Value) -> String {
         (Some(w), _) => tiers::asks(&w),
         (None, _) => command(plan),
     }
+}
+
+/// What ties an answer to what its page showed: a hash of everything a yes agrees to. It goes with the
+/// answer, and an answer to another plan than the one that waits now is refused.
+#[must_use]
+pub fn shown(plan: &Value) -> String {
+    let agreed: Vec<&Value> =
+        ["tier", "words", "command", "where", "limit", "digest", "changes", "secrets_asked"].map(|k| &plan[k]).to_vec();
+    super::store::hash(&serde_json::to_string(&agreed).unwrap_or_default())[..32].to_string()
 }
 
 /// `before → after`, `none` where nothing was.
@@ -382,6 +395,15 @@ fn changes(plan: &Value, far: Far) -> String {
     }
     out.push_str("</div>");
     out
+}
+
+/// A line with its first letter a capital.
+fn capital(line: &str) -> String {
+    let mut line = line.to_string();
+    if let Some(first) = line.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    line
 }
 
 fn first_line(text: &str) -> String {
@@ -580,13 +602,7 @@ fn call_row(c: &Call, look: &Look, activity: bool) -> String {
     // a call of a tool is its command; what the user did is said in words
     let (title, sub) = match &c.words {
         Some(words) => (words.clone(), format!("{who} · {}", c.outcome)),
-        None => {
-            let mut said = c.outcome.clone();
-            if let Some(first) = said.get_mut(0..1) {
-                first.make_ascii_uppercase();
-            }
-            (said, who)
-        }
+        None => (capital(&c.outcome), who),
     };
     let (picture, inks) = print_of(c);
     let sub = if activity {
@@ -879,9 +895,7 @@ fn asking(look: &Look, a: &Approve<'_>) -> String {
         if undone { " Each change can be undone." } else { "" }
     );
     let pin = if a.pin {
-        format!(
-            r#"<a href="/pin?purpose=approve:{id}&amp;then=/approve/{id}" data-pin="approve:{id}">Use your moi PIN instead</a>"#
-        )
+        format!(r#"<a href="/pin?then=/approve/{id}" data-pin="approve:{id}">Use your moi PIN instead</a>"#)
     } else {
         String::new()
     };
@@ -891,8 +905,9 @@ fn asking(look: &Look, a: &Approve<'_>) -> String {
         if a.pin { format!(r#"<p class="q sm after m-only">{pin}</p>"#) } else { String::new() }
     );
     let mut side = format!(
-        r#"<form class="panel" id="answer" method="post" action="/approve/{id}" data-approve="{id}"><div class="d-only"><h2>Why it waits</h2><p class="q">{}</p><hr></div>"#,
-        why.trim_start_matches("It waits because ").trim_start_matches("It waits: ").replacen("it ", "It ", 1)
+        r#"<form class="panel" id="answer" method="post" action="/approve/{id}" data-approve="{id}"><input type="hidden" name="shown" value="{shown}"><div class="d-only"><h2>Why it waits</h2><p class="q">{}</p><hr></div>"#,
+        capital(why.trim_start_matches("It waits because ").trim_start_matches("It waits: ")),
+        shown = shown(a.plan)
     );
     if !a.windows.is_empty() {
         let _ = write!(
@@ -1275,7 +1290,7 @@ pub fn pin(look: &Look, then: &str, tries_left: i64, locked: Option<i64>) -> Str
     }
     let _ = write!(
         main,
-        r#"<p class="q">For this device, which has no passkey. {} left, then it locks for 15 minutes.</p><form method="post" action="/pin" data-pinpad="{}"><input type="hidden" name="then" value="{}"><div class="keys">"#,
+        r#"<p class="q">For this device, which has no passkey. {} left, then it locks for 15 minutes.</p><p class="q" data-for hidden>It approves: <b></b></p><form method="post" action="/pin" data-pinpad="{}"><input type="hidden" name="then" value="{}"><div class="keys">"#,
         plural(usize::try_from(tries_left).unwrap_or(0), "try", "tries"),
         LOCKS.join(" "),
         esc(then)

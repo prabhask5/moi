@@ -22,7 +22,7 @@ pub fn page() -> String {
         include_str!("assets/widget.css"),
         super::b64::encode(super::app::PRINTS),
         super::prints::tables(),
-        super::app::PRINTS_JS,
+        *super::app::PRINTS_JS,
         include_str!("assets/widget.js")
     )
 }

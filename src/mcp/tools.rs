@@ -417,9 +417,23 @@ fn plan_summary(p: &Value) -> String {
     words
 }
 
+/// The refusal of a line that would not read on the user's page as it runs: one with control characters,
+/// or with those that turn the order of writing around or show as nothing.
+fn unseen(line: &str) -> Option<(String, Value, bool)> {
+    let c = line.chars().find(|c| {
+        (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(*c as u32, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0000..=0xE007F)
+    })?;
+    let words = format!("The character U+{:04X} does not show as it is: write the line without it.", c as u32);
+    Some((words, json!({ "ok": false }), true))
+}
+
 /// `moi_plan`.
 fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> (String, Value, bool) {
     let line = words.join(" ");
+    if let Some(refusal) = unseen(&line) {
+        return refusal;
+    }
     let answers: BTreeMap<String, String> = args["answers"]
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect())
@@ -677,6 +691,9 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
     let command = args["command"].as_str().unwrap_or_default().trim().to_string();
     if command.is_empty() {
         return ("Give a command.".into(), json!({ "ok": false }), true);
+    }
+    if let Some(refusal) = unseen(&command) {
+        return refusal;
     }
     let target = args["where"].as_str().unwrap_or("host");
     let seconds = args["seconds"].as_u64().unwrap_or(600).clamp(1, 1800);

@@ -245,7 +245,7 @@ pub fn pin(here: &Here<'_>) -> Response {
         return refuse(409, "moi has no PIN: `moi mcp pin` on the server sets one");
     };
     if locked.is_some_and(|l| l > here.now) {
-        return refuse(423, "the PIN is locked for 15 minutes after 5 wrong tries");
+        return locked_out("the PIN is locked for 15 minutes after 5 wrong tries");
     }
     let right = typed.len() == 6
         && typed.chars().all(|c| c.is_ascii_digit())
@@ -256,7 +256,7 @@ pub fn pin(here: &Here<'_>) -> Response {
         let _ = s.set_tries("pin", if locks { 0 } else { tries }, locks.then_some(here.now + PIN_LOCK));
         if locks {
             super::push::locked(here);
-            return refuse(423, "5 wrong tries: the PIN is locked for 15 minutes, and the push told you");
+            return locked_out("5 wrong tries: the PIN is locked for 15 minutes, and the push told you");
         }
         return Response::json(403, &json!({ "ok": false, "error": "that is not the PIN", "left": PIN_TRIES - tries }));
     }
@@ -271,6 +271,10 @@ pub fn pin(here: &Here<'_>) -> Response {
         }
         None => done(here, &json!({ "ok": true, "go": safe_then(f.get("then").map_or("/", String::as_str)) })),
     }
+}
+
+fn locked_out(words: &str) -> Response {
+    Response::json(423, &json!({ "ok": false, "error": words, "locked": true }))
 }
 
 /// What the PIN may do: what a passkey may, but make a passkey.

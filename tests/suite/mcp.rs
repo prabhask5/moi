@@ -109,14 +109,31 @@ fn moi_mcp_commands_prints_the_table() {
 #[test]
 fn every_command_that_waits_asks_in_words() {
     for r in tiers::TABLE.iter().filter(|r| matches!(r.tier, Tier::Waits(_))) {
-        let mut line = words(r.path);
-        line.push("photos".into());
-        let asks = tiers::asks(&line);
-        assert!(!asks.starts_with("Run moi"), "`{}` has no words", r.path);
+        // each as it is typed, with the argument it takes
+        let line = match r.path {
+            "firewall open" => "firewall open 8443".to_string(),
+            "data forget" | "secret set" | "secret unset" | "route remove" | "devbox ssh keys remove" => {
+                format!("{} photos", r.path)
+            }
+            "devbox ssh unban" => format!("{} 10.0.0.7", r.path),
+            path => path.to_string(),
+        };
+        let asks = tiers::asks(&words(&line));
+        assert!(!asks.starts_with("Run moi"), "`{line}` has no words");
         assert!(asks.starts_with(|c: char| c.is_ascii_uppercase()) && !asks.ends_with(['?', '.']), "{asks}");
     }
     assert_eq!(tiers::asks(&words("route remove photos")), "Remove the name photos");
     assert_eq!(tiers::asks(&words("firewall open 8443/tcp --from 10.0.0.0/8")), "Open port 8443/tcp in the firewall");
+    // what is named is the argument, never a flag's value, wherever the flag stands
+    assert_eq!(tiers::asks(&words("firewall open --from 10.0.0.0/8 8443")), "Open port 8443 in the firewall");
+    assert_eq!(
+        tiers::asks(&words("devbox ssh keys remove --from server laptop")),
+        "Remove the key laptop from the server itself"
+    );
+    // a way into the server itself is said to be one
+    assert_eq!(tiers::asks(&words("devbox pair")), "Let a new device into the devbox");
+    assert_eq!(tiers::asks(&words("devbox pair --to server")), "Let a new device into the server itself");
+    assert_eq!(tiers::asks(&words("devbox pair --to=both")), "Let a new device into the devbox and the server itself");
     // one that waits for a flag's sake is its command
     assert_eq!(tiers::asks(&words("devbox up --router-port")), "Run moi devbox up --router-port");
 }

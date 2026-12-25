@@ -146,6 +146,8 @@ const leaves = (old, back) => {
 };
 /** A page in place of the one shown. `how`: back, or still (what was on its way has come). */
 const show = (doc, how = {}) => {
+  digits = "";
+  delete main().dataset.step;
   const next = $("#main", doc), now = main();
   const was = how.shape ? "waiting" : waiting ? [] : large().map(P.rests);
   if (doc.body.dataset.frame !== d.body.dataset.frame) {
@@ -166,6 +168,8 @@ const show = (doc, how = {}) => {
   }
   $$(":scope>.body", main()).filter((b) => !leaving.has(b)).forEach((b) => b.classList.add("arrive", ...(how.still ? [] : ["enter"]), ...(how.back ? ["back"] : [])));
   small();
+  const says = $("[data-for]");
+  if (says && held) { says.hidden = false; $("b", says).textContent = held.says; }
   comes(was, how.back);
   const h = $("h1", main());
   if (h && !how.first) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
@@ -176,7 +180,7 @@ const shapes = new Map();
 const remember = (url = location.href) => shapes.set(new URL(url, location.href).pathname, { page: page(), prints: large().length, n: $(".series", main())?.className, rows: Math.min(6, $$(".blocks>*", main()).length) || 3 });
 const shape = (url) => {
   const path = new URL(url, location.href).pathname, to = shapes.get(path) || { page: path === "/" ? "home" : path.split("/")[1], n: "series n3", prints: 3, rows: 3 };
-  if (d.body.dataset.frame !== "app") return;
+  if (lost || d.body.dataset.frame !== "app") return;
   const doc = parse(`<title>moi</title><body data-frame="app"><main id="main"><div class="series"></div><div class="body skel"><div class="g"><div class="ht t1"></div><div class="ht t2"></div><div class="ht t3"></div>${'<div class="ht"></div>'.repeat(to.rows)}<p class="vh" role="status">Reading from the server</p></div></div></main></body>`);
   doc.title = d.title;
   doc.body.dataset.page = to.page;
@@ -188,11 +192,11 @@ const shape = (url) => {
   waiting = true;
 };
 const ORDER = ["/", "/grants", "/activity", "/passkeys"];
-let held = {}; // what the approval page held, for the PIN's page to send with it, and no other
-let turn = 0, waiting = false, timer = 0, busy = false, step = history.state?.step || 0;
+let held = null; // the approval the PIN is typed for, and what its page held: from that page only
+let digits = "", turn = 0, waiting = false, timer = 0, busy = false, step = history.state?.step || 0;
 const go = async (url, o = {}) => {
   const me = ++turn, to = new URL(url, location.href);
-  if (to.pathname !== "/pin") held = {};
+  if (to.pathname !== "/pin") held = null;
   clearTimeout(timer);
   const back = o.back ?? (ORDER.includes(to.pathname) && ORDER.indexOf(to.pathname) < ORDER.indexOf(location.pathname));
   waiting = false;
@@ -229,6 +233,8 @@ const again = async (quiet) => {
   try {
     const r = await get(location.href);
     if (me !== turn) return;
+    // a passkey asked for meanwhile is for what the page shows: it stays as it is until that is answered
+    if (busy && !quiet) return next();
     answered();
     const now = main(), had = +($(".tabs em")?.textContent || 0);
     if (r.doc.body.dataset.frame !== d.body.dataset.frame) return show(r.doc);
@@ -256,6 +262,7 @@ const answered = (moved) => {
   if (!lost) return;
   const kept = lost;
   lost = null;
+  $(".top")?.replaceChildren(...d.importNode($(".top", served), true).childNodes);
   if (moved) return;
   // what was there comes back as it was left, and is then brought up to date
   const plug = large().map(P.rests);
@@ -375,7 +382,7 @@ const approve = async (f, answer) => {
     return;
   }
   const r = await passkey(`${answer}:${id}`, typed(f));
-  if (!r) return;
+  if (!r) return again(true);
   if (answer === "approve" && $("input[type=password]", main())) { large().forEach(P.seal); await pause(ms(1300)); }
   delete main().dataset.step;
   again(true);
@@ -387,7 +394,6 @@ const windowed = (r) => {
 };
 
 // ------------------------------------------------------------------ the PIN
-let digits = "";
 const press = async (k) => {
   const f = $("[data-pinpad]"), inks = f.dataset.pinpad.split(" "), locks = large();
   if (digits.length === 6) return;
@@ -401,20 +407,19 @@ const press = async (k) => {
   P.ink(locks[digits.length], inks[digits.length], 0, 320);
   digits += k;
   if (digits.length < 6) return;
-  const q = new URLSearchParams(location.search), body = { pin: digits, then: $("[name=then]", f).value || "/" };
-  if (q.get("purpose")) Object.assign(body, { purpose: q.get("purpose"), form: held });
+  const body = { pin: digits, then: $("[name=then]", f).value || "/", ...(held && { purpose: held.purpose, form: held.form }) };
   const r = await json("/pin", body).catch(() => ({ ok: false, error: "moi isn't answering: try again" }));
   await pause(ms(350));
   digits = "";
   if (r.ok) {
-    held = {};
+    held = null;
     locks.forEach((c, i) => P.puff(c, i * 50, [0.5, 0.5], 500));
     await pause(ms(600));
     return visit(r.go || body.then);
   }
   say(r.left === undefined ? r.error : `That's not it. ${r.left} ${r.left === 1 ? "try" : "tries"} left.`);
   locks.forEach((c, i) => P.no(c, () => { const v = c.dataset.v; P.turnInto(c, { v: "ghost" }); P.lift(c, v, i * 40); }));
-  if (r.left === undefined) go(location.href);
+  if (r.locked) go(location.href);
 };
 addEventListener("keydown", (e) => {
   // Enter in a field is the form's main answer, never its first button (Deny, Cancel)
@@ -427,6 +432,7 @@ addEventListener("keydown", (e) => {
 const end = async (f) => {
   const r = await fetch(f.action, { method: "POST", credentials: "same-origin", body: new URLSearchParams() }).catch(() => null);
   if (!r) return down();
+  if (!r.ok) return say((await r.json().catch(() => ({}))).error || "It did not end: try again.");
   if (!["root", "writes"].includes(page())) return again(true);
   await Promise.all(large().map((c) => P.gone(c, [0.5, 1.2])));
   visit("/grants");
@@ -436,7 +442,13 @@ d.addEventListener("click", async (e) => {
   if (!t || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
   const o = t.dataset;
   if (t.nodeName === "CANVAS") return printed && P.touch(t);
-  if (o.pin) { held = typed($("[data-approve]")); e.preventDefault(); return visit(t.href); }
+  if (o.pin) {
+    const f = $("[data-approve]");
+    e.preventDefault();
+    if (!f.reportValidity()) return;
+    held = { purpose: o.pin, form: typed(f), says: $("h1", main()).textContent };
+    return visit(t.href);
+  }
   if (t.nodeName === "A") { e.preventDefault(); return visit(t.href); }
   if (o.key) return press(o.key);
   if (o.back !== undefined) { delete main().dataset.step; return scrollTo({ top: 0 }); }

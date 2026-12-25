@@ -160,8 +160,10 @@ test("the moi PIN approves where no passkey works: six locks, a wrong one said",
   pin(s);
   const id = await waiting(app, "ssh down");
   await page.goto(`${s.origin}/approve/${id}`);
+  await page.check("input[name=window][value='4']", { force: true });
   await page.locator("a[data-pin]").filter({ visible: true }).click();
   await expect(title(page)).toHaveText("Your moi PIN");
+  await expect(page.locator("[data-for]")).toHaveText("It approves: Take down SSH from outside?");
   const type = async (pin: string) => { for (const k of pin) await page.click(`[data-key="${k}"]`); };
   await type("24");
   expect(await prints(page)).toEqual(["lock b", "lock a", ...Array(4).fill("lock ghost")]);
@@ -173,6 +175,99 @@ test("the moi PIN approves where no passkey works: six locks, a wrong one said",
   // a keyboard types it too
   await page.keyboard.type("246810");
   await expect(page.locator(".stamp")).toContainText("APPROVED", { timeout: 15_000 });
+  // with the window that was chosen on the approval's page
+  await expect(page.locator(".chip.w").filter({ visible: true })).toContainText("writes · ");
+});
+
+test("the PIN takes a typed secret along, and never leaves without it", async ({ page, context }) => {
+  const app = await signedIn(page, context, s);
+  pin(s);
+  const id = await waiting(app, "secret set cloudflare_api_token");
+  await page.goto(`${s.origin}/approve/${id}`);
+  const instead = page.locator("a[data-pin]").filter({ visible: true });
+  await instead.click();
+  await expect(page).toHaveURL(`${s.origin}/approve/${id}`);
+  await page.fill("input[type=password]", "FAKEtokenFAKEtokenFAKEtokenFAKEtoken1234");
+  const sent = page.waitForRequest((r) => r.url().endsWith("/pin") && r.method() === "POST");
+  await instead.click();
+  await expect(title(page)).toHaveText("Your moi PIN");
+  await page.keyboard.type("246810");
+  const body = (await sent).postDataJSON();
+  expect(body.purpose).toBe(`approve:${id}`);
+  expect(Object.entries(body.form).find(([k]) => k.startsWith("secret:"))?.[1]).toBe("FAKEtokenFAKEtokenFAKEtokenFAKEtoken1234");
+});
+
+test("a link to the PIN's page approves nothing: it only signs in", async ({ page, context }) => {
+  const app = await signedIn(page, context, s);
+  pin(s);
+  const id = await waiting(app, "ssh down");
+  await context.clearCookies();
+  await page.goto(`${s.origin}/pin?purpose=approve:${id}&then=/approve/${id}`);
+  await expect(page.locator("[data-for]")).toBeHidden();
+  await page.keyboard.type("246810");
+  await expect(page.locator(".drain")).toContainText("left to answer");
+  await expect(title(page)).toHaveText("Take down SSH from outside?");
+});
+
+test("digits typed before leaving the PIN's page are gone, and a yes too late says so", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  pin(s);
+  board.grants(s);
+  board.approval(s, "a");
+  await page.goto(`${s.origin}/approve/a`);
+  const instead = page.locator("a[data-pin]").filter({ visible: true });
+  await instead.click();
+  await expect(title(page)).toHaveText("Your moi PIN");
+  await page.keyboard.type("246");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Remove the name photos?");
+  await instead.click();
+  await expect(title(page)).toHaveText("Your moi PIN");
+  board.approval(s, "a", { answer: { answer: "denied", answered: board.NOW } });
+  await page.keyboard.type("246810");
+  await expect(page.locator(".said-error")).toHaveText("it was answered already, or ran out");
+  await page.waitForTimeout(800);
+  await expect(page.locator(".said-error")).toBeVisible();
+});
+
+test("an open page never approves a plan it did not show", async ({ page, context }) => {
+  await page.clock.install();
+  const app = await signedIn(page, context, s);
+  const id = await waiting(app, "ssh down");
+  await page.goto(`${s.origin}/approve/${id}`);
+  // the plan is made again behind the open page
+  sql(s, `UPDATE mcp_plans SET plan = json_set(plan, '$.remade', json('true'), '$.changes[0].what', 'Something else') WHERE id = (SELECT plan FROM mcp_approvals WHERE id = '${id}')`);
+  await page.click(".answers button[value=approve]");
+  await page.clock.runFor(2_000);
+  await expect(title(page)).toHaveText("The server changed, so here is the new plan");
+  await expect(page.locator("main")).toContainText("Something else");
+  expect((await app.call("moi_wait", { id, seconds: 1 })).structuredContent.state).toBe("waiting");
+});
+
+test("the step that asks why ends with its page", async ({ page, context }) => {
+  test.skip(!phone(), "a computer asks beside the question");
+  await signedIn(page, context, s);
+  board.grants(s);
+  board.approval(s, "a");
+  board.approval(s, "b");
+  await page.goto(`${s.origin}/approve/a`);
+  await page.click(".answers button[value=deny]");
+  await page.click(".top .logo");
+  await page.click('a.btn[href="/approve/b"]');
+  await expect(page.locator(".body:not(.leave) .answers")).toBeVisible();
+  await expect(page.locator(".body:not(.leave) .asked")).toBeVisible();
+});
+
+test("End that did not work says so, and stays", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  board.grants(s);
+  board.root(s);
+  await page.goto(`${s.origin}/grants/claude/root`);
+  await page.route("**/windows/*/end", (r) => r.fulfill({ status: 503, json: { ok: false, error: "moi's state cannot be written" } }));
+  await page.click("form[data-end] button");
+  await expect(page.locator(".said-error")).toHaveText("moi's state cannot be written");
+  await expect(page).toHaveURL(/\/root$/);
+  expect(await prints(page)).toEqual(["match g"]);
 });
 
 test("a secret is typed on the page, and goes with the approval", async ({ page, context }) => {
@@ -248,6 +343,27 @@ test("moi not answering is said, with the real countdown, and the page comes bac
   await expect(title(page)).toHaveText("Remove the name photos?");
   await expect(page.locator("input[name=window][value='12']")).toBeChecked();
   await expect(page.locator(".answers button[value=approve]")).toBeEnabled();
+  if (phone()) await expect(page.locator(".top")).toContainText("the real server");
+});
+
+test("going elsewhere while moi does not answer keeps saying so", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  await page.goto(`${s.origin}/grants`);
+  await page.route(/\/(activity|passkeys)$/, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 400));
+    await r.abort();
+  });
+  const to = (path: string) => page.locator(phone() ? `.top a[href="/"]` : `.rail .to[href="${path}"]`).first();
+  await page.locator(`.tabs a[href="/activity"], .rail .to[href="/activity"]`).filter({ visible: true }).click();
+  await expect(title(page)).toHaveText("moi isn't answering");
+  await page.route(`${s.origin}/`, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 400));
+    await r.abort();
+  });
+  await to("/passkeys").click();
+  await page.waitForTimeout(900);
+  await expect(title(page)).toHaveText("moi isn't answering");
+  await expect(page.locator("[data-count]")).toBeVisible();
 });
 
 test("the passkeys page keeps the last passkey", async ({ page, context }) => {
