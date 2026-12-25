@@ -163,7 +163,7 @@ const show = (doc, how = {}) => {
     $$(":scope>.series", now).forEach((x) => x.remove());
     now.prepend(...nodes);
     now.className = next.className;
-    served = doc;
+    if (!how.shape) served = doc;
     if (from) scrollTo(0, 0);
   }
   $$(":scope>.body", main()).filter((b) => !leaving.has(b)).forEach((b) => b.classList.add("arrive", ...(how.still ? [] : ["enter"]), ...(how.back ? ["back"] : [])));
@@ -217,6 +217,8 @@ const go = async (url, o = {}) => {
     if (me !== turn) return;
     if (o.push) history.pushState({ step: ++step }, "", to);
     down(true);
+    // what was there belongs to another address: the next answer is the page itself
+    lost = [];
   }
 };
 const visit = (url) => go(url, { push: true });
@@ -408,7 +410,7 @@ const press = async (k) => {
   digits += k;
   if (digits.length < 6) return;
   const body = { pin: digits, then: $("[name=then]", f).value || "/", ...(held && { purpose: held.purpose, form: held.form }) };
-  const r = await json("/pin", body).catch(() => ({ ok: false, error: "moi isn't answering: try again" }));
+  const r = await json("/pin", body).catch(() => ({ stay: true, error: "moi isn't answering: try again" }));
   await pause(ms(350));
   digits = "";
   if (r.ok) {
@@ -417,6 +419,8 @@ const press = async (k) => {
     await pause(ms(600));
     return visit(r.go || body.then);
   }
+  // the PIN was right, and the approval is not as it was: back to its page, which shows how it is
+  if (r.left === undefined && !r.stay && !r.locked) { await visit(body.then); return say(r.error); }
   say(r.left === undefined ? r.error : `That's not it. ${r.left} ${r.left === 1 ? "try" : "tries"} left.`);
   locks.forEach((c, i) => P.no(c, () => { const v = c.dataset.v; P.turnInto(c, { v: "ghost" }); P.lift(c, v, i * 40); }));
   if (r.locked) go(location.href);
@@ -446,7 +450,7 @@ d.addEventListener("click", async (e) => {
     const f = $("[data-approve]");
     e.preventDefault();
     if (!f.reportValidity()) return;
-    held = { purpose: o.pin, form: typed(f), says: $("h1", main()).textContent };
+    held = { purpose: o.pin, form: typed(f), says: f.dataset.asks };
     return visit(t.href);
   }
   if (t.nodeName === "A") { e.preventDefault(); return visit(t.href); }

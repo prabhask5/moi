@@ -302,7 +302,9 @@ pub fn asks(plan: &Value) -> String {
 #[must_use]
 pub fn shown(plan: &Value) -> String {
     let agreed: Vec<&Value> =
-        ["tier", "words", "command", "where", "limit", "digest", "changes", "secrets_asked"].map(|k| &plan[k]).to_vec();
+        ["tier", "words", "command", "place", "limit", "digest", "changes", "asked", "secrets_asked"]
+            .map(|k| &plan[k])
+            .to_vec();
     super::store::hash(&serde_json::to_string(&agreed).unwrap_or_default())[..32].to_string()
 }
 
@@ -408,6 +410,23 @@ fn capital(line: &str) -> String {
 
 fn first_line(text: &str) -> String {
     text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string()
+}
+
+/// The questions the command asks and what each is answered with: a yes to the plan is a yes to these.
+fn answers(plan: &Value, who: &str) -> String {
+    let asked: Vec<Value> = list(plan, "asked").into_iter().filter(|q| q["kind"] != "secret").collect();
+    if asked.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(r#"<h2>What it answers</h2><div class="blocks" data-k="answers">"#);
+    for (i, q) in asked.iter().enumerate() {
+        let answer = q["answer"].as_str().filter(|a| !a.is_empty()).unwrap_or("nothing");
+        let by = if q["given"] == true { format!("{who}'s answer") } else { "as moi would by itself".to_string() };
+        let question = esc(&first_line(q["text"].as_str().unwrap_or_default()));
+        out.push_str(&row(&format!("q{i}"), "", &question, &format!("{} · {by}", esc(answer)), ""));
+    }
+    out.push_str("</div>");
+    out
 }
 
 /// What runs underneath, folded: the files, programs and requests a plan would touch.
@@ -882,6 +901,7 @@ fn asking(look: &Look, a: &Approve<'_>) -> String {
         if let Some(partial) = a.plan["partial"].as_str() {
             let _ = write!(main, r#"<p class="q sm after">{}</p>"#, esc(partial));
         }
+        main.push_str(&answers(a.plan, &who));
         main.push_str(&underneath(a.plan));
         let _ = write!(main, r#"<p class="q after">The command: <span class="mono">moi {cmd}</span></p>"#);
     }
@@ -905,8 +925,9 @@ fn asking(look: &Look, a: &Approve<'_>) -> String {
         if a.pin { format!(r#"<p class="q sm after m-only">{pin}</p>"#) } else { String::new() }
     );
     let mut side = format!(
-        r#"<form class="panel" id="answer" method="post" action="/approve/{id}" data-approve="{id}"><input type="hidden" name="shown" value="{shown}"><div class="d-only"><h2>Why it waits</h2><p class="q">{}</p><hr></div>"#,
+        r#"<form class="panel" id="answer" method="post" action="/approve/{id}" data-approve="{id}" data-asks="{asks}"><input type="hidden" name="shown" value="{shown}"><div class="d-only"><h2>Why it waits</h2><p class="q">{}</p><hr></div>"#,
         capital(why.trim_start_matches("It waits because ").trim_start_matches("It waits: ")),
+        asks = esc(&asks(a.plan)),
         shown = shown(a.plan)
     );
     if !a.windows.is_empty() {

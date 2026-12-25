@@ -131,7 +131,14 @@ fn every_command_that_waits_asks_in_words() {
         "Remove the key laptop from the server itself"
     );
     // a way into the server itself is said to be one
-    assert_eq!(tiers::asks(&words("devbox pair")), "Let a new device into the devbox");
+    assert_eq!(tiers::asks(&words("devbox pair --to devbox")), "Let a new device into the devbox");
+    // the words devbox takes for it, and what it asks where nothing is said: as far as that reaches
+    for line in ["devbox pair --to host", "devbox pair --to 2"] {
+        assert_eq!(tiers::asks(&words(line)), "Let a new device into the server itself", "{line}");
+    }
+    for line in ["devbox pair", "devbox pair --to 3"] {
+        assert_eq!(tiers::asks(&words(line)), "Let a new device into the devbox and the server itself", "{line}");
+    }
     assert_eq!(tiers::asks(&words("devbox pair --to server")), "Let a new device into the server itself");
     assert_eq!(tiers::asks(&words("devbox pair --to=both")), "Let a new device into the devbox and the server itself");
     // one that waits for a flag's sake is its command

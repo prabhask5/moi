@@ -163,7 +163,7 @@ test("the moi PIN approves where no passkey works: six locks, a wrong one said",
   await page.check("input[name=window][value='4']", { force: true });
   await page.locator("a[data-pin]").filter({ visible: true }).click();
   await expect(title(page)).toHaveText("Your moi PIN");
-  await expect(page.locator("[data-for]")).toHaveText("It approves: Take down SSH from outside?");
+  await expect(page.locator("[data-for]")).toHaveText("It approves: Take down SSH from outside");
   const type = async (pin: string) => { for (const k of pin) await page.click(`[data-key="${k}"]`); };
   await type("24");
   expect(await prints(page)).toEqual(["lock b", "lock a", ...Array(4).fill("lock ghost")]);
@@ -226,8 +226,8 @@ test("digits typed before leaving the PIN's page are gone, and a yes too late sa
   board.approval(s, "a", { answer: { answer: "denied", answered: board.NOW } });
   await page.keyboard.type("246810");
   await expect(page.locator(".said-error")).toHaveText("it was answered already, or ran out");
-  await page.waitForTimeout(800);
-  await expect(page.locator(".said-error")).toBeVisible();
+  // on the approval's own page, which shows how it ended
+  await expect(page.locator(".stamp.b")).toContainText("DENIED");
 });
 
 test("an open page never approves a plan it did not show", async ({ page, context }) => {
@@ -353,17 +353,21 @@ test("going elsewhere while moi does not answer keeps saying so", async ({ page,
     await new Promise((ok) => setTimeout(ok, 400));
     await r.abort();
   });
-  const to = (path: string) => page.locator(phone() ? `.top a[href="/"]` : `.rail .to[href="${path}"]`).first();
-  await page.locator(`.tabs a[href="/activity"], .rail .to[href="/activity"]`).filter({ visible: true }).click();
+    await page.locator(`.tabs a[href="/activity"], .rail .to[href="/activity"]`).filter({ visible: true }).click();
   await expect(title(page)).toHaveText("moi isn't answering");
   await page.route(`${s.origin}/`, async (r) => {
     await new Promise((ok) => setTimeout(ok, 400));
     await r.abort();
   });
-  await to("/passkeys").click();
+  await page.locator(phone() ? ".top .logo" : ".rail .logo").click();
   await page.waitForTimeout(900);
   await expect(title(page)).toHaveText("moi isn't answering");
   await expect(page.locator("[data-count]")).toBeVisible();
+  // it answers again: one tap, and the page and its header are back
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.click("[data-try]");
+  await expect(title(page)).toHaveText("Nothing needs you");
+  if (phone()) await expect(page.locator(".top")).toContainText("the real server");
 });
 
 test("the passkeys page keeps the last passkey", async ({ page, context }) => {

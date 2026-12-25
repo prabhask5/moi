@@ -719,6 +719,15 @@ fn root_on_the_real_server_waits_outside_a_window() {
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let page = String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap();
     assert!(page.contains("Run as root: uptime?"), "{page}");
+    // the user's yes runs it, here, as root
+    let runs = |s: &Server| s.fixture.commands_run().iter().filter(|c| c.starts_with("systemd-run")).count();
+    assert_eq!(runs(&s), 0);
+    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({})).0, 200);
+    until_done(&s, &app, &id);
+    let ran = s.fixture.commands_run();
+    assert_eq!(runs(&s), 1, "{ran:?}");
+    assert!(ran.iter().any(|c| c.starts_with("systemd-run") && c.ends_with("sh -c uptime")), "{ran:?}");
+    assert!(!ran.iter().any(|c| c.starts_with("incus exec")), "{ran:?}");
     // the user opens root for an hour on Grants
     let grants = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
     let grant = grants["grants"][0]["id"].as_str().unwrap().to_string();

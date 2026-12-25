@@ -723,7 +723,7 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
         };
         let ttl = i64::try_from(here.loaded.config.mcp.approval_ttl * 60).unwrap_or(3600);
         let plan = json!({
-            "tier": "exec", "command": shell, "where": "the real server", "limit": super::pages::left(i64::try_from(seconds).unwrap_or(600)),
+            "tier": "exec", "command": shell, "place": place, "where": grant.server_words(), "limit": super::pages::left(i64::try_from(seconds).unwrap_or(600)),
             "limit_seconds": seconds, "changes": [], "words": [ shell.clone() ], "window_lets_through": false
         });
         if s.add_plan(&pid, &grant.id, &plan, "exec", here.now, here.now + ttl).is_err() {

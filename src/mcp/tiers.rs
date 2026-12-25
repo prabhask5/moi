@@ -261,10 +261,13 @@ pub fn asks(words: &[String]) -> String {
     let of = argument(words);
     let about = |start: &str, end: &str| of.as_ref().map_or_else(|| said(words), |of| format!("{start}{of}{end}"));
     // the devbox, or the server's own shell, which some of devbox's commands reach too
-    let place = match flag(words, "--to").or_else(|| flag(words, "--from")) {
-        Some("server") => "the server itself",
-        Some("both") => "the devbox and the server itself",
+    let reach = flag(words, "--to").or_else(|| flag(words, "--from")).map(devbox_core::setup::pair::Reach::parse);
+    let place = match reach {
+        Some(Ok(devbox_core::setup::pair::Reach::Devbox)) => "the devbox",
+        Some(Ok(devbox_core::setup::pair::Reach::Server)) => "the server itself",
         _ if words.iter().any(|w| w == "--host") => "the server itself",
+        // both, or what the command asks: then as far as it can reach
+        _ if matches!(row.path, "devbox pair" | "devbox ssh keys remove") => "the devbox and the server itself",
         _ => "the devbox",
     };
     match row.path {
