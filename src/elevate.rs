@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use crate::cli::{Cli, Command, ConfigCommand, SshCommand};
+use crate::cli::{Cli, Command, ConfigCommand, McpCommand, SshCommand};
 use crate::error::Error;
 use crate::host::{Cmd, Host};
 use crate::state::history::is_root;
@@ -36,6 +36,7 @@ pub fn needs_root(command: &Command) -> bool {
             | Command::Screen
             | Command::Man
             | Command::Config(ConfigCommand::Path)
+            | Command::Mcp(McpCommand::Commands)
             | Command::Ssh(SshCommand::Session)
     )
 }
