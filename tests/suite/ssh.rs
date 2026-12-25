@@ -1374,6 +1374,11 @@ fn status_shows_the_browser_s_session_and_says_when_nobody_used_it_for_days() {
 
 /// tmux's side of the conversation, up to the first picture.
 fn answers(state: &str, above: &str, under: &str, screen: &str) -> Vec<String> {
+    answers_to(0, state, above, under, screen)
+}
+
+/// The same, to a later asking for the whole session.
+fn answers_to(turn: u32, state: &str, above: &str, under: &str, screen: &str) -> Vec<String> {
     let block = |n: u32, text: &str| -> Vec<String> {
         let mut lines = vec![format!("%begin 1766500000 {n} 1")];
         lines.extend(text.lines().map(str::to_string));
@@ -1385,7 +1390,7 @@ fn answers(state: &str, above: &str, under: &str, screen: &str) -> Vec<String> {
         vec!["%session-changed $0 browser".to_string(), r"%extended-output %0 0 : too early".to_string()],
         block(2, ""),
         block(3, ""),
-        block(4, &format!("moi-state {state}")),
+        block(4, &format!("moi-state {turn} {state}")),
         block(5, above),
         block(6, under),
         block(7, screen),
@@ -1407,7 +1412,7 @@ fn hear(client: &mut cestmoi::ssh::session::Client, lines: &[String]) -> (String
 fn what_the_session_prints_and_what_is_typed_pass_byte_for_byte() {
     use cestmoi::ssh::session::Client;
     let (mut client, ask) = Client::new((80, 24));
-    assert!(ask.starts_with("refresh-client -C 80,24\nrefresh-client -f pause-after=1\ndisplay-message -p -t =browser: 'moi-state #{pane_id} "), "{ask}");
+    assert!(ask.starts_with("refresh-client -C 80,24\nrefresh-client -f pause-after=1\ndisplay-message -p -t =browser: 'moi-state 0 #{pane_id} "), "{ask}");
     assert!(!client.ready());
     // a new session draws nothing: what the login said stays on the screen
     let (show, _) = hear(&mut client, &answers("%0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 23 ", "", "", ""));
@@ -1428,9 +1433,10 @@ fn what_the_session_prints_and_what_is_typed_pass_byte_for_byte() {
     // typed: as it came, long pastes in parts
     assert_eq!(client.typed("\x02é\r".as_bytes()), "send-keys -t %0 -H 02 c3 a9 0d\n");
     assert_eq!(client.typed(&[b'x'; 450]).lines().count(), 3);
-    assert_eq!(client.resized((80, 24)), None);
-    assert_eq!(client.resized((100, 30)).as_deref(), Some("refresh-client -C 100,30\n"));
-    assert_eq!(client.resized((0, 0)), None, "a terminal that says no size");
+    // another size is passed on; nothing was drawn by its place, so nothing is drawn again
+    assert_eq!(client.resized((80, 24), true), None);
+    assert_eq!(client.resized((100, 30), true).as_deref(), Some("refresh-client -C 100,30\n"));
+    assert_eq!(client.resized((0, 0), true), None, "a terminal that says no size");
     assert!(client.heard(b"%exit").over);
 }
 
@@ -1464,8 +1470,79 @@ fn on_coming_back_the_session_is_drawn_as_it_was() {
     assert!(tell.starts_with("refresh-client -A '%0:continue'\ndisplay-message -p "), "{tell}");
     assert!(client.ready(), "keys still reach the program");
     assert_eq!(client.typed(b"\x03"), "send-keys -t %0 -H 03\n");
-    let (show, _) = hear(&mut client, &answers("%0 1 0 1 0 0 0 1 0 0 1 0 0 0 0 0 0 3 0", "last", "", "$"));
+    let (show, _) = hear(&mut client, &answers_to(1, "%0 1 0 1 0 0 0 1 0 0 1 0 0 0 0 0 0 3 0", "last", "", "$"));
     assert!(show.contains("\x1b[H\x1b[J\x1b[3Jlast\x1b[0m\r\n"), "{show:?}");
+}
+
+/// What a terminal of `rows` rows holds after `bytes`: the lines above its screen, and the screen. It
+/// knows what moi draws with.
+fn on_a_terminal(rows: usize, bytes: &str) -> (Vec<String>, Vec<String>) {
+    let (mut above, mut screen, mut row) = (Vec::new(), vec![String::new(); rows], 0);
+    let mut rest = bytes;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '\n' if row + 1 == rows => {
+                above.push(screen.remove(0));
+                screen.push(String::new());
+            }
+            '\n' => row += 1,
+            '\r' => {}
+            '\x1b' if rest.starts_with('[') => {
+                let end = rest.find(|c: char| c.is_ascii_alphabetic()).unwrap();
+                match (&rest[1..end], &rest[end..=end]) {
+                    (at, "H") => row = at.split(';').next().and_then(|n| n.parse().ok()).unwrap_or(1) - 1,
+                    ("", "J") => screen[row..].fill(String::new()),
+                    ("3", "J") => above.clear(),
+                    _ => {}
+                }
+                rest = &rest[end + 1..];
+            }
+            '\x1b' => rest = &rest[1..],
+            c => screen[row].push(c),
+        }
+    }
+    (above, screen)
+}
+
+/// A page connects with a size it assumes and says its own once it is laid out, often while the session
+/// is asked for or just drawn. Whenever that is, no line is lost on it.
+#[test]
+fn a_page_that_says_its_size_late_loses_no_line() {
+    use cestmoi::ssh::session::Client;
+    let lines = |from: u32, to: u32| (from..=to).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+    // at 4 rows: 6 lines above the screen; at 8 rows: 2 of them
+    let small = ("%0 6 0 3 0 0 0 1 0 0 1 0 0 0 0 0 0 3 0", lines(1, 6), lines(7, 10));
+    let large = ("%0 2 0 7 0 0 0 1 0 0 1 0 0 0 0 0 0 7 0", lines(1, 2), lines(3, 10));
+    let whole = |shown: &str| {
+        let (above, screen) = on_a_terminal(8, shown);
+        [above, screen].concat().join("\n")
+    };
+
+    // the size comes while tmux answers: what it says of the old one is not drawn
+    let old = answers(small.0, &small.1, "", &small.2);
+    for heard in 0..old.len() {
+        let (mut client, _) = Client::new((80, 4));
+        let (first, _) = hear(&mut client, &old[..heard]);
+        let tell = client.resized((80, 8), true).unwrap();
+        assert!(tell.starts_with("refresh-client -C 80,8\ndisplay-message -p -t =browser: 'moi-state 1 "), "{tell}");
+        let (late, _) = hear(&mut client, &old[heard..]);
+        assert_eq!((first.as_str(), late.as_str()), ("", ""), "after {heard} lines");
+        let (show, _) = hear(&mut client, &answers_to(1, large.0, &large.1, "", &large.2));
+        assert_eq!(whole(&show), lines(1, 10), "after {heard} lines");
+        assert!(client.ready());
+    }
+
+    // it comes after the session was drawn, on a page that had its size before the server heard of it
+    let (mut client, _) = Client::new((80, 4));
+    let (mut show, _) = hear(&mut client, &old);
+    assert_ne!(whole(&show), lines(1, 10), "drawn for 4 rows on a terminal of 8");
+    let tell = client.resized((80, 8), true).unwrap();
+    assert!(tell.contains("moi-state 1 ") && client.ready(), "{tell}");
+    show += &hear(&mut client, &answers_to(1, large.0, &large.1, "", &large.2)).0;
+    assert_eq!(whole(&show), lines(1, 10));
+    // later, the window's own changes of size leave what is on it to the browser
+    assert_eq!(client.resized((80, 6), false).as_deref(), Some("refresh-client -C 80,6\n"));
 }
 
 /// The loop over real pipes: a tmux that never answers, one that ends at once, and one that ends after
