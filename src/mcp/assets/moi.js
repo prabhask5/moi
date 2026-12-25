@@ -304,18 +304,19 @@ const retry = () => (lost && !lost.length ? go(location.href) : again(true));
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
 const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const FACE = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8"/><path class="fc" stroke="var(--pink)" d="M23 24v5M41 24v5M32 25v11h-3M24 43c5 5 11 5 16 0"/></svg>';
-/** The sheet while the device looks: the key's inks change once a beat. Closed with how it went. */
+/** The sheet while the device looks: the key's inks change once a beat, or stay with Reduce Motion.
+ *  Closed with how it went. */
 const sheet = () => {
   const word = d.body.dataset.verifier, el = d.createElement("section");
   el.className = "sheet";
   el.setAttribute("role", "status");
-  el.innerHTML = `<canvas class="pr" data-n="key" data-v="pd"></canvas><div>${FACE}<p><b></b><span class="q sm">your passkey for ${location.hostname}</span></p></div>`;
+  el.innerHTML = `<canvas class="pr" data-n="key" data-v="${P.still.matches ? "a" : "pd"}"></canvas><div>${FACE}<p><b></b><span class="q sm">your passkey for ${location.hostname}</span></p></div>`;
   $("b", el).textContent = word === "your passkey" ? "Your passkey" : word;
   d.body.append(el);
   const cv = $("canvas", el);
   P.settle(el);
   let i = 0;
-  const beat = setInterval(() => P.ink(cv, ["a", "c", "b", "d"][i++ % 4], 0, 400), 480);
+  const beat = !P.still.matches && setInterval(() => P.ink(cv, ["a", "c", "b", "d"][i++ % 4], 0, 400), 480);
   return async (ok) => {
     clearInterval(beat);
     if (ok) P.puff(cv, 0, [0.4, 0.6], 600); else P.no(cv);

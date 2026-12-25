@@ -138,6 +138,22 @@ test("with Reduce Motion every print is simply there", async ({ page, context })
   expect(await seen(page)).toEqual(there);
 });
 
+test("with Reduce Motion the key on the sheet keeps its inks while the device looks", async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await story(page, context);
+  await page.route("**/api/webauthn?*", () => {});
+  await page.goto(`${s.origin}/`);
+  await page.click('a[href^="/approve/"]');
+  await page.click(".answers button[value=approve]");
+  const key = page.locator(".sheet canvas");
+  const inks: (string | null)[] = [];
+  for (let beat = 0; beat < 5; beat++) {
+    inks.push(await key.getAttribute("data-v"));
+    await page.clock.runFor(500);
+  }
+  expect(new Set(inks)).toEqual(new Set(["a"]));
+});
+
 test("the dark scheme prints on dark paper", async ({ page, context }) => {
   await story(page, context);
   await page.goto(`${s.origin}/grants`);

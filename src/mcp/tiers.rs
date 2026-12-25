@@ -114,7 +114,7 @@ use Why::{Access, Answer, Data, Firewall, Removal, Root, Secret, SendsOut, Takes
 
 /// Every command, by its path.
 pub const TABLE: &[Row] = &[
-    row("init", Write, "each question comes back in the plan; secrets on your page; removals at its end wait"),
+    row("init", Write, "waits when it asks a question or gets a flag that answers one; secrets on your page"),
     row("snapshot", Write, ""),
     row("log", Read, ""),
     row("archive", Read, "the list; emptying it waits"),
@@ -133,7 +133,7 @@ pub const TABLE: &[Row] = &[
     row("data forget", Waits(Data), "a path leaves the backup"),
     row("check", Read, "runs checks and sends their results to Kuma, as the daemon does"),
     row("monitors", Read, ""),
-    row("monitors sync", Write, "waits only for monitors moi didn't make"),
+    row("monitors sync", Write, "waits when it asks: about monitors moi didn't make"),
     row("monitors list", Read, ""),
     row("monitors test", Write, ""),
     row("monitors manual", Write, ""),
