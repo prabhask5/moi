@@ -307,6 +307,14 @@ pub const MIGRATIONS: &[Migration] = &[
         );
     ",
     },
+    Migration {
+        version: 15,
+        name: "the pushes of a window",
+        sql: "
+        -- when the push 10 minutes before a window ends went, so that it goes once
+        ALTER TABLE mcp_windows ADD COLUMN warned INTEGER;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

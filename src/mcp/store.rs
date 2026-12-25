@@ -499,6 +499,15 @@ impl<'a> Store<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
+    /// Mark the push before `id` ends as sent; false when it was already.
+    pub fn warn_window(&self, id: &str, at: i64) -> Result<bool, Error> {
+        let n = self
+            .c()
+            .execute("UPDATE mcp_windows SET warned = ?2 WHERE id = ?1 AND warned IS NULL", params![id, at])
+            .map_err(err)?;
+        Ok(n == 1)
+    }
+
     pub fn close_window(&self, id: &str, why: &str, at: i64) -> Result<bool, Error> {
         let n = self
             .c()

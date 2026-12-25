@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use super::groups::{Session, Standing};
 use crate::error::Error;
-use crate::host::Cmd;
+use crate::host::{Cmd, Host};
 use crate::talk::{Change, Place, Question};
 
 /// The setting of `moi.db` that says the question was answered.
@@ -23,6 +23,9 @@ pub const UNIT: &str = "moi-mcp.service";
 pub const UNIT_FILE: &str = "/etc/systemd/system/moi-mcp.service";
 /// The secret that holds the ntfy topic's address.
 pub const NTFY_SECRET: &str = "mcp_ntfy";
+
+/// The secret that holds the SMTP settings of Uptime Kuma's e-mail notification.
+pub const SMTP_SECRET: &str = "mcp_smtp";
 /// What an app and a push open without Cloudflare's sign-in: the connector, signing in, an approval,
 /// the first passkey and what those pages load. Every other page has the sign-in and the passkey.
 pub const OPEN_PATHS: &str =
@@ -153,17 +156,27 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     // the push: the topic Uptime Kuma pushes to, else none
     let topic =
         super::monitors::phone_topic(s).map(|(server, topic)| format!("{}/{topic}", server.trim_end_matches('/')));
-    match &topic {
-        Some(address) => {
-            crate::secret::set(s.host.as_ref(), s.paths, NTFY_SECRET, address, "the ntfy topic Uptime Kuma pushes to")?;
-            s.set("mcp", "ntfy", &crate::secret::quote(&format!("secret:{NTFY_SECRET}")))?;
-            s.set("mcp", "approvals", r#"["ntfy"]"#)?;
-            s.say("Approvals reach your phone by the ntfy topic Uptime Kuma pushes to.");
-        }
-        None => {
-            s.say("Uptime Kuma has no ntfy topic yet, so approvals wait on moi's page Needs you: `moi init monitors` sets up the phone, then `moi init mcp` uses it.");
-            s.leave_open("pushes for approvals: `moi init monitors` (the phone), then `moi init mcp`");
-        }
+    let mail = super::monitors::mail_settings(s);
+    let mut channels = Vec::new();
+    if let Some(address) = &topic {
+        crate::secret::set(s.host.as_ref(), s.paths, NTFY_SECRET, address, "the ntfy topic Uptime Kuma pushes to")?;
+        s.set("mcp", "ntfy", &crate::secret::quote(&format!("secret:{NTFY_SECRET}")))?;
+        channels.push("\"ntfy\"");
+        s.say("Approvals reach your phone by the ntfy topic Uptime Kuma pushes to.");
+    }
+    if let Some((smtp, to)) = &mail {
+        let settings = serde_json::to_string(smtp).map_err(|e| Error::Usage(e.to_string()))?;
+        crate::secret::set(s.host.as_ref(), s.paths, SMTP_SECRET, &settings, "Uptime Kuma's e-mail settings")?;
+        s.set("mcp", "smtp", &crate::secret::quote(&format!("secret:{SMTP_SECRET}")))?;
+        s.set("mcp", "email", &crate::secret::quote(to))?;
+        channels.push("\"email\"");
+        s.say(&format!("Approvals are e-mailed to {to} too, by the mail service Uptime Kuma sends with."));
+    }
+    if channels.is_empty() {
+        s.say("Uptime Kuma has no ntfy topic or e-mail yet, so approvals wait on moi's page Needs you: `moi init monitors` sets up the phone or e-mail, then `moi init mcp` uses them.");
+        s.leave_open("pushes for approvals: `moi init monitors` (the phone or e-mail), then `moi init mcp`");
+    } else {
+        s.set("mcp", "approvals", &format!("[{}]", channels.join(", ")))?;
     }
     let was = loaded.config.mcp.enabled;
     s.set("mcp", "enabled", "true")?;
@@ -172,7 +185,12 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
             .before(if was { "on" } else { "off" })
             .after(format!(
                 "on: https://{name}/mcp; approvals {}",
-                if topic.is_some() { "by ntfy" } else { "on Needs you" }
+                match (topic.is_some(), mail.is_some()) {
+                    (true, true) => "by ntfy and e-mail",
+                    (true, false) => "by ntfy",
+                    (false, true) => "by e-mail",
+                    (false, false) => "on Needs you",
+                }
             ))
             .undo("`moi init mcp` and a no turns it off"),
     );
@@ -191,16 +209,24 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     s.tell(&format!(
         "The connector is on. Open this link within 15 minutes on the device that approves (your phone), to make the passkey moi's pages are signed in with; it works once:\n\n  {link}\n\nThen add it in Claude (Settings → Connectors → Add custom connector) or ChatGPT (Settings → Apps → Create) with the address https://{name}/mcp. `moi mcp pin` sets a PIN for devices where no passkey works."
     ));
+    let push = crate::mcp::push::Push {
+        title: "moi's connector is set up".into(),
+        body: "Tap to make the passkey that approves what Claude and ChatGPT ask for. The link works once, for 15 minutes.".into(),
+        link: Some(link.clone()),
+        urgent: false,
+    };
     if let Some(address) = &topic {
-        let push = crate::mcp::push::Push {
-            title: "moi's connector is set up".into(),
-            body: "Tap to make the passkey that approves what Claude and ChatGPT ask for. The link works once, for 15 minutes.".into(),
-            link: Some(link),
-            urgent: false,
-        };
         match crate::mcp::push::ntfy(s.host, address, &push) {
             Ok(()) => s.say("A test push with the link went to your phone."),
             Err(why) => s.say(&format!("The test push did not go: {why}. Approvals still wait on Needs you.")),
+        }
+    }
+    if let Some((smtp, to)) = &mail {
+        let body = format!("{}\n\n{link}\n\nmoi", push.body);
+        let mail = crate::mcp::mail::Mail { to, subject: &push.title, body: &body };
+        match crate::mcp::mail::send(s.host, smtp, &mail) {
+            Ok(()) => s.say(&format!("A test e-mail with the link went to {to}.")),
+            Err(why) => s.say(&format!("The test e-mail did not go: {why}.")),
         }
     }
     let _ = state;
@@ -210,15 +236,28 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
 /// moi-mcp's user: a system user with no home and no shell, and its own group.
 fn user(s: &mut Session<'_>) -> Result<(), Error> {
     let user = crate::mcp::serve::USER;
-    let there = s
-        .host
+    if !make_user(s.host.as_ref()).map_err(Error::Usage)? {
+        return Ok(());
+    }
+    s.changed(
+        Change::new(Place::Server, format!("the user {user}"), "moi-mcp runs as its own user, with no root")
+            .before(format!("none: /etc/passwd has no {user}"))
+            .after("a system user with no home and no shell, and its group")
+            .undo(format!("none needed: `moi uninstall` removes it (userdel {user})")),
+    );
+    Ok(())
+}
+
+/// moi-mcp's system user, where there is none; whether it was made.
+fn make_user(host: &dyn Host) -> Result<bool, String> {
+    let user = crate::mcp::serve::USER;
+    let there = host
         .read_to_string(Path::new("/etc/passwd"))
         .is_ok_and(|p| p.lines().any(|l| l.split(':').next() == Some(user)));
     if there {
-        return Ok(());
+        return Ok(false);
     }
-    let made = s
-        .host
+    let made = host
         .run(&Cmd::new("useradd").args([
             "--system",
             "--user-group",
@@ -229,17 +268,33 @@ fn user(s: &mut Session<'_>) -> Result<(), Error> {
             "/usr/sbin/nologin",
             user,
         ]))
-        .map_err(|e| Error::host("cannot run useradd", e))?;
+        .map_err(|e| format!("cannot run useradd: {e}"))?;
     if !made.success() {
-        return Err(Error::Usage(format!("useradd {user} did not work: {}", made.stderr_str().trim())));
+        return Err(format!("useradd {user} did not work: {}", made.stderr_str().trim()));
     }
-    s.changed(
-        Change::new(Place::Server, format!("the user {user}"), "moi-mcp runs as its own user, with no root")
-            .before(format!("none: /etc/passwd has no {user}"))
-            .after("a system user with no home and no shell, and its group")
-            .undo(format!("none needed: `moi uninstall` removes it (userdel {user})")),
-    );
-    Ok(())
+    Ok(true)
+}
+
+/// The connector's user and unit made again on a rebuilt server whose configuration has it on
+/// (`moi restore`, phase `moi`): what it put back.
+///
+/// # Errors
+/// When the user or the unit cannot be made.
+pub fn put_back(host: &dyn Host, binary: &str, listen: &str) -> Result<Vec<String>, String> {
+    let mut done = Vec::new();
+    if make_user(host)? {
+        done.push(format!("the user {}", crate::mcp::serve::USER));
+    }
+    let wanted = unit(binary, listen);
+    if host.read_to_string(Path::new(UNIT_FILE)).ok().as_deref() != Some(wanted.as_str()) {
+        host.write(Path::new(UNIT_FILE), wanted.as_bytes(), 0o644)
+            .map_err(|e| format!("cannot write {UNIT_FILE}: {e}"))?;
+        done.push(UNIT_FILE.to_string());
+    }
+    for args in [vec!["daemon-reload"], vec!["enable", "--now", UNIT]] {
+        let _ = host.run(&Cmd::new("systemctl").args(args.iter().copied()));
+    }
+    Ok(done)
 }
 
 /// moi's pages' public name: a route of moi's to moi-mcp's port, only for the user but for the paths

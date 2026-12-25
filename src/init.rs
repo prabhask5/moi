@@ -837,6 +837,26 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
         );
         done.removed.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
+    // the connector's front door and its user
+    let connector = Path::new(mcp::UNIT_FILE);
+    if host.exists(connector) {
+        let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", mcp::UNIT]));
+        if host.remove_file(connector).is_ok() {
+            removed(
+                &mut done,
+                format!("the service {} ({})", mcp::UNIT, mcp::UNIT_FILE),
+                "enabled at boot and running",
+                format!("stopped and removed {}", mcp::UNIT_FILE),
+            );
+        }
+        let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
+    }
+    let user = crate::mcp::serve::USER;
+    if host.read_to_string(Path::new("/etc/passwd")).is_ok_and(|p| p.lines().any(|l| l.split(':').next() == Some(user)))
+        && host.run(&Cmd::new("userdel").arg(user)).is_ok_and(|o| o.success())
+    {
+        removed(&mut done, format!("the user {user}"), "moi-mcp's own system user", format!("removed the user {user}"));
+    }
     match crate::screen::login::remove(host) {
         Ok(Some(line)) => {
             changed(

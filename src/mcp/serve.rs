@@ -165,6 +165,14 @@ pub fn in_daemon(
         jobs: super::jobs::Jobs::new(Arc::clone(host), state.db()),
         origin: None,
     });
+    let ticking = Arc::clone(&cx);
+    // real time between ticks, as the daemon's own loop waits: what is due is decided by the host's clock
+    std::thread::Builder::new().name("moi-mcp-tick".into()).spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            super::app::tick(&ticking);
+        }
+    })?;
     std::thread::Builder::new().name("moi-mcp".into()).spawn(move || {
         daemon(listener, Arc::new(move |req: &Request| super::app::handle(&cx, req)));
     })?;

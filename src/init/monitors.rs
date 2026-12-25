@@ -1532,6 +1532,17 @@ pub(crate) fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
     Some((mine.config["ntfyserverurl"].as_str()?.to_string(), mine.config["ntfytopic"].as_str()?.to_string()))
 }
 
+/// The SMTP settings and the address of Uptime Kuma's e-mail notification, where there is one: the
+/// one of moi's monitors' notifications (by name) that is e-mail, else the only one.
+pub(crate) fn mail_settings(s: &Session<'_>) -> Option<(crate::mcp::mail::Smtp, String)> {
+    let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
+    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
+    let mail: Vec<&crate::monitors::kuma::Notification> = there.iter().filter(|n| n.kind == "smtp").collect();
+    let mine = mail.iter().find(|n| named.contains(&n.name)).or_else(|| (mail.len() == 1).then(|| &mail[0]))?;
+    let to = mine.config["smtpTo"].as_str()?.split(',').next()?.trim().to_string();
+    Some((crate::mcp::mail::Smtp::from_kuma(&mine.config)?, to))
+}
+
 /// The ntfy notification the phone hears from: the one moi made, else the one of moi's monitors'
 /// notifications (by name) that is ntfy, else the only ntfy notification in Uptime Kuma. One made by
 /// hand, or by a moi that did not write it down, is found as well as moi's own.

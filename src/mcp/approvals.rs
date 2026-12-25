@@ -16,8 +16,8 @@ use super::pages::{self, Standing};
 use super::plan::Plan;
 use super::store::{self, Approval, Grant, Level};
 
-/// The approvals that ran out are marked so, and windows past their time closed: done on every
-/// request, so nothing waits on a timer.
+/// The approvals that ran out are marked so, windows past their time closed (with their push), and
+/// the push before a window ends sent: on every request, and every 30 seconds in the daemon.
 pub fn tidy(here: &Here<'_>) {
     let s = here.store();
     for id in s.expire(here.now).unwrap_or_default() {
@@ -25,9 +25,10 @@ pub fn tidy(here: &Here<'_>) {
             let _ = s.call(here.now, &a.grant, "approval", None, "ran out unanswered", None);
         }
     }
+    super::push::windows(here);
     for w in s.windows(i64::MIN).unwrap_or_default() {
-        if w.until <= here.now {
-            let _ = s.close_window(&w.id, "its time ended", w.until);
+        if w.until <= here.now && s.close_window(&w.id, "its time ended", w.until).unwrap_or(false) {
+            super::push::ended(here, &w);
         }
     }
 }

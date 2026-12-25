@@ -184,10 +184,28 @@ pub fn served_alone(req: &Request) -> Option<Response> {
     static_file(&req.path).map(|r| harden(r, &req.path))
 }
 
+/// What runs without a request, every 30 seconds in the daemon: approvals that ran out, windows
+/// that ended and their pushes ([`super::approvals::tidy`]).
+pub fn tick(cx: &Cx) {
+    let req = Request { method: "GET".into(), path: "/".into(), ..Request::default() };
+    let _ = within(cx, &req, |here| {
+        super::approvals::tidy(here);
+        Response::default()
+    });
+}
+
 fn route(cx: &Cx, req: &Request) -> Response {
     if let Some(r) = served_alone(req) {
         return r;
     }
+    within(cx, req, |here| {
+        super::approvals::tidy(here);
+        answer(here)
+    })
+}
+
+/// Run `then` with what a request is answered with: the configuration, moi.db, the origin.
+fn within(cx: &Cx, req: &Request, then: impl FnOnce(&Here<'_>) -> Response) -> Response {
     let loaded = match crate::config::load(cx.host.as_ref(), &cx.paths) {
         Ok(l) => l,
         Err(e) => return refuse(503, &format!("moi's configuration does not load: {e}")),
@@ -213,7 +231,11 @@ fn route(cx: &Cx, req: &Request) -> Response {
     };
     let now = store::now(cx.host.as_ref());
     let here = Here { cx, loaded, db, party: Party { id, origin }, now, req };
-    super::approvals::tidy(&here);
+    then(&here)
+}
+
+fn answer(here: &Here<'_>) -> Response {
+    let req = here.req;
     let method = req.method.as_str();
     let segments: Vec<&str> = req.path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
     // a page's form or script call must come from moi's own page
@@ -223,35 +245,35 @@ fn route(cx: &Cx, req: &Request) -> Response {
         return refuse(403, "a form from another site: moi takes its own forms only");
     }
     match (method, segments.as_slice()) {
-        (_, [".well-known", ..]) | (_, ["oauth", ..]) => super::oauth::handle(&here, &segments),
-        (_, ["mcp"]) => super::tools::handle(&here),
-        ("GET", []) => page(&here, pages_home),
-        ("GET", ["approve", id]) => super::approvals::page(&here, id),
-        ("POST", ["approve", id, "deny"]) => super::approvals::deny_form(&here, id),
-        ("GET", ["grants"]) => page(&here, super::approvals::grants_page),
-        ("POST", ["grants", id, "end"]) => signed(&here, |h| super::approvals::end_grant(h, id)),
+        (_, [".well-known", ..]) | (_, ["oauth", ..]) => super::oauth::handle(here, &segments),
+        (_, ["mcp"]) => super::tools::handle(here),
+        ("GET", []) => page(here, pages_home),
+        ("GET", ["approve", id]) => super::approvals::page(here, id),
+        ("POST", ["approve", id, "deny"]) => super::approvals::deny_form(here, id),
+        ("GET", ["grants"]) => page(here, super::approvals::grants_page),
+        ("POST", ["grants", id, "end"]) => signed(here, |h| super::approvals::end_grant(h, id)),
         ("GET", ["grants", id, kind @ ("root" | "writes")]) => {
-            page(&here, |h| super::approvals::window_page(h, id, kind))
+            page(here, |h| super::approvals::window_page(h, id, kind))
         }
-        ("POST", ["windows", id, "end"]) => signed(&here, |h| super::approvals::end_window(h, id)),
-        ("GET", ["activity"]) => page(&here, |h| {
+        ("POST", ["windows", id, "end"]) => signed(here, |h| super::approvals::end_window(h, id)),
+        ("GET", ["activity"]) => page(here, |h| {
             let calls = h.store().calls(300).unwrap_or_default();
             let filter = h.req.query.get("f").map_or("all", String::as_str);
             Response::html(pages::activity(&h.look(), &calls, filter))
         }),
         ("GET", ["passkeys"]) => {
-            page(&here, |h| Response::html(pages::passkeys(&h.look(), &h.store().passkeys().unwrap_or_default())))
+            page(here, |h| Response::html(pages::passkeys(&h.look(), &h.store().passkeys().unwrap_or_default())))
         }
-        ("GET", ["setup", code]) => super::auth::setup_page(&here, code),
+        ("GET", ["setup", code]) => super::auth::setup_page(here, code),
         ("GET", ["signin"]) => {
             Response::html(pages::sign_in(&here.look(), here.req.query.get("then").map_or("/", String::as_str)))
         }
-        ("GET", ["pin"]) => super::auth::pin_page(&here),
-        ("POST", ["pin"]) => super::auth::pin(&here),
-        ("GET", ["api", "webauthn"]) => super::auth::begin(&here),
-        ("POST", ["api", "webauthn"]) => super::auth::finish(&here),
-        ("GET", ["api", "approve", id]) => super::approvals::state(&here, id),
-        ("GET", ["api", "window", id]) => signed(&here, |h| super::approvals::window_state(h, id)),
+        ("GET", ["pin"]) => super::auth::pin_page(here),
+        ("POST", ["pin"]) => super::auth::pin(here),
+        ("GET", ["api", "webauthn"]) => super::auth::begin(here),
+        ("POST", ["api", "webauthn"]) => super::auth::finish(here),
+        ("GET", ["api", "approve", id]) => super::approvals::state(here, id),
+        ("GET", ["api", "window", id]) => signed(here, |h| super::approvals::window_state(h, id)),
         _ => Response::with(
             404,
             "text/html; charset=utf-8",

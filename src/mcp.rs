@@ -14,6 +14,7 @@ pub mod cbor;
 pub mod http;
 pub mod jobs;
 pub mod lock;
+pub mod mail;
 pub mod oauth;
 pub mod pages;
 pub mod plan;

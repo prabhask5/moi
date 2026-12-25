@@ -999,3 +999,193 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     let (_, _, db) = (0, 0, s.db());
     assert_eq!(db.setting(cestmoi::init::mcp::ASKED).as_deref(), Some("yes"));
 }
+
+/// A server whose approvals go to an ntfy topic; every push it sends, as ntfy took it.
+fn pushing(test: &str) -> (Server, Phone, Arc<std::sync::Mutex<Vec<String>>>) {
+    let mut s = server(test, "approvals = [\"ntfy\"]\nntfy = \"secret:mcp_ntfy\"\n");
+    let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/secrets.toml")).unwrap();
+    s.fixture
+        .write(
+            std::path::Path::new("/etc/moi/secrets.toml"),
+            format!("{secrets}mcp_ntfy = \"https://ntfy.sh/FAKEtopic\"\n").as_bytes(),
+            0o600,
+        )
+        .unwrap();
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = Arc::clone(&sent);
+    s.fixture.set_http_at(
+        "ntfy.sh:443",
+        Arc::new(move |_, request| {
+            kept.lock().unwrap().push(String::from_utf8_lossy(request).into_owned());
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec()
+        }),
+    );
+    let phone = Phone::new();
+    s.first_passkey(&phone);
+    (s, phone, sent)
+}
+
+#[test]
+fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
+    let (mut s, mut phone, sent) = pushing("connector-window-pushes");
+    let app = granted(&mut s, &mut phone, "write");
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // the approval's own push: who asks, what, the link; never the plan itself
+    let first = sent.lock().unwrap().last().cloned().unwrap();
+    assert!(first.starts_with("POST /FAKEtopic "), "{first}");
+    assert!(
+        first.contains("Title: moi needs you") && first.contains(&format!("Click: {ORIGIN}/approve/{id}")),
+        "{first}"
+    );
+    assert!(first.contains("Claude, laptop wants to"), "{first}");
+    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
+    let before = sent.lock().unwrap().len();
+    // nothing is owed while the window has long to go
+    app::tick(&s.cx);
+    assert_eq!(sent.lock().unwrap().len(), before);
+    // 10 minutes before it ends: one push, never a second
+    s.fixture.advance(Duration::from_secs(51 * 60));
+    app::tick(&s.cx);
+    app::tick(&s.cx);
+    let pushes = sent.lock().unwrap().clone();
+    assert_eq!(pushes.len(), before + 1, "{pushes:#?}");
+    let soon = &pushes[before];
+    assert!(soon.contains("Title: Claude, laptop's write window ends in 10 minutes"), "{soon}");
+    assert!(soon.contains("1 hour more is on its page"), "{soon}");
+    // ended by its time: the push that says so, and the next write asks again
+    s.fixture.advance(Duration::from_secs(10 * 60));
+    app::tick(&s.cx);
+    app::tick(&s.cx);
+    let pushes = sent.lock().unwrap().clone();
+    assert_eq!(pushes.len(), before + 2, "{pushes:#?}");
+    assert!(pushes[before + 1].contains("Title: Claude, laptop's write window ended"), "{}", pushes[before + 1]);
+    let app = refreshed(&s, app);
+    let again = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    assert!(call(&s, &app, "moi_apply", json!({ "plan": again["id"] }))["structuredContent"]["waiting"].is_string());
+}
+
+/// A stream that answers with the mail service's lines, one answer per command, and keeps what moi wrote.
+#[derive(Debug)]
+struct MailService {
+    answers: std::io::Cursor<Vec<u8>>,
+    wrote: Vec<u8>,
+}
+
+impl std::io::Read for MailService {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.answers.read(buf)
+    }
+}
+
+impl std::io::Write for MailService {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.wrote.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_approval_by_e_mail_signs_in_and_keeps_the_message_whole() {
+    use cestmoi::mcp::mail::{self, Mail, Smtp};
+    let kuma = json!({
+        "type": "smtp", "smtpHost": "smtp.example.com", "smtpPort": 465, "smtpSecure": true,
+        "smtpUsername": "alex", "smtpPassword": "FAKEpassword", "smtpFrom": "moi@example.com", "smtpTo": "alex@example.com"
+    });
+    let smtp = Smtp::from_kuma(&kuma).unwrap();
+    assert!(smtp.secure && smtp.port == 465 && smtp.user == "alex");
+    // a port given as text, with no word on TLS, is TLS when it is 465 and STARTTLS otherwise
+    let text = json!({ "smtpHost": "smtp.example.com", "smtpPort": "587", "smtpFrom": "moi@example.com" });
+    assert!(!Smtp::from_kuma(&text).unwrap().secure);
+    assert!(Smtp::from_kuma(&json!({ "smtpPort": 465 })).is_none(), "no host, no settings");
+
+    let replies = "220 smtp.example.com ready\r\n250-smtp.example.com\r\n250 AUTH PLAIN\r\n235 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 queued\r\n221 bye\r\n";
+    let mut service = MailService { answers: std::io::Cursor::new(replies.as_bytes().to_vec()), wrote: Vec::new() };
+    let body = "Claude, laptop wants to ssh down: 1 change.\n.a line that starts with a dot\n\nhttps://moi.example.com/approve/a1";
+    let message = Mail { to: "alex@example.com", subject: "moi needs you\r\nBcc: someone@example.com", body };
+    mail::dialogue(&mut service, &smtp, &message).unwrap();
+    let wrote = String::from_utf8(service.wrote).unwrap();
+    let login = b64::encode(b"\0alex\0FAKEpassword");
+    assert!(
+        wrote.starts_with(&format!(
+            "EHLO moi\r\nAUTH PLAIN {login}\r\nMAIL FROM:<moi@example.com>\r\nRCPT TO:<alex@example.com>\r\nDATA\r\n"
+        )),
+        "{wrote}"
+    );
+    // a header cannot be smuggled in, a dot line is doubled, the end is a dot alone
+    assert!(wrote.contains("Subject: moi needs you  Bcc: someone@example.com\r\n"), "{wrote}");
+    assert!(!wrote.contains("\r\nBcc:"), "{wrote}");
+    assert!(wrote.contains("\r\n..a line that starts with a dot\r\n"), "{wrote}");
+    assert!(wrote.ends_with("https://moi.example.com/approve/a1\r\n.\r\nQUIT\r\n"), "{wrote}");
+
+    // a login the service does not take is said so, and nothing is sent
+    let refused = "220 ready\r\n250 ok\r\n535 bad login\r\n";
+    let mut service = MailService { answers: std::io::Cursor::new(refused.as_bytes().to_vec()), wrote: Vec::new() };
+    let why = mail::dialogue(&mut service, &smtp, &message).unwrap_err();
+    assert!(why.contains("did not take the login of alex"), "{why}");
+    assert!(!String::from_utf8(service.wrote).unwrap().contains("DATA"));
+    // a service that closes is an error, never a hang
+    let mut service = MailService { answers: std::io::Cursor::new(b"220 ready\r\n".to_vec()), wrote: Vec::new() };
+    assert!(mail::dialogue(&mut service, &smtp, &message).unwrap_err().contains("closed"));
+}
+
+#[test]
+fn uninstall_takes_the_connector_s_service_and_user_with_it() {
+    let s = server("connector-uninstall", "");
+    s.fixture.add_command("systemctl daemon-reload", 0, "");
+    s.fixture.add_command("systemctl disable --now moi-mcp.service", 0, "");
+    s.fixture.add_command("userdel moi-mcp", 0, "");
+    let passwd = s.fixture.read_to_string(std::path::Path::new("/etc/passwd")).unwrap();
+    s.fixture
+        .write(
+            std::path::Path::new("/etc/passwd"),
+            format!("{passwd}moi-mcp:x:991:991::/nonexistent:/usr/sbin/nologin\n").as_bytes(),
+            0o644,
+        )
+        .unwrap();
+    s.fixture
+        .write(
+            std::path::Path::new(cestmoi::init::mcp::UNIT_FILE),
+            cestmoi::init::mcp::unit("/usr/bin/moi", "127.0.0.1:8471").as_bytes(),
+            0o644,
+        )
+        .unwrap();
+    let out = s.moi(&["uninstall"]);
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains(
+            "the service moi-mcp.service (/etc/systemd/system/moi-mcp.service): enabled at boot and running → gone"
+        ),
+        "{out}"
+    );
+    assert!(flat.contains("the user moi-mcp: moi-mcp's own system user → gone"), "{out}");
+    assert!(!s.fixture.exists(std::path::Path::new(cestmoi::init::mcp::UNIT_FILE)));
+}
+
+#[test]
+fn a_rebuilt_server_gets_the_connector_s_user_and_unit_again() {
+    let s = server("connector-restore", "");
+    for line in [
+        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-mcp",
+        "systemctl daemon-reload",
+        "systemctl enable --now moi-mcp.service",
+    ] {
+        s.fixture.add_command(line, 0, "");
+    }
+    let done = cestmoi::init::mcp::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", "127.0.0.1:8471").unwrap();
+    assert_eq!(done, ["the user moi-mcp", cestmoi::init::mcp::UNIT_FILE], "{done:?}");
+    let unit = s.fixture.read_to_string(std::path::Path::new(cestmoi::init::mcp::UNIT_FILE)).unwrap();
+    assert!(
+        unit.contains("User=moi-mcp")
+            && unit.contains("ExecStart=/usr/local/bin/moi mcp serve --listen 127.0.0.1:8471"),
+        "{unit}"
+    );
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
+}

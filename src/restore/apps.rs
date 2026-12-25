@@ -1258,7 +1258,40 @@ pub(super) fn moi(run: &mut Run<'_>) {
             Err(e) => run.warn(&format!("moi's service was not installed, so nothing checks or backs up this machine yet: {e}. `moi doctor --fix` installs it")),
         }
     }
+    connector(run);
     login(run);
+}
+
+/// The connector, where the old server had it on: moi-mcp's user and unit (its grants and passkeys
+/// came with moi.db, its name comes back with the `routes` job).
+fn connector(run: &mut Run<'_>) {
+    let Ok(loaded) =
+        crate::config::load(run.host.as_ref(), &crate::config::Paths::new(PathBuf::from("/etc/moi/moi.toml"), None))
+    else {
+        return;
+    };
+    if !loaded.config.mcp.enabled {
+        return;
+    }
+    if run.dry() {
+        run.step(
+            format!("no {}", crate::init::mcp::UNIT_FILE),
+            format!(
+                "make the user {} and {}; systemctl enable --now {}",
+                crate::mcp::serve::USER,
+                crate::init::mcp::UNIT_FILE,
+                crate::init::mcp::UNIT
+            ),
+            Some("none: `moi uninstall` removes them"),
+        );
+        return;
+    }
+    let binary = crate::init::binary(run.host.as_ref()).unwrap_or("/usr/local/bin/moi").to_string();
+    match crate::init::mcp::put_back(run.host.as_ref(), &binary, &loaded.config.mcp.listen) {
+        Ok(done) if done.is_empty() => {}
+        Ok(done) => run.ok(&format!("the connector: {}", done.join(", "))),
+        Err(e) => run.warn(&format!("the connector was not set up again: {e}. `moi init mcp` does it")),
+    }
 }
 
 /// The screen at login, where the old server showed it: set up for this machine, which turns off this

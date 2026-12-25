@@ -1583,8 +1583,11 @@ pub struct Mcp {
     /// The ntfy topic an approval is pushed to, the one Uptime Kuma pushes to: a reference to a
     /// secret, since whoever knows the topic reads its pushes.
     pub ntfy: Option<Secret>,
-    /// Where an approval is e-mailed, through Uptime Kuma's own SMTP settings.
+    /// Where an approval is e-mailed.
     pub email: Option<String>,
+    /// How it is sent: the SMTP settings of Uptime Kuma's e-mail notification as `moi init mcp`
+    /// copies them, a reference to a secret (it holds the mail service's password).
+    pub smtp: Option<Secret>,
     /// The lengths a write or root window may be opened for: `1h` to `12h`.
     pub windows: Vec<String>,
     /// How long a plan may be applied, in minutes.
@@ -1630,6 +1633,7 @@ impl Mcp {
         let approvals = t.checked_list(cx, "approvals", &["ntfy"], approval_channel);
         let ntfy = t.secret(cx, "ntfy", true);
         let email = t.string_opt(cx, "email");
+        let smtp = t.secret(cx, "smtp", true);
         let windows = t.checked_list(cx, "windows", &["1h", "4h", "12h"], window_length);
         let plan_ttl = t.int_or(cx, "plan_ttl", 15, 1, 60);
         let approval_ttl = t.int_or(cx, "approval_ttl", 60, 5, 24 * 60);
@@ -1642,7 +1646,7 @@ impl Mcp {
         };
         days.finish(cx);
         t.finish(cx);
-        Self { enabled, hostname, listen, approvals, ntfy, email, windows, plan_ttl, approval_ttl, grant_days }
+        Self { enabled, hostname, listen, approvals, ntfy, email, smtp, windows, plan_ttl, approval_ttl, grant_days }
     }
 }
 

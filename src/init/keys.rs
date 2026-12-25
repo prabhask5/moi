@@ -226,7 +226,7 @@ pub const KEYS: &[Key] = &[
     key("homepage.enabled", Asked("homepage"), "whether moi keeps a card in Homepage for every name at home"),
     key("mcp.approval_ttl", Default, "an hour: then an approval nobody answered runs out"),
     key("mcp.approvals", Asked("mcp"), "the channels that bring an approval to the phone"),
-    key("mcp.email", Extra, "where an approval is e-mailed, besides the push"),
+    key("mcp.email", Asked("mcp"), "the address of Uptime Kuma's e-mail notification"),
     key("mcp.enabled", Asked("mcp"), "the connector for Claude and ChatGPT"),
     key("mcp.grant_days.exec", Default, ""),
     key("mcp.grant_days.plan", Default, ""),
@@ -236,6 +236,7 @@ pub const KEYS: &[Key] = &[
     key("mcp.listen", Default, "moi-mcp listens on this machine only, behind moi's tunnel"),
     key("mcp.ntfy", Asked("mcp"), "the topic Uptime Kuma pushes to, kept as a secret"),
     key("mcp.plan_ttl", Default, "15 minutes: then a plan is made again"),
+    key("mcp.smtp", Asked("mcp"), "Uptime Kuma's e-mail settings, kept as a secret"),
     key("mcp.windows", Default, "1, 4 and 12 hours"),
     key("monitors.healthchecks.expect_watchdog", Asked("monitors"), "on with a watchdog, moi's or one that is there"),
     key(
