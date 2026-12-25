@@ -5,7 +5,10 @@ import { defineConfig } from "@playwright/test";
 // A sandboxed frame (the widget's, as a chat shows it) gets a process of its own in Chrome, which a
 // container that limits processes may not start: here it shares the page's, which changes nothing
 // the widget can see (it talks to the chat by messages either way).
-const chrome = { args: ["--disable-features=IsolateSandboxedIframes"], ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) };
+// The rest make a picture the same on any machine: no hinting or subpixel text from the machine's font
+// settings, and none of Skia's paths for one processor or another.
+const steady = ["--font-render-hinting=none", "--disable-font-subpixel-positioning", "--disable-lcd-text", "--disable-skia-runtime-opts", "--force-color-profile=srgb"];
+const chrome = { args: ["--disable-features=IsolateSandboxedIframes", ...steady], ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) };
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.ts/,
