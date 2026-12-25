@@ -37,6 +37,10 @@ const RECORDED: &[(&str, &str)] = &[
         "src/clean/stacks.rs::seen",
         "tests/suite/clean.rs::the_backup_leaves_a_compose_project_out_once_it_was_left_over_for_a_week",
     ),
+    (
+        "src/clean/names.rs::tidy",
+        "tests/suite/clean.rs::the_name_of_a_container_that_is_gone_leaves_the_settings_after_two_weeks",
+    ),
     ("src/clean.rs::kept_ids", "tests/suite/records.rs::a_leftover_with_no_record_of_a_no_is_not_kept"),
     (
         "src/network.rs::keep",

@@ -339,8 +339,8 @@ pub fn is_lock(name: &str) -> bool {
 
 /// What a walker of the server's files that records its configuration (the snapshot's collectors,
 /// the watcher, the audit's custom files) leaves out: [`remade`] and [`app_data_in_etc`], with why.
-/// The one list: no walker composes its own. The backup takes [`remade`]
-/// alone, for an app's data in `/etc` is backed up.
+/// The one list: no walker composes its own. The backup and the copy an update keeps
+/// take [`remade`] alone, for an app's data in `/etc` is in both.
 #[must_use]
 pub fn left_out(host: &dyn crate::host::Host, items: &[Value]) -> Vec<(String, String)> {
     remade(host, items).into_iter().chain(app_data_in_etc(host, items)).chain(preview_files(host, items)).collect()

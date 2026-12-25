@@ -248,7 +248,8 @@ fn release(labels: &BTreeMap<String, String>) -> Option<String> {
     }
     let label =
         ["org.opencontainers.image.version", "org.label-schema.version"].iter().find_map(|key| labels.get(*key))?;
-    (!label.is_empty() && label.len() <= 60).then(|| label.clone())
+    // (a label that says `nightly` or `main` names no release)
+    (label.len() <= 60 && label.contains(|c: char| c.is_ascii_digit())).then(|| label.clone())
 }
 
 /// The major version of a database's data, from its image's environment: what is in its folder is
@@ -700,12 +701,16 @@ pub fn run(cx: &Cx<'_>, docker: &Docker, only: Option<&str>) -> Result<Report, S
 }
 
 fn waiting_line(one: &One, newer: &Newer, why: &str) -> String {
-    format!(
-        "{} {} is out: {why} (`moi updates bump {}`)",
-        one.app,
-        newer.version.as_deref().unwrap_or(short(&newer.digest)),
-        one.container
-    )
+    format!("{} is out: {why} (`moi updates bump {}`)", of_app(&one.app, newer), one.container)
+}
+
+/// Something newer of an app, for people: `notes 0.19.0`, or `a newer image of notes` where it says
+/// no version (the digest says nothing to anybody).
+fn of_app(app: &str, newer: &Newer) -> String {
+    match &newer.version {
+        Some(version) => format!("{app} {version}"),
+        None => format!("a newer image of {app}"),
+    }
 }
 
 /// What waits for the user, for the screen: a watched app with something newer that moi does not take
@@ -719,10 +724,9 @@ pub fn waiting(config: &Config, db: &Db) -> Vec<(String, String)> {
             .flatten()
             .find(|newer| newer.waits.is_some() && !app.refused.contains(&newer.digest));
         if let Some(newer) = newer {
-            let version = newer.version.as_deref().unwrap_or(short(&newer.digest));
             let name = if app.app.is_empty() { key } else { &app.app };
             out.push((
-                format!("{name} {version} is out: look at it and take it with"),
+                format!("{} is out: look at it and take it with", of_app(name, newer)),
                 format!("moi updates bump {}", app.container),
             ));
         }
@@ -803,10 +807,10 @@ pub fn bump(cx: &Cx<'_>, docker: &Docker, one: &One, to: Option<&str>, yes: bool
             ));
         }
     }
-    let version = newer.version.clone().unwrap_or_else(|| short(&newer.digest).to_string());
+    let version = newer.version.clone().unwrap_or_else(|| "the newer image".to_string());
     let compose = Compose::of(host.as_ref(), &one.c).filter(|_| newer.reference != one.image);
     let question = Question::yes_no(
-        format!("{} {version}", one.app),
+        of_app(&one.app, &newer),
         "Update it now?",
         format!("{} stays on {}.", one.app, one.image),
     )
@@ -862,7 +866,7 @@ pub fn render(host: &Arc<dyn Host>, config: &Config, ones: &[One], kept: &Kept) 
     let mut waits = Vec::new();
     for one in ones.iter().filter(|one| one.not.is_none()) {
         let app = kept.apps.get(&one.key).cloned().unwrap_or_default();
-        let version = |newer: &Newer| newer.version.clone().unwrap_or_else(|| short(&newer.digest).to_string());
+        let version = |newer: &Newer| newer.version.clone().unwrap_or_else(|| "a newer image".to_string());
         let mut state = match (&app.problem, &app.newer) {
             (Some(why), _) => format!("not known: {why}"),
             (None, Some(newer)) if newer.waits.is_some() => format!("{} is out", version(newer)),

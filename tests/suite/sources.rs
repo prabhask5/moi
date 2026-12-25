@@ -144,9 +144,9 @@ const FACTS: &[Fact] = &[
         allowed: &["src/deployers.rs"],
     },
     Fact {
-        what: "what a walker of the server's files leaves out (deployers::left_out; the backup takes remade alone)",
+        what: "what a walker of the server's files leaves out (deployers::left_out; the backup and an update's copy take remade alone)",
         pattern: "deployers::remade(",
-        allowed: &["src/deployers.rs", "src/backup.rs"],
+        allowed: &["src/deployers.rs", "src/backup.rs", "src/updates/apply.rs"],
     },
 ];
 

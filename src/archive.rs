@@ -24,10 +24,6 @@ use crate::talk::{self, Change, Place, Question};
 
 pub use devbox_core::archive::{Clean, age, size_words};
 
-/// Past this, `moi doctor` mentions the archive: 1 GiB, or 5% of the disk it is on, whichever is
-/// less.
-pub const LIMIT_BYTES: u64 = 1024 * 1024 * 1024;
-
 /// The key in `moi.db` that records an entry `moi archive clean` removed, with the path after it.
 const REMOVED: &str = "archive-removed:";
 
@@ -211,12 +207,6 @@ pub fn status_line(entries: &[Entry]) -> Option<String> {
             if n == 1 { "it" } else { "them" }
         )
     })
-}
-
-/// Whether it has grown past what `moi doctor` mentions: [`LIMIT_BYTES`], or 5% of the disk it is on.
-pub fn too_big(host: &dyn Host, state: &StateDir, bytes: u64) -> bool {
-    let disk = host.statvfs(&state.archive()).ok().map(|fs| fs.blocks * fs.block_size / 20);
-    bytes > disk.map_or(LIMIT_BYTES, |five| five.min(LIMIT_BYTES))
 }
 
 /// `moi archive`: what it holds, grouped by what each is, with its date, size and what needs it.
