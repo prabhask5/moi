@@ -86,6 +86,10 @@ impl Terminal for AnsweringHost {
 }
 
 impl Host for AnsweringHost {
+    fn session(&self) -> bool {
+        true
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         self.inner.read(path)
     }

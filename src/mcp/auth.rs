@@ -301,8 +301,11 @@ pub fn set_pin(host: &dyn crate::host::Host, db: &crate::state::db::Db, pin: &st
 /// A one-time link that makes a passkey: its code, kept hashed for 15 minutes.
 ///
 /// # Errors
-/// When it cannot be stored.
+/// When it cannot be stored, or a session asks for it: whoever opens it can approve everything.
 pub fn setup_link(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> Result<String, String> {
+    if host.session() {
+        return Err("a link that adds a passkey is made at the server's terminal only: `moi mcp passkey`".into());
+    }
     let code = store::random(host, 24).map_err(|e| e.to_string())?;
     let now = store::now(host);
     store::Store::new(db).set_secret("setup", &store::hash(&code), Some(now + SETUP)).map_err(|e| e.to_string())?;

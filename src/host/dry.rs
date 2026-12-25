@@ -462,6 +462,10 @@ impl Host for DryHost {
         true
     }
 
+    fn session(&self) -> bool {
+        true
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         match self.kept(path) {
             Some(Kept::File { data, .. }) => Ok(data),

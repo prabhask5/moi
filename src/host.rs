@@ -214,6 +214,12 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
         false
     }
 
+    /// Whether a session of the connector runs the command here (`dry::DryHost`, `answering::AnsweringHost`),
+    /// and not a person at the server: what only a person may do there is refused.
+    fn session(&self) -> bool {
+        false
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
     fn read_to_string(&self, path: &Path) -> io::Result<String> {

@@ -4,7 +4,6 @@ cloudflare r2 --backup-bucket
 cloudflare r2 --context
 cloudflare r2 --context-bucket
 cloudflare r2 --yes
-data fungible --why
 devbox sleep --if-idle
 devbox sleep --yes
 devbox up --cleanup
@@ -30,44 +29,7 @@ devbox up --user
 devbox up --yes
 devbox update --yes
 firewall close --from
-init --adguard-devices
-init --adguard-own
-init --adguard-user
-init --alerts
-init --ask-catch-all
-init --backup-dir
-init --beszel
-init --beszel-email
-init --beszel-name
-init --beszel-own-hub
-init --default-notifications
-init --domain
-init --ending
-init --free-port-53
-init --homepage
-init --homepage-cards
-init --homepage-install
-init --homepage-own
-init --homepage-weather
-init --kuma-own
-init --kuma-user
-init --login-screen
-init --network
-init --no-adguard
-init --no-beszel
-init --no-homepage
-init --no-kuma
-init --no-proxy
 init --no-start
-init --no-status-page
-init --no-watchdog
-init --notification
-init --proxy
-init --status-description
-init --status-footer
-init --status-name
-init --status-page
-init --status-title
 init --verbose
 init --yes
 keep --list
@@ -89,7 +51,6 @@ route edit --keyword
 route edit --name
 route edit --off
 route edit --on
-route edit --port
 route edit --yes
 route proxy install --yes
 snapshot --push

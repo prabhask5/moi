@@ -434,23 +434,6 @@ fn unseen(line: &str) -> Option<(String, Value, bool)> {
     Some((words, json!({ "ok": false }), true))
 }
 
-/// Whether what this `moi undo` takes back is this session's own, from a command that needed nobody's
-/// approval: what the user allowed, and what an undo put back, is theirs to change again, and a port
-/// that was closed is not opened by an undo either.
-fn its_own(here: &Here<'_>, grant: &Grant, words: &[String]) -> bool {
-    let mine = format!("{} ({}): moi ", grant.name, grant.app);
-    // a label holds two words of a command: every command below it is a plain write too
-    let plain = |by: &str| {
-        let Some(path) = by.strip_prefix(&mine).filter(|p| tiers::row_of(p).is_some()) else { return false };
-        let below = format!("{path} ");
-        let mut rows = tiers::TABLE.iter().filter(|r| r.path == path || r.path.starts_with(&below));
-        rows.all(|r| r.tier == Tier::Write) && !path.starts_with("firewall")
-    };
-    let made: Vec<_> =
-        crate::undo::list(&here.db, usize::MAX).into_iter().filter(|u| words.contains(&u.code)).collect();
-    !made.is_empty() && made.iter().all(|u| plain(&u.by))
-}
-
 /// `moi_plan`.
 fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> (String, Value, bool) {
     let line = words.join(" ");
@@ -464,21 +447,13 @@ fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> 
     if let Some(refusal) = answers.values().find_map(|a| unseen(a)) {
         return refusal;
     }
-    let mut made = match plan::make(&here.cx.host, words, &answers) {
+    let made = match plan::make(&here.cx.host, words, &answers) {
         Ok(p) => p,
         Err(e) => {
             log(here, grant, "moi_plan", Some(&line), "refused", None);
             return (e, json!({ "ok": false }), true);
         }
     };
-    if made.why.as_deref() == Some(tiers::Why::TakesBack.key())
-        && made.answers.is_empty()
-        && made.secrets.is_empty()
-        && its_own(here, grant, words)
-    {
-        made.tier = "write".into();
-        (made.why, made.waits, made.window_lets_through) = (None, None, true);
-    }
     let mut value = serde_json::to_value(&made).unwrap_or(Value::Null);
     mask_plan(here, &mut value);
     let Ok(id) = store::random(here.host(), 12) else {

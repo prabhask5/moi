@@ -266,7 +266,7 @@ fn questions_come_back_and_answers_are_taken() {
     );
     // a yes to a question asked with no by default waits for the user
     assert_eq!(second.why.as_deref(), Some("answer"));
-    assert!(second.window_lets_through);
+    assert!(!second.window_lets_through);
     // however the yes is written: the plan takes an answer as the command takes it
     for (given, taken, why) in [
         ("y", "yes", Some("answer")),
@@ -316,7 +316,10 @@ fn an_answer_that_cannot_be_undone_always_asks() {
         (ask(gone, "yes_no", Some("no"), "no"), None),
         (ask(gone, "choice", Some("Keep it"), "Keep it"), None),
         (ask(back, "yes_no", Some("no"), "yes"), Some("answer")),
-        (ask(back, "yes_no", Some("yes"), "yes"), None),
+        (ask(back, "yes_no", Some("yes"), "yes"), Some("answer")),
+        // the yes that Enter gives is a yes too; its choice is none
+        (dry::Asked { given: false, ..ask(back, "yes_no", Some("yes"), "yes") }, Some("answer")),
+        (dry::Asked { given: false, ..ask(back, "choice", Some("Keep it"), "Keep it") }, None),
         (ask(typed, "line", None, "devbox"), Some("data")),
         (ask("Type \"backups\" to delete it: ", "line", None, "backups"), Some("data")),
         (ask("Your e-mail address: ", "line", Some("owner@example.com"), "owner@example.com"), None),

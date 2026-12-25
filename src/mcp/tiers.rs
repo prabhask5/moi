@@ -38,11 +38,10 @@ pub enum Why {
     SendsOut,
     /// It changes who may come in.
     Access,
-    /// It takes back a change that is not a plain write of the session's own: it can let in again what
-    /// the user shut out.
+    /// It takes back a change: it can let in again what the user shut out.
     TakesBack,
-    /// The session answered yes where moi asks before it touches what it did not make: moi's rule is
-    /// that only the user says that yes.
+    /// It holds an answer about what is the user's: moi's rule is that only the user gives it, so a
+    /// write window, like `--yes`, does not.
     Answer,
 }
 
@@ -58,16 +57,16 @@ impl Why {
             Why::Secret => "a secret is typed on your page",
             Why::SendsOut => "it sends something out that others can open",
             Why::Access => "it changes who may come in",
-            Why::TakesBack => "it takes back a change you made or allowed",
+            Why::TakesBack => "it takes back a change",
             Why::Answer => "it holds an answer that is yours to give",
         }
     }
 
-    /// Whether a write window lets it through without asking. Root, secrets, data gone for good and
-    /// an undo of what is not the session's own always ask.
+    /// Whether a write window lets it through without asking. Root, secrets, data gone for good, an
+    /// undo and an answer that is the user's always ask.
     #[must_use]
     pub fn window_lets_through(self) -> bool {
-        !matches!(self, Why::Root | Why::Secret | Why::Data | Why::TakesBack)
+        !matches!(self, Why::Root | Why::Secret | Why::Data | Why::TakesBack | Why::Answer)
     }
 
     /// The short name used in `--json` and the tables.
@@ -120,7 +119,7 @@ pub const TABLE: &[Row] = &[
     row("log", Read, ""),
     row("archive", Read, "the list; emptying it waits"),
     row("archive clean", Waits(Data), "data gone for good"),
-    row("undo", Waits(TakesBack), "a session's own plain write goes back without asking; with no code it reads"),
+    row("undo", Waits(TakesBack), "with no code it lists"),
     row("diff", Read, ""),
     row("context", Write, "rewrites CONTEXT.md"),
     row("context share", Waits(SendsOut), "a link others can open; --list only reads"),
@@ -129,7 +128,7 @@ pub const TABLE: &[Row] = &[
     row("clean", Waits(Removal), "removes what is left over after a yes"),
     row("keep", Write, ""),
     row("data", Read, "the list"),
-    row("data fungible", Write, ""),
+    row("data fungible", Waits(Data), "what is under the path leaves the backup"),
     row("data keep", Write, ""),
     row("data forget", Waits(Data), "a path leaves the backup"),
     row("check", Read, "runs checks and sends their results to Kuma, as the daemon does"),
@@ -272,6 +271,12 @@ fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
         "--public" | "--health" if route && value != "none" => Some(Access),
         // a path the name refused may open with it
         "--block" | "--only" if route && (path == "route edit" || value == "none") => Some(Access),
+        // another port of the app than the one the user opened
+        "--port" if path == "route edit" => Some(Access),
+        "--status-name" => Some(Access),
+        "--alerts" | "--notification" => Some(SendsOut),
+        // each flag of `init` is the answer to one of its questions about the server
+        _ if path == "init" && !matches!(flag, "--yes" | "--verbose" | "--no-start") => Some(Answer),
         "--video" if route && value != "home" => Some(Answer),
         _ => None,
     }
@@ -301,6 +306,7 @@ pub fn asks(words: &[String]) -> String {
         "archive clean" => "Empty moi's archive".into(),
         "context share" => "Share what moi knows of this server".into(),
         "clean" => "Clean up what is left over".into(),
+        "data fungible" => about("Never back up ", ""),
         "data forget" => about("Stop backing up ", ""),
         "pull" => "Put back what a bundle holds".into(),
         "restore" => "Rebuild this server from a bundle".into(),

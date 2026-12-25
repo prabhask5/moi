@@ -80,21 +80,23 @@ fn parse(words: &[String]) -> Result<crate::cli::Cli, String> {
     })
 }
 
-/// Why an answer the session gave is the user's to give: it is another than the one moi would take by
-/// itself. What its question says cannot be undone, and a word typed before such a thing
-/// (`crate::typed`: its question names it), is data gone for good.
+/// Why an answer the plan takes is the user's to give. `--yes` answers moi's own questions, so what is
+/// still asked is about what is the user's: every yes to it, also the one Enter gives, and every choice
+/// or line other than Enter's. What its question says cannot be undone, and a word typed before such a
+/// thing (`crate::typed`: its question names it), is data gone for good.
 #[must_use]
 pub fn answered(q: &Asked) -> Option<Why> {
-    let answer = q.answer.as_deref().filter(|a| q.given && !a.is_empty())?;
+    let answer = q.answer.as_deref().filter(|a| !a.is_empty())?;
     let consents = match q.kind.as_str() {
-        "yes_no" => answer != "no" && q.default.as_deref() != Some("yes"),
+        "yes_no" => answer != "no",
         // an address let in, a path opened: what is typed is another thing than what moi knows
-        "choice" | "line" => q.default.as_deref() != Some(answer),
+        "choice" | "line" => q.given && q.default.as_deref() != Some(answer),
         _ => false,
     };
     let gone = q.text.lines().any(|l| l.trim().strip_prefix("Undo:").is_some_and(|u| u.trim().starts_with("none")));
     let prompt = q.text.lines().last().unwrap_or_default().trim();
     let typed = q.kind == "line"
+        && q.given
         && (q.text.contains(&format!("\"{answer}\"")) || (prompt.starts_with("Type ") && prompt.contains(answer)));
     if typed || (consents && gone) {
         return Some(Why::Data);
@@ -138,8 +140,6 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
         Tier::Waits(w) => Some(w),
         _ => None,
     };
-    // moi's rule: `--yes` answers moi's own questions; what it still asks after a no-by-default (what
-    // moi did not make) only the user says yes to
     if let Some(answer) = done.asked.iter().filter_map(answered).max_by_key(|w| !w.window_lets_through())
         && why.is_none_or(|w| w.window_lets_through() && !answer.window_lets_through())
     {
@@ -156,7 +156,7 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
     }
     let tier_word = match (tier, why) {
         (_, Some(_)) => "waits",
-        (Tier::Read, None) => "read",
+        (Tier::Read, None) if changes.is_empty() => "read",
         _ => "write",
     };
     let mut plan = Plan {

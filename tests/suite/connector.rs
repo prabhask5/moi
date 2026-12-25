@@ -806,35 +806,43 @@ fn a_yes_is_to_the_plan_its_page_showed() {
     assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 200);
 }
 
+/// An undo can let in again what the user shut out: every one asks, also of what the session made.
 #[test]
-fn an_undo_is_the_session_s_only_for_its_own_plain_write() {
+fn an_undo_always_asks_the_user() {
     let (mut s, mut phone) = signed_in("connector-undo");
     let app = granted(&mut s, &mut phone, "write");
-    let undoable = |s: &Server| -> Vec<Value> {
-        let listed = call(s, &app, "moi_read", json!({ "command": "undo" }));
-        assert_eq!(listed["isError"], json!(false), "{listed}");
-        let all = serde_json::from_str::<Value>(&s.moi(&["undo", "--json"])).unwrap();
-        all["undoable"].as_array().unwrap().clone()
-    };
-    let plan = |s: &Server, line: &str| {
-        let r = call(s, &app, "moi_plan", json!({ "command": line }));
-        r["structuredContent"]["plan"].clone()
-    };
-    // what the user made at the terminal: the user's to take back
-    s.moi(&["keep", "supabase-pooler"]);
-    let theirs = undoable(&s)[0]["code"].as_str().unwrap().to_string();
-    let asked = plan(&s, &format!("undo {theirs} --yes"));
-    assert_eq!((&asked["why"], &asked["window_lets_through"]), (&json!("takes-back"), &json!(false)), "{asked}");
-    // what the session made by itself: its own
-    let made = plan(&s, "keep outline");
+    let made = call(&s, &app, "moi_plan", json!({ "command": "keep outline" }))["structuredContent"]["plan"].clone();
     let applied = call(&s, &app, "moi_apply", json!({ "plan": made["id"] }));
     until_done(&s, &app, applied["structuredContent"]["id"].as_str().unwrap());
-    let all = undoable(&s);
-    let mine =
-        all.iter().find(|u| u["by"].as_str().unwrap().starts_with("Claude")).unwrap_or_else(|| panic!("{all:?}"));
-    let code = mine["code"].as_str().unwrap();
-    let own = plan(&s, &format!("undo {code} --yes"));
-    assert_eq!((&own["tier"], &own["why"]), (&json!("write"), &Value::Null), "{own} {mine}");
+    // what can be undone is read
+    let listed = call(&s, &app, "moi_read", json!({ "command": "undo" }));
+    let mine = listed["structuredContent"]["answer"]["undoable"][0].clone();
+    assert!(mine["by"].as_str().unwrap().starts_with("Claude"), "{listed}");
+    let line = format!("undo {} --yes", mine["code"].as_str().unwrap());
+    let asked = call(&s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone();
+    assert_eq!((&asked["why"], &asked["window_lets_through"]), (&json!("takes-back"), &json!(false)), "{asked}");
+}
+
+/// The link that adds a passkey approves everything for whoever opens it: no session's command makes one,
+/// whichever way it comes to it.
+#[test]
+fn a_session_never_gets_a_link_that_adds_a_passkey() {
+    let (s, _) = signed_in("connector-link");
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
+    let host = s.cx.host.clone();
+    let none = std::collections::BTreeMap::new;
+    let answering = cestmoi::host::answering::AnsweringHost::new(host.clone(), none(), none());
+    let planning = cestmoi::host::dry::DryHost::new(host.clone(), none());
+    for session in [&answering as &dyn cestmoi::host::Host, &planning] {
+        assert!(cestmoi::mcp::auth::setup_link(session, &db).unwrap_err().contains("terminal only"));
+    }
+    // `init` comes to the group by an answer to its question too
+    let mut out = Vec::new();
+    let cli = cestmoi::cli::parse(&["init", "mcp", "--yes"]).unwrap();
+    let _ = cestmoi::cli::execute(&cli, std::sync::Arc::new(answering), &mut out);
+    let said = String::from_utf8(out).unwrap();
+    assert!(!said.is_empty() && !said.contains("/setup/"), "{said}");
+    assert!(cestmoi::mcp::auth::setup_link(host.as_ref(), &db).is_ok());
 }
 
 /// What a session reads leaves the server as it was: a dry run of what writes, and the updates, whose

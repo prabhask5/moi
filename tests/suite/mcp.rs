@@ -63,7 +63,7 @@ fn flags_change_the_tier() {
     assert_eq!(tier("devbox up --dry-run --dotfiles https://example.com/d.git"), Ok(Tier::Read));
     assert_eq!(tier("devbox up --host-user alex"), Ok(Tier::Waits(Why::Root)));
     assert_eq!(tier("devbox up --ntfy-topic FAKE-topic"), Ok(Tier::Waits(Why::SendsOut)));
-    assert_eq!(tier("init monitoring --beszel-remove"), Ok(Tier::Waits(Why::Data)));
+    assert_eq!(tier("init monitors --beszel-remove"), Ok(Tier::Waits(Why::Data)));
     // the drill starts containers, whatever else is asked for
     assert_eq!(tier("backup --dry-run"), Ok(Tier::Read));
     assert_eq!(tier("backup --dry-run --drill"), Ok(Tier::Write));
@@ -91,16 +91,23 @@ fn a_flag_that_opens_something_waits() {
         ("route add photos --block none", Why::Access),
         ("route edit photos --block /other", Why::Access),
         ("route edit photos --only none", Why::Access),
+        ("route edit photos --port 9000", Why::Access),
+        ("init monitors --status-name status", Why::Access),
+        ("init monitors --alerts phone", Why::SendsOut),
+        ("init adguard --adguard-devices dhcp", Why::Answer),
+        ("init homepage --homepage-install remove", Why::Answer),
+        ("init backup --backup-dir /srv/share", Why::Answer),
+        ("data fungible /opt", Why::Data),
         ("route add photos --video public", Why::Answer),
         ("ssh up --user alex", Why::Access),
         ("ssh up --passwords", Why::Access),
         ("devbox up --metrics-key ssh-ed25519-AAAAFAKE", Why::Access),
         ("devbox up --image images:other", Why::Root),
-        ("init monitoring --smtp-host mail.example.com", Why::SendsOut),
-        ("init monitoring --email-to else@example.com", Why::SendsOut),
+        ("init monitors --smtp-host mail.example.com", Why::SendsOut),
+        ("init monitors --email-to else@example.com", Why::SendsOut),
         // the reason that no window lets through is the one that counts, in either order
-        ("init monitoring --beszel-remove x --ntfy-server https://ntfy.example.com", Why::Data),
-        ("init monitoring --ntfy-server https://ntfy.example.com --beszel-remove x", Why::Data),
+        ("init monitors --beszel-remove x --ntfy-server https://ntfy.example.com", Why::Data),
+        ("init monitors --ntfy-server https://ntfy.example.com --beszel-remove x", Why::Data),
     ] {
         assert_eq!(tier(line), Ok(Tier::Waits(why)), "`{line}`");
     }
@@ -177,6 +184,7 @@ fn a_write_window_never_lets_root_secrets_or_lost_data_through() {
     assert!(!Why::Secret.window_lets_through());
     assert!(!Why::Data.window_lets_through());
     assert!(!Why::TakesBack.window_lets_through());
+    assert!(!Why::Answer.window_lets_through());
     for why in [Why::Removal, Why::Firewall, Why::SendsOut, Why::Access] {
         assert!(why.window_lets_through(), "{why:?}");
     }
@@ -200,7 +208,12 @@ fn every_command_that_waits_asks_in_words() {
         // each as it is typed, with the argument it takes
         let line = match r.path {
             "firewall open" => "firewall open 8443".to_string(),
-            "data forget" | "secret set" | "secret unset" | "route remove" | "devbox ssh keys remove" => {
+            "data forget"
+            | "data fungible"
+            | "secret set"
+            | "secret unset"
+            | "route remove"
+            | "devbox ssh keys remove" => {
                 format!("{} photos", r.path)
             }
             "devbox ssh unban" => format!("{} 10.0.0.7", r.path),
