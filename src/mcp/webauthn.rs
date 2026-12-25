@@ -170,10 +170,15 @@ pub fn verify(answer: &Json, challenge: &str, party: &Party, known: &[Credential
     let signed = [raw.as_slice(), &Sha256::digest(&client)].concat();
     let (key, exponent) = public_key(&credential.key, credential.alg)?;
     let ok = match credential.alg {
-        ES256 => signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1, &key).verify(&signed, &signature),
+        ES256 => {
+            signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1, &key).verify(&signed, &signature)
+        }
         EDDSA => signature::UnparsedPublicKey::new(&signature::ED25519, &key).verify(&signed, &signature),
-        _ => signature::RsaPublicKeyComponents { n: &key, e: &exponent }
-            .verify(&signature::RSA_PKCS1_2048_8192_SHA256, &signed, &signature),
+        _ => signature::RsaPublicKeyComponents { n: &key, e: &exponent }.verify(
+            &signature::RSA_PKCS1_2048_8192_SHA256,
+            &signed,
+            &signature,
+        ),
     };
     ok.map_err(|_| "the passkey's signature does not match".to_string())?;
     // a count that goes back means a copy of the key: passkeys kept by Apple or Google count nothing

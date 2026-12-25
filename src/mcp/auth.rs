@@ -139,18 +139,23 @@ pub fn finish(here: &Here<'_>) -> Response {
 fn act(here: &Here<'_>, purpose: &str, body: &Value) -> Response {
     let (kind, arg) = purpose.split_once(':').unwrap_or((purpose, ""));
     let form: BTreeMap<String, String> = match &body["form"] {
-        Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect(),
+        Value::Object(map) => {
+            map.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
+        }
         _ => BTreeMap::new(),
     };
     let result = match kind {
         "signin" => Ok(json!({ "ok": true, "go": safe_then(body["then"].as_str().unwrap_or("/")) })),
         "approve" => super::approvals::approve(here, arg, &form).map(|job| json!({ "ok": true, "job": job })),
-        "deny" => super::approvals::deny(here, arg, form.get("reason").map(String::as_str).filter(|r| !r.trim().is_empty()))
-            .map(|()| json!({ "ok": true, "go": format!("/approve/{arg}") })),
+        "deny" => {
+            super::approvals::deny(here, arg, form.get("reason").map(String::as_str).filter(|r| !r.trim().is_empty()))
+                .map(|()| json!({ "ok": true, "go": format!("/approve/{arg}") }))
+        }
         "grant" => super::oauth::allow(here, &form),
         "root" => {
             let hours = form.get("hours").and_then(|h| h.parse().ok()).unwrap_or(0);
-            super::approvals::open_root(here, arg, hours).map(|_| json!({ "ok": true, "go": format!("/grants/{arg}/root") }))
+            super::approvals::open_root(here, arg, hours)
+                .map(|_| json!({ "ok": true, "go": format!("/grants/{arg}/root") }))
         }
         "more" => super::approvals::more(here, arg).map(|()| json!({ "ok": true, "reload": true })),
         "remove" => {
@@ -215,7 +220,11 @@ pub fn pin_page(here: &Here<'_>) -> Response {
     let s = here.store();
     let then = here.req.query.get("then").cloned().unwrap_or_else(|| "/".into());
     match s.secret("pin").ok().flatten() {
-        None => Response::html(pages::trouble(&here.look(), "No moi PIN", "moi has no PIN: `moi mcp pin` on the server sets one, for devices where no passkey works.")),
+        None => Response::html(pages::trouble(
+            &here.look(),
+            "No moi PIN",
+            "moi has no PIN: `moi mcp pin` on the server sets one, for devices where no passkey works.",
+        )),
         Some((_, _, tries, locked)) => {
             let locked = locked.filter(|l| *l > here.now);
             Response::html(pages::pin(&here.look(), &then, PIN_TRIES - tries, locked))
@@ -235,7 +244,9 @@ pub fn pin(here: &Here<'_>) -> Response {
     if locked.is_some_and(|l| l > here.now) {
         return refuse(423, "the PIN is locked for 15 minutes after 5 wrong tries");
     }
-    let right = typed.len() == 6 && typed.chars().all(|c| c.is_ascii_digit()) && devbox_core::password::verify(&hash, &typed).unwrap_or(false);
+    let right = typed.len() == 6
+        && typed.chars().all(|c| c.is_ascii_digit())
+        && devbox_core::password::verify(&hash, &typed).unwrap_or(false);
     if !right {
         let tries = tries + 1;
         let locks = tries >= PIN_TRIES;

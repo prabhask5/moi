@@ -54,7 +54,13 @@ pub fn send(here: &Here<'_>, push: &Push) -> Vec<String> {
     let mut sent = Vec::new();
     for channel in &here.loaded.config.mcp.approvals {
         let ok = match channel.as_str() {
-            "ntfy" => here.loaded.config.mcp.ntfy.as_ref().is_some_and(|topic| ntfy(&here.cx.host, topic.expose(), push).is_ok()),
+            "ntfy" => here
+                .loaded
+                .config
+                .mcp
+                .ntfy
+                .as_ref()
+                .is_some_and(|topic| ntfy(&here.cx.host, topic.expose(), push).is_ok()),
             _ => false,
         };
         if ok {

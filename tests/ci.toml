@@ -18,6 +18,16 @@ runner = "nextest"
 tests = ["--run-ignored=only", "--test-threads=1"]
 services = ["tests/it/services.sh"]
 
+# moi's own pages in Chrome, with a virtual passkey: every flow, the board's look and every screen.
+[build.moi]
+script = "cargo build --bin moi"
+files = ["target/debug/moi"]
+
+[suite.e2e-pages]
+dir = "tests/pages"
+needs = ["build:moi"]
+devices = "browser:chromium"
+
 [suite.budgets]
 run = "python3 tests/perf/run.py"
 budgets = "budgets.toml"

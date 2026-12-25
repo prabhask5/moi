@@ -43,12 +43,72 @@ fn tool(name: &str, title: &str, about: &str, input: Value, read_only: bool, des
 /// The tools a grant of `level` may call.
 fn tools(level: Level) -> Vec<Value> {
     let mut all = vec![
-        (Level::Read, tool("moi_commands", "moi: what this grant may run", "Every moi command this grant may run, each with its arguments and tier (read, write, waits, with why). Give `command` for one command's arguments in full.", json!({ "type": "object", "properties": { "command": { "type": "string", "description": "One command, e.g. `route add`" } } }), true, false)),
-        (Level::Read, tool("moi_read", "moi: read", "Run a moi command that only reads and get its --json answer (secrets masked). For example `status`, `route list`, `log`, `check`.", json!({ "type": "object", "properties": { "command": { "type": "string", "description": "The command line without `moi`, e.g. `route list`" } }, "required": ["command"] }), true, false)),
-        (Level::Plan, tool("moi_plan", "moi: plan a change", "Plan a change without making it: each change (what, before → after, why), the questions the command asks (answer them by id and plan again), whether it waits for the user, and a plan id that moi_apply takes for 15 minutes.", json!({ "type": "object", "properties": { "command": { "type": "string", "description": "The command line without `moi`, e.g. `route add photos --yes`" }, "answers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Answers to the plan's questions, by question id: yes, no, a choice's name, or text" } }, "required": ["command"] }), true, false)),
-        (Level::Write, tool("moi_apply", "moi: apply a plan", "Make exactly a plan from moi_plan. Answers done, with each change's undo code; or waiting for the user's approval on their phone, with its id; or a job id for a long run. Refused if the server changed since the plan: then the new plan is given.", json!({ "type": "object", "properties": { "plan": { "type": "string", "description": "The plan id" } }, "required": ["plan"] }), false, true)),
-        (Level::Read, tool("moi_wait", "moi: wait", "Wait for a plan's approval, a job or an exec command: as soon as it is done, approved, denied or needs something, or after `seconds` (at most 60) with its progress.", json!({ "type": "object", "properties": { "id": { "type": "string", "description": "An approval, job or exec id" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 60 } }, "required": ["id"] }), true, false)),
-        (Level::Exec, tool("moi_exec", "moi: run a command as root", "Run a shell command as root: on this server (each command waits for the user unless they opened a root window), in one of its containers, or on a test server. Its output, exit code and time.", json!({ "type": "object", "properties": { "command": { "type": "string" }, "where": { "type": "string", "description": "`host` (the default), `container:<name>`, or a test server's name" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 1800, "description": "Its time limit; 600 unless said" } }, "required": ["command"] }), false, true)),
+        (
+            Level::Read,
+            tool(
+                "moi_commands",
+                "moi: what this grant may run",
+                "Every moi command this grant may run, each with its arguments and tier (read, write, waits, with why). Give `command` for one command's arguments in full.",
+                json!({ "type": "object", "properties": { "command": { "type": "string", "description": "One command, e.g. `route add`" } } }),
+                true,
+                false,
+            ),
+        ),
+        (
+            Level::Read,
+            tool(
+                "moi_read",
+                "moi: read",
+                "Run a moi command that only reads and get its --json answer (secrets masked). For example `status`, `route list`, `log`, `check`.",
+                json!({ "type": "object", "properties": { "command": { "type": "string", "description": "The command line without `moi`, e.g. `route list`" } }, "required": ["command"] }),
+                true,
+                false,
+            ),
+        ),
+        (
+            Level::Plan,
+            tool(
+                "moi_plan",
+                "moi: plan a change",
+                "Plan a change without making it: each change (what, before → after, why), the questions the command asks (answer them by id and plan again), whether it waits for the user, and a plan id that moi_apply takes for 15 minutes.",
+                json!({ "type": "object", "properties": { "command": { "type": "string", "description": "The command line without `moi`, e.g. `route add photos --yes`" }, "answers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Answers to the plan's questions, by question id: yes, no, a choice's name, or text" } }, "required": ["command"] }),
+                true,
+                false,
+            ),
+        ),
+        (
+            Level::Write,
+            tool(
+                "moi_apply",
+                "moi: apply a plan",
+                "Make exactly a plan from moi_plan. Answers done, with each change's undo code; or waiting for the user's approval on their phone, with its id; or a job id for a long run. Refused if the server changed since the plan: then the new plan is given.",
+                json!({ "type": "object", "properties": { "plan": { "type": "string", "description": "The plan id" } }, "required": ["plan"] }),
+                false,
+                true,
+            ),
+        ),
+        (
+            Level::Read,
+            tool(
+                "moi_wait",
+                "moi: wait",
+                "Wait for a plan's approval, a job or an exec command: as soon as it is done, approved, denied or needs something, or after `seconds` (at most 60) with its progress.",
+                json!({ "type": "object", "properties": { "id": { "type": "string", "description": "An approval, job or exec id" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 60 } }, "required": ["id"] }),
+                true,
+                false,
+            ),
+        ),
+        (
+            Level::Exec,
+            tool(
+                "moi_exec",
+                "moi: run a command as root",
+                "Run a shell command as root: on this server (each command waits for the user unless they opened a root window), in one of its containers, or on a test server. Its output, exit code and time.",
+                json!({ "type": "object", "properties": { "command": { "type": "string" }, "where": { "type": "string", "description": "`host` (the default), `container:<name>`, or a test server's name" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 1800, "description": "Its time limit; 600 unless said" } }, "required": ["command"] }),
+                false,
+                true,
+            ),
+        ),
     ];
     all.retain(|(needs, _)| level >= *needs);
     all.into_iter().map(|(_, t)| t).collect()
@@ -121,7 +181,14 @@ pub fn handle(here: &Here<'_>) -> Response {
             let allowed = tools(grant.level).iter().any(|t| t["name"] == name);
             if !allowed {
                 let _ = here.store().call(here.now, &grant.id, name, None, "refused: not in this grant", None);
-                return rpc(&id, answer(&format!("{name} is not a tool this grant may call ({} grant).", grant.level.name()), json!({ "ok": false }), true));
+                return rpc(
+                    &id,
+                    answer(
+                        &format!("{name} is not a tool this grant may call ({} grant).", grant.level.name()),
+                        json!({ "ok": false }),
+                        true,
+                    ),
+                );
             }
             let (words, value, error) = call(here, &grant, name, args);
             rpc(&id, answer(&words, value, error))
@@ -180,7 +247,9 @@ fn call(here: &Here<'_>, grant: &Grant, name: &str, args: &Value) -> (String, Va
         "moi_read" => read(here, grant, &words_of(args)),
         "moi_plan" => plan_tool(here, grant, &words_of(args), args),
         "moi_apply" => apply(here, grant, args["plan"].as_str().unwrap_or_default()),
-        "moi_wait" => wait(here, grant, args["id"].as_str().unwrap_or_default(), args["seconds"].as_u64().unwrap_or(30)),
+        "moi_wait" => {
+            wait(here, grant, args["id"].as_str().unwrap_or_default(), args["seconds"].as_u64().unwrap_or(30))
+        }
         "moi_exec" => exec(here, grant, args),
         _ => ("No such tool.".into(), json!({ "ok": false }), true),
     }
@@ -211,7 +280,11 @@ fn commands(grant: &Grant, one: Option<&str>) -> (String, Value, bool) {
         };
         let mut c = find(path).unwrap_or_else(clap::Command::default);
         let help = c.render_long_help().to_string();
-        return (help.clone(), json!({ "ok": true, "command": format!("moi {path}"), "tier": tier_word(row.tier), "why": why_word(row.tier), "help": help }), false);
+        return (
+            help.clone(),
+            json!({ "ok": true, "command": format!("moi {path}"), "tier": tier_word(row.tier), "why": why_word(row.tier), "help": help }),
+            false,
+        );
     }
     let list: Vec<Value> = tiers::TABLE
         .iter()
@@ -223,7 +296,11 @@ fn commands(grant: &Grant, one: Option<&str>) -> (String, Value, bool) {
             json!({ "command": format!("moi {}", r.path), "usage": usage, "does": about, "tier": tier_word(r.tier), "why": why_word(r.tier), "note": r.note })
         })
         .collect();
-    (format!("{} commands this {} grant may run.", list.len(), grant.level.name()), json!({ "ok": true, "commands": list }), false)
+    (
+        format!("{} commands this {} grant may run.", list.len(), grant.level.name()),
+        json!({ "ok": true, "commands": list }),
+        false,
+    )
 }
 
 fn tier_word(t: Tier) -> &'static str {
@@ -266,7 +343,11 @@ fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, boo
         Ok(c) => c,
         Err(e) => return (e.render().to_string(), json!({ "ok": false }), true),
     };
-    let host: Arc<dyn Host> = Arc::new(crate::host::answering::AnsweringHost::new(Arc::clone(&here.cx.host), BTreeMap::new(), BTreeMap::new()));
+    let host: Arc<dyn Host> = Arc::new(crate::host::answering::AnsweringHost::new(
+        Arc::clone(&here.cx.host),
+        BTreeMap::new(),
+        BTreeMap::new(),
+    ));
     let mut out = Vec::new();
     let result = crate::cli::execute(&cli, host, &mut out);
     let text = here.loaded.masker.mask(&String::from_utf8_lossy(&out));
@@ -286,16 +367,25 @@ fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, boo
 
 fn plan_summary(p: &Value) -> String {
     let changes = p["changes"].as_array().map_or(0, Vec::len);
-    let open: Vec<&Value> = p["asked"].as_array().into_iter().flatten().filter(|q| q["given"] != true && q["kind"] != "secret").collect();
+    let open: Vec<&Value> =
+        p["asked"].as_array().into_iter().flatten().filter(|q| q["given"] != true && q["kind"] != "secret").collect();
     if let Some(error) = p["error"].as_str() {
-        return format!("The plan of `moi {}` ends with an error, so it changes nothing: {error}", super::pages::command(p));
+        return format!(
+            "The plan of `moi {}` ends with an error, so it changes nothing: {error}",
+            super::pages::command(p)
+        );
     }
-    let mut words = format!("Plan of `moi {}`: {changes} change{}", super::pages::command(p), if changes == 1 { "" } else { "s" });
+    let mut words =
+        format!("Plan of `moi {}`: {changes} change{}", super::pages::command(p), if changes == 1 { "" } else { "s" });
     if let Some(why) = p["waits"].as_str() {
         words.push_str(&format!("; it waits for the user, because {why}"));
     }
     if !open.is_empty() {
-        words.push_str(&format!("; {} question{} answered by default: plan again with answers to change them", open.len(), if open.len() == 1 { "" } else { "s" }));
+        words.push_str(&format!(
+            "; {} question{} answered by default: plan again with answers to change them",
+            open.len(),
+            if open.len() == 1 { "" } else { "s" }
+        ));
     }
     words.push('.');
     words
@@ -317,7 +407,9 @@ fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> 
     };
     let mut value = serde_json::to_value(&made).unwrap_or(Value::Null);
     mask_plan(here, &mut value);
-    let Ok(id) = store::random(here.host(), 12) else { return ("No random bytes.".into(), json!({ "ok": false }), true) };
+    let Ok(id) = store::random(here.host(), 12) else {
+        return ("No random bytes.".into(), json!({ "ok": false }), true);
+    };
     let ttl = i64::try_from(here.loaded.config.mcp.plan_ttl * 60).unwrap_or(900);
     value["id"] = json!(id);
     value["until"] = json!(here.now + ttl);
@@ -356,10 +448,18 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
         return ("This plan was made by another grant.".into(), json!({ "ok": false }), true);
     }
     if until <= here.now {
-        return ("This plan ran out after 15 minutes: plan again.".into(), json!({ "ok": false, "expired": true }), true);
+        return (
+            "This plan ran out after 15 minutes: plan again.".into(),
+            json!({ "ok": false, "expired": true }),
+            true,
+        );
     }
     if let Some(error) = plan_json["error"].as_str() {
-        return (format!("This plan ended with an error, so there is nothing to apply: {error}"), json!({ "ok": false, "error": error }), true);
+        return (
+            format!("This plan ended with an error, so there is nothing to apply: {error}"),
+            json!({ "ok": false, "error": error }),
+            true,
+        );
     }
     if plan_json["applied"] == true {
         return ("This plan was applied already: plan again for another change.".into(), json!({ "ok": false }), true);
@@ -369,7 +469,9 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
     let window = s.window(&grant.id, "writes", here.now).ok().flatten();
     let through = window.as_ref().filter(|_| plan_json["window_lets_through"] == true);
     if waits && through.is_none() {
-        let Ok(aid) = store::random(here.host(), 12) else { return ("No random bytes.".into(), json!({ "ok": false }), true) };
+        let Ok(aid) = store::random(here.host(), 12) else {
+            return ("No random bytes.".into(), json!({ "ok": false }), true);
+        };
         let ttl = i64::try_from(here.loaded.config.mcp.approval_ttl * 60).unwrap_or(3600);
         let approval = store::Approval {
             id: aid.clone(),
@@ -394,7 +496,10 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
         log(here, grant, "moi_apply", Some(&line), "waits for the user", None);
         let link = format!("{}/approve/{aid}", here.party.origin);
         return (
-            format!("It waits for the user's approval on their phone ({}): moi_wait with id {aid} tells you when they answer.", plan_json["waits"].as_str().unwrap_or("")),
+            format!(
+                "It waits for the user's approval on their phone ({}): moi_wait with id {aid} tells you when they answer.",
+                plan_json["waits"].as_str().unwrap_or("")
+            ),
             json!({ "ok": true, "waiting": aid, "link": link, "sent": sent, "until": here.now + ttl }),
             false,
         );
@@ -405,7 +510,14 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
     };
     plan_json["applied"] = json!(true);
     let _ = s.replace_plan(id, &plan_json);
-    let job = here.cx.jobs.apply(&grant.id, plan, BTreeMap::new(), format!("{} ({})", grant.name, grant.app), through.map(|w| w.id.clone()), None);
+    let job = here.cx.jobs.apply(
+        &grant.id,
+        plan,
+        BTreeMap::new(),
+        format!("{} ({})", grant.name, grant.app),
+        through.map(|w| w.id.clone()),
+        None,
+    );
     plan_json["job"] = json!(job);
     let _ = s.replace_plan(id, &plan_json);
     let note = if through.is_some() { " inside the write window the user opened" } else { "" };
@@ -413,7 +525,11 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
     // a short apply answers whole; a long one with its job id
     let (words, mut value, error) = wait(here, grant, &job, 20);
     value["window"] = json!(through.is_some());
-    (format!("{words}{}", if through.is_some() { " (applied inside the user's write window)" } else { "" }), value, error)
+    (
+        format!("{words}{}", if through.is_some() { " (applied inside the user's write window)" } else { "" }),
+        value,
+        error,
+    )
 }
 
 /// `moi_wait`: until done, answered, or `seconds`.
@@ -421,7 +537,10 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
     let limit = Duration::from_secs(seconds.clamp(1, 60));
     let start = here.host().monotonic();
     loop {
-        let db = crate::state::db::Db::open(here.host(), &crate::state::StateDir::new(std::path::PathBuf::from(&here.loaded.config.state.dir)).db());
+        let db = crate::state::db::Db::open(
+            here.host(),
+            &crate::state::StateDir::new(std::path::PathBuf::from(&here.loaded.config.state.dir)).db(),
+        );
         let Ok(db) = db else { return ("moi.db does not open.".into(), json!({ "ok": false }), true) };
         let s = store::Store::new(&db);
         let now = store::now(here.host());
@@ -433,12 +552,21 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
                 Some("denied") => {
                     let reason = a.reason.clone();
                     return (
-                        format!("The user denied it{}. Nothing changed.", reason.as_ref().map_or(String::new(), |r| format!(": “{r}”"))),
+                        format!(
+                            "The user denied it{}. Nothing changed.",
+                            reason.as_ref().map_or(String::new(), |r| format!(": “{r}”"))
+                        ),
                         json!({ "ok": true, "state": "denied", "reason": reason }),
                         false,
                     );
                 }
-                Some("expired") => return ("Nobody answered within the hour: nothing changed. Ask again if it is still needed.".into(), json!({ "ok": true, "state": "expired" }), false),
+                Some("expired") => {
+                    return (
+                        "Nobody answered within the hour: nothing changed. Ask again if it is still needed.".into(),
+                        json!({ "ok": true, "state": "expired" }),
+                        false,
+                    );
+                }
                 Some(_) => {
                     let plan = s.plan(&a.plan).ok().flatten().map(|(_, p, _)| p).unwrap_or(Value::Null);
                     if let Some(job) = plan["job"].as_str()
@@ -488,7 +616,9 @@ fn job_answer(j: &store::Job, lead: &str) -> (String, Value, bool) {
             false,
         ),
         "changed" => (
-            format!("{lead}The server changed since the plan, so nothing was applied: here is the plan now. Plan again to apply it."),
+            format!(
+                "{lead}The server changed since the plan, so nothing was applied: here is the plan now. Plan again to apply it."
+            ),
             json!({ "ok": false, "state": "changed", "plan": serde_json::from_str::<Value>(&j.output).unwrap_or(Value::Null) }),
             true,
         ),
@@ -512,7 +642,9 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
         Some(name) if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) => {
             ("real".to_string(), format!("docker exec {name} sh -c {}", shell_quote(&command)))
         }
-        Some(_) => return ("A container's name is letters, digits, - _ and . only.".into(), json!({ "ok": false }), true),
+        Some(_) => {
+            return ("A container's name is letters, digits, - _ and . only.".into(), json!({ "ok": false }), true);
+        }
         None if target == "host" => (grant.server.clone(), command.clone()),
         None => (target.to_string(), command.clone()),
     };
@@ -558,7 +690,9 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
         let _ = s.set_sent(&aid, &sent);
         log(here, grant, "moi_exec", Some(&command), "waits for the user", None);
         return (
-            format!("Root on the real server waits for the user's approval: moi_wait with id {aid} tells you when they answer."),
+            format!(
+                "Root on the real server waits for the user's approval: moi_wait with id {aid} tells you when they answer."
+            ),
             json!({ "ok": true, "waiting": aid, "link": format!("{}/approve/{aid}", here.party.origin) }),
             false,
         );
@@ -577,7 +711,10 @@ fn shell_quote(text: &str) -> String {
 mod pure {
     #[test]
     fn a_command_line_is_split_as_a_shell_splits_it() {
-        assert_eq!(super::shell_words(r#"route add photos --name 'my photos' --x "a b""#), ["route", "add", "photos", "--name", "my photos", "--x", "a b"]);
+        assert_eq!(
+            super::shell_words(r#"route add photos --name 'my photos' --x "a b""#),
+            ["route", "add", "photos", "--name", "my photos", "--x", "a b"]
+        );
         assert_eq!(super::shell_words("  "), Vec::<String>::new());
         assert_eq!(super::shell_words("a ''"), ["a", ""]);
         assert_eq!(super::shell_quote("it's"), r"'it'\''s'");

@@ -10,7 +10,8 @@ export default defineConfig({
   fullyParallel: true,
   reporter: [["list"]],
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02, animations: "disabled" } },
-  use: { trace: "retain-on-failure", launchOptions: chrome },
+  // the service worker is a target of its own, which has no emulated device: it is tested on its own
+  use: { trace: "retain-on-failure", launchOptions: chrome, serviceWorkers: "block" },
   projects: [
     {
       name: "phone",

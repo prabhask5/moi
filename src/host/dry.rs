@@ -226,8 +226,27 @@ pub fn question_id(prompt: &str) -> String {
     hash.iter().take(6).map(|b| format!("{b:02x}")).collect()
 }
 
+/// `text` without the terminal's escapes for bold and colour.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // ESC [ … letter
+            for e in chars.by_ref() {
+                if e.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn strip_hint(prompt: &str) -> String {
-    let mut text = prompt.trim_end().to_string();
+    let mut text = plain(prompt.trim_end());
     for hint in ["[Y/n]", "[y/N]"] {
         if let Some(cut) = text.strip_suffix(hint) {
             text = cut.trim_end().to_string();
@@ -241,10 +260,12 @@ fn strip_hint(prompt: &str) -> String {
 
 /// A question's id, kind, default and choices, from how the terminal shows it.
 fn parse_question(prompt: &str, secret: bool) -> Asked {
-    let trimmed = prompt.trim_end();
+    let plain = plain(prompt);
+    let trimmed = plain.trim_end();
     let id = question_id(prompt);
     let text = strip_hint(prompt).trim().to_string();
-    let mut asked = Asked { id, text, kind: "line".into(), default: None, choices: Vec::new(), answer: None, given: false };
+    let mut asked =
+        Asked { id, text, kind: "line".into(), default: None, choices: Vec::new(), answer: None, given: false };
     if secret {
         asked.kind = "secret".into();
     } else if trimmed.ends_with("[Y/n]") {

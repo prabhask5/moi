@@ -107,3 +107,20 @@ test("an app that is not right is told so on the page", async ({ page }) => {
   await page.goto(app.authorizeUrl().replace("S256", "plain"));
   await expect(page.locator("h1")).toHaveText("This app's request is not right");
 });
+
+test.describe("the app on the home screen", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("its service worker keeps the assets and says moi isn't answering without a network", async ({ page, context }) => {
+    await signedIn(page, context, s);
+    await page.goto(`${s.origin}/`);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await page.reload();
+    const manifest = await (await fetch(`${s.origin}/manifest.webmanifest`)).json();
+    expect(manifest.display).toBe("standalone");
+    await context.setOffline(true);
+    await page.goto(`${s.origin}/grants`).catch(() => {});
+    await expect(page.locator("main h1")).toHaveText("moi isn't answering");
+    await expect(page.locator(".circle")).toBeVisible();
+    await context.setOffline(false);
+  });
+});

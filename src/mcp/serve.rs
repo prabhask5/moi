@@ -34,7 +34,8 @@ pub fn http(listener: Box<dyn Listener>, answer: Answer) {
         let Ok(conn) = listener.accept() else { continue };
         if open.load(Ordering::SeqCst) >= AT_ONCE {
             let mut conn = conn;
-            let _ = http::write_response(&mut conn, &Response::with(503, "text/plain", "moi is busy: try again"), false);
+            let _ =
+                http::write_response(&mut conn, &Response::with(503, "text/plain", "moi is busy: try again"), false);
             continue;
         }
         open.fetch_add(1, Ordering::SeqCst);
@@ -55,7 +56,8 @@ fn serve_one(mut conn: Box<dyn Conn>, answer: &Answer) {
             Ok(Some(r)) => r,
             Ok(None) => return,
             Err(e) => {
-                let _ = http::write_response(reader.get_mut(), &Response::with(400, "text/plain", e.to_string()), false);
+                let _ =
+                    http::write_response(reader.get_mut(), &Response::with(400, "text/plain", e.to_string()), false);
                 return;
             }
         };
@@ -134,13 +136,10 @@ pub fn daemon(listener: Box<dyn Listener>, answer: Answer) {
 
 /// The id of a group, from `/etc/group`.
 fn group_id(host: &dyn Host, name: &str) -> Option<u32> {
-    host.read_to_string(Path::new("/etc/group"))
-        .ok()?
-        .lines()
-        .find_map(|l| {
-            let mut f = l.split(':');
-            (f.next()? == name).then(|| f.nth(1)?.parse().ok())?
-        })
+    host.read_to_string(Path::new("/etc/group")).ok()?.lines().find_map(|l| {
+        let mut f = l.split(':');
+        (f.next()? == name).then(|| f.nth(1)?.parse().ok())?
+    })
 }
 
 /// Start the daemon's side of the connector: its socket for moi-mcp, and what answers it. Jobs a
@@ -148,7 +147,11 @@ fn group_id(host: &dyn Host, name: &str) -> Option<u32> {
 ///
 /// # Errors
 /// When the socket cannot be made.
-pub fn in_daemon(host: &Arc<dyn Host>, paths: &crate::config::Paths, state: &crate::state::StateDir) -> std::io::Result<()> {
+pub fn in_daemon(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    state: &crate::state::StateDir,
+) -> std::io::Result<()> {
     if let Ok(db) = state.open_db(host.as_ref()) {
         let _ = super::store::Store::new(&db).stop_left_over(super::store::now(host.as_ref()));
     }
@@ -173,7 +176,12 @@ pub fn in_daemon(host: &Arc<dyn Host>, paths: &crate::config::Paths, state: &cra
 ///
 /// # Errors
 /// When the address cannot be listened on.
-pub fn run(host: &Arc<dyn Host>, paths: &crate::config::Paths, listen: &str, here: Option<&str>) -> std::io::Result<()> {
+pub fn run(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    listen: &str,
+    here: Option<&str>,
+) -> std::io::Result<()> {
     let listener = host.listen_tcp(listen)?;
     let answer: Answer = match here {
         Some(origin) => {

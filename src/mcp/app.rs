@@ -76,7 +76,8 @@ impl Here<'_> {
 
     /// The page's look for this request.
     pub fn look(&self) -> Look {
-        let tz = self.req.cookie("moi_tz").and_then(|t| t.parse::<i64>().ok()).filter(|t| t.abs() <= 14 * 60).unwrap_or(0);
+        let tz =
+            self.req.cookie("moi_tz").and_then(|t| t.parse::<i64>().ok()).filter(|t| t.abs() <= 14 * 60).unwrap_or(0);
         let agent = self.req.header("user-agent").unwrap_or_default();
         let verifier = if agent.contains("iPhone") || agent.contains("iPad") {
             "Face ID"
@@ -154,9 +155,11 @@ fn static_file(path: &str) -> Option<Response> {
         "/assets/icon.svg" => Response::with(200, "image/svg+xml", ICON),
         "/assets/icon-180.png" => Response::with(200, "image/png", ICON_PNG.to_vec()),
         // the service worker is fetched again on every visit, at the root of the site
-        "/sw.js" => Response::with(200, "text/javascript; charset=utf-8", WORKER.replace("__VERSION__", assets_version()))
-            .header("cache-control", "no-cache")
-            .header("service-worker-allowed", "/"),
+        "/sw.js" => {
+            Response::with(200, "text/javascript; charset=utf-8", WORKER.replace("__VERSION__", assets_version()))
+                .header("cache-control", "no-cache")
+                .header("service-worker-allowed", "/")
+        }
         "/manifest.webmanifest" => Response::json(
             200,
             &json!({
@@ -214,8 +217,7 @@ fn route(cx: &Cx, req: &Request) -> Response {
     let method = req.method.as_str();
     let segments: Vec<&str> = req.path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
     // a page's form or script call must come from moi's own page
-    let page_post = method == "POST"
-        && !matches!(segments.first().copied(), Some("mcp" | "oauth" | ".well-known"))
+    let page_post = method == "POST" && !matches!(segments.first().copied(), Some("mcp" | "oauth" | ".well-known"))
         || (method == "POST" && segments.as_slice() == ["oauth", "authorize"]);
     if page_post && !same_origin(req, &here.party.origin) {
         return refuse(403, "a form from another site: moi takes its own forms only");
@@ -226,25 +228,35 @@ fn route(cx: &Cx, req: &Request) -> Response {
         ("GET", []) => page(&here, pages_home),
         ("GET", ["approve", id]) => super::approvals::page(&here, id),
         ("POST", ["approve", id, "deny"]) => super::approvals::deny_form(&here, id),
-        ("GET", ["grants"]) => page(&here, |h| super::approvals::grants_page(h)),
+        ("GET", ["grants"]) => page(&here, super::approvals::grants_page),
         ("POST", ["grants", id, "end"]) => signed(&here, |h| super::approvals::end_grant(h, id)),
-        ("GET", ["grants", id, kind @ ("root" | "writes")]) => page(&here, |h| super::approvals::window_page(h, id, kind)),
+        ("GET", ["grants", id, kind @ ("root" | "writes")]) => {
+            page(&here, |h| super::approvals::window_page(h, id, kind))
+        }
         ("POST", ["windows", id, "end"]) => signed(&here, |h| super::approvals::end_window(h, id)),
         ("GET", ["activity"]) => page(&here, |h| {
             let calls = h.store().calls(300).unwrap_or_default();
             let filter = h.req.query.get("f").map_or("all", String::as_str);
             Response::html(pages::activity(&h.look(), &calls, filter))
         }),
-        ("GET", ["passkeys"]) => page(&here, |h| Response::html(pages::passkeys(&h.look(), &h.store().passkeys().unwrap_or_default()))),
+        ("GET", ["passkeys"]) => {
+            page(&here, |h| Response::html(pages::passkeys(&h.look(), &h.store().passkeys().unwrap_or_default())))
+        }
         ("GET", ["setup", code]) => super::auth::setup_page(&here, code),
-        ("GET", ["signin"]) => Response::html(pages::sign_in(&here.look(), here.req.query.get("then").map_or("/", String::as_str))),
+        ("GET", ["signin"]) => {
+            Response::html(pages::sign_in(&here.look(), here.req.query.get("then").map_or("/", String::as_str)))
+        }
         ("GET", ["pin"]) => super::auth::pin_page(&here),
         ("POST", ["pin"]) => super::auth::pin(&here),
         ("GET", ["api", "webauthn"]) => super::auth::begin(&here),
         ("POST", ["api", "webauthn"]) => super::auth::finish(&here),
         ("GET", ["api", "approve", id]) => super::approvals::state(&here, id),
         ("GET", ["api", "window", id]) => signed(&here, |h| super::approvals::window_state(h, id)),
-        _ => Response::with(404, "text/html; charset=utf-8", pages::trouble(&here.look(), "Not here", "moi has no page at this address.")),
+        _ => Response::with(
+            404,
+            "text/html; charset=utf-8",
+            pages::trouble(&here.look(), "Not here", "moi has no page at this address."),
+        ),
     }
 }
 
@@ -288,7 +300,9 @@ pub fn session_cookie(here: &Here<'_>) -> Option<String> {
 /// The fields of a request's JSON or form body as text.
 pub fn fields(req: &Request) -> BTreeMap<String, String> {
     match req.json() {
-        Value::Object(map) => map.into_iter().map(|(k, v)| (k, v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect(),
+        Value::Object(map) => {
+            map.into_iter().map(|(k, v)| (k, v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
+        }
         _ => req.form(),
     }
 }

@@ -573,9 +573,9 @@ pub(crate) fn bind_unix(real: &Path, mode: u32) -> io::Result<Box<dyn super::Lis
 /// A TCP listener on `address`; only loopback addresses are taken (what faces the internet is the
 /// tunnel in front of it).
 pub(crate) fn bind_tcp(address: &str) -> io::Result<Box<dyn super::Listener>> {
-    let parsed: std::net::SocketAddr = address
-        .parse()
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{address} is not an address and port: {e}")))?;
+    let parsed: std::net::SocketAddr = address.parse().map_err(|e| {
+        io::Error::new(io::ErrorKind::InvalidInput, format!("{address} is not an address and port: {e}"))
+    })?;
     if !parsed.ip().is_loopback() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -130,7 +130,10 @@ pub fn frame(look: &Look, title: &str, tab: Tab, page: &str, top: &str, main: &s
         (Tab::Activity, "/activity", ICON_LOG, "Activity", String::new()),
         (Tab::Passkeys, "/passkeys", ICON_KEY, "Passkeys", String::new()),
     ];
-    let _ = write!(html, r#"<div class="app"><nav class="rail" aria-label="moi"><a class="logo" href="/" data-nav>moi</a>"#);
+    let _ = write!(
+        html,
+        r#"<div class="app"><nav class="rail" aria-label="moi"><a class="logo" href="/" data-nav>moi</a>"#
+    );
     for (t, href, icon, name, count) in &items {
         let current = if *t == tab { r#" aria-current="page""# } else { "" };
         let _ = write!(
@@ -158,7 +161,9 @@ pub fn server_chip() -> String {
 }
 
 fn row(state: &str, title: &str, sub: &str, right: &str) -> String {
-    format!(r#"<div class="row"><i class="{state}"></i><div class="g"><b>{title}</b><span class="q sm">{sub}</span></div>{right}</div>"#)
+    format!(
+        r#"<div class="row"><i class="{state}"></i><div class="g"><b>{title}</b><span class="q sm">{sub}</span></div>{right}</div>"#
+    )
 }
 
 // ------------------------------------------------------------------------------- plans and changes
@@ -191,7 +196,13 @@ pub fn changes(plan: &Value, done: usize, running: bool, codes: bool) -> String 
     let list = plan["changes"].as_array().cloned().unwrap_or_default();
     let mut out = String::from(r#"<div class="card" data-k="changes">"#);
     if list.is_empty() {
-        let line = if plan["partial"].is_string() { "What it changes depends on answers from outside" } else { "Nothing changes" };
+        let line = if plan["secrets_asked"].as_array().is_some_and(|s| !s.is_empty()) {
+            "It goes on once you type the secret"
+        } else if plan["partial"].is_string() {
+            "What it changes depends on answers from outside"
+        } else {
+            "Nothing changes"
+        };
         let _ = write!(out, "{}", row("st", line, &esc(&first_line(plan["output"].as_str().unwrap_or_default())), ""));
     }
     for (i, change) in list.iter().enumerate() {
@@ -202,7 +213,8 @@ pub fn changes(plan: &Value, done: usize, running: bool, codes: bool) -> String 
         } else {
             "st"
         };
-        let code = if codes { undo_code(change).map(|c| format!(r#"<span class="mono q">{}</span>"#, esc(&c))) } else { None };
+        let code =
+            if codes { undo_code(change).map(|c| format!(r#"<span class="mono q">{}</span>"#, esc(&c))) } else { None };
         let undo = match (codes, undo_code(change), change["undo"].as_str()) {
             (true, None, Some(u)) => format!(r#"<span class="mono q sm">undo: {}</span>"#, esc(u.trim_matches('`'))),
             _ => String::new(),
@@ -238,10 +250,18 @@ fn underneath(plan: &Value) -> String {
             Some("write") => format!("writes {}", e["path"].as_str().unwrap_or_default()),
             Some("remove") => format!("removes {}", e["path"].as_str().unwrap_or_default()),
             Some("dir") => format!("makes {}", e["path"].as_str().unwrap_or_default()),
-            Some("link") => format!("links {} → {}", e["path"].as_str().unwrap_or_default(), e["target"].as_str().unwrap_or_default()),
-            Some("mode") => format!("sets {} to {}", e["path"].as_str().unwrap_or_default(), e["mode"].as_str().unwrap_or_default()),
+            Some("link") => format!(
+                "links {} → {}",
+                e["path"].as_str().unwrap_or_default(),
+                e["target"].as_str().unwrap_or_default()
+            ),
+            Some("mode") => {
+                format!("sets {} to {}", e["path"].as_str().unwrap_or_default(), e["mode"].as_str().unwrap_or_default())
+            }
             Some("run") => format!("runs {}", e["line"].as_str().unwrap_or_default()),
-            Some("send") => format!("{} {}", e["method"].as_str().unwrap_or_default(), e["to"].as_str().unwrap_or_default()),
+            Some("send") => {
+                format!("{} {}", e["method"].as_str().unwrap_or_default(), e["to"].as_str().unwrap_or_default())
+            }
             _ => continue,
         };
         let _ = write!(out, r#"<span class="mono">{}</span>"#, esc(&line));
@@ -287,7 +307,11 @@ pub fn home(look: &Look, h: &Home) -> String {
         for (a, plan, g) in &h.waiting {
             let who = g.as_ref().map_or("A session", |g| g.name.as_str());
             let count = plan["changes"].as_array().map_or(0, Vec::len);
-            let what = if plan["tier"] == "exec" { "a command as root".to_string() } else { plural(count, "change", "changes") };
+            let what = if plan["tier"] == "exec" {
+                "a command as root".to_string()
+            } else {
+                plural(count, "change", "changes")
+            };
             let _ = write!(
                 main,
                 r#"<a class="row wide" href="/approve/{id}" data-nav data-k="a{id}"><i class="dot p"></i><div class="g"><b>{cmd}</b><span class="q sm">{who} · {what} · {left} left</span></div><span class="btn s k">See</span></a>"#,
@@ -310,7 +334,11 @@ pub fn home(look: &Look, h: &Home) -> String {
                 grant = esc(&w.grant),
                 line = esc(&window_line(w, g.as_ref(), look)),
                 left = left(w.until - look.now),
-                count = if w.kind == "root" { plural(*count, "command", "commands") } else { plural(*count, "change", "changes") },
+                count = if w.kind == "root" {
+                    plural(*count, "command", "commands")
+                } else {
+                    plural(*count, "change", "changes")
+                },
             );
         }
         for (j, g) in &h.running {
@@ -344,28 +372,70 @@ fn job_title(j: &Job) -> String {
     if j.kind == "exec" { format!("exec: {}", j.words) } else { j.words.clone() }
 }
 
-fn call_row(c: &Call, look: &Look, time_left: bool) -> String {
+/// What a call came to, in a word, for the right edge of its row.
+fn came_to(c: &Call) -> &'static str {
+    let o = c.outcome.as_str();
+    if o.starts_with("read") {
+        "read"
+    } else if o.contains("denied") {
+        "denied"
+    } else if o.contains("approved") {
+        "approved"
+    } else if o.starts_with("waits") {
+        "waits"
+    } else if o.starts_with("applying") || o.starts_with("ran") {
+        "done"
+    } else if o.starts_with("refused") {
+        "refused"
+    } else if o.starts_with("planned") {
+        "planned"
+    } else {
+        ""
+    }
+}
+
+fn call_row(c: &Call, look: &Look, activity: bool) -> String {
     let dot = match c.tool.as_str() {
-        "moi_read" | "moi_commands" | "moi_wait" => "dot h",
+        "moi_read" | "moi_commands" | "moi_wait" | "moi_plan" => "dot h",
         "moi_exec" => "dot p",
-        _ if c.outcome.contains("approved") => "dot p",
+        _ if c.outcome.contains("approved") || c.outcome.contains("root") => "dot p",
         _ => "dot",
     };
-    let what = c.words.clone().unwrap_or_else(|| c.tool.clone());
-    let sub = if c.grant.is_empty() { c.outcome.clone() } else { format!("{} · {}", if c.who.is_empty() { "a session" } else { &c.who }, c.outcome) };
-    if time_left {
+    let who = if c.grant.is_empty() {
+        "you".to_string()
+    } else if c.who.is_empty() {
+        "a session".to_string()
+    } else {
+        c.who.clone()
+    };
+    // a call of a tool is its command; what the user did is said in words
+    let (title, sub) = match &c.words {
+        Some(words) => {
+            let words = if c.tool == "moi_exec" { format!("exec: {words}") } else { words.clone() };
+            (words, format!("{who} · {}", c.outcome))
+        }
+        None => {
+            let mut said = c.outcome.clone();
+            if let Some(first) = said.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            (said, who)
+        }
+    };
+    if activity {
         format!(
             r#"<div class="row"><span class="mono q">{}</span><div class="g"><b class="mono">{}</b><span class="q sm">{}</span></div><i class="{dot}"></i></div>"#,
             look.clock(c.at),
-            esc(&what),
+            esc(&title),
             esc(&sub)
         )
     } else {
         format!(
-            r#"<div class="row wide"><i class="{dot}"></i><div class="g"><b>{}</b><span class="q sm">{}</span></div><span class="q sm">{}</span></div>"#,
-            esc(&what),
+            r#"<div class="row wide"><i class="{dot}"></i><div class="g"><b>{}</b><span class="q sm">{} · {}</span></div><span class="q sm">{}</span></div>"#,
+            esc(&title),
             esc(&sub),
-            look.when(c.at)
+            look.when(c.at),
+            came_to(c)
         )
     }
 }
@@ -379,10 +449,18 @@ pub enum Standing {
     Waiting,
     /// Approved and being applied: how many changes are done.
     Applying(usize),
-    Done { at: i64, seconds: f64 },
+    Done {
+        at: i64,
+        seconds: f64,
+    },
     Failed(String),
-    Denied { at: i64, reason: Option<String> },
-    Expired { at: i64 },
+    Denied {
+        at: i64,
+        reason: Option<String>,
+    },
+    Expired {
+        at: i64,
+    },
     /// The server changed: the plan was made again.
     Changed,
 }
@@ -417,7 +495,14 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
             } else {
                 format!("waits for you · {} left", left(a.approval.until - look.now))
             };
-            let title = if exec { format!("Run as root: {cmd}?") } else { format!("{cmd}?") };
+            let changed = matches!(a.standing, Standing::Changed);
+            let title = if changed {
+                "The server changed since this was asked".to_string()
+            } else if exec {
+                format!("Run as root: {cmd}?")
+            } else {
+                format!("{cmd}?")
+            };
             let _ = write!(
                 main,
                 r#"<div class="split"><div class="g"><span class="chip p">{}</span><h1 class="t1">{}</h1><p class="q">Asked by <b>{}</b> at {} · {}</p>"#,
@@ -427,8 +512,13 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
                 look.clock(a.approval.made),
                 esc(&grant)
             );
-            if matches!(a.standing, Standing::Changed) {
-                main.push_str(r#"<p class="q rule">The server changed since this was asked. Here is the plan as it is now.</p>"#);
+            if changed {
+                let _ = write!(
+                    main,
+                    r#"<p class="q rule">Something that <span class="mono">moi {}</span> changes is not as it was when {} asked. Here is the plan as it is now.</p>"#,
+                    esc(&cmd),
+                    esc(who)
+                );
             }
             if exec {
                 let _ = write!(
@@ -439,14 +529,23 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
                     esc(a.plan["limit"].as_str().unwrap_or("10 min"))
                 );
             } else {
-                let _ = write!(main, r#"<h3 class="head">What changes</h3>{}"#, changes(a.plan, 0, false, false));
+                let _ = write!(
+                    main,
+                    r#"<h3 class="head">{}</h3>{}"#,
+                    if changed { "What changes now" } else { "What changes" },
+                    changes(a.plan, 0, false, false)
+                );
                 if let Some(partial) = a.plan["partial"].as_str() {
                     let _ = write!(main, r#"<p class="q sm rule">{}</p>"#, esc(partial));
                 }
                 main.push_str(&underneath(a.plan));
-                let _ = write!(main, r#"<p class="q rule">The command: <span class="mono">moi {}</span></p>"#, esc(&cmd));
+                let _ = write!(
+                    main,
+                    r#"<p class="q rule d-only">The command: <span class="mono">moi {}</span></p>"#,
+                    esc(&cmd)
+                );
             }
-            main.push_str("</div><aside>");
+            main.push_str(r#"</div><aside><div class="panel">"#);
             let mut side = String::new();
             let why = a.approval.why.as_str();
             let _ = write!(
@@ -472,22 +571,28 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
                     esc(who)
                 );
                 for hours in a.windows {
-                    let _ = write!(side, r#"<label><input type="radio" name="window" value="{hours}"><span>{hours} h</span></label>"#);
+                    let _ = write!(
+                        side,
+                        r#"<label><input type="radio" name="window" value="{hours}"><span>{hours} h</span></label>"#
+                    );
                 }
                 side.push_str(r#"</div><p class="q sm rule" data-until>Root, secrets and data gone for good still ask.</p></fieldset>"#);
             }
             let _ = write!(
                 side,
-                r#"<label class="vh" for="reason">Reason, if you deny</label><textarea class="field t rule deny-only" id="reason" name="reason" placeholder="Reason, if you deny ({} is told)"></textarea><div class="btns"><button class="btn" name="answer" value="deny" formaction="/approve/{id}/deny">Deny</button><button class="btn k" name="answer" value="approve">Approve with {}</button></div>"#,
+                r#"<label class="vh" for="reason">Reason, if you deny</label><textarea class="field t rule deny-only" id="reason" name="reason" placeholder="Reason, if you deny ({} is told)"></textarea><div class="btns"><button class="btn" name="answer" value="deny" formaction="/approve/{id}/deny">Deny</button><button class="btn k" name="answer" value="approve">{}</button></div>"#,
                 esc(who),
-                look.verifier
+                if changed { "Approve the new plan".to_string() } else { format!("Approve with {}", look.verifier) }
             );
             if a.pin {
-                let _ = write!(side, r#"<p class="q sm rule c"><a href="/approve/{id}?pin=1" data-pin>Use your moi PIN instead</a></p>"#);
+                let _ = write!(
+                    side,
+                    r#"<p class="q sm rule c"><a href="/approve/{id}?pin=1" data-pin>Use your moi PIN instead</a></p>"#
+                );
             }
             side.push_str("</form>");
             main.push_str(&side);
-            main.push_str("</aside></div>");
+            main.push_str("</div></aside></div>");
             let _ = write!(
                 main,
                 r#"<div class="sheet" role="dialog" aria-label="{v}" aria-hidden="true">{FACE}<b>{v}</b><span class="q sm">Approving with your passkey for moi</span></div>"#,
@@ -520,7 +625,11 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
                 changes(a.plan, count, false, true)
             );
             if let Some(code) = a.plan["changes"].as_array().and_then(|c| c.iter().find_map(undo_code)) {
-                let _ = write!(main, r#"<p class="q sm rule">Undo any of them: <span class="mono">moi undo {}</span></p>"#, esc(&code));
+                let _ = write!(
+                    main,
+                    r#"<p class="q sm rule">Undo any of them: <span class="mono">moi undo {}</span></p>"#,
+                    esc(&code)
+                );
             }
         }
         Standing::Failed(why) => {
@@ -542,13 +651,14 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
                 if reason.is_some() { ", with your reason:" } else { "." }
             );
             if let Some(reason) = reason {
-                let _ = write!(main, r#"<div class="card pad after"><span class="quote">“{}”</span></div>"#, esc(reason));
+                let _ =
+                    write!(main, r#"<div class="card pad after"><span class="quote">“{}”</span></div>"#, esc(reason));
             }
         }
         Standing::Expired { at } => {
             let _ = write!(
                 main,
-                r#"<span class="chip">ended at {}</span><h1>This one ran out</h1><p class="q">Nobody answered in time, so nothing changed. {} was told, and can ask again.</p><div class="faded rule">{}</div>"#,
+                r#"<span class="chip">ended at {}</span><h1>This one ran out</h1><p class="q">Nobody answered in time, so nothing changed. {} was told, and can ask again.</p><div class="faded rule">{}</div><div class="card pad head"><b>Already answered elsewhere?</b><p class="q sm">If you answer on your computer, this page shows that instead, with who and when.</p></div>"#,
                 look.clock(*at),
                 esc(who),
                 changes(a.plan, 0, false, false)
@@ -563,7 +673,9 @@ pub fn approve(look: &Look, a: &Approve<'_>) -> String {
 /// Grants: who may use moi, the windows open, root on the real server.
 #[must_use]
 pub fn grants(look: &Look, grants: &[Grant], windows: &[(Window, Option<Grant>, usize)], hours: &[u64]) -> String {
-    let mut main = String::from(r#"<h1>Who may use moi</h1><p class="q">Given when you add moi to an app. Ending one stops its next call.</p>"#);
+    let mut main = String::from(
+        r#"<h1>Who may use moi</h1><p class="q">Given when you add moi to an app. Ending one stops its next call.</p>"#,
+    );
     if grants.is_empty() {
         main.push_str(r#"<div class="card pad"><b>Add moi to Claude or ChatGPT</b><ol class="q blocks rule"><li>In Claude: Settings → Connectors → Add custom connector. In ChatGPT: Settings → Apps → Create.</li><li>Its address: this page's, with <span class="mono">/mcp</span> at the end.</li><li>Sign in with your passkey here, and choose what it may do.</li></ol></div>"#);
     } else {
@@ -594,7 +706,11 @@ pub fn grants(look: &Look, grants: &[Grant], windows: &[(Window, Option<Grant>, 
                 line = esc(&window_line(w, g.as_ref(), look)),
                 server = esc(&g.as_ref().map_or_else(|| "the real server".into(), Grant::server_words)),
                 left = left(w.until - look.now),
-                count = if w.kind == "root" { plural(*count, "command", "commands") } else { plural(*count, "change", "changes") },
+                count = if w.kind == "root" {
+                    plural(*count, "command", "commands")
+                } else {
+                    plural(*count, "change", "changes")
+                },
             );
         }
         main.push_str("</div>");
@@ -605,13 +721,25 @@ pub fn grants(look: &Look, grants: &[Grant], windows: &[(Window, Option<Grant>, 
         let _ = write!(
             main,
             r#"<h2 class="head">Root on the real server</h2><p class="q rule">{}</p>"#,
-            if open { "Open for a session: its commands run without asking until the window ends." } else { "Off. Open a window and that session's commands run without asking." }
+            if open {
+                "Open for a session: its commands run without asking until the window ends."
+            } else {
+                "Off. Open a window and that session's commands run without asking."
+            }
         );
         for g in exec {
-            let _ = write!(main, r#"<form method="post" action="/grants/{id}/root" data-passkey="root:{id}" class="rule"><div class="seg" role="radiogroup">"#, id = esc(&g.id));
+            let _ = write!(
+                main,
+                r#"<form method="post" action="/grants/{id}/root" data-passkey="root:{id}" class="rule"><div class="seg" role="radiogroup">"#,
+                id = esc(&g.id)
+            );
             for (i, h) in hours.iter().enumerate() {
                 let checked = if i == 1 || hours.len() == 1 { " checked" } else { "" };
-                let _ = write!(main, r#"<label><input type="radio" name="hours" value="{h}"{checked}><span>{h} hour{}</span></label>"#, if *h == 1 { "" } else { "s" });
+                let _ = write!(
+                    main,
+                    r#"<label><input type="radio" name="hours" value="{h}"{checked}><span>{h} hour{}</span></label>"#,
+                    if *h == 1 { "" } else { "s" }
+                );
             }
             let _ = write!(main, r#"</div><button class="btn k rule">Open root for {}</button></form>"#, esc(&g.name));
         }
@@ -628,7 +756,11 @@ pub fn window(look: &Look, w: &Window, g: Option<&Grant>, jobs: &[Job], more: bo
     let open = w.closed.is_none() && w.until > look.now;
     let root = w.kind == "root";
     let chip = if open {
-        format!(r#"<span class="chip f">{} · {} left</span>"#, if root { "root" } else { "writes" }, left(w.until - look.now))
+        format!(
+            r#"<span class="chip f">{} · {} left</span>"#,
+            if root { "root" } else { "writes" },
+            left(w.until - look.now)
+        )
     } else {
         format!(r#"<span class="chip">ended at {}</span>"#, look.clock(w.closed.unwrap_or(w.until)))
     };
@@ -638,12 +770,19 @@ pub fn window(look: &Look, w: &Window, g: Option<&Grant>, jobs: &[Job], more: bo
         esc(&title),
         esc(&server),
         look.clock(w.until),
-        if root { "Every command shows here as it runs, and goes in moi log." } else { "Each change it makes shows here as it happens." }
+        if root {
+            "Every command shows here as it runs, and goes in moi log."
+        } else {
+            "Each change it makes shows here as it happens."
+        }
     );
     if !root {
         let total = (w.until - w.opened).max(1);
         let gone = ((look.now - w.opened).max(0) * 100 / total).min(100);
-        let _ = write!(main, r#"<div class="prog inline" data-k="time"><i data-w="{gone}"></i></div><h3 class="head">Done in this window</h3>"#);
+        let _ = write!(
+            main,
+            r#"<div class="prog inline" data-k="time"><i data-w="{gone}"></i></div><h3 class="head">Done in this window</h3>"#
+        );
     }
     if jobs.is_empty() {
         let _ = write!(main, r#"<p class="q">{}</p>"#, if root { "No command yet." } else { "Nothing yet." });
@@ -667,7 +806,14 @@ pub fn window(look: &Look, w: &Window, g: Option<&Grant>, jobs: &[Job], more: bo
             } else {
                 let (state, sub) = match j.state.as_str() {
                     "running" => ("st run", "now".to_string()),
-                    "done" => ("st on", format!("{} · {}", look.clock(j.started), plural(j.changes.as_array().map_or(0, Vec::len), "change", "changes"))),
+                    "done" => (
+                        "st on",
+                        format!(
+                            "{} · {}",
+                            look.clock(j.started),
+                            plural(j.changes.as_array().map_or(0, Vec::len), "change", "changes")
+                        ),
+                    ),
                     other => ("st", format!("{} · {other}", look.clock(j.started))),
                 };
                 let code = j.changes.as_array().and_then(|c| c.iter().find_map(undo_code));
@@ -690,9 +836,16 @@ pub fn window(look: &Look, w: &Window, g: Option<&Grant>, jobs: &[Job], more: bo
         let id = esc(&w.id);
         main.push_str(r#"<div class="btns">"#);
         if more {
-            let _ = write!(main, r#"<form method="post" action="/windows/{id}/more" data-passkey="more:{id}"><button class="btn">1 hour more</button></form>"#);
+            let _ = write!(
+                main,
+                r#"<form method="post" action="/windows/{id}/more" data-passkey="more:{id}"><button class="btn">1 hour more</button></form>"#
+            );
         }
-        let _ = write!(main, r#"<form method="post" action="/windows/{id}/end"><button class="btn k">End {}</button></form></div>"#, if root { "the window now" } else { "it now" });
+        let _ = write!(
+            main,
+            r#"<form method="post" action="/windows/{id}/end"><button class="btn k">End {}</button></form></div>"#,
+            if root { "the window now" } else { "it now" }
+        );
     }
     frame(look, &title, Tab::Grants, if root { "root" } else { "writes" }, &chip, &main)
 }
@@ -702,7 +855,9 @@ pub fn window(look: &Look, w: &Window, g: Option<&Grant>, jobs: &[Job], more: bo
 /// Activity: every call, newest first, all, changes or root.
 #[must_use]
 pub fn activity(look: &Look, calls: &[Call], filter: &str) -> String {
-    let mut main = String::from(r#"<h1>Activity</h1><p class="q">Every call from every session, newest first. Changes are in moi log too.</p><nav class="seg" aria-label="Which calls">"#);
+    let mut main = String::from(
+        r#"<h1>Activity</h1><p class="q">Every call from every session, newest first. Changes are in moi log too.</p><nav class="seg" aria-label="Which calls">"#,
+    );
     for (f, name) in [("all", "All"), ("changes", "Changes"), ("root", "Root")] {
         let current = if f == filter { r#" aria-current="page""# } else { "" };
         let _ = write!(main, r#"<a href="/activity?f={f}" data-nav{current}>{name}</a>"#);
@@ -751,7 +906,9 @@ pub fn activity(look: &Look, calls: &[Call], filter: &str) -> String {
 /// Passkeys: each one, Remove, Add this device.
 #[must_use]
 pub fn passkeys(look: &Look, keys: &[Passkey]) -> String {
-    let mut main = String::from(r#"<h1>Passkeys</h1><p class="q">Only these can approve, open root windows or give a grant. Each is kept on its device, never on the server.</p><div class="card" data-k="keys">"#);
+    let mut main = String::from(
+        r#"<h1>Passkeys</h1><p class="q">Only these can approve, open root windows or give a grant. Each is kept on its device, never on the server.</p><div class="card" data-k="keys">"#,
+    );
     for k in keys {
         let used = k.used.map_or_else(|| "never used".to_string(), |u| format!("used {}", look.when(u)));
         let _ = write!(
@@ -787,12 +944,22 @@ pub fn sign_in(look: &Look, then: &str) -> String {
 /// The PIN pad, where no passkey works on this device.
 #[must_use]
 pub fn pin(look: &Look, then: &str, tries_left: i64, locked: Option<i64>) -> String {
-    let mut main = String::from(r#"<div class="top"><span class="logo">moi</span><span class="chip"><span class="dot"></span>the real server</span></div><div class="c pinpage"><h1>Your moi PIN</h1><p class="q lead">This device can't use a passkey, so moi asks for the PIN you set with <span class="mono">moi mcp pin</span>.</p>"#);
+    let mut main = String::from(
+        r#"<div class="top"><span class="logo">moi</span><span class="chip"><span class="dot"></span>the real server</span></div><div class="c pinpage"><h1>Your moi PIN</h1><p class="q lead">This device can't use a passkey, so moi asks for the PIN you set with <span class="mono">moi mcp pin</span>.</p>"#,
+    );
     if let Some(until) = locked {
-        let _ = write!(main, r#"<p class="q">Locked until {} after 5 wrong tries. The push told you.</p></div>"#, look.clock(until));
+        let _ = write!(
+            main,
+            r#"<p class="q">Locked until {} after 5 wrong tries. The push told you.</p></div>"#,
+            look.clock(until)
+        );
         return frame(look, "Your moi PIN", Tab::None, "pin", "", &main);
     }
-    let _ = write!(main, r#"<form method="post" action="/pin" data-pinpad><input type="hidden" name="then" value="{}"><input class="vh" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{{6}}" maxlength="6" aria-label="PIN"><div class="pins" aria-hidden="true">"#, esc(then));
+    let _ = write!(
+        main,
+        r#"<form method="post" action="/pin" data-pinpad><input type="hidden" name="then" value="{}"><input class="vh" name="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{{6}}" maxlength="6" aria-label="PIN"><div class="pins" aria-hidden="true">"#,
+        esc(then)
+    );
     for _ in 0..6 {
         main.push_str("<i></i>");
     }
@@ -801,10 +968,18 @@ pub fn pin(look: &Look, then: &str, tries_left: i64, locked: Option<i64>) -> Str
         if k.is_empty() {
             main.push_str("<span></span>");
         } else {
-            let _ = write!(main, r#"<button type="button" data-key="{k}" aria-label="{}">{k}</button>"#, if k == "⌫" { "Delete" } else { k });
+            let _ = write!(
+                main,
+                r#"<button type="button" data-key="{k}" aria-label="{}">{k}</button>"#,
+                if k == "⌫" { "Delete" } else { k }
+            );
         }
     }
-    let _ = write!(main, r#"</div></form><p class="q sm rule">{} tries left, then it locks for 15 minutes and the push tells you.</p></div>"#, tries_left);
+    let _ = write!(
+        main,
+        r#"</div></form><p class="q sm rule">{} tries left, then it locks for 15 minutes and the push tells you.</p></div>"#,
+        tries_left
+    );
     frame(look, "Your moi PIN", Tab::None, "pin", "", &main)
 }
 
@@ -824,29 +999,57 @@ pub fn setup(look: &Look, code: Option<&str>) -> String {
 
 /// The sign-in and grant page an app sends the user to.
 #[must_use]
-pub fn authorize(look: &Look, app: &str, signed_in: bool, fields: &[(String, String)], servers: &[String], days: &[(Level, u64)]) -> String {
+pub fn authorize(
+    look: &Look,
+    app: &str,
+    signed_in: bool,
+    fields: &[(String, String)],
+    servers: &[String],
+    days: &[(Level, u64)],
+) -> String {
     let mut hidden = String::new();
     for (n, v) in fields {
         let _ = write!(hidden, r#"<input type="hidden" name="{}" value="{}">"#, esc(n), esc(v));
     }
-    let mut main = format!(r#"<div class="center"><div><div class="c"><span class="logo big">moi</span></div><div class="card pad big"><form method="post" action="/oauth/authorize" data-passkey="grant" class="grant">{hidden}"#);
+    let mut main = format!(
+        r#"<div class="center"><div><div class="c"><span class="logo big">moi</span></div><div class="card pad big"><form method="post" action="/oauth/authorize" data-passkey="grant" class="grant">{hidden}"#
+    );
     if signed_in {
         main.push_str(r#"<span class="chip f">✓ signed in with your passkey</span>"#);
     }
-    let _ = write!(main, r#"<h1 class="head">{} wants to use moi</h1><p class="q">On this server. Choose what it may do; you can change or end it later on Grants.</p><h3 class="head">What it may do</h3><div class="seg" role="radiogroup" data-says>"#, esc(app));
+    let _ = write!(
+        main,
+        r#"<h1 class="head">{} wants to use moi</h1><p class="q">On this server. Choose what it may do; you can change or end it later on Grants.</p><h3 class="head">What it may do</h3><div class="seg" role="radiogroup" data-says>"#,
+        esc(app)
+    );
     for (level, _) in days {
         let checked = if *level == Level::Write { " checked" } else { "" };
-        let _ = write!(main, r#"<label><input type="radio" name="level" value="{l}" data-says="{s}"{checked}><span>{l}</span></label>"#, l = level.name(), s = esc(level.says()));
+        let _ = write!(
+            main,
+            r#"<label><input type="radio" name="level" value="{l}" data-says="{s}"{checked}><span>{l}</span></label>"#,
+            l = level.name(),
+            s = esc(level.says())
+        );
     }
-    let _ = write!(main, r#"</div><p class="q sm rule" data-said>{}</p><div class="pair"><div class="g"><h3 class="head">On</h3><div class="seg" role="radiogroup">"#, esc(Level::Write.says()));
+    let _ = write!(
+        main,
+        r#"</div><p class="q sm rule" data-said>{}</p><div class="pair"><div class="g"><h3 class="head">On</h3><div class="seg" role="radiogroup">"#,
+        esc(Level::Write.says())
+    );
     for (i, s) in servers.iter().enumerate() {
         let name = if s == "real" { "the real server".to_string() } else { s.clone() };
         let checked = if i == 0 { " checked" } else { "" };
-        let _ = write!(main, r#"<label><input type="radio" name="server" value="{}"{checked}><span>{}</span></label>"#, esc(s), esc(&name));
+        let _ = write!(
+            main,
+            r#"<label><input type="radio" name="server" value="{}"{checked}><span>{}</span></label>"#,
+            esc(s),
+            esc(&name)
+        );
     }
     main.push_str(r#"</div></div><div class="until"><h3 class="head">Until</h3><div class="seg" role="radiogroup">"#);
     for (d, checked) in [(1, ""), (7, " checked"), (30, "")] {
-        let _ = write!(main, r#"<label><input type="radio" name="days" value="{d}"{checked}><span>{d} d</span></label>"#);
+        let _ =
+            write!(main, r#"<label><input type="radio" name="days" value="{d}"{checked}><span>{d} d</span></label>"#);
     }
     let _ = write!(
         main,

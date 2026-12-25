@@ -141,7 +141,7 @@
     failing = 0; lastAnswer = Date.now();
     var off = $(".off-net");
     if (off) { off.remove(); }
-    if (saved) { main().innerHTML = saved; saved = null; wire(main()); }
+    if (saved) { main().innerHTML = saved; saved = null; wire(main()); var chip = $(".top .chip"); if (chip && chip.dataset.was) chip.outerHTML = chip.dataset.was; }
     all("[data-approve] .btn.k").forEach(function (b) { b.disabled = false; });
   }
   function down() {
@@ -152,6 +152,7 @@
       var last = new Date(lastAnswer), hh = ("0" + last.getHours()).slice(-2) + ":" + ("0" + last.getMinutes()).slice(-2);
       main().innerHTML = '<div class="c"><div class="ht circle" aria-hidden="true"></div><h1>moi isn\'t answering</h1><p class="q lead">Your device has signal, but the server doesn\'t reply. Nothing waits on you meanwhile: an approval only runs when you press it.</p><p class="q sm" role="status">Trying again in <span data-count>10</span> s · last answer ' + hh + '</p><button class="btn rule" type="button" data-try>Try now</button></div>';
       var c = $("[data-try]"); if (c) c.onclick = function () { again(); };
+      var chip = $(".top .chip"); if (chip) { chip.dataset.was = chip.outerHTML; chip.className = "chip p"; chip.textContent = "not reachable"; }
     }
     count = 10;
     clearInterval(down.tick);

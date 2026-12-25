@@ -25,7 +25,8 @@ pub const UNIT_FILE: &str = "/etc/systemd/system/moi-mcp.service";
 pub const NTFY_SECRET: &str = "mcp_ntfy";
 /// What an app and a push open without Cloudflare's sign-in: the connector, signing in, an approval,
 /// the first passkey and what those pages load. Every other page has the sign-in and the passkey.
-pub const OPEN_PATHS: &str = "/mcp /oauth /.well-known /approve /setup /signin /pin /api /assets /sw.js /manifest.webmanifest /health";
+pub const OPEN_PATHS: &str =
+    "/mcp /oauth /.well-known /approve /setup /signin /pin /api /assets /sw.js /manifest.webmanifest /health";
 
 /// moi-mcp's unit: its own user, no root, nothing of the machine it does not need.
 #[must_use]
@@ -117,10 +118,14 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
             s.set("mcp", "enabled", "false")?;
             let _ = s.host.run(&Cmd::new("systemctl").args(["disable", "--now", UNIT]));
             s.changed(
-                Change::new(Place::Server, format!("[mcp] enabled in {}", s.paths.config.display()), "you said no in `moi init mcp`")
-                    .before("true")
-                    .after("false: no session can use moi; moi-mcp is stopped")
-                    .undo("`moi init mcp` and a yes"),
+                Change::new(
+                    Place::Server,
+                    format!("[mcp] enabled in {}", s.paths.config.display()),
+                    "you said no in `moi init mcp`",
+                )
+                .before("true")
+                .after("false: no session can use moi; moi-mcp is stopped")
+                .undo("`moi init mcp` and a yes"),
             );
         }
         return Ok(());
@@ -131,16 +136,23 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     let wanted = unit(&binary, &listen);
     let had = s.host.read_to_string(Path::new(UNIT_FILE)).ok();
     if had.as_deref() != Some(wanted.as_str()) {
-        s.host.write(Path::new(UNIT_FILE), wanted.as_bytes(), 0o644).map_err(|e| Error::host(format!("cannot write {UNIT_FILE}"), e))?;
+        s.host
+            .write(Path::new(UNIT_FILE), wanted.as_bytes(), 0o644)
+            .map_err(|e| Error::host(format!("cannot write {UNIT_FILE}"), e))?;
         s.changed(
-            Change::new(Place::Server, UNIT_FILE.to_string(), "the connector's front door, as its own user with no root")
-                .before(if had.is_some() { "another moi-mcp.service" } else { "none" })
-                .after(format!("moi mcp serve, as {}, on {listen} only", crate::mcp::serve::USER))
-                .undo("`moi init mcp` and a no stops it"),
+            Change::new(
+                Place::Server,
+                UNIT_FILE.to_string(),
+                "the connector's front door, as its own user with no root",
+            )
+            .before(if had.is_some() { "another moi-mcp.service" } else { "none" })
+            .after(format!("moi mcp serve, as {}, on {listen} only", crate::mcp::serve::USER))
+            .undo("`moi init mcp` and a no stops it"),
         );
     }
     // the push: the topic Uptime Kuma pushes to, else none
-    let topic = super::monitors::phone_topic(s).map(|(server, topic)| format!("{}/{topic}", server.trim_end_matches('/')));
+    let topic =
+        super::monitors::phone_topic(s).map(|(server, topic)| format!("{}/{topic}", server.trim_end_matches('/')));
     match &topic {
         Some(address) => {
             crate::secret::set(s.host.as_ref(), s.paths, NTFY_SECRET, address, "the ntfy topic Uptime Kuma pushes to")?;
@@ -158,11 +170,17 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     s.changed(
         Change::new(Place::Server, format!("[mcp] in {}", s.paths.config.display()), "you said yes in `moi init mcp`")
             .before(if was { "on" } else { "off" })
-            .after(format!("on: https://{name}/mcp; approvals {}", if topic.is_some() { "by ntfy" } else { "on Needs you" }))
+            .after(format!(
+                "on: https://{name}/mcp; approvals {}",
+                if topic.is_some() { "by ntfy" } else { "on Needs you" }
+            ))
             .undo("`moi init mcp` and a no turns it off"),
     );
     for args in [vec!["daemon-reload"], vec!["enable", "--now", UNIT], vec!["restart", "moi.service"]] {
-        let done = s.host.run(&Cmd::new("systemctl").args(args.iter().copied())).map_err(|e| Error::host("cannot run systemctl", e))?;
+        let done = s
+            .host
+            .run(&Cmd::new("systemctl").args(args.iter().copied()))
+            .map_err(|e| Error::host("cannot run systemctl", e))?;
         if !done.success() {
             s.say(&format!("systemctl {} did not work: {}", args.join(" "), done.stderr_str().trim()));
         }
@@ -201,7 +219,16 @@ fn user(s: &mut Session<'_>) -> Result<(), Error> {
     }
     let made = s
         .host
-        .run(&Cmd::new("useradd").args(["--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", user]))
+        .run(&Cmd::new("useradd").args([
+            "--system",
+            "--user-group",
+            "--no-create-home",
+            "--home-dir",
+            "/nonexistent",
+            "--shell",
+            "/usr/sbin/nologin",
+            user,
+        ]))
         .map_err(|e| Error::host("cannot run useradd", e))?;
     if !made.success() {
         return Err(Error::Usage(format!("useradd {user} did not work: {}", made.stderr_str().trim())));
@@ -239,12 +266,16 @@ fn route(s: &mut Session<'_>, name: &str, listen: &str) -> Result<(), Error> {
         ..public::Asked::default()
     };
     let made = match public::plan(&cx, &docker, &asked) {
-        Ok(public::Planned::Go(plan)) => routes::open(&cx, &docker, false).and_then(|opened| public::apply(&cx, &opened, &plan)).map(|_| ()),
+        Ok(public::Planned::Go(plan)) => {
+            routes::open(&cx, &docker, false).and_then(|opened| public::apply(&cx, &opened, &plan)).map(|_| ())
+        }
         Ok(public::Planned::Stop(why, _)) => Err(why),
         Err(e) => Err(e.to_string()),
     };
     match made {
-        Ok(()) => s.say(&format!("{name} leads to moi's pages, only for you but for what an app and a push open (`moi route test {name}`).")),
+        Ok(()) => s.say(&format!(
+            "{name} leads to moi's pages, only for you but for what an app and a push open (`moi route test {name}`)."
+        )),
         Err(why) => {
             s.say(&format!("{name} has no route yet: {}", loaded.masker.mask(&why)));
             s.leave_open(format!("the public name {name}: `moi init mcp` tries again"));

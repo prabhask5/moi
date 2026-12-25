@@ -92,19 +92,31 @@ impl Phone {
             out.extend_from_slice(&(self.id.len() as u16).to_be_bytes());
             out.extend_from_slice(&self.id);
             let point = self.key.public_key().as_ref();
-            let cose = map(&[(int(1), int(2)), (int(3), int(-7)), (int(-1), int(1)), (int(-2), bytes(&point[1..33])), (int(-3), bytes(&point[33..65]))]);
+            let cose = map(&[
+                (int(1), int(2)),
+                (int(3), int(-7)),
+                (int(-1), int(1)),
+                (int(-2), bytes(&point[1..33])),
+                (int(-3), bytes(&point[33..65])),
+            ]);
             out.extend_from_slice(&cose);
         }
         out
     }
 
     fn client(&self, kind: &str, challenge: &str) -> Vec<u8> {
-        json!({ "type": kind, "challenge": challenge, "origin": self.origin, "crossOrigin": false }).to_string().into_bytes()
+        json!({ "type": kind, "challenge": challenge, "origin": self.origin, "crossOrigin": false })
+            .to_string()
+            .into_bytes()
     }
 
     /// `navigator.credentials.create()`.
     pub(crate) fn create(&self, challenge: &str) -> Value {
-        let object = map(&[(text("fmt"), text("none")), (text("attStmt"), map(&[])), (text("authData"), bytes(&self.auth_data(true)))]);
+        let object = map(&[
+            (text("fmt"), text("none")),
+            (text("attStmt"), map(&[])),
+            (text("authData"), bytes(&self.auth_data(true))),
+        ]);
         json!({
             "id": b64::url(&self.id), "rawId": b64::url(&self.id), "type": "public-key",
             "response": { "clientDataJSON": b64::url(&self.client("webauthn.create", challenge)), "attestationObject": b64::url(&object) }
@@ -131,35 +143,50 @@ pub(crate) struct Server {
     pub(crate) fixture: Arc<FixtureHost>,
     pub(crate) cx: Cx,
     pub(crate) cookie: Option<String>,
-    pub(crate) overlay: PathBuf,
 }
 
 pub(crate) fn server(test: &str, extra: &str) -> Server {
     let overlay = common::scratch(test);
     std::fs::create_dir_all(overlay.join("etc/moi")).unwrap();
     let config = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/moi.toml")).unwrap();
-    std::fs::write(overlay.join("etc/moi/moi.toml"), format!("{config}\n[mcp]\nenabled = true\nhostname = \"{RP}\"\n{extra}")).unwrap();
+    std::fs::write(
+        overlay.join("etc/moi/moi.toml"),
+        format!("{config}\n[mcp]\nenabled = true\nhostname = \"{RP}\"\n{extra}"),
+    )
+    .unwrap();
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let host: Arc<dyn Host> = fixture.clone();
     let paths = Paths::new(PathBuf::from("/etc/moi/moi.toml"), None);
     let jobs = Jobs::new(Arc::clone(&host), PathBuf::from("/var/lib/moi/moi.db"));
-    Server { fixture, cx: Cx { host, paths, jobs, origin: None }, cookie: None, overlay }
+    Server { fixture, cx: Cx { host, paths, jobs, origin: None }, cookie: None }
 }
 
 impl Server {
     pub(crate) fn send(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Response {
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
-        let mut h: Vec<(String, String)> = headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.to_string())).collect();
+        let mut h: Vec<(String, String)> =
+            headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.to_string())).collect();
         if let Some(c) = &self.cookie {
             h.push(("cookie".into(), c.clone()));
         }
-        let req = Request { method: method.into(), path: path.into(), query: cestmoi::mcp::http::parse_query(query), headers: h, body: body.to_vec() };
+        let req = Request {
+            method: method.into(),
+            path: path.into(),
+            query: cestmoi::mcp::http::parse_query(query),
+            headers: h,
+            body: body.to_vec(),
+        };
         app::handle(&self.cx, &req)
     }
 
     /// A page's own POST or script call: from moi's own origin.
     pub(crate) fn post(&mut self, path: &str, body: &Value) -> (u16, Value) {
-        let r = self.send("POST", path, &[("origin", ORIGIN), ("content-type", "application/json"), ("user-agent", IPHONE)], body.to_string().as_bytes());
+        let r = self.send(
+            "POST",
+            path,
+            &[("origin", ORIGIN), ("content-type", "application/json"), ("user-agent", IPHONE)],
+            body.to_string().as_bytes(),
+        );
         if let Some(c) = r.get("set-cookie") {
             self.cookie = Some(c.split(';').next().unwrap().to_string());
         }
@@ -196,7 +223,10 @@ impl Server {
         let begun = self.json(&format!("/api/webauthn?purpose={}", cestmoi::mcp::http::encode(purpose)));
         let Some(challenge) = begun["get"]["challenge"].as_str().map(str::to_string) else { return (403, begun) };
         let credential = phone.get(&challenge);
-        self.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": credential, "form": form }))
+        self.post(
+            "/api/webauthn",
+            &json!({ "purpose": purpose, "challenge": challenge, "credential": credential, "form": form }),
+        )
     }
 }
 
@@ -212,7 +242,12 @@ pub(crate) struct App {
 
 pub(crate) fn sign_up(s: &Server, name: &str) -> App {
     let redirect = "https://claude.example/api/mcp/auth_callback".to_string();
-    let r = s.send("POST", "/oauth/register", &[("content-type", "application/json")], json!({ "client_name": name, "redirect_uris": [redirect] }).to_string().as_bytes());
+    let r = s.send(
+        "POST",
+        "/oauth/register",
+        &[("content-type", "application/json")],
+        json!({ "client_name": name, "redirect_uris": [redirect] }).to_string().as_bytes(),
+    );
     assert_eq!(r.status, 201, "{}", String::from_utf8_lossy(&r.body));
     let client = serde_json::from_slice::<Value>(&r.body).unwrap()["client_id"].as_str().unwrap().to_string();
     let verifier = b64::url(&[7u8; 48]);
@@ -237,7 +272,12 @@ pub(crate) fn granted(s: &mut Server, phone: &mut Phone, level: &str) -> App {
     let go = allowed["go"].as_str().unwrap();
     assert!(go.starts_with(&app.redirect) && go.contains("state=st8"), "{go}");
     let code = go.split("code=").nth(1).unwrap().split('&').next().unwrap();
-    let form = format!("grant_type=authorization_code&code={code}&redirect_uri={}&client_id={}&code_verifier={}", cestmoi::mcp::http::encode(&app.redirect), app.client, app.verifier);
+    let form = format!(
+        "grant_type=authorization_code&code={code}&redirect_uri={}&client_id={}&code_verifier={}",
+        cestmoi::mcp::http::encode(&app.redirect),
+        app.client,
+        app.verifier
+    );
     let r = s.send("POST", "/oauth/token", &[("content-type", "application/x-www-form-urlencoded")], form.as_bytes());
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     let t: Value = serde_json::from_slice(&r.body).unwrap();
@@ -249,7 +289,12 @@ pub(crate) fn granted(s: &mut Server, phone: &mut Phone, level: &str) -> App {
 pub(crate) fn rpc(s: &Server, token: &str, method: &str, params: Value) -> (u16, Value) {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let auth = format!("Bearer {token}");
-    let r = s.send("POST", "/mcp", &[("authorization", &auth), ("content-type", "application/json")], body.to_string().as_bytes());
+    let r = s.send(
+        "POST",
+        "/mcp",
+        &[("authorization", &auth), ("content-type", "application/json")],
+        body.to_string().as_bytes(),
+    );
     (r.status, serde_json::from_slice(&r.body).unwrap_or(Value::Null))
 }
 
@@ -274,7 +319,12 @@ pub(crate) fn until_done(s: &Server, app: &App, id: &str) -> Value {
 
 /// The app's tokens, refreshed.
 pub(crate) fn refreshed(s: &Server, mut app: App) -> App {
-    let r = s.send("POST", "/oauth/token", &[], format!("grant_type=refresh_token&refresh_token={}&client_id={}", app.refresh, app.client).as_bytes());
+    let r = s.send(
+        "POST",
+        "/oauth/token",
+        &[],
+        format!("grant_type=refresh_token&refresh_token={}&client_id={}", app.refresh, app.client).as_bytes(),
+    );
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     let t: Value = serde_json::from_slice(&r.body).unwrap();
     app.access = t["access_token"].as_str().unwrap().into();
@@ -314,7 +364,12 @@ fn apps_find_the_sign_in_and_sign_up() {
         (json!(["https://ok.example/cb#frag"]), false),
         (json!([]), false),
     ] {
-        let r = s.send("POST", "/oauth/register", &[], json!({ "client_name": "x", "redirect_uris": uris }).to_string().as_bytes());
+        let r = s.send(
+            "POST",
+            "/oauth/register",
+            &[],
+            json!({ "client_name": "x", "redirect_uris": uris }).to_string().as_bytes(),
+        );
         assert_eq!(r.status == 201, ok, "{uris}: {}", String::from_utf8_lossy(&r.body));
     }
 }
@@ -322,9 +377,17 @@ fn apps_find_the_sign_in_and_sign_up() {
 #[test]
 fn every_response_carries_the_safety_headers() {
     let (s, _) = signed_in("connector-headers");
-    for path in ["/", "/grants", "/health", "/assets/moi.css", "/nothing", "/.well-known/oauth-authorization-server", "/signin"] {
+    for path in
+        ["/", "/grants", "/health", "/assets/moi.css", "/nothing", "/.well-known/oauth-authorization-server", "/signin"]
+    {
         let r = s.get(path);
-        for h in ["content-security-policy", "x-content-type-options", "x-frame-options", "referrer-policy", "strict-transport-security"] {
+        for h in [
+            "content-security-policy",
+            "x-content-type-options",
+            "x-frame-options",
+            "referrer-policy",
+            "strict-transport-security",
+        ] {
             assert!(r.get(h).is_some(), "{path} has no {h}");
         }
         let csp = r.get("content-security-policy").unwrap();
@@ -382,7 +445,12 @@ fn only_the_users_passkey_approves() {
 
     // the session's own token is not a passkey
     let auth = format!("Bearer {}", app.access);
-    let r = s.send("POST", "/api/webauthn", &[("authorization", &auth), ("origin", ORIGIN)], json!({ "purpose": purpose }).to_string().as_bytes());
+    let r = s.send(
+        "POST",
+        "/api/webauthn",
+        &[("authorization", &auth), ("origin", ORIGIN)],
+        json!({ "purpose": purpose }).to_string().as_bytes(),
+    );
     assert_eq!(r.status, 403);
     // no tool answers an approval
     let (_, body) = rpc(&s, &app.access, "tools/call", json!({ "name": "approve", "arguments": { "id": id } }));
@@ -417,7 +485,8 @@ fn only_the_users_passkey_approves() {
             sig[last] ^= 0x55;
             cred["response"]["signature"] = json!(b64::url(&sig));
         }
-        let (status, said) = s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred }));
+        let (status, said) =
+            s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred }));
         assert_eq!(status, 403, "{spoil}: {said}");
         std::mem::swap(&mut p.key, &mut phone.key);
         phone.count = p.count;
@@ -428,10 +497,16 @@ fn only_the_users_passkey_approves() {
     let begun = s.json(&format!("/api/webauthn?purpose={purpose}"));
     let challenge = begun["get"]["challenge"].as_str().unwrap().to_string();
     let cred = phone.get(&challenge);
-    let (status, said) = s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": {} }));
+    let (status, said) = s.post(
+        "/api/webauthn",
+        &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": {} }),
+    );
     assert_eq!(status, 200, "{said}");
     // the same answer again: the challenge is gone
-    assert_eq!(s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred })).0, 403);
+    assert_eq!(
+        s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred })).0,
+        403
+    );
     // and a new one: it was answered
     assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 403);
     let done = until_done(&s, &app, &id);
@@ -456,7 +531,10 @@ fn tokens_are_swapped_once_and_refreshed_once() {
     let (_, allowed) = s.sign(&mut phone, "grant", app.fields("read"));
     let code = allowed["go"].as_str().unwrap().split("code=").nth(1).unwrap().split('&').next().unwrap().to_string();
     let swap = |verifier: &str, client: &str| {
-        let form = format!("grant_type=authorization_code&code={code}&redirect_uri={}&client_id={client}&code_verifier={verifier}", cestmoi::mcp::http::encode(&app.redirect));
+        let form = format!(
+            "grant_type=authorization_code&code={code}&redirect_uri={}&client_id={client}&code_verifier={verifier}",
+            cestmoi::mcp::http::encode(&app.redirect)
+        );
         s.send("POST", "/oauth/token", &[], form.as_bytes())
     };
     // a wrong verifier spends the code: the right one after it is refused too
@@ -465,14 +543,26 @@ fn tokens_are_swapped_once_and_refreshed_once() {
     // a fresh grant, swapped once
     let (_, allowed) = s.sign(&mut phone, "grant", app.fields("read"));
     let code = allowed["go"].as_str().unwrap().split("code=").nth(1).unwrap().split('&').next().unwrap().to_string();
-    let form = format!("grant_type=authorization_code&code={code}&redirect_uri={}&client_id={}&code_verifier={}", cestmoi::mcp::http::encode(&app.redirect), app.client, app.verifier);
+    let form = format!(
+        "grant_type=authorization_code&code={code}&redirect_uri={}&client_id={}&code_verifier={}",
+        cestmoi::mcp::http::encode(&app.redirect),
+        app.client,
+        app.verifier
+    );
     assert_eq!(s.send("POST", "/oauth/token", &[], form.as_bytes()).status, 200);
     assert_eq!(s.send("POST", "/oauth/token", &[], form.as_bytes()).status, 400);
     let t: Value = {
         app = granted(&mut s, &mut phone, "read");
         json!({ "refresh": app.refresh })
     };
-    let refresh = |r: &str| s.send("POST", "/oauth/token", &[], format!("grant_type=refresh_token&refresh_token={r}&client_id={}", app.client).as_bytes());
+    let refresh = |r: &str| {
+        s.send(
+            "POST",
+            "/oauth/token",
+            &[],
+            format!("grant_type=refresh_token&refresh_token={r}&client_id={}", app.client).as_bytes(),
+        )
+    };
     let first = refresh(t["refresh"].as_str().unwrap());
     assert_eq!(first.status, 200);
     let new: Value = serde_json::from_slice(&first.body).unwrap();
@@ -495,7 +585,8 @@ fn a_grant_never_does_more_than_it_says() {
     for (level, tools) in expect {
         let app = granted(&mut s, &mut phone, level);
         let (_, listed) = rpc(&s, &app.access, "tools/list", json!({}));
-        let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> =
+            listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, tools, "{level}");
         for tool in all.iter().filter(|t| !tools.contains(t)) {
             let r = call(&s, &app, tool, json!({ "command": "status", "plan": "x", "id": "x" }));
@@ -504,7 +595,9 @@ fn a_grant_never_does_more_than_it_says() {
         // reads only read, whatever the grant
         let r = call(&s, &app, "moi_read", json!({ "command": "route add photos --yes" }));
         assert_eq!(r["isError"], true, "{level}: {r}");
-        for never in ["uninstall", "recovery-card", "notes", "daemon", "--config /etc/shadow status", "mcp passkey", "mcp pin"] {
+        for never in
+            ["uninstall", "recovery-card", "notes", "daemon", "--config /etc/shadow status", "mcp passkey", "mcp pin"]
+        {
             let r = call(&s, &app, "moi_read", json!({ "command": never }));
             assert_eq!(r["isError"], true, "{level} read `{never}`: {r}");
         }
@@ -528,7 +621,18 @@ fn no_answer_holds_a_secret() {
         .collect();
     assert!(secrets.len() > 5);
     let mut answers = Vec::new();
-    for line in ["config check", "secret list", "status", "audit", "verify", "log", "diff", "data", "backup --dry-run", "doctor"] {
+    for line in [
+        "config check",
+        "secret list",
+        "status",
+        "audit",
+        "verify",
+        "log",
+        "diff",
+        "data",
+        "backup --dry-run",
+        "doctor",
+    ] {
         answers.push(call(&s, &app, "moi_read", json!({ "command": line })).to_string());
     }
     for line in ["data forget /etc/dokploy", "keep /srv/photos", "backup", "context"] {
@@ -549,7 +653,9 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let (mut s, mut phone) = signed_in("connector-window");
     let app = granted(&mut s, &mut phone, "write");
     // a removal waits; approving it opens a write window of 4 hours
-    let plan = |s: &Server, line: &str| call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone();
+    let plan = |s: &Server, line: &str| {
+        call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone()
+    };
     let p = plan(&s, "ssh down");
     assert_eq!(p["why"], "removal", "{p}");
     let waiting = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }));
@@ -573,12 +679,18 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let windows = s.moi(&["mcp", "grants", "--json"]);
     let wid = serde_json::from_str::<Value>(&windows).unwrap()["windows"][0]["id"].as_str().unwrap().to_string();
     let cookie = s.cookie.clone().unwrap();
-    assert_eq!(s.send("POST", &format!("/windows/{wid}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"").status, 303);
+    assert_eq!(
+        s.send("POST", &format!("/windows/{wid}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"").status,
+        303
+    );
     let p4 = plan(&s, "ssh down");
     assert!(call(&s, &app, "moi_apply", json!({ "plan": p4["id"] }))["structuredContent"]["waiting"].is_string());
     // a window is opened by the user only, never longer than 12 hours
     let p5 = plan(&s, "ssh down");
-    let id5 = call(&s, &app, "moi_apply", json!({ "plan": p5["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
+    let id5 = call(&s, &app, "moi_apply", json!({ "plan": p5["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_eq!(s.sign(&mut phone, &format!("approve:{id5}"), json!({ "window": "13" })).0, 409);
 }
 
@@ -586,7 +698,11 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
 fn root_on_the_real_server_waits_outside_a_window() {
     let (mut s, mut phone) = signed_in("connector-root");
     let app = granted(&mut s, &mut phone, "exec");
-    s.fixture.add_command("systemd-run --scope --quiet --collect -p MemoryMax=2G --unit moi-exec-x -- sh -c uptime", 0, "up 3 days\n");
+    s.fixture.add_command(
+        "systemd-run --scope --quiet --collect -p MemoryMax=2G --unit moi-exec-x -- sh -c uptime",
+        0,
+        "up 3 days\n",
+    );
     let waiting = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let page = String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap();
@@ -594,7 +710,11 @@ fn root_on_the_real_server_waits_outside_a_window() {
     // the user opens root for an hour on Grants
     let grants = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
     let grant = grants["grants"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(s.sign(&mut phone, &format!("root:{grant}"), json!({ "hours": "5" })).0, 409, "a length moi does not open");
+    assert_eq!(
+        s.sign(&mut phone, &format!("root:{grant}"), json!({ "hours": "5" })).0,
+        409,
+        "a length moi does not open"
+    );
     assert_eq!(s.sign(&mut phone, &format!("root:{grant}"), json!({ "hours": "1" })).0, 200);
     let ran = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     assert!(ran["structuredContent"]["waiting"].is_null(), "{ran}");
@@ -611,13 +731,20 @@ fn an_approval_nobody_answers_runs_out() {
     let (mut s, mut phone) = signed_in("connector-expiry");
     let app = granted(&mut s, &mut phone, "write");
     let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
-    let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
     s.fixture.advance(Duration::from_secs(3601));
     // the access token lasted an hour too: the app refreshes it, as apps do
     let app = refreshed(&s, app);
     let waited = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
     let _ = s.get("/");
-    let waited = if waited["structuredContent"]["state"] == "expired" { waited } else { call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 })) };
+    let waited = if waited["structuredContent"]["state"] == "expired" {
+        waited
+    } else {
+        call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }))
+    };
     assert_eq!(waited["structuredContent"]["state"], "expired", "{waited}");
     assert!(String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap().contains("This one ran out"));
     assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({})).0, 403);
@@ -634,7 +761,10 @@ fn denying_tells_the_session_why() {
     let (mut s, mut phone) = signed_in("connector-deny");
     let app = granted(&mut s, &mut phone, "write");
     let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
-    let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let (status, _) = s.sign(&mut phone, &format!("deny:{id}"), json!({ "reason": "Keep the proxy, I still use it." }));
     assert_eq!(status, 200);
     let w = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
@@ -652,7 +782,10 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
     assert!(cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "12345").is_err());
     let app = granted(&mut s, &mut phone, "write");
     let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
-    let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
     s.cookie = None;
     // the PIN makes no passkey
     assert_eq!(s.post("/pin", &json!({ "pin": "246810", "purpose": "add" })).0, 403);
@@ -673,11 +806,23 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
 fn a_command_line_that_is_not_moi_s_is_refused_before_anything_runs() {
     let (mut s, mut phone) = signed_in("connector-refused");
     let app = granted(&mut s, &mut phone, "write");
-    for line in ["; rm -rf /", "status; reboot", "$(reboot)", "status `id`", "route add x --binaries /tmp", "secret set x --value-file /etc/shadow", "init --github-token-from /root/.config"] {
+    for line in [
+        "; rm -rf /",
+        "status; reboot",
+        "$(reboot)",
+        "status `id`",
+        "route add x --binaries /tmp",
+        "secret set x --value-file /etc/shadow",
+        "init --github-token-from /root/.config",
+    ] {
         let r = call(&s, &app, "moi_plan", json!({ "command": line }));
         assert_eq!(r["isError"], true, "`{line}` was planned: {r}");
     }
-    assert!(s.fixture.commands_run().iter().all(|c| cestmoi::host::dry::only_reads_line(c)), "{:?}", s.fixture.commands_run());
+    assert!(
+        s.fixture.commands_run().iter().all(|c| cestmoi::host::dry::only_reads_line(c)),
+        "{:?}",
+        s.fixture.commands_run()
+    );
 }
 
 #[test]
@@ -715,7 +860,10 @@ fn moi_mcp_reads_only_what_http_1_1_allows() {
     use std::io::BufReader;
     let read = |raw: &[u8]| read_request(&mut BufReader::new(raw));
     let r = read(b"POST /mcp?x=1&y=a%20b HTTP/1.1\r\nHost: moi\r\nContent-Length: 2\r\n\r\n{}").unwrap().unwrap();
-    assert_eq!((r.method.as_str(), r.path.as_str(), r.query["y"].as_str(), r.body.as_slice()), ("POST", "/mcp", "a b", b"{}".as_slice()));
+    assert_eq!(
+        (r.method.as_str(), r.path.as_str(), r.query["y"].as_str(), r.body.as_slice()),
+        ("POST", "/mcp", "a b", b"{}".as_slice())
+    );
     assert!(read(b"").unwrap().is_none());
     for bad in [
         b"GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec(),
@@ -752,7 +900,11 @@ fn nothing_from_outside_makes_moi_panic() {
         let _ = cbor::decode(&data);
         let _ = read_request(&mut std::io::BufReader::new(data.as_slice()));
         let _ = b64::decode(&String::from_utf8_lossy(&data));
-        let _ = cestmoi::mcp::webauthn::register(&json!({ "id": "x", "response": { "clientDataJSON": b64::url(&data), "attestationObject": b64::url(&data) } }), "c", &cestmoi::mcp::webauthn::Party { id: RP.into(), origin: ORIGIN.into() });
+        let _ = cestmoi::mcp::webauthn::register(
+            &json!({ "id": "x", "response": { "clientDataJSON": b64::url(&data), "attestationObject": b64::url(&data) } }),
+            "c",
+            &cestmoi::mcp::webauthn::Party { id: RP.into(), origin: ORIGIN.into() },
+        );
     }
     // and deep nesting is refused, not recursed into
     let deep = vec![0x81u8; 10_000];
@@ -766,7 +918,8 @@ fn an_ed25519_passkey_works_too() {
     let key = Ed25519KeyPair::from_pkcs8(Ed25519KeyPair::generate_pkcs8(&rng).unwrap().as_ref()).unwrap();
     let party = cestmoi::mcp::webauthn::Party { id: RP.into(), origin: ORIGIN.into() };
     let id = [5u8; 16];
-    let cose = map(&[(int(1), int(1)), (int(3), int(-8)), (int(-1), int(6)), (int(-2), bytes(key.public_key().as_ref()))]);
+    let cose =
+        map(&[(int(1), int(1)), (int(3), int(-8)), (int(-1), int(6)), (int(-2), bytes(key.public_key().as_ref()))]);
     let mut data = Sha256::digest(RP.as_bytes()).to_vec();
     data.extend_from_slice(&[0x45, 0, 0, 0, 0]);
     data.extend_from_slice(&[0u8; 16]);
@@ -781,7 +934,7 @@ fn an_ed25519_passkey_works_too() {
     let client = json!({ "type": "webauthn.get", "challenge": "def", "origin": ORIGIN }).to_string();
     let sig = key.sign(&[auth.clone(), Sha256::digest(client.as_bytes()).to_vec()].concat());
     let answer = json!({ "id": b64::url(&id), "response": { "clientDataJSON": b64::url(client.as_bytes()), "authenticatorData": b64::url(&auth), "signature": b64::url(sig.as_ref()) } });
-    let proved = cestmoi::mcp::webauthn::verify(&answer, "def", &party, &[made.clone()]).unwrap();
+    let proved = cestmoi::mcp::webauthn::verify(&answer, "def", &party, std::slice::from_ref(&made)).unwrap();
     assert_eq!(proved.sign_count, 1);
     assert!(cestmoi::mcp::webauthn::verify(&answer, "other", &party, &[made]).is_err());
 }
@@ -807,7 +960,17 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     let found = cestmoi::init::Found::default();
     let flags = groups::Flags { yes: true, ..groups::Flags::default() };
     let mut out = Vec::new();
-    let mut session = groups::Session { host: &s.host, paths: &paths, flags: &flags, found: &found, change: true, first: false, out: &mut out, open: Vec::new(), cleanup: None };
+    let mut session = groups::Session {
+        host: &s.host,
+        paths: &paths,
+        flags: &flags,
+        found: &found,
+        change: true,
+        first: false,
+        out: &mut out,
+        open: Vec::new(),
+        cleanup: None,
+    };
     let group = groups::GROUPS.iter().find(|g| g.key == "mcp").unwrap();
     (group.ask.unwrap())(&mut session).unwrap();
     let open = session.open.clone();
@@ -817,13 +980,21 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     let config = s.read("/etc/moi/moi.toml");
     assert!(config.contains("[mcp]") && config.contains("enabled = true"), "{config}");
     let unit = s.read("/etc/systemd/system/moi-mcp.service");
-    assert!(unit.contains("User=moi-mcp") && unit.contains("mcp serve --listen 127.0.0.1:8471") && unit.contains("NoNewPrivileges=yes"), "{unit}");
+    assert!(
+        unit.contains("User=moi-mcp")
+            && unit.contains("mcp serve --listen 127.0.0.1:8471")
+            && unit.contains("NoNewPrivileges=yes"),
+        "{unit}"
+    );
     let ran = s.fixture.commands_run();
     assert!(ran.iter().any(|c| c.starts_with("useradd --system")), "{ran:?}");
     assert!(ran.iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
     assert_eq!(s.api.records_of("moi.example.com").len(), 1, "{said}");
     let file = s.file();
-    assert!(file.contains("Host(`moi.example.com`)") && file.contains("127.0.0.1:8471") || file.contains("moi.example.com"), "{file}");
+    assert!(
+        file.contains("Host(`moi.example.com`)") && file.contains("127.0.0.1:8471") || file.contains("moi.example.com"),
+        "{file}"
+    );
     // the group is set now; named again with a no, it turns off
     let (_, _, db) = (0, 0, s.db());
     assert_eq!(db.setting(cestmoi::init::mcp::ASKED).as_deref(), Some("yes"));

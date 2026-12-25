@@ -1178,7 +1178,8 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
     use crate::mcp::{auth, store};
     let paths = cli.paths();
     if let McpCommand::Serve { listen, here } = command {
-        return crate::mcp::serve::run(&host, &paths, listen, here.as_deref()).map_err(|e| Error::host(format!("cannot serve on {listen}"), e));
+        return crate::mcp::serve::run(&host, &paths, listen, here.as_deref())
+            .map_err(|e| Error::host(format!("cannot serve on {listen}"), e));
     }
     let loaded = crate::config::load(host.as_ref(), &paths)?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -1199,7 +1200,16 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
             }
             for g in &grants {
                 let days = (g.until - now) / 86_400;
-                writeln!(out, "{}  {}  {} on {}, {} days left  ({})", g.id, g.name, g.level.name(), g.server_words(), days, g.app)?;
+                writeln!(
+                    out,
+                    "{}  {}  {} on {}, {} days left  ({})",
+                    g.id,
+                    g.name,
+                    g.level.name(),
+                    g.server_words(),
+                    days,
+                    g.app
+                )?;
                 for w in windows.iter().filter(|w| w.grant == g.id) {
                     writeln!(out, "    a {} window, {} left", w.kind, crate::mcp::pages::left(w.until - now))?;
                 }
@@ -1218,7 +1228,10 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
             let name = crate::mcp::app::hostname(&loaded)
                 .ok_or_else(|| Error::Usage("moi's connector has no name: `moi init mcp` gives it one".into()))?;
             let code = auth::setup_link(host.as_ref(), &db).map_err(Error::Usage)?;
-            writeln!(out, "Open this on the device to add, within 15 minutes; it works once:\n\n  https://{name}/setup/{code}\n")?;
+            writeln!(
+                out,
+                "Open this on the device to add, within 15 minutes; it works once:\n\n  https://{name}/setup/{code}\n"
+            )?;
             Ok(())
         }
         McpCommand::Pin => {

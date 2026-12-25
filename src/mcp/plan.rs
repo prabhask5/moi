@@ -126,6 +126,11 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
         why = Some(Why::Answer);
     }
     let secrets: Vec<String> = done.asked.iter().filter(|q| q.kind == "secret").map(|q| q.id.clone()).collect();
+    // a command stops where its secret is not typed: the rest of it runs when the user types it
+    if !secrets.is_empty() && error.is_some() && partial.is_none() {
+        partial = Some("The plan goes as far as the secret it asks for: you type it on your approval page, and the command goes on from there.".to_string());
+        error = None;
+    }
     if !secrets.is_empty() && why.is_none_or(Why::window_lets_through) {
         why = Some(Why::Secret);
     }

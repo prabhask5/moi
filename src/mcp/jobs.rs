@@ -16,6 +16,9 @@ use super::plan::{self, Applied, Plan};
 use super::store::{self, Job, Store};
 use crate::host::{Cmd, Host};
 
+/// What is done with a job once it ended.
+pub type Ended = Box<dyn FnOnce(&Job) + Send>;
+
 /// What runs jobs: the daemon's threads.
 pub struct Jobs {
     host: Arc<dyn Host>,
@@ -53,9 +56,10 @@ impl Jobs {
         secrets: BTreeMap<String, String>,
         by: String,
         window: Option<String>,
-        done: Option<Box<dyn FnOnce(&Job) + Send>>,
+        done: Option<Ended>,
     ) -> String {
-        let id = store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("j{}", store::now(self.host.as_ref())));
+        let id =
+            store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("j{}", store::now(self.host.as_ref())));
         let job = Job {
             id: id.clone(),
             grant: grant.to_string(),
@@ -95,13 +99,15 @@ impl Jobs {
                         Some(e) => ("failed", format!("{output}\n{e}"), changes),
                     }
                 }
-                Ok(Ok(Applied::Changed { plan })) => (
-                    "changed",
-                    serde_json::to_string(&plan).unwrap_or_default(),
-                    json!([]),
-                ),
+                Ok(Ok(Applied::Changed { plan })) => {
+                    ("changed", serde_json::to_string(&plan).unwrap_or_default(), json!([]))
+                }
                 Ok(Err(e)) => ("failed", e, json!([])),
-                Err(_) => ("failed", "the apply stopped on an error inside moi".into(), Value::Array(made.lock().unwrap_or_else(PoisonError::into_inner).clone())),
+                Err(_) => (
+                    "failed",
+                    "the apply stopped on an error inside moi".into(),
+                    Value::Array(made.lock().unwrap_or_else(PoisonError::into_inner).clone()),
+                ),
             };
             me.with_db(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
             if let (Some(done), Some(job)) = (done, me.with_db(|s| s.job(&job.id)).flatten()) {
@@ -113,8 +119,16 @@ impl Jobs {
 
     /// Start `command` as root, by `sh -c`, at `place` (`real`, or a test server), within `limit`:
     /// in a systemd scope with a memory cap on this machine, through `incus exec` in a test server.
-    pub fn exec(self: &Arc<Self>, grant: &str, command: &str, place: &str, limit: Duration, window: Option<String>) -> String {
-        let id = store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("x{}", store::now(self.host.as_ref())));
+    pub fn exec(
+        self: &Arc<Self>,
+        grant: &str,
+        command: &str,
+        place: &str,
+        limit: Duration,
+        window: Option<String>,
+    ) -> String {
+        let id =
+            store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("x{}", store::now(self.host.as_ref())));
         let job = Job {
             id: id.clone(),
             grant: grant.to_string(),
@@ -136,7 +150,19 @@ impl Jobs {
         let unit = format!("moi-exec-{}", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
         let cmd = if place == "real" {
             Cmd::new("systemd-run")
-                .args(["--scope", "--quiet", "--collect", "-p", "MemoryMax=2G", "--unit", &unit, "--", "sh", "-c", command])
+                .args([
+                    "--scope",
+                    "--quiet",
+                    "--collect",
+                    "-p",
+                    "MemoryMax=2G",
+                    "--unit",
+                    &unit,
+                    "--",
+                    "sh",
+                    "-c",
+                    command,
+                ])
                 .timeout(limit)
         } else {
             Cmd::new("incus").args(["exec", place, "--", "sh", "-c", command]).timeout(limit)
@@ -146,9 +172,21 @@ impl Jobs {
             let ended = store::now(me.host.as_ref());
             let stopped = stop.load(std::sync::atomic::Ordering::SeqCst);
             let (state, output, exit) = match out {
-                Ok(o) if o.timed_out => ("stopped", format!("{}{}\nstopped at its time limit", o.stdout_str(), o.stderr_str()), Some(i64::from(o.status))),
-                Ok(o) if stopped => ("stopped", format!("{}{}\nstopped: the window or the grant ended", o.stdout_str(), o.stderr_str()), Some(i64::from(o.status))),
-                Ok(o) => (if o.success() { "done" } else { "failed" }, format!("{}{}", o.stdout_str(), o.stderr_str()), Some(i64::from(o.status))),
+                Ok(o) if o.timed_out => (
+                    "stopped",
+                    format!("{}{}\nstopped at its time limit", o.stdout_str(), o.stderr_str()),
+                    Some(i64::from(o.status)),
+                ),
+                Ok(o) if stopped => (
+                    "stopped",
+                    format!("{}{}\nstopped: the window or the grant ended", o.stdout_str(), o.stderr_str()),
+                    Some(i64::from(o.status)),
+                ),
+                Ok(o) => (
+                    if o.success() { "done" } else { "failed" },
+                    format!("{}{}", o.stdout_str(), o.stderr_str()),
+                    Some(i64::from(o.status)),
+                ),
                 Err(e) => ("failed", format!("it could not start: {e}"), None),
             };
             me.with_db(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
@@ -163,7 +201,8 @@ impl Jobs {
             let flag = self.running.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned();
             if let Some(flag) = flag {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                let unit = format!("moi-exec-{}.scope", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
+                let unit =
+                    format!("moi-exec-{}.scope", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
                 let _ = self.host.run(&Cmd::new("systemctl").args(["stop", &unit]));
             }
         }

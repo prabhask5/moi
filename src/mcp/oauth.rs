@@ -79,11 +79,13 @@ fn redirect_ok(uri: &str) -> bool {
 
 fn register(here: &Here<'_>) -> Response {
     let body = here.req.json();
-    let redirects: Vec<String> = body["redirect_uris"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let redirects: Vec<String> =
+        body["redirect_uris"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     if redirects.is_empty() || redirects.len() > 10 || !redirects.iter().all(|r| r.len() <= 2000 && redirect_ok(r)) {
         return oauth_error(400, "invalid_redirect_uri", "each redirect_uri must be https, or http to localhost");
     }
-    let name: String = body["client_name"].as_str().unwrap_or("An app").chars().filter(|c| !c.is_control()).take(60).collect();
+    let name: String =
+        body["client_name"].as_str().unwrap_or("An app").chars().filter(|c| !c.is_control()).take(60).collect();
     let s = here.store();
     if s.clients().unwrap_or(0) >= CLIENTS {
         return oauth_error(400, "invalid_client_metadata", "too many apps signed up to this moi");
@@ -108,7 +110,10 @@ fn register(here: &Here<'_>) -> Response {
 
 /// The app and the redirect of an authorization request, checked.
 fn check_request(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<store::Client, String> {
-    let client = f.get("client_id").and_then(|id| here.store().client(id).ok().flatten()).ok_or("an app moi does not know: it must sign up first")?;
+    let client = f
+        .get("client_id")
+        .and_then(|id| here.store().client(id).ok().flatten())
+        .ok_or("an app moi does not know: it must sign up first")?;
     let redirect = f.get("redirect_uri").ok_or("no redirect_uri")?;
     if !client.redirect_uris.iter().any(|r| r == redirect) {
         return Err("a redirect_uri the app did not sign up with".into());
@@ -116,7 +121,9 @@ fn check_request(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<store:
     if f.get("response_type").map(String::as_str) != Some("code") {
         return Err("response_type must be code".into());
     }
-    if f.get("code_challenge_method").map(String::as_str) != Some("S256") || f.get("code_challenge").is_none_or(|c| c.len() < 43) {
+    if f.get("code_challenge_method").map(String::as_str) != Some("S256")
+        || f.get("code_challenge").is_none_or(|c| c.len() < 43)
+    {
         return Err("PKCE with S256 is needed".into());
     }
     Ok(client)
@@ -134,17 +141,32 @@ fn redirect_with(f: &BTreeMap<String, String>, params: &[(&str, &str)]) -> Respo
     Response::redirect(&url)
 }
 
-const KEPT: [&str; 7] = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource"];
+const KEPT: [&str; 7] =
+    ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource"];
 
 fn authorize_page(here: &Here<'_>) -> Response {
     let f = &here.req.query;
     let client = match check_request(here, f) {
         Ok(c) => c,
-        Err(e) => return Response::with(400, "text/html; charset=utf-8", pages::trouble(&here.look(), "This app's request is not right", &e)),
+        Err(e) => {
+            return Response::with(
+                400,
+                "text/html; charset=utf-8",
+                pages::trouble(&here.look(), "This app's request is not right", &e),
+            );
+        }
     };
-    let fields: Vec<(String, String)> = KEPT.iter().filter_map(|k| f.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect();
+    let fields: Vec<(String, String)> =
+        KEPT.iter().filter_map(|k| f.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect();
     let servers = vec!["real".to_string()];
-    let html = pages::authorize(&here.look(), &client.name, here.signed_in(), &fields, &servers, &super::auth::levels(&here.loaded.config));
+    let html = pages::authorize(
+        &here.look(),
+        &client.name,
+        here.signed_in(),
+        &fields,
+        &servers,
+        &super::auth::levels(&here.loaded.config),
+    );
     Response::html(html)
 }
 
@@ -161,7 +183,8 @@ pub fn allow(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<Value, Str
     }
     let most = super::auth::levels(&here.loaded.config).into_iter().find(|(l, _)| *l == level).map_or(7, |(_, d)| d);
     let days = f.get("days").and_then(|d| d.parse::<u64>().ok()).unwrap_or(most).clamp(1, most.max(1));
-    let name: String = f.get("name").map_or_else(|| client.name.clone(), |n| n.chars().filter(|c| !c.is_control()).take(60).collect());
+    let name: String =
+        f.get("name").map_or_else(|| client.name.clone(), |n| n.chars().filter(|c| !c.is_control()).take(60).collect());
     let name = if name.trim().is_empty() { client.name.clone() } else { name.trim().to_string() };
     let s = here.store();
     let id = store::random(here.host(), 9).map_err(|e| e.to_string())?;
@@ -186,7 +209,9 @@ fn tokens(here: &Here<'_>, grant: &store::Grant) -> Response {
         return oauth_error(503, "server_error", "no random bytes");
     };
     let expires = ACCESS.min(grant.until - here.now).max(1);
-    if s.add_token(&access, &grant.id, "access", here.now + expires).is_err() || s.add_token(&refresh, &grant.id, "refresh", grant.until).is_err() {
+    if s.add_token(&access, &grant.id, "access", here.now + expires).is_err()
+        || s.add_token(&refresh, &grant.id, "refresh", grant.until).is_err()
+    {
         return oauth_error(503, "server_error", "the tokens could not be kept");
     }
     Response::json(
@@ -200,7 +225,9 @@ fn token(here: &Here<'_>) -> Response {
     let s = here.store();
     match f.get("grant_type").map(String::as_str) {
         Some("authorization_code") => {
-            let Some((client, redirect, challenge, grant)) = f.get("code").and_then(|c| s.take_code(c, here.now).ok().flatten()) else {
+            let Some((client, redirect, challenge, grant)) =
+                f.get("code").and_then(|c| s.take_code(c, here.now).ok().flatten())
+            else {
                 return oauth_error(400, "invalid_grant", "the code was used, ran out, or is not moi's");
             };
             if f.get("client_id") != Some(&client) || f.get("redirect_uri") != Some(&redirect) {
@@ -215,10 +242,16 @@ fn token(here: &Here<'_>) -> Response {
             }
         }
         Some("refresh_token") => {
-            let Some(refresh) = f.get("refresh_token") else { return oauth_error(400, "invalid_request", "no refresh_token") };
+            let Some(refresh) = f.get("refresh_token") else {
+                return oauth_error(400, "invalid_request", "no refresh_token");
+            };
             let grant = s.token_grant(refresh, "refresh", here.now).ok().flatten();
             if !s.use_refresh(refresh, here.now).unwrap_or(false) {
-                return oauth_error(400, "invalid_grant", "the refresh token was used already: every token of its grant ended");
+                return oauth_error(
+                    400,
+                    "invalid_grant",
+                    "the refresh token was used already: every token of its grant ended",
+                );
             }
             match grant {
                 Some(g) if f.get("client_id").is_none_or(|c| *c == g.client) => tokens(here, &g),

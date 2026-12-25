@@ -73,7 +73,9 @@ impl Level {
             Self::Read => "Look at everything moi shows, secrets masked. Nothing changes.",
             Self::Plan => "Read, and plan any change without making it.",
             Self::Write => "Apply plans of moi's own commands. Removals, root and secrets still wait for you.",
-            Self::Exec => "Anything, as root. On the real server, each command waits for you outside a window you open.",
+            Self::Exec => {
+                "Anything, as root. On the real server, each command waits for you outside a window you open."
+            }
         }
     }
 }
@@ -129,6 +131,9 @@ fn grant_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Grant> {
 const GRANT: &str = "SELECT g.id, g.client, g.name, g.level, g.server, g.made, g.until, g.ended, 0, c.name
     FROM mcp_grants g LEFT JOIN mcp_clients c ON c.id = g.client";
 
+/// A secret of the connector's own as kept: its hash, until when, the wrong tries, locked until when.
+pub type Kept = (String, Option<i64>, i64, Option<i64>);
+
 /// The connector's part of `moi.db`.
 #[derive(Debug)]
 pub struct Store<'a> {
@@ -170,7 +175,10 @@ impl<'a> Store<'a> {
     }
 
     pub fn clients(&self) -> Result<usize, Error> {
-        self.c().query_row("SELECT count(*) FROM mcp_clients", [], |r| r.get::<_, i64>(0)).map(|n| n as usize).map_err(err)
+        self.c()
+            .query_row("SELECT count(*) FROM mcp_clients", [], |r| r.get::<_, i64>(0))
+            .map(|n| n as usize)
+            .map_err(err)
     }
 
     // ------------------------------------------------------------------ grants
@@ -277,7 +285,15 @@ impl<'a> Store<'a> {
         Ok(n > 0)
     }
 
-    pub fn add_code(&self, code: &str, client: &str, redirect: &str, challenge: &str, grant: &str, until: i64) -> Result<(), Error> {
+    pub fn add_code(
+        &self,
+        code: &str,
+        client: &str,
+        redirect: &str,
+        challenge: &str,
+        grant: &str,
+        until: i64,
+    ) -> Result<(), Error> {
         self.c()
             .execute(
                 "INSERT INTO mcp_codes (hash, client, redirect, challenge, grant_id, until) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -298,13 +314,23 @@ impl<'a> Store<'a> {
             )
             .optional()
             .map_err(err)?;
-        self.c().execute("DELETE FROM mcp_codes WHERE hash = ?1 OR until <= ?2", params![hash(code), now]).map_err(err)?;
+        self.c()
+            .execute("DELETE FROM mcp_codes WHERE hash = ?1 OR until <= ?2", params![hash(code), now])
+            .map_err(err)?;
         Ok(found)
     }
 
     // ------------------------------------------------------------------ plans
 
-    pub fn add_plan(&self, id: &str, grant: &str, plan: &Value, tier: &str, made: i64, until: i64) -> Result<(), Error> {
+    pub fn add_plan(
+        &self,
+        id: &str,
+        grant: &str,
+        plan: &Value,
+        tier: &str,
+        made: i64,
+        until: i64,
+    ) -> Result<(), Error> {
         self.c()
             .execute(
                 "INSERT INTO mcp_plans (id, grant_id, words, answers, plan, digest, tier, made, until)
@@ -358,10 +384,7 @@ impl<'a> Store<'a> {
     }
 
     pub fn approval(&self, id: &str) -> Result<Option<Approval>, Error> {
-        self.c()
-            .query_row(&format!("{APPROVAL} WHERE id = ?1"), [id], approval_row)
-            .optional()
-            .map_err(err)
+        self.c().query_row(&format!("{APPROVAL} WHERE id = ?1"), [id], approval_row).optional().map_err(err)
     }
 
     /// The approvals nobody answered yet, that have not run out, oldest first.
@@ -373,7 +396,14 @@ impl<'a> Store<'a> {
     }
 
     /// Answer an approval, once: `false` when it was answered already or ran out.
-    pub fn answer(&self, id: &str, answer: &str, reason: Option<&str>, window: Option<i64>, at: i64) -> Result<bool, Error> {
+    pub fn answer(
+        &self,
+        id: &str,
+        answer: &str,
+        reason: Option<&str>,
+        window: Option<i64>,
+        at: i64,
+    ) -> Result<bool, Error> {
         let n = self
             .c()
             .execute(
@@ -385,19 +415,38 @@ impl<'a> Store<'a> {
         Ok(n > 0)
     }
 
+    /// Put an approval back to waiting: its plan was made again, and the user answers the new one.
+    pub fn reopen(&self, id: &str) -> Result<(), Error> {
+        self.c()
+            .execute(
+                "UPDATE mcp_approvals SET answer = NULL, answered = NULL, window = NULL, reason = NULL WHERE id = ?1",
+                [id],
+            )
+            .map(|_| ())
+            .map_err(err)
+    }
+
     pub fn set_sent(&self, id: &str, sent: &[String]) -> Result<(), Error> {
         self.c()
-            .execute("UPDATE mcp_approvals SET sent = ?2 WHERE id = ?1", params![id, serde_json::to_string(sent).unwrap_or_default()])
+            .execute(
+                "UPDATE mcp_approvals SET sent = ?2 WHERE id = ?1",
+                params![id, serde_json::to_string(sent).unwrap_or_default()],
+            )
             .map(|_| ())
             .map_err(err)
     }
 
     /// Approvals that ran out unanswered are marked so, once: their ids.
     pub fn expire(&self, now: i64) -> Result<Vec<String>, Error> {
-        let mut st = self.c().prepare("SELECT id FROM mcp_approvals WHERE answer IS NULL AND until <= ?1").map_err(err)?;
-        let ids: Vec<String> = st.query_map([now], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        let mut st =
+            self.c().prepare("SELECT id FROM mcp_approvals WHERE answer IS NULL AND until <= ?1").map_err(err)?;
+        let ids: Vec<String> =
+            st.query_map([now], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
         self.c()
-            .execute("UPDATE mcp_approvals SET answer = 'expired', answered = until WHERE answer IS NULL AND until <= ?1", [now])
+            .execute(
+                "UPDATE mcp_approvals SET answer = 'expired', answered = until WHERE answer IS NULL AND until <= ?1",
+                [now],
+            )
             .map_err(err)?;
         Ok(ids)
     }
@@ -428,7 +477,9 @@ impl<'a> Store<'a> {
     pub fn window(&self, grant: &str, kind: &str, now: i64) -> Result<Option<Window>, Error> {
         self.c()
             .query_row(
-                &format!("{WINDOW} WHERE grant_id = ?1 AND kind = ?2 AND closed IS NULL AND until > ?3 ORDER BY opened DESC"),
+                &format!(
+                    "{WINDOW} WHERE grant_id = ?1 AND kind = ?2 AND closed IS NULL AND until > ?3 ORDER BY opened DESC"
+                ),
                 params![grant, kind, now],
                 window_row,
             )
@@ -442,10 +493,8 @@ impl<'a> Store<'a> {
 
     /// Every window open now.
     pub fn windows(&self, now: i64) -> Result<Vec<Window>, Error> {
-        let mut st = self
-            .c()
-            .prepare(&format!("{WINDOW} WHERE closed IS NULL AND until > ?1 ORDER BY opened"))
-            .map_err(err)?;
+        let mut st =
+            self.c().prepare(&format!("{WINDOW} WHERE closed IS NULL AND until > ?1 ORDER BY opened")).map_err(err)?;
         let rows = st.query_map([now], window_row).map_err(err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
@@ -477,7 +526,15 @@ impl<'a> Store<'a> {
             .map_err(err)
     }
 
-    pub fn update_job(&self, id: &str, state: &str, output: &str, changes: &Value, exit: Option<i64>, ended: Option<i64>) -> Result<(), Error> {
+    pub fn update_job(
+        &self,
+        id: &str,
+        state: &str,
+        output: &str,
+        changes: &Value,
+        exit: Option<i64>,
+        ended: Option<i64>,
+    ) -> Result<(), Error> {
         self.c()
             .execute(
                 "UPDATE mcp_jobs SET state = ?2, output = ?3, changes = ?4, exit = ?5, ended = ?6 WHERE id = ?1",
@@ -506,14 +563,20 @@ impl<'a> Store<'a> {
 
     /// Jobs left running by a daemon that stopped: reported as stopped, with what they had done.
     pub fn stop_left_over(&self, at: i64) -> Result<usize, Error> {
-        self.c()
-            .execute("UPDATE mcp_jobs SET state = 'stopped', ended = ?1 WHERE state = 'running'", [at])
-            .map_err(err)
+        self.c().execute("UPDATE mcp_jobs SET state = 'stopped', ended = ?1 WHERE state = 'running'", [at]).map_err(err)
     }
 
     // ------------------------------------------------------------------ calls
 
-    pub fn call(&self, at: i64, grant: &str, tool: &str, words: Option<&str>, outcome: &str, job: Option<&str>) -> Result<(), Error> {
+    pub fn call(
+        &self,
+        at: i64,
+        grant: &str,
+        tool: &str,
+        words: Option<&str>,
+        outcome: &str,
+        job: Option<&str>,
+    ) -> Result<(), Error> {
         self.c()
             .execute(
                 "INSERT INTO mcp_calls (at, grant_id, tool, words, outcome, job) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -595,7 +658,7 @@ impl<'a> Store<'a> {
     }
 
     /// A secret of the connector's own: (its hash, until, tries, locked until).
-    pub fn secret(&self, name: &str) -> Result<Option<(String, Option<i64>, i64, Option<i64>)>, Error> {
+    pub fn secret(&self, name: &str) -> Result<Option<Kept>, Error> {
         self.c()
             .query_row("SELECT value, until, tries, locked_until FROM mcp_secrets WHERE name = ?1", [name], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
@@ -621,21 +684,29 @@ impl<'a> Store<'a> {
 
     pub fn set_tries(&self, name: &str, tries: i64, locked_until: Option<i64>) -> Result<(), Error> {
         self.c()
-            .execute("UPDATE mcp_secrets SET tries = ?2, locked_until = ?3 WHERE name = ?1", params![name, tries, locked_until])
+            .execute(
+                "UPDATE mcp_secrets SET tries = ?2, locked_until = ?3 WHERE name = ?1",
+                params![name, tries, locked_until],
+            )
             .map(|_| ())
             .map_err(err)
     }
 
     pub fn add_session(&self, cookie: &str, made: i64, until: i64) -> Result<(), Error> {
         self.c()
-            .execute("INSERT INTO mcp_sessions (hash, made, until) VALUES (?1, ?2, ?3)", params![hash(cookie), made, until])
+            .execute(
+                "INSERT INTO mcp_sessions (hash, made, until) VALUES (?1, ?2, ?3)",
+                params![hash(cookie), made, until],
+            )
             .map_err(err)?;
         self.c().execute("DELETE FROM mcp_sessions WHERE until <= ?1", [made]).map(|_| ()).map_err(err)
     }
 
     pub fn session(&self, cookie: &str, now: i64) -> Result<bool, Error> {
         self.c()
-            .query_row("SELECT 1 FROM mcp_sessions WHERE hash = ?1 AND until > ?2", params![hash(cookie), now], |_| Ok(()))
+            .query_row("SELECT 1 FROM mcp_sessions WHERE hash = ?1 AND until > ?2", params![hash(cookie), now], |_| {
+                Ok(())
+            })
             .optional()
             .map(|r| r.is_some())
             .map_err(err)
@@ -751,7 +822,8 @@ pub struct Job {
     pub window: Option<String>,
 }
 
-const JOB: &str = "SELECT id, grant_id, kind, words, state, output, changes, exit, started, ended, window FROM mcp_jobs";
+const JOB: &str =
+    "SELECT id, grant_id, kind, words, state, output, changes, exit, started, ended, window FROM mcp_jobs";
 
 fn job_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
     Ok(Job {

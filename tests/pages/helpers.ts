@@ -165,3 +165,12 @@ export async function waiting(app: App, command: string): Promise<string> {
   const applied = await app.call("moi_apply", { plan: plan.id });
   return applied.structuredContent.waiting;
 }
+
+/** Change a row of the server's moi.db, as time or another hand would: an approval that ran out. */
+export function sql(s: Server, statement: string) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(join(s.overlay, "var/lib/moi/moi.db"));
+  db.exec(statement);
+  db.close();
+}

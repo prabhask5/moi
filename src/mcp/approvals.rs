@@ -54,7 +54,9 @@ pub fn home(here: &Here<'_>) -> pages::Home {
         .calls(40)
         .unwrap_or_default()
         .into_iter()
-        .filter(|c| !matches!(c.tool.as_str(), "moi_wait" | "moi_plan" | "moi_commands") && !c.outcome.starts_with("refused"))
+        .filter(|c| {
+            !matches!(c.tool.as_str(), "moi_wait" | "moi_plan" | "moi_commands") && !c.outcome.starts_with("refused")
+        })
         .take(8)
         .collect();
     home
@@ -70,10 +72,13 @@ pub fn standing(here: &Here<'_>, a: &Approval) -> (Standing, Value) {
         (None, _) => Standing::Waiting,
         (Some("denied"), _) => Standing::Denied { at: a.answered.unwrap_or(a.made), reason: a.reason.clone() },
         (Some("expired"), _) => Standing::Expired { at: a.until },
-        (Some(_), Some(job)) if job.state == "running" => Standing::Applying(job.changes.as_array().map_or(0, Vec::len)),
-        (Some(_), Some(job)) if job.state == "done" => {
-            Standing::Done { at: job.ended.unwrap_or(job.started), seconds: (job.ended.unwrap_or(job.started) - job.started) as f64 }
+        (Some(_), Some(job)) if job.state == "running" => {
+            Standing::Applying(job.changes.as_array().map_or(0, Vec::len))
         }
+        (Some(_), Some(job)) if job.state == "done" => Standing::Done {
+            at: job.ended.unwrap_or(job.started),
+            seconds: (job.ended.unwrap_or(job.started) - job.started) as f64,
+        },
         (Some(_), Some(job)) if job.state == "changed" => Standing::Changed,
         (Some(_), Some(job)) => Standing::Failed(job.output.lines().last().unwrap_or("it stopped").to_string()),
         (Some(_), None) => Standing::Applying(0),
@@ -92,11 +97,18 @@ pub fn standing(here: &Here<'_>, a: &Approval) -> (Standing, Value) {
 pub fn page(here: &Here<'_>, id: &str) -> Response {
     let s = here.store();
     let Ok(Some(a)) = s.approval(id) else {
-        return Response::with(404, "text/html; charset=utf-8", pages::trouble(&here.look(), "Not here", "No approval has this address: it may be one of another server."));
+        return Response::with(
+            404,
+            "text/html; charset=utf-8",
+            pages::trouble(&here.look(), "Not here", "No approval has this address: it may be one of another server."),
+        );
     };
     let (standing, plan) = standing(here, &a);
     let grant = s.grant(&a.grant).ok().flatten();
-    let windows = if plan["window_lets_through"] == true && grant.as_ref().is_some_and(|g| g.level >= Level::Write) && plan["tier"] != "exec" {
+    let windows = if plan["window_lets_through"] == true
+        && grant.as_ref().is_some_and(|g| g.level >= Level::Write)
+        && plan["tier"] != "exec"
+    {
         here.loaded.config.mcp.hours()
     } else {
         Vec::new()
@@ -120,7 +132,10 @@ pub fn state(here: &Here<'_>, id: &str) -> Response {
         Standing::Denied { .. } => ("denied", 0),
         Standing::Expired { .. } => ("expired", 0),
     };
-    Response::json(200, &json!({ "ok": true, "state": word, "done": done, "total": plan["changes"].as_array().map_or(0, Vec::len) }))
+    Response::json(
+        200,
+        &json!({ "ok": true, "state": word, "done": done, "total": plan["changes"].as_array().map_or(0, Vec::len) }),
+    )
 }
 
 /// Deny, from a signed-in page: nothing changes, and the session gets the reason.
@@ -128,7 +143,10 @@ pub fn deny_form(here: &Here<'_>, id: &str) -> Response {
     if !here.signed_in() {
         return refuse(401, "sign in first: denying is yours to do");
     }
-    let reason = super::app::fields(here.req).get("reason").map(|r| r.trim().chars().take(500).collect::<String>()).filter(|r| !r.is_empty());
+    let reason = super::app::fields(here.req)
+        .get("reason")
+        .map(|r| r.trim().chars().take(500).collect::<String>())
+        .filter(|r| !r.is_empty());
     match deny(here, id, reason.as_deref()) {
         Ok(()) => Response::redirect(&format!("/approve/{id}")),
         Err(e) => refuse(409, &e),
@@ -145,7 +163,14 @@ pub fn deny(here: &Here<'_>, id: &str, reason: Option<&str>) -> Result<(), Strin
     if !s.answer(id, "denied", reason, None, here.now).unwrap_or(false) {
         return Err("it was answered already, or ran out".into());
     }
-    let _ = s.call(here.now, &a.grant, "approval", None, &format!("denied by you{}", reason.map_or(String::new(), |r| format!(": {r}"))), None);
+    let _ = s.call(
+        here.now,
+        &a.grant,
+        "approval",
+        None,
+        &format!("denied by you{}", reason.map_or(String::new(), |r| format!(": {r}"))),
+        None,
+    );
     Ok(())
 }
 
@@ -161,7 +186,11 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     let grant = s.grant(&grant_id).ok().flatten().filter(|g| g.live(here.now)).ok_or("its grant ended")?;
     let hours = form.get("window").and_then(|w| w.parse::<u64>().ok()).filter(|h| *h > 0);
     let window_secs = match hours {
-        Some(h) if here.loaded.config.mcp.hours().contains(&h) && plan_json["window_lets_through"] == true && grant.level >= Level::Write => {
+        Some(h)
+            if here.loaded.config.mcp.hours().contains(&h)
+                && plan_json["window_lets_through"] == true
+                && grant.level >= Level::Write =>
+        {
             Some(i64::try_from(h * 3600).unwrap_or(3600))
         }
         Some(_) => return Err("that write window is not one moi opens for this".into()),
@@ -170,15 +199,20 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     if !s.answer(id, "approved", None, window_secs, here.now).unwrap_or(false) {
         return Err("it was answered already, or ran out".into());
     }
-    let secrets: BTreeMap<String, String> = form
-        .iter()
-        .filter_map(|(k, v)| k.strip_prefix("secret:").map(|id| (id.to_string(), v.clone())))
-        .collect();
+    let secrets: BTreeMap<String, String> =
+        form.iter().filter_map(|(k, v)| k.strip_prefix("secret:").map(|id| (id.to_string(), v.clone()))).collect();
     let mut window = None;
     if let Some(secs) = window_secs {
         let wid = store::random(here.host(), 9).map_err(|e| e.to_string())?;
         s.open_window(&wid, &grant.id, "writes", here.now, here.now + secs).map_err(|e| e.to_string())?;
-        let _ = s.call(here.now, &grant.id, "window", None, &format!("you opened a write window for {} h", secs / 3600), None);
+        let _ = s.call(
+            here.now,
+            &grant.id,
+            "window",
+            None,
+            &format!("you opened a write window for {} h", secs / 3600),
+            None,
+        );
         window = Some(wid);
     }
     let job = if plan_json["tier"] == "exec" {
@@ -187,8 +221,36 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
         let limit = std::time::Duration::from_secs(plan_json["limit_seconds"].as_u64().unwrap_or(600));
         here.cx.jobs.exec(&grant.id, &command, &place, limit, None)
     } else {
-        let plan: Plan = serde_json::from_value(plan_json.clone()).map_err(|e| format!("its plan does not read: {e}"))?;
-        here.cx.jobs.apply(&grant.id, plan, secrets, format!("{} ({})", grant.name, grant.app), window, None)
+        let plan: Plan =
+            serde_json::from_value(plan_json.clone()).map_err(|e| format!("its plan does not read: {e}"))?;
+        let (host, db, plan_id, approval_id, window_id) = (
+            std::sync::Arc::clone(&here.cx.host),
+            crate::state::StateDir::new(std::path::PathBuf::from(&here.loaded.config.state.dir)).db(),
+            a.plan.clone(),
+            id.to_string(),
+            window.clone(),
+        );
+        // the server changed: the plan as it is now waits for the user, in place of the old one
+        let changed: super::jobs::Ended = Box::new(move |job| {
+            if job.state != "changed" {
+                return;
+            }
+            let Ok(db) = crate::state::db::Db::open(host.as_ref(), &db) else { return };
+            let s = store::Store::new(&db);
+            let Ok(mut now) = serde_json::from_str::<Value>(&job.output) else { return };
+            if let Ok(Some((_, old, _))) = s.plan(&plan_id) {
+                for kept in ["id", "until", "secrets_asked"] {
+                    now[kept] = old[kept].clone();
+                }
+            }
+            now["remade"] = json!(true);
+            let _ = s.replace_plan(&plan_id, &now);
+            let _ = s.reopen(&approval_id);
+            if let Some(w) = window_id {
+                let _ = s.close_window(&w, "the plan it came with changed", store::now(host.as_ref()));
+            }
+        });
+        here.cx.jobs.apply(&grant.id, plan, secrets, format!("{} ({})", grant.name, grant.app), window, Some(changed))
     };
     plan_json["job"] = json!(job);
     let _ = s.replace_plan(&a.plan, &plan_json);
@@ -216,7 +278,13 @@ pub fn grants_page(here: &Here<'_>) -> Response {
 /// End a grant: its next call is refused, a running exec is stopped.
 pub fn end_grant(here: &Here<'_>, id: &str) -> Response {
     let s = here.store();
-    let running: Vec<String> = s.running().unwrap_or_default().into_iter().filter(|j| j.grant == id && j.kind == "exec").map(|j| j.id).collect();
+    let running: Vec<String> = s
+        .running()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|j| j.grant == id && j.kind == "exec")
+        .map(|j| j.id)
+        .collect();
     if s.end_grant(id, here.now).unwrap_or(false) {
         here.cx.jobs.stop(&running);
         let _ = s.call(here.now, id, "grant", None, "ended by you", None);
@@ -231,7 +299,7 @@ pub fn window_page(here: &Here<'_>, grant: &str, kind: &str) -> Response {
     let g = s.grant(grant).ok().flatten();
     let w = s.window(grant, kind, here.now).ok().flatten().or_else(|| {
         // the latest one, ended
-        s.windows(i64::MIN).ok().and_then(|all| all.into_iter().filter(|w| w.grant == grant && w.kind == kind).last())
+        s.windows(i64::MIN).ok().and_then(|all| all.into_iter().rev().find(|w| w.grant == grant && w.kind == kind))
     });
     let Some(w) = w else {
         return Response::html(pages::trouble(&here.look(), "No window", "This grant has no window open."));
@@ -246,7 +314,10 @@ pub fn window_state(here: &Here<'_>, id: &str) -> Response {
     let s = here.store();
     let Ok(Some(w)) = s.window_by_id(id) else { return refuse(404, "no window has this id") };
     let jobs = s.jobs_of_window(&w.id).unwrap_or_default();
-    Response::json(200, &json!({ "ok": true, "open": w.closed.is_none() && w.until > here.now, "until": w.until, "jobs": jobs }))
+    Response::json(
+        200,
+        &json!({ "ok": true, "open": w.closed.is_none() && w.until > here.now, "until": w.until, "jobs": jobs }),
+    )
 }
 
 /// End a window now: a change already running finishes; a root command running is stopped.
@@ -256,7 +327,13 @@ pub fn end_window(here: &Here<'_>, id: &str) -> Response {
         && s.close_window(id, "ended by you", here.now).unwrap_or(false)
     {
         if w.kind == "root" {
-            let running: Vec<String> = s.jobs_of_window(id).unwrap_or_default().into_iter().filter(|j| j.state == "running").map(|j| j.id).collect();
+            let running: Vec<String> = s
+                .jobs_of_window(id)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|j| j.state == "running")
+                .map(|j| j.id)
+                .collect();
             here.cx.jobs.stop(&running);
         }
         let _ = s.call(here.now, &w.grant, "window", None, &format!("you ended the {} window", w.kind), None);
@@ -293,7 +370,12 @@ pub fn open_root(here: &Here<'_>, grant: &str, hours: u64) -> Result<String, Str
 /// When the window is closed or would be longer than 12 hours.
 pub fn more(here: &Here<'_>, id: &str) -> Result<(), String> {
     let s = here.store();
-    let w = s.window_by_id(id).ok().flatten().filter(|w| w.closed.is_none() && w.until > here.now).ok_or("that window is closed")?;
+    let w = s
+        .window_by_id(id)
+        .ok()
+        .flatten()
+        .filter(|w| w.closed.is_none() && w.until > here.now)
+        .ok_or("that window is closed")?;
     let until = w.until + 3600;
     if until - w.opened > 12 * 3600 {
         return Err("a window is 12 hours at most".into());
