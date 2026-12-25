@@ -1204,7 +1204,11 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
     let (_, read) = rpc(&s, &app.access, "resources/read", json!({ "uri": uri }));
     let page = read["result"]["contents"][0]["text"].as_str().unwrap();
     // the whole page is inline: nothing is fetched from anywhere, and data goes in as text only
-    assert!(page.starts_with("<!doctype html>") && page.contains("ui/initialize") && page.contains("ui/notifications/size-changed"));
+    assert!(
+        page.starts_with("<!doctype html>")
+            && page.contains("ui/initialize")
+            && page.contains("ui/notifications/size-changed")
+    );
     for loads in ["<script src", "<link", "url(http", "src=\"http", "@import", "fetch(", "innerHTML", "eval("] {
         assert!(!page.contains(loads), "the widget must not have {loads}");
     }
