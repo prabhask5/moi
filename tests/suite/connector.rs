@@ -1244,3 +1244,32 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
     assert_eq!(denied["structuredContent"]["state"], "denied", "{denied}");
     assert_eq!(denied["structuredContent"]["command"], "moi ssh down");
 }
+
+#[test]
+fn a_write_window_gets_an_hour_more_up_to_12_hours_with_the_passkey() {
+    let (mut s, mut phone) = signed_in("connector-more");
+    let app = granted(&mut s, &mut phone, "write");
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "4" })).0, 200);
+    let windows =
+        |s: &Server| serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap()["windows"][0].clone();
+    let w = windows(&s);
+    let wid = w["id"].as_str().unwrap().to_string();
+    let length = |w: &Value| w["until"].as_i64().unwrap() - w["opened"].as_i64().unwrap();
+    assert_eq!(length(&w), 4 * 3600, "{w}");
+    // each yes adds an hour; past 12 hours in all, it is refused
+    for hours in 5..=12 {
+        assert_eq!(s.sign(&mut phone, &format!("more:{wid}"), json!({})).0, 200);
+        assert_eq!(length(&windows(&s)), hours * 3600);
+    }
+    assert_ne!(s.sign(&mut phone, &format!("more:{wid}"), json!({})).0, 200);
+    assert_eq!(length(&windows(&s)), 12 * 3600);
+    // without the passkey's signature, nothing
+    let cookie = s.cookie.clone().unwrap();
+    let r = s.send("POST", &format!("/windows/{wid}/more"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
+    assert!(r.status >= 400, "{}", r.status);
+}
