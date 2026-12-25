@@ -66,8 +66,9 @@ needs = ["release"]
 nightly = "only"
 
 [hygiene]
-# (A fixture host's root/ imitates a server's filesystem, where such files and words are the point.)
-allow = ["tests/fixtures/hosts/*/root/*", "tests/fixtures/cases/*/root/*"]
+# (A fixture host's root/ imitates a server's filesystem, where such files and words are the point; the
+# pages' suite installs its packages next to it, which are not moi's.)
+allow = ["tests/fixtures/hosts/*/root/*", "tests/fixtures/cases/*/root/*", "tests/pages/node_modules/*"]
 # The code, the docs and the tests describe moi as it is. A line that needs one of these words for what
 # it is about ends with `words-ok: <reason>`.
 forbid = [
