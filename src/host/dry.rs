@@ -79,6 +79,41 @@ pub struct Asked {
     pub given: bool,
 }
 
+impl Asked {
+    /// What the command takes `answer` as: `yes` for `Y`, a choice's name for its number or its first
+    /// letters, the default for nothing. One it would not take stays as it is.
+    #[must_use]
+    pub fn means(&self, answer: &str) -> String {
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return self.default.clone().unwrap_or_default();
+        }
+        match (self.kind.as_str(), answer.to_lowercase().as_str()) {
+            ("yes_no", "y" | "yes") => "yes".into(),
+            ("yes_no", "n" | "no") => "no".into(),
+            ("choice", _) => {
+                let names: Vec<&str> = self.choices.iter().map(String::as_str).collect();
+                devbox_core::talk::chosen(answer, &names, 0).map_or_else(|| answer.into(), |i| names[i].into())
+            }
+            _ => answer.into(),
+        }
+    }
+
+    /// The question in one line: what it is about, then what is asked, without what it explains between.
+    #[must_use]
+    pub fn question(&self) -> String {
+        let lines: Vec<&str> = self.text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let about = lines.iter().take_while(|l| !l.starts_with("  ")).count().max(1).min(lines.len());
+        let mut words = lines[..about].join(" ");
+        if self.kind != "choice"
+            && let Some(last) = lines[about..].last()
+        {
+            words = format!("{words} {}", last.trim());
+        }
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+}
+
 #[derive(Debug, Default)]
 struct Shared {
     files: BTreeMap<PathBuf, Kept>,
@@ -201,7 +236,7 @@ impl DryHost {
 
     fn answer(&self, prompt: &str, secret: bool) -> Option<String> {
         let asked = parse_question(prompt, secret);
-        let given = self.answers.get(&asked.id).cloned();
+        let given = self.answers.get(&asked.id).map(|a| asked.means(a));
         let answer = if secret { None } else { given.clone().or_else(|| asked.default.clone()) };
         let is_given = given.is_some();
         self.lock().asked.push(Asked { answer: answer.clone(), given: is_given, ..asked });

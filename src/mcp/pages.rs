@@ -422,7 +422,8 @@ fn answers(plan: &Value, who: &str) -> String {
     for (i, q) in asked.iter().enumerate() {
         let answer = q["answer"].as_str().filter(|a| !a.is_empty()).unwrap_or("nothing");
         let by = if q["given"] == true { format!("{who}'s answer") } else { "as moi would by itself".to_string() };
-        let question = esc(&first_line(q["text"].as_str().unwrap_or_default()));
+        let question = serde_json::from_value::<crate::host::dry::Asked>(q.clone()).map(|q| q.question());
+        let question = esc(&question.unwrap_or_else(|_| q["text"].as_str().unwrap_or_default().to_string()));
         out.push_str(&row(&format!("q{i}"), "", &question, &format!("{} · {by}", esc(answer)), ""));
     }
     out.push_str("</div>");

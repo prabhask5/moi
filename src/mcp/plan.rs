@@ -120,10 +120,15 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
     // moi did not make) only the user says yes to
     if why.is_none()
         && done.asked.iter().any(|q| {
-            q.kind == "yes_no" && q.given && q.answer.as_deref() == Some("yes") && q.default.as_deref() == Some("no")
+            q.kind == "yes_no" && q.given && q.answer.as_deref() != Some("no") && q.default.as_deref() != Some("yes")
         })
     {
         why = Some(Why::Answer);
+    }
+    // a word typed before what cannot be undone stands in quotes in its question (`crate::typed`)
+    let typed = |q: &Asked| q.answer.as_deref().is_some_and(|a| !a.is_empty() && q.text.contains(&format!("\"{a}\"")));
+    if why.is_none_or(Why::window_lets_through) && done.asked.iter().any(|q| q.kind == "line" && q.given && typed(q)) {
+        why = Some(Why::Data);
     }
     let secrets: Vec<String> = done.asked.iter().filter(|q| q.kind == "secret").map(|q| q.id.clone()).collect();
     // a command stops where its secret is not typed: the rest of it runs when the user types it
@@ -153,8 +158,14 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
             })
             .collect(),
         effects: done.effects,
+        // only what was asked here is answered when it is applied, and as it was taken here
+        answers: done
+            .asked
+            .iter()
+            .filter(|q| q.given)
+            .filter_map(|q| Some((q.id.clone(), q.answer.clone()?)))
+            .collect(),
         asked: done.asked,
-        answers: answers.clone(),
         secrets,
         output: String::from_utf8_lossy(&out).to_string(),
         error,

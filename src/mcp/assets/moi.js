@@ -49,7 +49,7 @@ const json = async (url, body) => {
   const o = { credentials: "same-origin", headers: { Accept: "application/json" } };
   if (body !== undefined) Object.assign(o, { method: "POST", body: JSON.stringify(body), headers: { ...o.headers, "Content-Type": "application/json" } });
   const r = await fetch(url, o);
-  return r.json().catch(() => ({ ok: false, error: `moi answered ${r.status}` }));
+  return r.json().catch(() => ({ ok: false, stay: true, error: `moi answered ${r.status}: try again` }));
 };
 
 // ------------------------------------------------------------------ changing in place

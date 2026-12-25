@@ -607,9 +607,18 @@ fn a_grant_never_does_more_than_it_says() {
         // reads only read, whatever the grant
         let r = call(&s, &app, "moi_read", json!({ "command": "route add photos --yes" }));
         assert_eq!(r["isError"], true, "{level}: {r}");
-        for never in
-            ["uninstall", "recovery-card", "notes", "daemon", "--config /etc/shadow status", "mcp passkey", "mcp pin"]
-        {
+        for never in [
+            "devbox ssh keys --host add /tmp/key.pub",
+            "data --json forget /srv",
+            "mcp --json passkey",
+            "uninstall",
+            "recovery-card",
+            "notes",
+            "daemon",
+            "--config /etc/shadow status",
+            "mcp passkey",
+            "mcp pin",
+        ] {
             let r = call(&s, &app, "moi_read", json!({ "command": never }));
             assert_eq!(r["isError"], true, "{level} read `{never}`: {r}");
         }
@@ -808,6 +817,8 @@ fn a_line_that_would_not_read_as_it_runs_is_refused() {
             assert_eq!(r["isError"], true, "{tool}: {r}");
         }
     }
+    let r = call(&s, &app, "moi_plan", json!({ "command": "ssh down", "answers": { "0123456789ab": "a\u{202e}b" } }));
+    assert_eq!(r["isError"], true, "{r}");
     let r = call(&s, &app, "moi_exec", json!({ "command": "echo é\necho 日本" }));
     assert!(r["structuredContent"]["waiting"].is_string(), "{r}");
 }

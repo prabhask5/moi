@@ -438,6 +438,9 @@ fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> 
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect())
         .unwrap_or_default();
+    if let Some(refusal) = answers.values().find_map(|a| unseen(a)) {
+        return refusal;
+    }
     let made = match plan::make(&here.cx.host, words, &answers) {
         Ok(p) => p,
         Err(e) => {

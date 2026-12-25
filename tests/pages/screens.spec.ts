@@ -97,11 +97,11 @@ test("an approval made again, one with a secret, one as root", async ({ page, co
 test("an approval says what its command's questions are answered with", async ({ page, context }) => {
   await signedIn(page, context, s);
   board.grants(s);
-  const asked = [{ id: "q1", text: "Remove its card from the home page too?", kind: "yes_no", default: "yes", choices: [], answer: "yes", given: false }, { id: "q2", text: "What is it kept as?\nA longer word on it.", kind: "line", default: null, choices: [], answer: "photos-old", given: true }];
+  const asked = [{ id: "q1", text: "Remove its card from the home page too?", kind: "yes_no", default: "yes", choices: [], answer: "yes", given: false }, { id: "q2", text: "The name photos is kept for a week.\n  If empty: it is gone.\nWhat is it kept as?", kind: "line", default: null, choices: [], answer: "photos-old", given: true }];
   board.approval(s, "a", { plan: { asked, changes: board.CHANGES.slice(0, 1) } });
   await page.goto(`${s.origin}/approve/a`);
   await expect(page.locator("[data-k=q0]")).toContainText("yes · as moi would by itself");
-  await expect(page.locator("[data-k=q1]")).toHaveText("What is it kept as?photos-old · Claude, laptop's answer");
+  await expect(page.locator("[data-k=q1]")).toHaveText("The name photos is kept for a week. What is it kept as?photos-old · Claude, laptop's answer");
   await shot(page, "approve-answers");
 });
 

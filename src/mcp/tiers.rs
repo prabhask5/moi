@@ -235,7 +235,9 @@ fn refused_flag(flag: &str) -> Option<&'static str> {
     }
     match flag {
         "--binaries" => Some("installs programs from a directory on the server"),
-        "--ssh-keys" | "--github-token-from" => Some("reads credentials on the server"),
+        "--state" | "--inner" | "--rollback" => Some("moi's own, for what it starts itself"),
+        "--ssh-keys" | "--github-token-from" | "--keys-from" => Some("reads credentials on the server"),
+        "--show-secrets" => Some("a session is never shown a secret"),
         "--config" | "--secrets" => Some("moi's own configuration is the one used"),
         "--help" | "--version" => Some("`moi_commands` tells what each command takes"),
         _ => None,
@@ -267,7 +269,9 @@ pub fn asks(words: &[String]) -> String {
         Some(Ok(devbox_core::setup::pair::Reach::Server)) => "the server itself",
         _ if words.iter().any(|w| w == "--host") => "the server itself",
         // both, or what the command asks: then as far as it can reach
-        _ if matches!(row.path, "devbox pair" | "devbox ssh keys remove") => "the devbox and the server itself",
+        _ if matches!(row.path, "devbox pair" | "devbox ssh keys pair" | "devbox ssh keys remove") => {
+            "the devbox and the server itself"
+        }
         _ => "the devbox",
     };
     match row.path {
@@ -325,29 +329,45 @@ pub fn row_of(path: &str) -> Option<&'static Row> {
     TABLE.iter().find(|r| r.path == path)
 }
 
+/// The commands a command line comes to, as it is read when it runs: `None` when it is not one.
+fn path_of(words: &[String]) -> Option<String> {
+    let cmd = <crate::cli::Cli as clap::CommandFactory>::command();
+    let mut found = cmd.try_get_matches_from(std::iter::once("moi").chain(words.iter().map(String::as_str))).ok()?;
+    let mut path = Vec::new();
+    while let Some((name, inner)) = found.remove_subcommand() {
+        path.push(name);
+        found = inner;
+    }
+    Some(path.join(" "))
+}
+
+/// The row of the longest run of words the table knows, flags aside.
+fn walked(words: &[String]) -> Option<&'static Row> {
+    let mut path = String::new();
+    let mut found = None;
+    for word in words.iter().filter(|w| !w.starts_with('-')) {
+        let candidate = if path.is_empty() { word.clone() } else { format!("{path} {word}") };
+        let Some(row) = row_of(&candidate) else { break };
+        found = Some(row);
+        path = candidate;
+    }
+    found
+}
+
 /// What a command line (the words after `moi`, without global flags) is to a session.
 ///
-/// The path is the longest run of leading words that the table knows; the flags after it can make it
-/// wait, read only, or refuse it.
+/// The path is the one the command line itself comes to, wherever its flags stand (`data --json forget
+/// x` is `data forget`); its flags can make it wait, read only, or refuse it.
 ///
 /// # Errors
 /// The words of the refusal when the command line is not offered: an unknown command, a command that is
 /// not a tool, or a flag that is refused.
 pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
-    let mut path = String::new();
-    let mut found: Option<&'static Row> = None;
-    for word in words {
-        if word.starts_with('-') {
-            break;
-        }
-        let candidate = if path.is_empty() { word.clone() } else { format!("{path} {word}") };
-        if let Some(r) = row_of(&candidate) {
-            found = Some(r);
-            path = candidate;
-        } else {
-            break;
-        }
-    }
+    let found = match path_of(words) {
+        Some(path) => row_of(&path),
+        // it does not read as a command line, so it cannot run either: its words say what it was to be
+        None => walked(words),
+    };
     let row = found.ok_or_else(|| {
         let first = words.first().map_or("", String::as_str);
         format!("`{first}` is not a moi command: `moi_commands` lists what this grant may run")
@@ -360,6 +380,10 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
     if words.iter().any(|w| w == "-h") {
         return Err("`-h` is not offered here: `moi_commands` tells what each command takes".into());
     }
+    // after it a flag is only a word: `updates watch x -- --dry-run` would read as one that changes nothing
+    if words.iter().any(|w| w == "--") {
+        return Err("`--` is not offered here: write each name as it is".into());
+    }
     for flag in &flags {
         if let Some(why) = refused_flag(flag) {
             return Err(format!("`{flag}` is not offered here: {why}"));
@@ -368,7 +392,9 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
     let mut tier = row.tier;
     let dry = flags.contains(&"--dry-run");
     match (row.path, tier) {
-        ("doctor", _) if flags.contains(&"--fix") => tier = Write,
+        ("doctor" | "devbox doctor", _) if flags.contains(&"--fix") => tier = Write,
+        ("audit", _) if flags.contains(&"--forget") => tier = Waits(Data),
+        ("check", _) if flags.contains(&"--ack") => tier = Write,
         ("context share", _) if flags.contains(&"--list") => tier = Read,
         ("context share", _) if flags.contains(&"--revoke") => tier = Write,
         (_, Write | Waits(_)) if dry => tier = Read,

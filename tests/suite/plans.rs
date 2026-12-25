@@ -258,9 +258,54 @@ fn questions_come_back_and_answers_are_taken() {
     // a yes to a question asked with no by default waits for the user
     assert_eq!(second.why.as_deref(), Some("answer"));
     assert!(second.window_lets_through);
+    // however the yes is written: the plan takes an answer as the command takes it
+    for (given, taken, why) in [
+        ("y", "yes", Some("answer")),
+        (" YES ", "yes", Some("answer")),
+        ("Y", "yes", Some("answer")),
+        ("maybe", "maybe", Some("answer")),
+        ("", "no", None),
+        ("N", "no", None),
+    ] {
+        let answers = BTreeMap::from([(who.id.clone(), "2".to_string()), (go.id.clone(), given.to_string())]);
+        let made = plan::make(&s.host, &line, &answers).unwrap();
+        assert_eq!(made.why.as_deref(), why, "{given:?}");
+        let answer = |id: &str| made.asked.iter().find(|q| q.id == id).unwrap().answer.clone().unwrap();
+        assert_eq!((answer(&who.id).as_str(), answer(&go.id).as_str()), ("Anyone", taken), "{given:?}");
+    }
+    // an answer to a question the plan did not ask is not kept for the apply
+    let stray = BTreeMap::from([("0123456789ab".to_string(), "yes".to_string())]);
+    assert!(plan::make(&s.host, &line, &stray).unwrap().answers.is_empty());
     // with --yes, moi's own question is not asked, and nothing waits
     let mut yes = line.clone();
     yes.push("--yes".into());
     let third = plan::make(&s.host, &yes, &BTreeMap::new()).unwrap();
     assert_eq!(third.why, None);
+}
+
+/// A question in one line, and an answer as its command takes it.
+#[test]
+fn a_question_reads_in_one_line() {
+    let ask = |text: &str, kind: &str, choices: &[&str]| dry::Asked {
+        id: String::new(),
+        text: text.into(),
+        kind: kind.into(),
+        default: None,
+        choices: choices.iter().map(|c| (*c).to_string()).collect(),
+        answer: None,
+        given: false,
+    };
+    let yes_no = ask(
+        "The shell of this server is off, and\nstays so.\n  If yes:   it opens.\n            For you.\nTurn it on?",
+        "yes_no",
+        &[],
+    );
+    assert_eq!(yes_no.question(), "The shell of this server is off, and stays so. Turn it on?");
+    let choice = ask("What should it reach?\n  1. Devbox\n  2. Server  its own shell", "choice", &["Devbox", "Server"]);
+    assert_eq!(choice.question(), "What should it reach?");
+    assert_eq!(
+        (choice.means("2").as_str(), choice.means("dev").as_str(), choice.means("9").as_str()),
+        ("Server", "Devbox", "9")
+    );
+    assert_eq!(ask("One line?", "line", &[]).question(), "One line?");
 }

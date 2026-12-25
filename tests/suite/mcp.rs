@@ -136,6 +136,8 @@ fn every_command_that_waits_asks_in_words() {
     for line in ["devbox pair --to host", "devbox pair --to 2"] {
         assert_eq!(tiers::asks(&words(line)), "Let a new device into the server itself", "{line}");
     }
+    assert_eq!(tiers::asks(&words("devbox ssh keys pair")), "Let a new key into the devbox and the server itself");
+    assert_eq!(tiers::asks(&words("devbox ssh keys --host pair")), "Let a new key into the server itself");
     for line in ["devbox pair", "devbox pair --to 3"] {
         assert_eq!(tiers::asks(&words(line)), "Let a new device into the devbox and the server itself", "{line}");
     }
@@ -169,5 +171,88 @@ fn a_change_and_a_command_have_their_picture() {
         ("devbox up", Picture::Computer),
     ] {
         assert_eq!(Picture::of_command(line), picture, "{line}");
+    }
+}
+
+/// A flag may stand before a command's last words, and `--json` anywhere: the command is the same.
+#[test]
+fn a_flag_in_between_makes_no_other_command() {
+    let tier = |line: &str| tiers::classify(&words(line)).map(|(r, t)| (r.path, t));
+    for (line, path) in [
+        ("devbox ssh keys --host add /tmp/key.pub", "devbox ssh keys add"),
+        ("devbox ssh --json keys --host remove laptop", "devbox ssh keys remove"),
+        ("data --json forget /srv", "data forget"),
+        ("archive --json clean", "archive clean"),
+        ("firewall --quiet open 8443", "firewall open"),
+        ("secret --json unset x", "secret unset"),
+        ("--json route --quiet remove photos", "route remove"),
+    ] {
+        let (found, t) = tier(line).unwrap();
+        assert_eq!(found, path, "{line}");
+        assert!(matches!(t, Tier::Waits(_)), "{line}: {t}");
+    }
+    for line in ["updates watch photos -- --dry-run", "cloudflare r2 --keys-from /etc/shadow", "snapshot --state /tmp"]
+    {
+        assert!(tier(line).is_err(), "{line}");
+    }
+    for line in ["mcp --json passkey", "--json uninstall", "mcp --quiet pin"] {
+        assert!(tier(line).is_err(), "{line}");
+    }
+    // every row of the table, with `--json` between any two of its words, is that row
+    for r in tiers::TABLE {
+        let parts = words(r.path);
+        for at in 0..=parts.len() {
+            let mut line = parts.clone();
+            line.insert(at, "--json".into());
+            match tiers::classify(&line) {
+                Ok((found, _)) => assert_eq!(found.path, r.path, "{line:?}"),
+                Err(_) => assert!(matches!(r.tier, Tier::NotATool(_)), "{line:?}"),
+            }
+        }
+    }
+}
+
+/// What decides a tier by its name has no other spelling: no short form, no alias.
+#[test]
+fn flags_and_commands_have_one_spelling() {
+    fn look(cmd: &clap::Command, path: &str) {
+        assert_eq!(cmd.get_all_aliases().count(), 0, "{path} has another name");
+        for arg in cmd.get_arguments() {
+            let other = arg.get_all_aliases().map_or(0, |a| a.len());
+            assert_eq!(other, 0, "{path}: {arg} has another name");
+            assert!(arg.get_short().is_none_or(|c| "hVqyn".contains(c)), "{path}: {arg} has a short form");
+        }
+        for sub in cmd.get_subcommands() {
+            look(sub, &format!("{path} {}", sub.get_name()));
+        }
+    }
+    look(&Cli::command(), "moi");
+}
+
+/// A command that reads must read with every flag it takes: one that gets a flag is looked at here.
+#[test]
+fn what_reads_reads_with_every_flag() {
+    fn look(cmd: &clap::Command, path: &str, out: &mut Vec<String>) {
+        for sub in cmd.get_subcommands() {
+            let path = format!("{path} {}", sub.get_name()).trim().to_string();
+            if tiers::row_of(&path).is_some_and(|r| r.tier == Tier::Read) {
+                let long = sub.get_arguments().filter(|a| !a.is_global_set()).filter_map(clap::Arg::get_long);
+                out.extend(long.map(|l| format!("{path} --{l}")));
+            }
+            look(sub, &path, out);
+        }
+    }
+    let only_reads = ["check --push", "route list --all", "devbox status --why", "devbox status --all"];
+    let only_reads = [&only_reads[..], &["devbox ssh connect --name", "devbox ssh connect --port"]].concat();
+    let mut cmd = Cli::command();
+    cmd.build();
+    let mut all = Vec::new();
+    look(&cmd, "", &mut all);
+    for line in all.iter().filter(|l| !l.ends_with("--help") && !l.ends_with("--version")) {
+        // with a value and without: what clap does not take cannot run
+        for line in [line.clone(), format!("{line} x"), format!("{line}=x")] {
+            let reads = tiers::classify(&words(&line)).is_ok_and(|(_, t)| t == Tier::Read);
+            assert_eq!(reads, only_reads.iter().any(|r| line.starts_with(r)), "`{line}`");
+        }
     }
 }
