@@ -2,9 +2,7 @@
 
 moi's connector lets a Claude or ChatGPT session use moi: read the server, plan changes, make them and, when the user allows it, run anything as root. Each session holds a grant that says what it may do, on which server and until when; what is risky waits for the user's approval on their phone. A test server that moi builds itself lets a session run a whole check of moi as if it were on the real server.
 
-## Tiers
-
-Every command of the command line has a row in one table, `mcp::tiers::TABLE`, keyed by its path (`route remove`): what the command is to a session.
+**Tiers.** Every command of the command line has a row in one table, `mcp::tiers::TABLE`, keyed by its path (`route remove`): what the command is to a session.
 
 | Tier | What a grant may do with it |
 |---|---|
@@ -17,7 +15,7 @@ A command that waits says why, in the words of the approval page: it removes som
 
 `tests/suite/mcp.rs` walks clap's tree and fails on a command with no row and on a row that names no command, so a new command cannot reach a session before someone decides its tier. `moi mcp commands` prints the table.
 
-**Flags.** The table is per command; some flags change what a command line is:
+Some flags change what a command line is (the table is per command): is per command; some flags change what a command line is:
 
 - `--dry-run` makes any command read only.
 - `--config`, `--secrets`, `--help` and `--version` are refused: moi's own configuration is the one used, and `moi_commands` tells what each command takes.
@@ -29,9 +27,7 @@ A command that waits says why, in the words of the approval page: it removes som
 
 **moi.toml's runnable settings** (`[checks.custom] run`, heal actions' `run` and `compose_up`, services' `exec` checks) have no command that edits them, so only `exec` reaches them.
 
-## Plans
-
-A change is always a plan first, then the apply of that exact plan (`mcp::plan`). The plan is the command itself, run as at the terminal on a host that changes nothing (`host::dry::DryHost`):
+**Plans.** A change is always a plan first, then the apply of that exact plan (`mcp::plan`). The plan is the command itself, run as at the terminal on a host that changes nothing (`host::dry::DryHost`):
 
 - **Reads are real.** Files, programs that only read (a list in `host/dry.rs`), Docker's and every other API's `GET`: what the plan sees is the server as it is.
 - **Writes are kept, not made.** A file written is kept in memory, so that what the command reads back is what it wrote; a removal, a directory, a link or a mode is written down. A program that is not on the list of those that only read is not run, and is written down with its command line (secrets masked). A request that is not a read is not sent; it is written down with its method and address (never its body or headers, which can hold a secret) and answered as the other side answers one it accepted. Waits take no time: the clock moves on past them.
@@ -46,13 +42,9 @@ A plan holds the changes the command announced (`talk::changed`: what, before â†
 
 **Why the command itself.** A plan made by a model of each command would be a second copy of moi to keep true. Running the command is what the terminal would do, and the plan is only as wrong as the list of programs that read: a program not on it is written down rather than run, which errs on the side of a plan that says too much.
 
-## One change at a time
+**One change at a time.** A command whose row writes or waits takes moi's change lock (`/run/moi-change.lock`, `mcp::lock`) for as long as it runs, at the terminal and from a session alike, and writes who holds it next to it (`/run/moi-change.who`). Another waits up to a minute, then says who holds it. A command run inside another (`moi init` runs `moi devbox up`) shares its lock. A plan takes none: the apply does.
 
-A command whose row writes or waits takes moi's change lock (`/run/moi-change.lock`, `mcp::lock`) for as long as it runs, at the terminal and from a session alike, and writes who holds it next to it (`/run/moi-change.who`). Another waits up to a minute, then says who holds it. A command run inside another (`moi init` runs `moi devbox up`) shares its lock. A plan takes none: the apply does.
-
-## Where it keeps things
-
-Everything is in `moi.db` (migration "the connector"), and nothing that grants or proves anything is kept as itself: tokens, authorization codes, the cookie of a page and WebAuthn challenges as their SHA-256, the PIN as its Argon2id hash.
+**Where it keeps things.** Everything is in `moi.db` (migration "the connector"), and nothing that grants or proves anything is kept as itself: tokens, authorization codes, the cookie of a page and WebAuthn challenges as their SHA-256, the PIN as its Argon2id hash.
 
 | Table | What it holds |
 |---|---|
