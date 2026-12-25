@@ -9,7 +9,7 @@
     "@fontsource/inter": "5.2.8",
     "@fontsource/jetbrains-mono": "5.2.8",
     "@fontsource/newsreader": "5.2.10",
-    "@playwright/test": "1.66.1",
+    "@playwright/test": "1.63.0",
     "@types/node": "24.10.1",
     "typescript": "5.9.3"
   }
