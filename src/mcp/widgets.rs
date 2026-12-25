@@ -17,7 +17,7 @@ pub const MIME: &str = "text/html;profile=mcp-app";
 #[must_use]
 pub fn page() -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>moi</title><style>{}{}</style></head><body><div id=\"w\" aria-live=\"polite\"></div><script>const PRINTS=\"{}\",PICTURES={};{}{}</script></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>moi</title><style>{}{}</style></head><body><div id=\"w\" aria-live=\"polite\"></div><script type=\"module\">const PRINTS=\"{}\",PICTURES={};{}{}</script></body></html>",
         super::app::CSS,
         include_str!("assets/widget.css"),
         super::b64::encode(super::app::PRINTS),

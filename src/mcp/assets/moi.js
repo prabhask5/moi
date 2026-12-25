@@ -5,7 +5,9 @@ const d = document, P = window.moiPrints;
 const $ = (s, r = d) => r.querySelector(s), $$ = (s, r = d) => [...r.querySelectorAll(s)];
 const wide = matchMedia("(min-width: 900px)");
 const main = () => $("#main"), page = () => d.body.dataset.page;
-const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const pause = (t) => new Promise((ok) => setTimeout(ok, t));
+// a time that is none with Reduce Motion
+const ms = (t) => (P.still.matches ? 0 : t);
 const parse = (text) => new DOMParser().parseFromString(text, "text/html");
 
 // the browser's offset from UTC, for the server's clock times
@@ -14,7 +16,7 @@ navigator.serviceWorker?.register("/sw.js", { scope: "/" }).catch(() => {});
 
 // ------------------------------------------------------------------ the prints of a page
 let printed = false;
-const pictures = P.load(fetch($("#prints").href).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("no pictures"))))).then(() => { printed = true; });
+const pictures = P.load(fetch($("meta[name=prints]").content).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("no pictures"))))).then(() => { printed = true; });
 const large = (root = main()) => P.large(root).filter((c) => c.clientWidth);
 // a small print is drawn when it comes near the screen: a day's calls can be hundreds
 const near = new IntersectionObserver((seen) => seen.forEach((e) => {
@@ -140,7 +142,7 @@ const leaves = (old, back) => {
   old.classList.add("leave", ...(back ? ["back"] : []));
   old.inert = true;
   leaving.add(old);
-  setTimeout(() => old.remove(), P.still.matches ? 0 : 230);
+  setTimeout(() => old.remove(), ms(230));
 };
 /** A page in place of the one shown. `how`: back, or still (what was on its way has come). */
 const show = (doc, how = {}) => {
@@ -213,6 +215,7 @@ const go = async (url, o = {}) => {
     down(true);
   }
 };
+const visit = (url) => go(url, { push: true });
 addEventListener("popstate", (e) => { const to = e.state?.step || 0, back = to < step; step = to; go(location.href, { back }); });
 
 // ------------------------------------------------------------------ reading again
@@ -307,9 +310,9 @@ const sheet = () => {
   return async (ok) => {
     clearInterval(beat);
     if (ok) P.puff(cv, 0, [0.4, 0.6], 600); else P.no(cv);
-    await pause(P.still.matches ? 0 : 420);
+    await pause(ms(420));
     el.classList.add("away");
-    setTimeout(() => el.remove(), P.still.matches ? 0 : 260);
+    setTimeout(() => el.remove(), ms(260));
   };
 };
 const say = (words) => {
@@ -356,7 +359,7 @@ const passkey = async (purpose, form = {}, extra = {}) => {
   } finally { busy = false; }
 };
 const after = (r) => {
-  if (r?.go) { if (r.go.startsWith("/")) go(r.go, { push: true }); else location.href = r.go; }
+  if (r?.go) { if (r.go.startsWith("/")) visit(r.go); else location.href = r.go; }
   else if (r) again();
 };
 // both places a reason can be typed have one name: the one that was used counts
@@ -373,7 +376,7 @@ const approve = async (f, answer) => {
   }
   const r = await passkey(`${answer}:${id}`, typed(f));
   if (!r) return;
-  if (answer === "approve" && $("input[type=password]", main())) { large().forEach(P.seal); await pause(P.still.matches ? 0 : 1300); }
+  if (answer === "approve" && $("input[type=password]", main())) { large().forEach(P.seal); await pause(ms(1300)); }
   delete main().dataset.step;
   again(true);
 };
@@ -401,13 +404,13 @@ const press = async (k) => {
   const q = new URLSearchParams(location.search), body = { pin: digits, then: $("[name=then]", f).value || "/" };
   if (q.get("purpose")) Object.assign(body, { purpose: q.get("purpose"), form: held });
   const r = await json("/pin", body).catch(() => ({ ok: false, error: "moi isn't answering: try again" }));
-  await pause(P.still.matches ? 0 : 350);
+  await pause(ms(350));
   digits = "";
   if (r.ok) {
     held = {};
     locks.forEach((c, i) => P.puff(c, i * 50, [0.5, 0.5], 500));
-    await pause(P.still.matches ? 0 : 600);
-    return go(r.go || body.then, { push: true });
+    await pause(ms(600));
+    return visit(r.go || body.then);
   }
   say(r.left === undefined ? r.error : `That's not it. ${r.left} ${r.left === 1 ? "try" : "tries"} left.`);
   locks.forEach((c, i) => P.no(c, () => { const v = c.dataset.v; P.turnInto(c, { v: "ghost" }); P.lift(c, v, i * 40); }));
@@ -426,15 +429,15 @@ const end = async (f) => {
   if (!r) return down();
   if (!["root", "writes"].includes(page())) return again(true);
   await Promise.all(large().map((c) => P.gone(c, [0.5, 1.2])));
-  go("/grants", { push: true });
+  visit("/grants");
 };
 d.addEventListener("click", async (e) => {
   const t = e.target.closest?.("a[data-nav],a[data-pin],button,.series>canvas");
   if (!t || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
   const o = t.dataset;
   if (t.nodeName === "CANVAS") return printed && P.touch(t);
-  if (o.pin) { held = typed($("[data-approve]")); e.preventDefault(); return go(t.href, { push: true }); }
-  if (t.nodeName === "A") { e.preventDefault(); return go(t.href, { push: true }); }
+  if (o.pin) { held = typed($("[data-approve]")); e.preventDefault(); return visit(t.href); }
+  if (t.nodeName === "A") { e.preventDefault(); return visit(t.href); }
   if (o.key) return press(o.key);
   if (o.back !== undefined) { delete main().dataset.step; return scrollTo({ top: 0 }); }
   if (o.try !== undefined) { clearInterval(counting); return retry(); }
