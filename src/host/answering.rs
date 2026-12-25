@@ -90,6 +90,10 @@ impl Host for AnsweringHost {
         true
     }
 
+    fn wall_clock(&self) -> SystemTime {
+        self.inner.wall_clock()
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         self.inner.read(path)
     }

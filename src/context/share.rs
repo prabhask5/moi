@@ -215,7 +215,7 @@ impl<'a> Bucket<'a> {
         body: &[u8],
     ) -> Result<Response, Error> {
         let url = net::Url::parse(&self.endpoint).map_err(fail)?;
-        let date = amz_date(self.host.now());
+        let date = amz_date(self.host.wall_clock());
         let (access_key, secret_key) = self.credentials();
         let signer = Signer { access_key, secret_key, region: &self.share.region, amz_date: &date };
         let payload = sha256_hex(body);

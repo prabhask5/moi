@@ -393,9 +393,8 @@ fn an_apply_an_hour_later_makes_every_change_its_plan_listed() {
         let plan = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();
         assert_eq!((&plan.error, &plan.partial), (&None, &None), "`moi {line}` stops before its end");
         s.fixture.advance(std::time::Duration::from_secs(3600));
-        let Applied::Done { changes, error, .. } =
-            plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap()
-        else {
+        let applied = plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap();
+        let Applied::Done { changes, error, .. } = applied else {
             panic!("the plan of `moi {line}` is another one an hour later, on the same server");
         };
         assert_eq!(error, None, "`moi {line}`");
@@ -426,7 +425,48 @@ fn a_plan_runs_what_only_reads() {
         "dnf install -y x",
         "zypper --non-interactive install x",
         "ufw allow 22",
+        // the verb is known by its place: these name an instance, a service and a volume
+        "incus delete show",
+        "incus export show /tmp/x.tar.gz",
+        "docker compose -p app --project-directory /opt/app up -d --no-deps config",
+        "docker volume create ls",
     ] {
         assert!(!dry::only_reads_line(line), "`{line}` changes something");
     }
+    for line in
+        ["docker compose --project-directory /opt/app config --images", "docker volume ls", "incus config show devbox"]
+    {
+        assert!(dry::only_reads_line(line), "`{line}` only reads");
+    }
+}
+
+/// What a command picks by its age is more an hour later: the yes was to what the page showed, so the
+/// plan as it is now is given, and nothing goes.
+#[test]
+fn what_grew_old_enough_since_the_plan_is_not_removed_with_it() {
+    let s = Server::open("plans-age");
+    drop(s.db());
+    let hours = |h: u64| s.host.now() - std::time::Duration::from_secs(h * 3600 + 1800);
+    let stamp = |t| cestmoi::host::format_rfc3339(t).replace(':', "");
+    let (old, young) = (stamp(hours(13)), stamp(hours(11)));
+    for name in [&old, &young] {
+        s.write(&format!("/var/lib/moi/archive/undo/{name}/x.toml"), "x = 1\n", 0o600);
+    }
+    let line = words("archive clean --older-than 12h");
+    let first = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
+    let answers: BTreeMap<String, String> = first.asked.iter().map(|q| (q.id.clone(), "delete".to_string())).collect();
+    let made = plan::make(&s.host, &line, &answers).unwrap();
+    let removed = |p: &plan::Plan| p.effects.iter().filter(|e| matches!(e, Effect::Remove { .. })).count();
+    assert!(removed(&made) > 0, "{made:#?}");
+    s.fixture.advance(std::time::Duration::from_secs(50 * 60));
+    let Applied::Changed { plan: now } = plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap() else {
+        panic!("more was removed than the plan showed");
+    };
+    assert!(removed(&now) > removed(&made), "{now:#?}");
+    assert_eq!(s.read(&format!("/var/lib/moi/archive/undo/{old}/x.toml")), "x = 1\n", "nothing went");
+    // the plan as it is now is one that can be applied
+    assert!(matches!(
+        plan::apply(&s.host, &now, &BTreeMap::new(), "Claude", None).unwrap(),
+        Applied::Done { error: None, .. }
+    ));
 }

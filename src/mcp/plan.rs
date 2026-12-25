@@ -8,7 +8,7 @@
 //! and default, its output, and a digest of all of that. The apply makes the plan again first: a
 //! different digest means the server changed, and the new plan is given instead of applying the old.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -156,14 +156,6 @@ fn make_at(
         ));
         error = None;
     }
-    // a command that looks whether its change took finds none of it: a plan makes nothing
-    if let Some(it) = error.as_ref().filter(|_| !found && partial.is_none() && !done.effects.is_empty()) {
-        partial = Some(format!(
-            "The plan goes as far as what is listed here: what comes after depends on it being made. (It stopped: {})",
-            it.lines().next().unwrap_or(it)
-        ));
-        error = None;
-    }
     let mut why = match tier {
         Tier::Waits(w) => Some(w),
         _ => None,
@@ -177,6 +169,14 @@ fn make_at(
     // a command stops where its secret is not typed: the rest of it runs when the user types it
     if !secrets.is_empty() && error.is_some() && partial.is_none() {
         partial = Some("The plan goes as far as the secret it asks for: you type it on your approval page, and the command goes on from there.".to_string());
+        error = None;
+    }
+    // one that looks whether its change took finds none of it: a plan makes nothing
+    if let Some(it) = error.as_ref().filter(|_| !found && partial.is_none() && !done.effects.is_empty()) {
+        partial = Some(format!(
+            "The plan stops after what is listed here, which a plan does not make: what comes after may depend on it. (It stopped: {})",
+            it.lines().next().unwrap_or(it)
+        ));
         error = None;
     }
     if !secrets.is_empty() && why.is_none_or(Why::window_lets_through) {
@@ -216,9 +216,7 @@ fn make_at(
         clock,
         digest: String::new(),
     };
-    let state = crate::config::load(host.as_ref(), &cli.paths())
-        .map_or_else(|_| "/var/lib/moi".to_string(), |l| l.config.state.dir.clone());
-    plan.digest = digest(&plan, &state);
+    plan.digest = digest(&plan, &state_dir(host.as_ref(), &cli));
     Ok(plan)
 }
 
@@ -249,6 +247,52 @@ fn digest(plan: &Plan, state: &str) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Where moi writes down what it keeps for itself.
+fn state_dir(host: &dyn Host, cli: &crate::cli::Cli) -> String {
+    crate::config::load(host, &cli.paths())
+        .map_or_else(|_| "/var/lib/moi".to_string(), |loaded| loaded.config.state.dir.clone())
+}
+
+/// What of a plan must not have moved with the time alone, when the plan is made at two times: every
+/// change, program, request and file, their numbers aside (a name or a text can hold the time), and what
+/// is deleted by its whole path. What moi writes into its own state directory (`state`: a copy of the
+/// firewall's rules a day) is left out: it takes nothing from anybody. What a command picks by its age ("older than 12 hours") is more of
+/// these an hour later.
+fn shape(plan: &Plan, state: &str) -> Vec<String> {
+    let numbers_aside = |text: &str| {
+        let mut out = String::with_capacity(text.len());
+        for c in text.chars() {
+            match c.is_ascii_digit() {
+                true if out.ends_with('#') => {}
+                true => out.push('#'),
+                false => out.push(c),
+            }
+        }
+        out
+    };
+    // what the plan itself wrote and took away again is no loss, and can be named by the time
+    let written: BTreeSet<&str> = plan
+        .effects
+        .iter()
+        .filter_map(|e| if let Effect::Write { path, .. } = e { Some(path.as_str()) } else { None })
+        .collect();
+    let own = |e: &&Effect| matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state));
+    let effects = plan.effects.iter().filter(|e| !own(e)).map(|e| match e {
+        Effect::Remove { path } if !written.contains(path.as_str()) => format!("removes {path}"),
+        Effect::Write { path, .. } => numbers_aside(&format!("writes {path}")),
+        other => numbers_aside(&serde_json::to_string(other).unwrap_or_default()),
+    });
+    let changes = plan
+        .changes
+        .iter()
+        .map(|c| numbers_aside(&format!("{} {} {:?} {:?}", c.place.key(), c.what, c.before, c.after)));
+    let asked = plan.asked.iter().map(|q| format!("asks {} {:?}", q.id, q.answer));
+    let stops = [&plan.error, &plan.partial].map(|s| numbers_aside(s.as_deref().unwrap_or_default()));
+    let mut all: Vec<String> = effects.chain(changes).chain(asked).chain(stops).collect();
+    all.sort_unstable();
+    all
+}
+
 /// How an apply ended.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
@@ -271,11 +315,14 @@ pub fn apply(
     by: &str,
     progress: Option<crate::host::answering::Progress>,
 ) -> Result<Applied, String> {
+    // as at its own time it is the same plan, and the time that passed adds nothing to it
     let again = make_at(host, &plan.words, &plan.answers, plan.clock)?;
-    if again.digest != plan.digest {
-        return Ok(Applied::Changed { plan: Box::new(make(host, &plan.words, &plan.answers)?) });
-    }
+    let now = make(host, &plan.words, &plan.answers)?;
     let cli = parse(&plan.words)?;
+    let state = state_dir(host.as_ref(), &cli);
+    if again.digest != plan.digest || shape(&now, &state) != shape(plan, &state) {
+        return Ok(Applied::Changed { plan: Box::new(now) });
+    }
     // each question is answered as in the plan: a given answer, or Enter for its default
     let answers: BTreeMap<String, String> = plan
         .asked

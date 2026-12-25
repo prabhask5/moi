@@ -362,9 +362,9 @@ fn only_reads(cmd: &Cmd) -> bool {
         "journalctl" => !has("--vacuum") && !has("--rotate") && !has("--flush"),
         "docker" => match first {
             "ps" | "inspect" | "images" | "version" | "info" => true,
-            "compose" => args.iter().any(|a| matches!(*a, "ls" | "ps" | "config" | "images")),
+            "compose" => matches!(compose_verb(&args), "ls" | "ps" | "config" | "images"),
             "volume" | "image" | "network" | "container" => {
-                args.iter().any(|a| matches!(*a, "ls" | "inspect" | "list"))
+                matches!(args.get(1), Some(&("ls" | "inspect" | "list")))
             }
             _ => false,
         },
@@ -413,7 +413,7 @@ fn only_reads(cmd: &Cmd) -> bool {
         "restic" => matches!(first, "version" | "snapshots" | "stats" | "ls" | "cat" | "check" | "find"),
         "incus" => {
             matches!(first, "list" | "info" | "version")
-                || args.get(1) == Some(&"show")
+                || matches!(args.as_slice(), ["config" | "profile" | "network" | "storage" | "project", "show", ..])
                 || args.starts_with(&["snapshot", "list"])
                 || args == ["admin", "init", "--dump"]
         }
@@ -428,6 +428,25 @@ fn only_reads(cmd: &Cmd) -> bool {
         "timedatectl" | "hostnamectl" | "loginctl" => matches!(first, "show" | "status" | "list-sessions" | ""),
         _ => false,
     }
+}
+
+/// What `docker compose` is asked to do: the first word after its own options. A word further on can be
+/// the name of a service.
+fn compose_verb<'a>(args: &[&'a str]) -> &'a str {
+    let mut rest = args.iter().copied().skip_while(|a| *a != "compose").skip(1);
+    while let Some(word) = rest.next() {
+        if !word.starts_with('-') {
+            return word;
+        }
+        // these take a value: the word after them, where it is not joined with `=`
+        if matches!(
+            word,
+            "-p" | "--project-name" | "--project-directory" | "-f" | "--file" | "--env-file" | "--profile"
+        ) {
+            rest.next();
+        }
+    }
+    ""
 }
 
 impl Terminal for DryHost {
@@ -503,6 +522,10 @@ impl Host for DryHost {
 
     fn session(&self) -> bool {
         true
+    }
+
+    fn wall_clock(&self) -> SystemTime {
+        self.inner.wall_clock()
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
