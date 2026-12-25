@@ -1243,7 +1243,7 @@ never answered by `--yes`.
 | `devbox_core` `setup::inspect` (`moi devbox status`) | `  Routing     {by}'s route` (`moi's route`) |
 | `devbox_core` `setup::inspect` (`moi devbox doctor`, the check "The editor's host is routed to the gateway") | `the route is {by}'s, which checks it`; `the route is {by}'s; devbox's {file} from before routes it too, an extra one Traefik must choose between` |
 | `devbox_core` `setup::inspect` (`moi devbox status`, the SSH line) | ` ({failures} failed login`(`s`)`, {bans} address`(`es`)` banned in 24 h`, then `, none of them ever yours` or `, {yours} of them maybe yours`, then `; {now} banned now)`; a ban that could be the user's is listed as ``banned: {} — `devbox ssh unban {}` lifts it``, the command read here as `moi devbox ssh unban {}` |
-| `devbox_core` `setup::inspect` `ban_checks` (`moi devbox doctor`, the check "No address is banned from the gateway's SSH server") | fine: `none`, `1 address, never yours: a scanner on the internet`, `{n} addresses, none of them ever yours: scanners on the internet`; a warning only for a ban that could be the user's, with the fix `devbox ssh unban {}` |
+| `devbox_core` `setup::inspect` `ban_checks` (`moi devbox doctor`, the check "No address of yours is banned from the gateway's SSH server") | fine: `none`, `1 address is banned, never one of yours: a scanner on the internet`, `{n} addresses are banned, none of them ever yours: scanners on the internet`; a warning only for a ban that could be the user's, with the fix `devbox ssh unban {}` |
 
 ### moi firewall (src/firewall.rs, src/firewall/*.rs, src/cli.rs `firewall`)
 
