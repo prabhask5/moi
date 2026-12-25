@@ -220,6 +220,13 @@ pub fn last_run(host: &dyn Host, local_dir: &str, zone: &Zone) -> Option<String>
         .map(|(_, name)| name)
 }
 
+/// How big the newest run in `local_dir` but `this_run` is; 0 when there is none.
+fn last_size(host: &dyn Host, local_dir: &str, zone: &Zone, this_run: &str) -> u64 {
+    let names = host.read_dir(Path::new(local_dir)).unwrap_or_default().into_iter().filter(|name| name != this_run);
+    let last = names.filter_map(|name| run_time(&name, zone).map(|at| (at, name))).max();
+    last.map_or(0, |(_, name)| tree_size(host, &Path::new(local_dir).join(name)))
+}
+
 /// Whether the run directory `name` was made before `limit` (seconds): it goes at the next run.
 pub fn older_than(name: &str, zone: &Zone, limit: i64) -> bool {
     run_time(name, zone).is_some_and(|at| at < limit)
@@ -481,6 +488,11 @@ pub fn run(
     let allowed = sized(limit);
     let this_run = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut total = tree_size(host.as_ref(), Path::new(local_dir));
+    if host.planning() {
+        // a plan's dumps are empty: its run is taken to be as big as the last one
+        total =
+            total.saturating_add(last_size(host.as_ref(), local_dir, &zone, &this_run).saturating_sub(report.bytes));
+    }
     if report.bytes <= limit {
         total = make_room(host.as_ref(), db, backup, local_dir, &zone, &this_run, total, &allowed);
     }

@@ -498,6 +498,31 @@ fn what_goes_after_the_plan_s_end_is_said_and_held_to() {
     assert_eq!(s.read(&format!("{old}/etc.tar.gz")), "x", "nothing went");
 }
 
+/// A backup that needs room takes the oldest away: the plan, whose dumps are empty, takes its run to be
+/// as big as the last one, and names none of the folders it makes for itself.
+#[test]
+fn a_backup_s_plan_names_what_goes_for_room() {
+    let s = Server::open("plans-room");
+    s.moi(&["snapshot"]);
+    let config = s.read("/etc/moi/moi.toml");
+    let limited: Vec<String> = config
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("max_local"))
+        .map(|l| if l.trim() == "[backup]" { format!("{l}\nmax_local = \"300KB\"") } else { l.to_string() })
+        .collect();
+    s.write("/etc/moi/moi.toml", &limited.join("\n"), 0o644);
+    let run = |days: u64| {
+        let at = s.host.now() - std::time::Duration::from_secs(days * 86_400);
+        format!("/mnt/storage/backups/{}_1700", &cestmoi::host::format_rfc3339(at)[..10])
+    };
+    for days in [3, 2] {
+        s.write(&format!("{}/etc.tar.gz", run(days)), &"x".repeat(140_000), 0o600);
+    }
+    s.db().set_setting("offsite.last_upload", &cestmoi::host::unix_seconds(s.host.now()).to_string());
+    let said = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap().partial.unwrap();
+    assert!(said.contains(&run(3)) && !said.contains(&run(2)) && !said.contains("staging"), "{said}");
+}
+
 /// A request that is signed with the time is signed with the real one, also in a plan made as at another.
 #[test]
 fn a_plan_keeps_the_real_time_beside_its_own() {

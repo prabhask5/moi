@@ -146,11 +146,11 @@ fn make_at(
         changes.truncate(before);
         // but what it takes away after it is said and held to, as far as the plan can see it
         let after = done.effects.split_off((effects + 1).min(done.effects.len()));
-        let written = written(done.effects.iter().chain(&after));
+        let own = made(done.effects.iter().chain(&after));
         let gone: Vec<String> = after
             .iter()
             .filter_map(|e| if let Effect::Remove { path } = e { Some(path.clone()) } else { None })
-            .filter(|path| !written.contains(path.as_str()))
+            .filter(|path| !own.contains(path.as_str()))
             .collect();
         if done.printed < out.len() {
             let rest = out.split_off(done.printed);
@@ -264,9 +264,15 @@ fn state_dir(host: &dyn Host, cli: &crate::cli::Cli) -> String {
         .map_or_else(|_| "/var/lib/moi".to_string(), |loaded| loaded.config.state.dir.clone())
 }
 
-/// The files a plan wrote: one it takes away again is no loss, and can be named by the time.
-fn written<'a>(effects: impl Iterator<Item = &'a Effect>) -> BTreeSet<&'a str> {
-    effects.filter_map(|e| if let Effect::Write { path, .. } = e { Some(path.as_str()) } else { None }).collect()
+/// The files and directories a plan made where nothing was: one it takes away again is no loss, and can
+/// be named by the time.
+fn made<'a>(effects: impl Iterator<Item = &'a Effect>) -> BTreeSet<&'a str> {
+    effects
+        .filter_map(|e| match e {
+            Effect::Write { path, before: None, .. } | Effect::Dir { path } => Some(path.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What of a plan must not have moved with the time alone, when the plan is made at two times: every
@@ -286,10 +292,10 @@ fn shape(plan: &Plan, state: &str) -> Vec<String> {
         }
         out
     };
-    let written = written(plan.effects.iter());
+    let made = made(plan.effects.iter());
     let own = |e: &&Effect| matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state));
     let effects = plan.effects.iter().filter(|e| !own(e)).map(|e| match e {
-        Effect::Remove { path } if !written.contains(path.as_str()) => format!("removes {path}"),
+        Effect::Remove { path } if !made.contains(path.as_str()) => format!("removes {path}"),
         Effect::Write { path, .. } => numbers_aside(&format!("writes {path}")),
         other => numbers_aside(&serde_json::to_string(other).unwrap_or_default()),
     });
