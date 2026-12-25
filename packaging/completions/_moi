@@ -2672,6 +2672,68 @@ esac
     ;;
 esac
 ;;
+(mcp)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__mcp_commands" \
+"*::: :->mcp" \
+&& ret=0
+
+    case $state in
+    (mcp)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-mcp-command-$line[1]:"
+        case $line[1] in
+            (commands)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__mcp__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-mcp-help-command-$line[1]:"
+        case $line[1] in
+            (commands)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (completions)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -3372,6 +3434,26 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(mcp)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__mcp_commands" \
+"*::: :->mcp" \
+&& ret=0
+
+    case $state in
+    (mcp)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-mcp-command-$line[1]:"
+        case $line[1] in
+            (commands)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (completions)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -3434,6 +3516,7 @@ _moi_commands() {
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
 'certificate:The certificate for the names that are answered at home\: what there is, or a new one now' \
 'devbox:Set up and run a devbox (devbox'\''s own commands, with moi'\''s firewall and records)' \
+'mcp:moi'\''s connector for Claude and ChatGPT\: what a session may run, and its grants' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
@@ -4350,6 +4433,7 @@ _moi__subcmd__help_commands() {
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
 'certificate:The certificate for the names that are answered at home\: what there is, or a new one now' \
 'devbox:Set up and run a devbox (devbox'\''s own commands, with moi'\''s firewall and records)' \
+'mcp:moi'\''s connector for Claude and ChatGPT\: what a session may run, and its grants' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
@@ -4738,6 +4822,18 @@ _moi__subcmd__help__subcmd__man_commands() {
     local commands; commands=()
     _describe -t commands 'moi help man commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__mcp_commands] )) ||
+_moi__subcmd__help__subcmd__mcp_commands() {
+    local commands; commands=(
+'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
+    )
+    _describe -t commands 'moi help mcp commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__mcp__subcmd__commands_commands] )) ||
+_moi__subcmd__help__subcmd__mcp__subcmd__commands_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help mcp commands commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__monitors_commands] )) ||
 _moi__subcmd__help__subcmd__monitors_commands() {
     local commands; commands=(
@@ -5011,6 +5107,37 @@ _moi__subcmd__log_commands() {
 _moi__subcmd__man_commands() {
     local commands; commands=()
     _describe -t commands 'moi man commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp_commands] )) ||
+_moi__subcmd__mcp_commands() {
+    local commands; commands=(
+'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi mcp commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__commands_commands] )) ||
+_moi__subcmd__mcp__subcmd__commands_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp commands commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help_commands] )) ||
+_moi__subcmd__mcp__subcmd__help_commands() {
+    local commands; commands=(
+'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi mcp help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__commands_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__commands_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help commands commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__mcp__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__mcp__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi mcp help help commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__monitors_commands] )) ||
 _moi__subcmd__monitors_commands() {

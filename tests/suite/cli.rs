@@ -41,6 +41,7 @@ fn help_lists_every_command() {
         "uninstall",
         "ssh",
         "cloudflare",
+        "mcp",
         "route",
         "devbox",
     ] {

@@ -47,6 +47,7 @@ mod init;
 mod init_adguard;
 mod init_asks;
 mod log;
+mod mcp;
 mod monitors;
 mod network;
 mod notes;

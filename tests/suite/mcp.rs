@@ -1,0 +1,106 @@
+//! The connector (ARCHITECTURE.md § The connector): the tier of every command, and what a session may
+//! and may not run.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use cestmoi::cli::Cli;
+use cestmoi::mcp::tiers::{self, Tier, Why};
+use clap::CommandFactory;
+
+fn paths(cmd: &clap::Command, prefix: &str, out: &mut Vec<String>) {
+    for sub in cmd.get_subcommands() {
+        if sub.get_name() == "help" {
+            continue;
+        }
+        let path = if prefix.is_empty() { sub.get_name().to_string() } else { format!("{prefix} {}", sub.get_name()) };
+        out.push(path.clone());
+        paths(sub, &path, out);
+    }
+}
+
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_string).collect()
+}
+
+#[test]
+fn every_command_has_a_tier_and_every_tier_a_command() {
+    let mut all = Vec::new();
+    paths(&Cli::command(), "", &mut all);
+    let missing: Vec<_> = all.iter().filter(|p| tiers::row_of(p).is_none()).collect();
+    assert!(missing.is_empty(), "commands without a row in mcp::tiers::TABLE: {missing:?}");
+    let unknown: Vec<_> = tiers::TABLE.iter().filter(|r| !all.iter().any(|p| p == r.path)).map(|r| r.path).collect();
+    assert!(unknown.is_empty(), "rows that name no command: {unknown:?}");
+    let mut seen = std::collections::BTreeSet::new();
+    for r in tiers::TABLE {
+        assert!(seen.insert(r.path), "two rows for `{}`", r.path);
+    }
+}
+
+#[test]
+fn a_command_line_gets_the_tier_of_its_row() {
+    let tier = |line: &str| tiers::classify(&words(line)).map(|(_, t)| t);
+    assert_eq!(tier("status"), Ok(Tier::Read));
+    assert_eq!(tier("route add photos --port 2342"), Ok(Tier::Write));
+    assert_eq!(tier("route remove photos"), Ok(Tier::Waits(Why::Removal)));
+    assert_eq!(tier("route proxy remove"), Ok(Tier::Waits(Why::Removal)));
+    assert_eq!(tier("ssh authorize ssh-ed25519 AAAA"), Ok(Tier::Waits(Why::Root)));
+    assert_eq!(tier("secret set cloudflare.api_token"), Ok(Tier::Waits(Why::Secret)));
+    assert_eq!(tier("archive clean --older-than 30d"), Ok(Tier::Waits(Why::Data)));
+}
+
+#[test]
+fn flags_change_the_tier() {
+    let tier = |line: &str| tiers::classify(&words(line)).map(|(_, t)| t);
+    assert_eq!(tier("doctor"), Ok(Tier::Read));
+    assert_eq!(tier("doctor --fix"), Ok(Tier::Write));
+    assert_eq!(tier("archive clean --dry-run"), Ok(Tier::Read));
+    assert_eq!(tier("init --dry-run"), Ok(Tier::Read));
+    assert_eq!(tier("context share --list"), Ok(Tier::Read));
+    assert_eq!(tier("context share"), Ok(Tier::Waits(Why::SendsOut)));
+    assert_eq!(tier("devbox up --dotfiles https://example.com/dotfiles.git"), Ok(Tier::Waits(Why::Root)));
+    assert_eq!(tier("devbox up --host-shell"), Ok(Tier::Waits(Why::Root)));
+    assert_eq!(tier("devbox up --ntfy-url https://ntfy.example.com"), Ok(Tier::Waits(Why::SendsOut)));
+    assert_eq!(tier("devbox up --dry-run --dotfiles https://example.com/d.git"), Ok(Tier::Read));
+}
+
+#[test]
+fn what_is_never_offered_is_refused_with_its_reason() {
+    for line in ["uninstall", "recovery-card", "notes", "daemon", "completions bash", "ssh session", "man"] {
+        let why = tiers::classify(&words(line)).unwrap_err();
+        assert!(why.contains("is not offered here"), "{line}: {why}");
+    }
+    for line in [
+        "init --email-key-file /etc/shadow",
+        "devbox up --binaries /tmp/x",
+        "devbox up --ssh-keys /root/.ssh/id_ed25519.pub",
+        "devbox up --github-token-from gh",
+        "init --watchdog-url-file=/etc/moi/secrets.toml",
+    ] {
+        let why = tiers::classify(&words(line)).unwrap_err();
+        assert!(why.contains("is not offered here"), "{line}: {why}");
+    }
+    let why = tiers::classify(&words("rm -rf /")).unwrap_err();
+    assert!(why.contains("is not a moi command"), "{why}");
+    assert!(tiers::classify(&[]).is_err());
+}
+
+#[test]
+fn a_write_window_never_lets_root_secrets_or_lost_data_through() {
+    assert!(!Why::Root.window_lets_through());
+    assert!(!Why::Secret.window_lets_through());
+    assert!(!Why::Data.window_lets_through());
+    for why in [Why::Removal, Why::Firewall, Why::SendsOut, Why::Access] {
+        assert!(why.window_lets_through(), "{why:?}");
+    }
+}
+
+#[test]
+fn moi_mcp_commands_prints_the_table() {
+    let out =
+        std::process::Command::new(env!("CARGO_BIN_EXE_moi")).args(["--json", "mcp", "commands"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rows = v["commands"].as_array().unwrap();
+    assert_eq!(rows.len(), tiers::TABLE.len());
+    assert!(rows.iter().any(|r| r["command"] == "moi route remove" && r["tier"] == "waits"));
+}

@@ -1,0 +1,308 @@
+//! What each command is to a session that uses moi through its connector: one table, read by the
+//! connector to decide what a grant may run and what waits for the user.
+//!
+//! Spec: ARCHITECTURE.md § The connector (**Flags**).
+//!
+//! The table names every command of the command line by its path (`route remove`). `tests/suite/mcp.rs`
+//! walks clap's tree and fails on a command that has no row, and on a row that names no command.
+
+use std::fmt;
+
+/// What a command is to a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// Changes nothing: a `read` grant runs it.
+    Read,
+    /// Changes only what moi keeps and cleans up itself: a `write` grant runs it at once.
+    Write,
+    /// A `write` grant may ask for it, and it waits for the user's approval (or a write window).
+    Waits(Why),
+    /// Not offered to a session at all.
+    NotATool(&'static str),
+}
+
+/// Why a command waits for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// It removes something.
+    Removal,
+    /// Data goes for good, or is no longer copied.
+    Data,
+    /// It reaches root: the user approves it every time, also inside a write window.
+    Root,
+    /// It can let the internet in, or lock the user out.
+    Firewall,
+    /// A secret is typed on the approval page.
+    Secret,
+    /// It sends something out where others can open it.
+    SendsOut,
+    /// It changes who may come in.
+    Access,
+}
+
+impl Why {
+    /// The words of the approval page: "It waits because …".
+    #[must_use]
+    pub fn because(self) -> &'static str {
+        match self {
+            Why::Removal => "it removes something",
+            Why::Data => "data goes for good, or is no longer copied",
+            Why::Root => "it reaches root",
+            Why::Firewall => "it can let the internet in, or lock you out",
+            Why::Secret => "a secret is typed on your page",
+            Why::SendsOut => "it sends something out that others can open",
+            Why::Access => "it changes who may come in",
+        }
+    }
+
+    /// Whether a write window lets it through without asking. Root, secrets and data gone for good
+    /// always ask.
+    #[must_use]
+    pub fn window_lets_through(self) -> bool {
+        !matches!(self, Why::Root | Why::Secret | Why::Data)
+    }
+
+    /// The short name used in `--json` and the tables.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Why::Removal => "removal",
+            Why::Data => "data",
+            Why::Root => "root",
+            Why::Firewall => "firewall",
+            Why::Secret => "secret",
+            Why::SendsOut => "sends-out",
+            Why::Access => "access",
+        }
+    }
+}
+
+impl fmt::Display for Tier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Tier::Read => f.write_str("read"),
+            Tier::Write => f.write_str("write"),
+            Tier::Waits(why) => write!(f, "waits ({})", why.key()),
+            Tier::NotATool(_) => f.write_str("not a tool"),
+        }
+    }
+}
+
+/// One row: the command's path, its tier, and a note for the people who read the table.
+#[derive(Debug, Clone, Copy)]
+pub struct Row {
+    pub path: &'static str,
+    pub tier: Tier,
+    pub note: &'static str,
+}
+
+const fn row(path: &'static str, tier: Tier, note: &'static str) -> Row {
+    Row { path, tier, note }
+}
+
+use Tier::{NotATool, Read, Waits, Write};
+use Why::{Access, Data, Firewall, Removal, Root, Secret, SendsOut};
+
+/// Every command, by its path.
+pub const TABLE: &[Row] = &[
+    row("init", Write, "each question comes back in the plan; secrets on your page; removals at its end wait"),
+    row("snapshot", Write, ""),
+    row("log", Read, ""),
+    row("archive", Read, "the list; emptying it waits"),
+    row("archive clean", Waits(Data), "data gone for good"),
+    row("undo", Write, "puts back one of moi's changes"),
+    row("diff", Read, ""),
+    row("context", Write, "rewrites CONTEXT.md"),
+    row("context share", Waits(SendsOut), "a link others can open; --list only reads"),
+    row("notes", NotATool("opens your editor"), ""),
+    row("audit", Read, ""),
+    row("clean", Waits(Removal), "removes what is left over after a yes"),
+    row("keep", Write, ""),
+    row("data", Read, "the list"),
+    row("data fungible", Write, ""),
+    row("data keep", Write, ""),
+    row("data forget", Waits(Data), "a path leaves the backup"),
+    row("check", Read, "runs checks and sends their results to Kuma, as the daemon does"),
+    row("monitors", Read, ""),
+    row("monitors sync", Write, "waits only for monitors moi didn't make"),
+    row("monitors list", Read, ""),
+    row("monitors test", Write, ""),
+    row("monitors manual", Write, ""),
+    row("monitors managed", Write, ""),
+    row("monitors rename", Write, ""),
+    row("backup", Write, ""),
+    row("updates", Read, "the list"),
+    row("updates watch", Write, ""),
+    row("updates unwatch", Write, ""),
+    row("updates now", Write, ""),
+    row("updates bump", Write, ""),
+    row("push", Write, "the encrypted bundle, to your own off-site"),
+    row("pull", Waits(Root), "a bundle puts back units, scripts and /etc"),
+    row("restore", Waits(Root), "a bundle puts back units, scripts and /etc"),
+    row("verify", Read, ""),
+    row("boot", Read, "the list"),
+    row("boot add", Write, "the boot list only, nothing stops"),
+    row("boot remove", Write, "the boot list only, nothing stops"),
+    row("recovery-card", NotATool("it prints what rebuilds the server"), ""),
+    row("firewall", Read, ""),
+    row("firewall apply", Waits(Firewall), "can lock you out"),
+    row("firewall diff", Read, ""),
+    row("firewall restore", Waits(Firewall), "can lock you out"),
+    row("firewall status", Read, ""),
+    row("firewall open", Waits(Firewall), "lets the internet in"),
+    row("firewall close", Write, "only ports `open` opened"),
+    row("config", Read, ""),
+    row("config check", Read, "secrets masked"),
+    row("config path", Read, ""),
+    row("secret", Read, ""),
+    row("secret set", Waits(Secret), "typed on your page, never in the chat"),
+    row("secret list", Read, "names and where they're used, never values"),
+    row("secret unset", Waits(Secret), "a secret removed"),
+    row("status", Read, ""),
+    row("doctor", Read, "--fix is write"),
+    row("daemon", NotATool("run by systemd"), ""),
+    row("uninstall", NotATool("it removes the connector itself"), ""),
+    row("ssh", Read, ""),
+    row("ssh up", Write, ""),
+    row("ssh status", Read, ""),
+    row("ssh connect", Read, ""),
+    row("ssh authorize", Waits(Root), "the key it adds can log in"),
+    row("ssh confirm", Write, ""),
+    row("ssh down", Waits(Removal), ""),
+    row("ssh session", NotATool("run by sshd"), ""),
+    row("cloudflare", Read, ""),
+    row("cloudflare status", Read, ""),
+    row("cloudflare r2", Write, ""),
+    row("route", Read, ""),
+    row("route add", Write, ""),
+    row("route list", Read, ""),
+    row("route edit", Write, ""),
+    row("route remove", Waits(Removal), ""),
+    row("route test", Read, "follows a name and changes nothing"),
+    row("route proxy", Read, ""),
+    row("route proxy install", Write, ""),
+    row("route proxy remove", Waits(Removal), ""),
+    row("certificate", Read, ""),
+    row("certificate status", Read, ""),
+    row("certificate renew", Write, ""),
+    row("certificate dns", NotATool("run by the ACME client during a renewal"), ""),
+    row("devbox", Read, ""),
+    row("devbox up", Write, "--dotfiles and the server's own shell wait: they reach root"),
+    row("devbox down", Waits(Removal), ""),
+    row("devbox update", Write, ""),
+    row("devbox status", Read, ""),
+    row("devbox sleep", Write, ""),
+    row("devbox doctor", Read, ""),
+    row("devbox pair", Waits(Access), "a device comes in"),
+    row("devbox ssh", Read, ""),
+    row("devbox ssh keys", Read, "the list"),
+    row("devbox ssh keys add", Waits(Access), "a key comes in"),
+    row("devbox ssh keys pair", Waits(Access), "a key comes in"),
+    row("devbox ssh keys remove", Waits(Access), "a key goes"),
+    row("devbox ssh connect", Read, ""),
+    row("devbox ssh status", Read, ""),
+    row("devbox ssh unban", Waits(Access), "a ban lifted"),
+    row("devbox ntfy", Read, ""),
+    row("devbox ntfy show", Read, ""),
+    row("devbox ntfy test", Write, ""),
+    row("devbox ntfy rotate", Write, ""),
+    row("devbox archive", Read, "the list"),
+    row("devbox archive clean", Waits(Data), "data gone for good"),
+    row("devbox log", Read, ""),
+    row("devbox password", Waits(Access), "how the devbox wakes"),
+    row("completions", NotATool("for your shell"), ""),
+    row("man", NotATool("for your shell"), ""),
+    row("screen", Read, "moi's screen"),
+    row("mcp", Read, ""),
+    row("mcp commands", Read, "this table"),
+];
+
+/// Flags never offered over the connector, whatever the command: they name a file on the server that
+/// moi would read as root, or a program to install. A secret is typed on the approval page instead.
+fn refused_flag(flag: &str) -> Option<&'static str> {
+    if flag.ends_with("-file") {
+        return Some("a file on the server: a secret is typed on your approval page instead");
+    }
+    match flag {
+        "--binaries" => Some("installs programs from a directory on the server"),
+        "--ssh-keys" | "--github-token-from" => Some("reads credentials on the server"),
+        _ => None,
+    }
+}
+
+/// Flags that make a command wait for the user, whatever its row says.
+fn waiting_flag(flag: &str) -> Option<Why> {
+    match ((), flag) {
+        (_, "--dotfiles" | "--host-shell" | "--host-shell-key" | "--release") => Some(Root),
+        (_, "--ntfy-url" | "--ntfy-server" | "--kuma-updates-url") => Some(SendsOut),
+        (_, "--router-port") => Some(Firewall),
+        _ => None,
+    }
+}
+
+/// The row of a path. `None` when the table has none.
+#[must_use]
+pub fn row_of(path: &str) -> Option<&'static Row> {
+    TABLE.iter().find(|r| r.path == path)
+}
+
+/// What a command line (the words after `moi`, without global flags) is to a session.
+///
+/// The path is the longest run of leading words that the table knows; the flags after it can make it
+/// wait, read only, or refuse it.
+///
+/// # Errors
+/// The words of the refusal when the command line is not offered: an unknown command, a command that is
+/// not a tool, or a flag that is refused.
+pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
+    let mut path = String::new();
+    let mut found: Option<&'static Row> = None;
+    let mut used = 0;
+    for (i, word) in words.iter().enumerate() {
+        if word.starts_with('-') {
+            break;
+        }
+        let candidate = if path.is_empty() { word.clone() } else { format!("{path} {word}") };
+        if let Some(r) = row_of(&candidate) {
+            found = Some(r);
+            used = i + 1;
+            path = candidate;
+        } else {
+            break;
+        }
+    }
+    let row = found.ok_or_else(|| {
+        let first = words.first().map_or("", String::as_str);
+        format!("`{first}` is not a moi command: `moi_commands` lists what this grant may run")
+    })?;
+    if let NotATool(why) = row.tier {
+        return Err(format!("`moi {}` is not offered here: {why}", row.path));
+    }
+    let flags: Vec<&str> =
+        words[used..].iter().filter(|w| w.starts_with("--")).map(|w| w.split('=').next().unwrap_or(w)).collect();
+    for flag in &flags {
+        if let Some(why) = refused_flag(flag) {
+            return Err(format!("`{flag}` is not offered here: {why}"));
+        }
+    }
+    let mut tier = row.tier;
+    let dry = flags.contains(&"--dry-run");
+    match (row.path, tier) {
+        ("doctor", _) if flags.contains(&"--fix") => tier = Write,
+        ("context share", _) if flags.contains(&"--list") => tier = Read,
+        ("context share", _) if flags.contains(&"--revoke") => tier = Write,
+        (_, Write | Waits(_)) if dry => tier = Read,
+        _ => {}
+    }
+    if !dry {
+        for flag in &flags {
+            if let Some(why) = waiting_flag(flag) {
+                tier = match tier {
+                    Waits(Root) => tier,
+                    _ => Waits(why),
+                };
+            }
+        }
+    }
+    Ok((row, tier))
+}

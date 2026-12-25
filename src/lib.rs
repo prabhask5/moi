@@ -37,6 +37,7 @@ pub mod house;
 pub mod init;
 pub mod lan;
 pub mod log;
+pub mod mcp;
 pub mod monitors;
 pub mod net;
 pub mod network;

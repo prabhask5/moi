@@ -20,7 +20,7 @@ Product pillars, used to break ties:
 
 ## 2. Commands
 
-`moi` alone is the screen. The commands: `init`, `snapshot`, `log`, `diff`, `context`, `notes`, `audit`, `clean`, `keep`, `data`, `check`, `monitors`, `backup`, `push`, `pull`, `restore`, `verify`, `archive`, `undo`, `updates`, `boot`, `recovery-card`, `daemon`, `status`, `doctor`, `firewall`, `completions`, `config`, `secret`, `devbox`, `ssh`, `route`, `certificate`, `cloudflare`, `uninstall`. **What each does, with every flag, is the table in [docs/commands.md](docs/commands.md)**: read the row of a command before you change it, and change the row with it. The clap definitions in `src/cli.rs` are the authority; `tests/suite/cli.rs` holds every command to that table.
+`moi` alone is the screen. The commands: `init`, `snapshot`, `log`, `diff`, `context`, `notes`, `audit`, `clean`, `keep`, `data`, `check`, `monitors`, `backup`, `push`, `pull`, `restore`, `verify`, `archive`, `undo`, `updates`, `boot`, `recovery-card`, `daemon`, `status`, `doctor`, `firewall`, `completions`, `config`, `secret`, `devbox`, `ssh`, `route`, `certificate`, `cloudflare`, `mcp`, `uninstall`. **What each does, with every flag, is the table in [docs/commands.md](docs/commands.md)**: read the row of a command before you change it, and change the row with it. The clap definitions in `src/cli.rs` are the authority; `tests/suite/cli.rs` holds every command to that table.
 
 Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`), `--json`, `--quiet`. A command that needs root (all but `moi` alone, `completions`, `config path` and `man`), run by another user, starts itself again through `sudo` (`src/elevate.rs`; `MOI_NO_SUDO=1` turns it off). Exit codes: `0` ok, `1` the command worked and found problems (check, audit, verify), `2` usage, configuration or runtime error.
 
@@ -109,4 +109,4 @@ All suites run first, the virtual machines included. Then the static musl binari
 
 ## 6. Non-goals
 
-Multi-server orchestration, a web UI, Kubernetes, non-systemd init (OpenRC may come later), Windows/macOS servers, re-implementing restic, managing application-level settings inside apps.
+Multi-server orchestration, a web UI for running the server (the connector's own pages are for approving, grants and passkeys only: ARCHITECTURE.md § The connector), Kubernetes, non-systemd init (OpenRC may come later), Windows/macOS servers, re-implementing restic, managing application-level settings inside apps.

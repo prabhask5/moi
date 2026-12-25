@@ -184,6 +184,9 @@ pub enum Command {
     /// Set up and run a devbox (devbox's own commands, with moi's firewall and records)
     #[command(subcommand)]
     Devbox(DevboxCommand),
+    /// moi's connector for Claude and ChatGPT: what a session may run, and its grants
+    #[command(subcommand)]
+    Mcp(McpCommand),
     /// Print a shell completion script (bash, zsh, fish)
     Completions { shell: clap_complete::Shell },
     /// How the server is, at a glance: what `moi` shows without a command
@@ -1120,11 +1123,34 @@ pub enum SecretCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum McpCommand {
+    /// Every command and what it is to a session: read, write, waits for you, or not offered
+    Commands,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
     /// Validate config and secrets, print the effective config (secrets masked)
     Check,
     /// Print the path of the config and secrets files
     Path,
+}
+
+/// `moi mcp commands`: the table of `mcp::tiers`.
+fn mcp_commands(cli: &Cli, out: &mut dyn Write) -> Result<(), Error> {
+    let rows = crate::mcp::commands();
+    if cli.json {
+        writeln!(out, "{}", json!({ "ok": true, "commands": rows }))?;
+        return Ok(());
+    }
+    let width = rows.iter().filter_map(|r| r["command"].as_str()).map(str::len).max().unwrap_or(0);
+    for r in &rows {
+        let command = r["command"].as_str().unwrap_or_default();
+        let tier = r["tier"].as_str().unwrap_or_default();
+        let why = r["why"].as_str().map(|w| format!(": {w}")).unwrap_or_default();
+        writeln!(out, "{command:width$}  {tier}{why}")?;
+    }
+    Ok(())
 }
 
 /// Parse arguments and run the command. Returns the process exit code.
@@ -1340,6 +1366,7 @@ impl Command {
             | Command::Data { .. }
             | Command::Daemon
             | Command::Completions { .. }
+            | Command::Mcp(McpCommand::Commands)
             | Command::Screen
             | Command::Man => return None,
         })
@@ -1356,6 +1383,7 @@ impl Command {
                 | Command::RecoveryCard
                 | Command::Config(_)
                 | Command::Completions { .. }
+                | Command::Mcp(McpCommand::Commands)
                 | Command::Screen
                 | Command::Man
                 | Command::Daemon
@@ -1812,6 +1840,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             Ok(())
         }
         Command::Screen => screen(cli, host.as_ref(), out),
+        Command::Mcp(McpCommand::Commands) => mcp_commands(cli, out),
         Command::Man => {
             let _ = write!(out, "{}", man_page());
             Ok(())
