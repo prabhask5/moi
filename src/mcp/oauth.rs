@@ -55,7 +55,10 @@ pub fn handle(here: &Here<'_>, segments: &[&str]) -> Response {
             // only a cancel comes as a form: allowing is a passkey's answer, through /api/webauthn
             let f = fields(here.req);
             match check_request(here, &f) {
-                Ok(_) => redirect_with(&f, &[("error", "access_denied")]),
+                // the page's script goes there itself: its `form-action` lets no form end on another site
+                Ok(_) => {
+                    Response::json(200, &json!({ "ok": true, "go": sent_back(&f, &[("error", "access_denied")]) }))
+                }
                 Err(e) => refuse(400, &e),
             }
         }
@@ -129,7 +132,8 @@ fn check_request(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<store:
     Ok(client)
 }
 
-fn redirect_with(f: &BTreeMap<String, String>, params: &[(&str, &str)]) -> Response {
+/// The app's address with what the user answered.
+fn sent_back(f: &BTreeMap<String, String>, params: &[(&str, &str)]) -> String {
     let base = f.get("redirect_uri").cloned().unwrap_or_default();
     let mut url = base.clone();
     url.push(if base.contains('?') { '&' } else { '?' });
@@ -138,7 +142,7 @@ fn redirect_with(f: &BTreeMap<String, String>, params: &[(&str, &str)]) -> Respo
         parts.push(format!("state={}", http::encode(state)));
     }
     url.push_str(&parts.join("&"));
-    Response::redirect(&url)
+    url
 }
 
 const KEPT: [&str; 7] =
@@ -195,8 +199,8 @@ pub fn allow(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<Value, Str
     s.add_code(&code, &client.id, &redirect, f.get("code_challenge").map_or("", String::as_str), &id, here.now + CODE)
         .map_err(|e| e.to_string())?;
     let _ = s.call(here.now, &id, "grant", None, &format!("you gave {} {}", name, level.name()), None);
-    let to = redirect_with(f, &[("code", &code)]);
-    Ok(json!({ "ok": true, "go": to.get("location").unwrap_or("/") }))
+    let go = sent_back(f, &[("code", &code)]);
+    Ok(json!({ "ok": true, "go": go }))
 }
 
 fn verifier_matches(verifier: &str, challenge: &str) -> bool {

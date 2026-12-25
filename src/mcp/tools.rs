@@ -526,7 +526,7 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
                 "It waits for the user's approval on their phone ({}): moi_wait with id {aid} tells you when they answer.",
                 plan_json["waits"].as_str().unwrap_or("")
             ),
-            json!({ "ok": true, "waiting": aid, "link": link, "sent": sent, "until": here.now + ttl, "command": format!("moi {line}"), "why": plan_json["waits"] }),
+            json!({ "ok": true, "waiting": aid, "link": link, "sent": sent, "until": here.now + ttl, "command": format!("moi {line}"), "why": plan_json["waits"], "wanted": plan_json["changes"] }),
             false,
         );
     }
@@ -546,7 +546,7 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
     );
     plan_json["job"] = json!(job);
     let _ = s.replace_plan(id, &plan_json);
-    let note = if through.is_some() { " inside the write window the user opened" } else { "" };
+    let note = if through.is_some() { " inside your write window" } else { "" };
     log(here, grant, "moi_apply", Some(&line), &format!("applying{note}"), Some(&job));
     // a short apply answers whole; a long one with its job id
     let (words, mut value, error) = wait(here, grant, &job, 20);
@@ -574,18 +574,11 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
             if a.grant != grant.id {
                 return ("This is another grant's.".into(), json!({ "ok": false }), true);
             }
-            let command = s
-                .plan(&a.plan)
-                .ok()
-                .flatten()
-                .map(|(_, p, _)| {
-                    if p["tier"] == "exec" {
-                        p["command"].as_str().unwrap_or_default().to_string()
-                    } else {
-                        format!("moi {}", super::pages::command(&p))
-                    }
-                })
-                .unwrap_or_default();
+            let plan = s.plan(&a.plan).ok().flatten().map(|(_, p, _)| p).unwrap_or(Value::Null);
+            let mut command = super::pages::command(&plan);
+            if plan["tier"] != "exec" {
+                command.insert_str(0, "moi ");
+            }
             match a.answer.as_deref() {
                 Some("denied") => {
                     let reason = a.reason.clone();
@@ -594,19 +587,18 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
                             "The user denied it{}. Nothing changed.",
                             reason.as_ref().map_or(String::new(), |r| format!(": “{r}”"))
                         ),
-                        json!({ "ok": true, "state": "denied", "reason": reason, "command": command }),
+                        json!({ "ok": true, "state": "denied", "reason": reason, "command": command, "wanted": plan["changes"] }),
                         false,
                     );
                 }
                 Some("expired") => {
                     return (
                         "Nobody answered within the hour: nothing changed. Ask again if it is still needed.".into(),
-                        json!({ "ok": true, "state": "expired", "command": command }),
+                        json!({ "ok": true, "state": "expired", "command": command, "wanted": plan["changes"] }),
                         false,
                     );
                 }
                 Some(_) => {
-                    let plan = s.plan(&a.plan).ok().flatten().map(|(_, p, _)| p).unwrap_or(Value::Null);
                     if let Some(job) = plan["job"].as_str()
                         && let Ok(Some(j)) = s.job(job)
                         && j.state != "running"

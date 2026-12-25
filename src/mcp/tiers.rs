@@ -252,6 +252,41 @@ fn waiting_flag(flag: &str) -> Option<Why> {
     }
 }
 
+/// What a waiting command line asks of the user, as the title of its page and its push say it:
+/// "Remove the name photos", to end in a question mark or to follow "wants to".
+#[must_use]
+pub fn asks(words: &[String]) -> String {
+    let said = |words: &[String]| format!("Run moi {}", words.join(" "));
+    let Ok((row, _)) = classify(words) else { return said(words) };
+    let of = words.iter().skip(row.path.split(' ').count()).find(|w| !w.starts_with('-')).map(String::as_str);
+    let about = |start: &str, end: &str| of.map_or_else(|| said(words), |of| format!("{start}{of}{end}"));
+    match row.path {
+        "archive clean" => "Empty moi's archive".into(),
+        "context share" => "Share what moi knows of this server".into(),
+        "clean" => "Clean up what is left over".into(),
+        "data forget" => about("Stop backing up ", ""),
+        "pull" => "Put back what a bundle holds".into(),
+        "restore" => "Rebuild this server from a bundle".into(),
+        "firewall apply" => "Turn on moi's firewall rules".into(),
+        "firewall restore" => "Put the firewall's old rules back".into(),
+        "firewall open" => about("Open port ", " in the firewall"),
+        "secret set" => about("Save a new secret, ", ""),
+        "secret unset" => about("Remove the secret ", ""),
+        "ssh authorize" => "Let a new key log in to the server".into(),
+        "ssh down" => "Take down SSH from outside".into(),
+        "route remove" => about("Remove the name ", ""),
+        "route proxy remove" => "Remove the proxy of the names".into(),
+        "devbox down" => "Take down the devbox".into(),
+        "devbox pair" => "Let a new device into the devbox".into(),
+        "devbox ssh keys add" | "devbox ssh keys pair" => "Let a new key into the devbox".into(),
+        "devbox ssh keys remove" => about("Remove the key ", " from the devbox"),
+        "devbox ssh unban" => about("Let ", " try the devbox again"),
+        "devbox archive clean" => "Empty the devbox's archive".into(),
+        "devbox password" => "Change the devbox's password".into(),
+        _ => said(words),
+    }
+}
+
 /// The row of a path. `None` when the table has none.
 #[must_use]
 pub fn row_of(path: &str) -> Option<&'static Row> {

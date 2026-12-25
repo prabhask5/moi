@@ -57,6 +57,7 @@ mod own_proxy;
 mod packaging;
 mod plans;
 mod ports;
+mod prints;
 mod probe;
 mod proxy;
 mod qr;

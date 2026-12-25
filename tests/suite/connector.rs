@@ -491,7 +491,7 @@ fn only_the_users_passkey_approves() {
         std::mem::swap(&mut p.key, &mut phone.key);
         phone.count = p.count;
     }
-    assert!(s.json(&format!("/api/approve/{id}"))["state"] == "waiting");
+    assert!(String::from_utf8_lossy(&s.get(&format!("/approve/{id}")).body).contains("left to answer"));
 
     // the user's phone approves, once
     let begun = s.json(&format!("/api/webauthn?purpose={purpose}"));
@@ -724,6 +724,41 @@ fn root_on_the_real_server_waits_outside_a_window() {
     let cookie = s.cookie.clone().unwrap();
     s.send("POST", &format!("/grants/{grant}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
     assert_eq!(rpc(&s, &app.access, "ping", json!({})).0, 401);
+}
+
+#[test]
+fn a_window_that_ended_still_shows_what_it_let_through() {
+    let (mut s, mut phone) = signed_in("connector-ended");
+    let app = granted(&mut s, &mut phone, "write");
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
+    let state = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
+    let (grant, window) = (state["grants"][0]["id"].as_str().unwrap(), state["windows"][0]["id"].as_str().unwrap());
+    let page = |s: &Server| String::from_utf8(s.get(&format!("/grants/{grant}/writes")).body).unwrap();
+    assert!(page(&s).contains("writes without asking") && page(&s).contains("End it now"));
+    let cookie = s.cookie.clone().unwrap();
+    s.send("POST", &format!("/windows/{window}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
+    let ended = page(&s);
+    assert!(ended.contains("wrote without asking") && ended.contains("ended at"), "{ended}");
+    assert!(ended.contains("ssh down") && !ended.contains("End it now"), "{ended}");
+}
+
+#[test]
+fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
+    let (mut s, mut phone) = signed_in("connector-nobody");
+    let app = granted(&mut s, &mut phone, "write");
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }));
+    assert!(String::from_utf8(s.get("/").body).unwrap().contains("<title>(1) "));
+    s.cookie = None;
+    for path in ["/", "/grants", "/signin", "/nowhere"] {
+        let page = String::from_utf8(s.get(path).body).unwrap();
+        assert!(!page.contains("<title>(") && !page.contains("Claude, laptop"), "{path}: {page}");
+    }
 }
 
 #[test]
@@ -1041,7 +1076,7 @@ fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
         first.contains("Title: moi needs you") && first.contains(&format!("Click: {ORIGIN}/approve/{id}")),
         "{first}"
     );
-    assert!(first.contains("Claude, laptop wants to"), "{first}");
+    assert!(first.contains("Claude, laptop wants to take down SSH from outside"), "{first}");
     assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
     let before = sent.lock().unwrap().len();
     // nothing is owed while the window has long to go
@@ -1209,6 +1244,8 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
             && page.contains("ui/initialize")
             && page.contains("ui/notifications/size-changed")
     );
+    // its prints come with it
+    assert!(page.contains("const PRINTS=\"") && page.contains("\"dns\""));
     for loads in ["<script src", "<link", "url(http", "src=\"http", "@import", "fetch(", "innerHTML", "eval("] {
         assert!(!page.contains(loads), "the widget must not have {loads}");
     }

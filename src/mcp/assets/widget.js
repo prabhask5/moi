@@ -3,10 +3,11 @@
 // ARCHITECTURE.md § The connector (In the chat).
 (() => {
   "use strict";
-  const root = document.getElementById("w");
+  const root = document.getElementById("w"), P = window.moiPrints;
   let asked = 0;
   const pending = new Map();
   let waitingFor = null;
+  const pictures = P.load(Promise.resolve(Uint8Array.from(atob(PRINTS), (c) => c.charCodeAt(0))));
 
   const post = (message) => window.parent.postMessage(message, "*");
   const request = (method, params) =>
@@ -28,31 +29,63 @@
     const d = typeof at === "number" ? new Date(at * 1000) : new Date(at);
     return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   };
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
   const shown = (words) => String(words || "").replace(/^moi /, "");
-  const frame = (tag, chip, chipPink) => {
-    const w = el("div", "w");
-    const top = el("div", "top");
-    top.append(el("span", "tag", `moi · ${tag}`));
-    if (chip) top.append(el("span", chipPink ? "chip p" : "chip", chip));
-    w.append(top);
+  const by = (sc) => sc.by || {};
+
+  // the prints: as moi's pages choose them, one for each change
+  const ofChange = (what) => (PICTURES.changes.find(([words]) => words.some((w) => String(what).toLowerCase().includes(w))) || [0, "computer"])[1];
+  const ofCommand = (line) => (PICTURES.commands.find(([words]) => words.includes(shown(line).split(/\s/)[0])) || [0, "computer"])[1];
+  const PLANNED = ["pa", "pb", "pc"], MADE = ["a", "e", "c", "b", "d", "h", "f"], NOT = ["ghost"];
+  const counted = (sc, inks, thin) => {
+    const changes = sc.changes?.length ? sc.changes : sc.wanted?.length ? sc.wanted : sc.plan?.changes || [];
+    const names = sc.kind === "exec" ? ["match"] : changes.length ? changes.slice(0, 8).map((c) => ofChange(c.what)) : [ofCommand(sc.command || (sc.plan?.words || []).join(" "))];
+    return names.map((n, i) => [n, sc.kind === "exec" && inks === MADE ? "g" : inks[i % inks.length], thin]);
+  };
+  const chip = (text, waits) => el("span", waits ? "chip w" : "chip", text);
+  const stamp = (word, blue) => el("span", blue ? "stamp b" : "stamp", word);
+  /** A card: its prints, its title with what stands beside it, then the rest. */
+  const card = (prints, title, beside, ...rest) => {
+    const w = el("div", "wg"), series = el("div", "series"), body = el("div", "wb"), top = el("div", "wt");
+    series.setAttribute("aria-hidden", "true");
+    for (const [n, v, thin] of prints) {
+      const cv = el("canvas", "pr");
+      Object.assign(cv.dataset, { n, v, ...(thin ? { thin } : {}) });
+      series.append(cv);
+    }
+    top.append(el("h2", "", title), ...(beside ? [beside] : []));
+    body.append(top, ...rest);
+    w.append(series, body);
     return w;
   };
-  const rows = (list, mark) => {
-    const card = el("div", "card");
+  const rows = (list, two) => {
+    const box = el("div", two ? "two" : "blocks");
     for (const item of list) {
-      const row = el("div", "row");
-      row.append(mark(item));
-      const g = el("div", "g");
+      const row = el("div", "card row"), g = el("div", "g");
+      row.append(el("i", item.on ? "st on" : "st"));
       g.append(el("b", "", item.title), el("span", "q sm", item.line));
       row.append(g);
-      if (item.code) row.append(el("span", "mono q code", item.code));
-      card.append(row);
+      if (item.code) row.append(el("span", "mono q", item.code));
+      box.append(row);
     }
-    return card;
+    return box;
   };
-  const circle = (on) => el("i", on ? "st on" : "st");
-  const dot = (pink) => el("i", pink ? "dot p" : "dot");
+  const foot = (text) => el("p", "q sm after", text);
+  /** Time left as a line of dots, as the pages have it. */
+  const drain = (left, says, then) => {
+    const box = el("div", "drain"), ft = el("div", "ft"), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    ft.append(el("span", "", says), el("span", "", then));
+    svg.setAttribute("viewBox", "0 0 576 9");
+    svg.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 64; i++) {
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle"), of = Math.max(0, Math.min(1, left * 64 - i));
+      for (const [k, v] of Object.entries({ cx: i * 9 + 4.5, cy: 4.5, r: (0.9 + 3.1 * of).toFixed(2) })) c.setAttribute(k, v);
+      if (of > 0 && left * 64 - i <= 1) c.setAttribute("class", "lit");
+      svg.append(c);
+    }
+    box.append(ft, svg);
+    return box;
+  };
   // as moi's pages word them: the first line of each side; the code that follows `moi undo`
   const side = (v) => (typeof v === "string" ? v.split("\n")[0] : "none");
   const beforeAfter = (c) => `${side(c.before)} → ${side(c.after)}`;
@@ -60,94 +93,54 @@
     const m = /^`?moi undo (\S+)/.exec(c.undo || "");
     return m ? m[1].replace(/`$/, "") : "";
   };
-  const stamp = (w, words, blue) => {
-    const s = el("span", blue ? "stamp b land" : "stamp land", words);
-    w.append(s);
-  };
-  const by = (sc) => sc.by || {};
+  const made = (sc) => (sc.changes || []).map((c) => ({ title: c.what, line: beforeAfter(c), code: undoCode(c), on: true }));
 
   // ------------------------------------------------------------------ views
   function plan(sc) {
     const p = sc.plan || {};
     const left = sc.until && by(sc).at ? Math.max(0, Math.round((sc.until - by(sc).at) / 60)) : null;
-    const w = frame("plan", left === null ? "not made yet" : `not made yet · ${left} min`);
-    w.append(el("h2", "", shown(`moi ${(p.words || []).join(" ")}`)));
-    w.append(el("p", "q", `${by(sc).server || ""}${by(sc).at ? ` · as of ${hhmm(by(sc).at)}` : ""}`));
     const changes = (p.changes || []).map((c) => ({ title: c.what, line: beforeAfter(c) }));
-    if (changes.length) w.append(rows(changes, () => circle(false)));
-    else w.append(rows([{ title: p.error ? "It ends with an error" : "Nothing changes", line: p.error || "" }], () => circle(false)));
-    const foot = p.error
-      ? "Nothing would change: the command ends with an error."
-      : p.waits
-        ? `Waits for you: ${p.waits}.`
-        : "Runs at once with this grant.";
-    w.append(el("p", "q foot", foot));
-    return w;
+    const nothing = [{ title: p.error ? "It ends with an error" : "Nothing changes", line: p.error || "" }];
+    const then = p.error ? "Nothing would change." : p.waits ? `It would wait for you: ${p.waits}.` : "Runs at once with this grant.";
+    const on = [by(sc).server && `On ${by(sc).server}`, by(sc).at && `as of ${hhmm(by(sc).at)}`].filter(Boolean).join(", ");
+    return card(counted(sc, PLANNED), shown((p.words || []).join(" ")), chip(left === null ? "not made yet" : `not made yet · ${left} min`), rows(changes.length ? changes : nothing), foot(`${on}${on ? ". " : ""}${then}`));
   }
 
   function waiting(sc) {
-    const sent = (sc.sent || []).length > 0;
-    const w = frame("waiting for you", sent ? `sent to your phone ${hhmm(by(sc).at)}` : "on Needs you", true);
-    w.append(el("h2", "", shown(sc.command)));
-    w.append(el("p", "q", `It waits because ${sc.why || "it needs your yes"}. Approve or deny on your phone, or here:`));
-    w.append(el("div", "wline"));
-    const open = el("button", "btn s open", "Open the approval page ↗");
+    const at = by(sc).at, left = sc.until && at ? sc.until - at : 3600;
+    const sent = (sc.sent || []).length ? `sent ${hhmm(at)}` : "on Needs you";
+    const open = el("button", "btn k s", "Open the approval page");
     open.addEventListener("click", () => request("ui/open-link", { url: sc.link }));
-    w.append(open);
-    return w;
+    return card(counted(sc, PLANNED), sc.kind === "exec" ? "a command as root" : shown(sc.command), chip("waits for you", true), el("p", "q", `It waits because ${sc.why || "it needs your yes"}. Answer on your phone, or here.`), drain(Math.min(1, left / 3600), `${Math.round(left / 60)} min left`, sent), open);
   }
 
   function done(sc) {
     if (sc.kind === "exec") return exec(sc);
-    const w = frame("done");
-    if (sc.approved) stamp(w, "APPROVED");
-    w.append(el("h2", "", shown(sc.command)));
-    const changes = (sc.changes || []).map((c) => ({ title: c.what, line: beforeAfter(c), code: undoCode(c) }));
-    w.append(rows(changes.length ? changes : [{ title: "Nothing changed", line: "the server was already as asked" }], () => circle(true)));
-    const b = by(sc);
+    const list = made(sc), b = by(sc);
     const inside = sc.window ? " · inside your write window" : "";
-    w.append(el("p", "q foot", `In moi log as ${b.name} (${b.level}, ${b.server}) · ${sc.seconds || 0} s${inside}`));
-    return w;
+    return card(counted(sc, MADE), shown(sc.command), sc.approved ? stamp("APPROVED") : chip("done"), rows(list.length ? list : [{ title: "Nothing changed", line: "the server was already as asked", on: true }]), foot(`In moi log as ${b.name} · ${b.level} on ${b.server} · ${sc.seconds || 0} s${inside}`));
   }
 
   function exec(sc) {
     const code = sc.exit === null || sc.exit === undefined ? "–" : sc.exit;
-    const w = frame("root", `${by(sc).server} · exit ${code} · ${sc.seconds || 0} s`);
-    const term = el("div", "term");
-    term.append(el("span", "p", `$ ${sc.command || ""}`));
-    term.append(document.createTextNode(sc.output || ""));
-    w.append(term);
-    return w;
+    const term = el("div", "term pad");
+    term.append(el("b", "", `$ ${sc.command || ""}`), document.createTextNode(sc.output || ""));
+    return card([["match", "g"]], `root, on ${by(sc).server}`, chip(`exit ${code} · ${sc.seconds || 0} s`), term);
   }
 
   function denied(sc) {
-    const w = frame("denied");
-    stamp(w, "DENIED", true);
-    w.append(el("h2", "", shown(sc.command)));
-    const p = el("p", "q", "Nothing changed.");
-    if (sc.reason) {
-      p.append(" Your reason: ");
-      p.append(el("span", "quote", `“${sc.reason}”`));
-    }
-    w.append(p);
-    return w;
+    const p = el("p", "q", sc.reason ? "Nothing changed. You said:" : "Nothing changed.");
+    return card(counted(sc, NOT, 35), shown(sc.command), stamp("DENIED", true), p, ...(sc.reason ? [el("p", "quote", sc.reason)] : []));
   }
 
   function expired(sc) {
-    const w = frame("not answered");
-    w.append(el("h2", "", shown(sc.command)));
-    w.append(el("p", "q", "Nobody answered within the hour, so nothing changed."));
-    return w;
+    return card(counted(sc, NOT, 50), shown(sc.command), chip("ran out"), el("p", "q", "Nobody answered within the hour, so nothing changed."));
   }
 
   function failed(sc) {
-    const w = frame(sc.state === "changed" ? "changed" : sc.state || "stopped", null);
-    w.append(el("h2", "", shown(sc.command || (sc.plan && `moi ${(sc.plan.words || []).join(" ")}`))));
-    if (sc.state === "changed") w.append(el("p", "q", "The server changed since the plan, so nothing was applied. A new plan is on your phone."));
-    else w.append(el("p", "q", String(sc.output || "").trim().split("\n").pop() || "It did not finish."));
-    const changes = (sc.changes || []).map((c) => ({ title: c.what, line: beforeAfter(c), code: undoCode(c) }));
-    if (changes.length) w.append(rows(changes, () => circle(true)));
-    return w;
+    const changed = sc.state === "changed", list = made(sc);
+    const words = changed ? "The server changed since the plan, so nothing was applied. A new plan is on your phone." : String(sc.output || "").trim().split("\n").pop() || "It did not finish.";
+    return card(changed || !list.length ? counted(sc, NOT, 35) : counted(sc, MADE), shown(sc.command || (sc.plan?.words || []).join(" ")), chip(changed ? "changed" : sc.state), el("p", "q", words), ...(list.length ? [el("div", "after"), rows(list)] : []));
   }
 
   function status(sc) {
@@ -160,38 +153,27 @@
     const waits = sc.waits_for_you || [];
     let title = a.running === false ? "moi's daemon is not running" : broken ? `${plural(broken, "thing")} to look at` : "All well";
     if (waits.length) title += waits.length === 1 ? ", one thing waits" : `, ${waits.length} things wait`;
-    const w = frame("status", `${by(sc).server} · read ${hhmm(by(sc).at)}`);
-    w.append(el("h2", "", title));
-    const list = [];
-    if (checks.length) list.push({ title: "Checks", line: `${passing} of ${checks.length} passing`, pink: passing < checks.length });
-    if (backup && backup.last) {
-      list.push({ title: "Backups", line: backup.last.status === "ok" ? `last ran ${hhmm(backup.last.at)}` : backup.last.message, pink: backup.last.status !== "ok" });
-    }
-    for (const line of a.not_working || []) list.push({ title: "Not working", line, pink: true });
-    if (a.running === false) list.push({ title: "The daemon", line: "not running: `moi doctor --fix` starts it", pink: true });
-    for (const line of a.reminders || []) list.push({ title: "Reminder", line, pink: false });
-    for (const command of waits) list.push({ title: "Waiting for you", line: command, pink: true });
-    if (!list.length) list.push({ title: "Nothing to say", line: "moi has nothing waiting or wrong", pink: false });
-    w.append(rows(list, (r) => dot(r.pink)));
-    return w;
+    const list = [], prints = [];
+    const add = (picture, inks, title, line, on) => { list.push({ title, line, on }); prints.push([picture, inks]); };
+    if (checks.length) add("loupe", passing < checks.length ? "g" : "h", "Checks", `${passing} of ${checks.length} passing`, passing === checks.length);
+    if (backup && backup.last) add("safe", "c", "Backups", backup.last.status === "ok" ? `last ran ${hhmm(backup.last.at)}` : backup.last.message, backup.last.status === "ok");
+    for (const line of a.not_working || []) add("computer", "g", "Not working", line);
+    if (a.running === false) add("computer", "g", "The daemon", "not running: `moi doctor --fix` starts it");
+    for (const line of a.reminders || []) add("bulb", "e", "Reminder", line);
+    for (const command of waits) add("phone", "b", "Waiting for you", command);
+    if (!list.length) add("computer", "d", "Nothing to say", "moi has nothing waiting or wrong", true);
+    return card(prints.slice(0, 6), title, chip(`read ${hhmm(by(sc).at)}`), rows(list, true));
   }
 
   function read(sc) {
     if (/^moi status\b/.test(sc.command || "")) return status(sc);
-    const w = frame("read", `${by(sc).server} · read ${hhmm(by(sc).at)}`);
-    w.append(el("h2", "", shown(sc.command)));
-    const box = el("div", "card pad");
-    const text = typeof sc.answer === "string" ? sc.answer : JSON.stringify(sc.answer, null, 2);
-    box.append(el("div", "json", text));
-    w.append(box);
-    return w;
+    const box = el("div", "term pad", typeof sc.answer === "string" ? sc.answer : JSON.stringify(sc.answer, null, 2));
+    return card([["loupe", "h"]], shown(sc.command), chip(`read ${hhmm(by(sc).at)}`), box);
   }
 
   function refused(result) {
-    const w = frame("refused");
     const words = ((result.content || [])[0] || {}).text || "";
-    w.append(el("p", "q", words.split("\n\n")[0]));
-    return w;
+    return card([["plug", "ghost"]], "Refused", null, el("p", "q", words.split("\n\n")[0]));
   }
 
   function view(result) {
@@ -209,12 +191,23 @@
   }
 
   // ------------------------------------------------------------------ showing and waiting
-  function show(result, changing) {
+  function show(result) {
     const next = view(result);
     if (!next) return;
-    if (changing) next.classList.add("changing");
-    next.classList.add("arrive");
+    const was = P.large(root).map(P.rests);
+    next.querySelector(".wb").classList.add("arrive");
     root.replaceChildren(next);
+    const prints = P.large(next);
+    // while the pictures are unpacked, and when nothing was there: out of the even dots
+    if (!was.length) prints.forEach(P.wait);
+    pictures.then(() => prints.forEach((cv, i) => {
+      const is = P.rests(cv), old = was[i % was.length];
+      if (!old) P.develop(cv, i * 90);
+      else if (old.n !== is.n) P.morph(cv, old, i * 40);
+      else if (is.v === "ghost" && old.v !== "ghost") P.lift(cv, old.v, i * 120);
+      else if (old.v !== is.v) { P.turnInto(cv, { v: old.v, thin: null }); P.ink(cv, is.v, i * 160); }
+      else P.settle(cv.parentElement);
+    }));
     size();
     const sc = result.structuredContent || {};
     if (typeof sc.waiting === "string" && sc.waiting !== waitingFor) {
@@ -240,7 +233,7 @@
         const next = answer.structuredContent;
         next.by = next.by || sc.by;
         next.command = next.command || sc.command;
-        show(answer, true);
+        show(answer);
         return;
       }
       await new Promise((r) => setTimeout(r, 5000));
@@ -261,8 +254,10 @@
     const t = context && context.theme;
     document.documentElement.classList.toggle("dark", t === "dark");
     document.documentElement.classList.toggle("light", t === "light");
+    pictures.then(() => P.settle(root));
   }
 
+  root.addEventListener("click", (event) => event.target.nodeName === "CANVAS" && P.touch(event.target));
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const m = event.data;
@@ -273,7 +268,7 @@
       resolve(m.error ? { error: m.error } : m.result);
       return;
     }
-    if (m.method === "ui/notifications/tool-result") show(m.params || {}, false);
+    if (m.method === "ui/notifications/tool-result") show(m.params || {});
     else if (m.method === "ui/notifications/host-context-changed") theme(m.params);
     else if (m.method === "ui/resource-teardown") {
       waitingFor = null;

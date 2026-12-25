@@ -1,6 +1,7 @@
 // The board's look, held: colours, type, spacing, motion, Reduce Motion, sizes and speed, and what a
 // person with a screen reader or large text meets. ARCHITECTURE.md § The connector (The look).
 import { expect, test, type Page } from "@playwright/test";
+import * as board from "./board";
 import { Server, signedIn, waiting } from "./helpers";
 
 let s: Server;
@@ -18,9 +19,9 @@ test("the inks are the board's, by day and at night", async ({ page, context }) 
   const names = ["--paper", "--ink", "--ink2", "--soft", "--pink", "--stamp", "--line"];
   expect(await vars(page, names)).toEqual(["#F5F0E6", "#2B3A8F", "#56608F", "#8FA0EA", "#FF7EB6", "#E85A9A", "#2B3A8F"]);
   await page.emulateMedia({ colorScheme: "dark" });
-  expect(await vars(page, names)).toEqual(["#17181F", "#E6E3F4", "#A8A6C2", "#7E8FE0", "#FF8CC0", "#FF8CC0", "#9DB0FF"]);
+  expect(await vars(page, names)).toEqual(["#17181F", "#E6E3F4", "#A8A6C2", "#7E8FE8", "#FF8CC0", "#FF8CC0", "#9DB0FF"]);
   // pink is never the colour of body words
-  const pinkWords = await page.evaluate(() => [...document.querySelectorAll("main p, main b, main span:not(.chip):not(.stamp):not(.exit)")].filter((e) => getComputedStyle(e).color === "rgb(255, 140, 192)").length);
+  const pinkWords = await page.evaluate(() => [...document.querySelectorAll("main p, main b, main span:not(.chip):not(.stamp):not(.exit)")].filter((e) => getComputedStyle(e).color === "rgb(255, 140, 192)" && !e.closest(".chip")).length);
   expect(pinkWords).toBe(0);
 });
 
@@ -31,35 +32,46 @@ test("the type is the board's", async ({ page, context }, info) => {
   await page.waitForTimeout(1300);
   const t = await page.evaluate(() => {
     const st = (q: string) => getComputedStyle(document.querySelector(q)!);
-    return { h1: st("main h1").fontSize, h1family: st("main h1").fontFamily, ink: st("main h1").textShadow, h3: st("main h3").fontSize, body: st("body").fontSize, q: st("main .q").fontSize, mono: st("main .mono").fontSize, family: st("body").fontFamily };
+    return { h1: st("main h1").fontSize, h1family: st("main h1").fontFamily, ink: st("main h1").textShadow, h2: st("main h2").fontSize, body: st("body").fontSize, q: st("main .q").fontSize, mono: st("main .mono").fontSize, family: st("body").fontFamily };
   });
-  expect(t.h1).toBe(info.project.name === "phone" ? "30px" : "38px");
+  expect(t.h1).toBe(info.project.name === "phone" ? "30px" : "40px");
   expect(t.h1family).toMatch(/^ui-serif, "New York", Georgia/);
   expect(t.ink).toBe("rgba(255, 126, 182, 0.6) 2px 1.5px 0px");
-  expect([t.h3, t.body, t.q, t.mono]).toEqual(["17px", "15px", "13.5px", "12px"]);
+  expect([t.h2, t.body, t.q, t.mono]).toEqual(["21px", "15px", "13.5px", "12px"]);
   expect(t.family).toMatch(/^-apple-system/);
 });
 
-test("every list of blocks is spaced the same: 16 px under what heads it", async ({ page, context }) => {
-  const app = await signedIn(page, context, s);
-  await waiting(app, "ssh down");
-  await app.call("moi_read", { command: "status" });
-  for (const path of ["/", "/grants", "/activity", "/passkeys"]) {
+test("every list of blocks is spaced the same: 16 px under what heads it, 12 px between", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  board.grants(s);
+  board.calls(s);
+  board.windows(s);
+  board.approval(s, "a");
+  board.approval(s, "b", { answer: { answer: "approved", answered: board.NOW }, job: {} });
+  board.approval(s, "c", { answer: { answer: "expired" } });
+  for (const path of ["/", "/grants", "/activity", "/passkeys", "/approve/a", "/approve/b", "/approve/c", "/grants/claude/writes"]) {
     await page.goto(`${s.origin}${path}`);
     await page.waitForTimeout(1300);
-    const gaps = await page.evaluate(() =>
-      [...document.querySelectorAll("main .head")].filter((h) => h.nextElementSibling && getComputedStyle(h.nextElementSibling).display !== "none").map((h) => Math.round(h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom)),
+    const lists = await page.evaluate(() =>
+      [...document.querySelectorAll("main .blocks")].filter((b) => b.getClientRects().length).map((b) => {
+        const over = b.previousElementSibling ?? b.parentElement!.previousElementSibling!, top = b.getBoundingClientRect().top;
+        const inside = [...b.children].map((c) => c.getBoundingClientRect());
+        return { under: Math.round(top - over.getBoundingClientRect().bottom), between: inside.slice(1).map((r, i) => Math.round(r.top - inside[i].bottom)) };
+      }),
     );
-    for (const g of gaps) expect(g, path).toBe(16);
-    const between = await page.evaluate(() => [...document.querySelectorAll("main .blocks")].map((b) => getComputedStyle(b).rowGap));
-    for (const g of between) expect(g, path).toBe("12px");
+    expect(lists.length, path).toBeGreaterThan(0);
+    for (const l of lists) {
+      expect(l.under, path).toBe(16);
+      for (const g of l.between) expect(g, path).toBe(12);
+    }
   }
 });
 
 test("a page's script and styles stay under 60 KB, and it paints within a second on LTE", async ({ page, context }) => {
   await signedIn(page, context, s);
-  const sizes = await Promise.all(["/assets/moi.css", "/assets/moi.js"].map(async (p) => (await (await fetch(s.origin + p)).arrayBuffer()).byteLength));
-  expect(sizes[0] + sizes[1]).toBeLessThan(60 * 1024);
+  const size = async (p: string) => (await (await fetch(s.origin + p)).arrayBuffer()).byteLength;
+  expect((await size("/assets/moi.css")) + (await size("/assets/moi.js")) + (await size("/assets/prints.js"))).toBeLessThan(60 * 1024);
+  expect(await size("/assets/prints.bin")).toBeLessThan(40 * 1024);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 70, downloadThroughput: (12 * 1024 * 1024) / 8, uploadThroughput: (3 * 1024 * 1024) / 8 });
@@ -81,68 +93,51 @@ test("only transform, opacity and the inks move", async ({ page, context }) => {
           for (const frame of rule.cssRules) for (const p of (frame as CSSKeyframeRule).style) props.add(p);
     return [...props];
   });
-  const allowed = ["transform", "opacity", "text-shadow", "background-position-x", "background-position-y", "box-shadow", "clip-path", "mask-position", "-webkit-mask-position", "-webkit-mask-position-x", "-webkit-mask-position-y", "mask-position-x", "mask-position-y"];
+  const allowed = ["transform", "opacity", "text-shadow", "clip-path", "stroke-dashoffset"];
   expect(moved.filter((p) => !allowed.includes(p))).toEqual([]);
 });
 
-test("every motion is the board's: waiting, arriving, the stamp, the sheet, the press", async ({ page, context }) => {
-  const app = await signedIn(page, context, s);
-  for (const c of ["status", "log", "diff"]) await app.call("moi_read", { command: c });
-  await page.goto(`${s.origin}/`);
-  const rows = await page.evaluate(() => [...document.querySelectorAll(".arrive .card > .row")].map((r) => r.getAnimations().map((x) => x.effect?.getTiming().delay)[0]));
-  expect(rows.slice(0, 3)).toEqual([250, 360, 470]);
-  const id = await waiting(app, "ssh down");
-  await page.goto(`${s.origin}/approve/${id}`);
-  const a = await page.evaluate(() => {
-    const anim = (q: string) => (document.querySelector(q)?.getAnimations() ?? []).map((x) => ({ name: (x as CSSAnimation).animationName, d: x.effect?.getTiming().duration, delay: x.effect?.getTiming().delay, easing: getComputedStyle(document.querySelector(q)!).animationTimingFunction }));
-    const btn = getComputedStyle(document.querySelector(".btn")!);
-    const sheet = getComputedStyle(document.querySelector(".sheet")!);
-    return { title: anim("main h1"), press: [btn.transitionProperty, btn.transitionDuration], sheet: [sheet.transitionDuration] };
-  });
-  expect(a.title[0]).toMatchObject({ name: "inkin", d: 900, easing: "cubic-bezier(0.2, 1, 0.3, 1)" });
-  expect(a.press).toEqual(["transform", "0.15s"]);
-  expect(a.sheet[0]).toBe("0.5s");
-  // the stamp
-  await page.click("button[value=approve]");
-  await page.waitForSelector(".stamp");
-  const stamp = await page.evaluate(() => document.querySelector(".stamp")!.getAnimations().map((x) => [(x as CSSAnimation).animationName, x.effect?.getTiming().duration, x.effect?.getTiming().delay]));
-  expect(stamp).toEqual([["stamp", 450, 0], ["ring", 500, 420]]);
-  // waiting dots drift 6 px every 1.2 s
-  const drift = await page.evaluate(() => {
-    const d = document.createElement("div");
-    d.className = "ht";
-    document.body.append(d);
-    const x = d.getAnimations()[0];
-    return [(x as CSSAnimation).animationName, x.effect?.getTiming().duration, x.effect?.getTiming().iterations, x.effect?.getTiming().easing];
-  });
-  expect(drift).toEqual(["drift", 1200, Infinity, "linear"]);
+test("every motion is the board's: rows, titles, the stamp, the line of time, the press", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  board.grants(s);
+  board.calls(s);
+  board.approval(s, "a");
+  board.approval(s, "b", { answer: { answer: "approved", answered: board.NOW }, job: {} });
+  // the first motion of an element: its name, how long, after how long, its curve
+  const motion = (q: string) => page.evaluate((q) => [...document.querySelectorAll(q)].map((e) => { const a = e.getAnimations()[0] as CSSAnimation, t = a?.effect?.getTiming(); return a ? [a.animationName, t!.duration, Math.round(t!.delay!), getComputedStyle(e).animationTimingFunction] : null; }), q);
+  await page.goto(`${s.origin}/activity`);
+  const rows = await motion("main .blocks > *");
+  expect(rows.slice(0, 3)).toEqual([160, 250, 340].map((d) => ["rowin", 550, d, "cubic-bezier(0.2, 1.2, 0.3, 1)"]));
+  expect((await motion("main h1"))[0]).toEqual(["inkin", 900, 80, "cubic-bezier(0.2, 1, 0.3, 1)"]);
+  await page.goto(`${s.origin}/approve/a`);
+  expect((await motion(".drain .lit")).find(Boolean)).toEqual(["lit", 1800, 0, "ease-in-out"]);
+  expect(await page.evaluate(() => { const b = getComputedStyle(document.querySelector(".btn")!); return [b.transitionProperty, b.transitionDuration]; })).toEqual(["scale", "0.15s"]);
+  await page.goto(`${s.origin}/approve/b`);
+  expect((await motion(".stamp"))[0]).toEqual(["stamp", 450, 450, "cubic-bezier(0.5, 0, 0.6, 1.4)"]);
 });
 
-test("with Reduce Motion nothing slides and the dots stand still", async ({ page, context }) => {
+test("with Reduce Motion nothing moves", async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const app = await signedIn(page, context, s);
-  const id = await waiting(app, "ssh down");
-  await page.goto(`${s.origin}/approve/${id}`);
-  const still = await page.evaluate(() => {
-    const row = document.querySelector(".arrive .card > .row")!.getAnimations()[0];
-    const d = document.createElement("div");
-    d.className = "ht";
-    document.body.append(d);
-    return { row: [(row as CSSAnimation).animationName, row.effect?.getTiming().duration], dots: d.getAnimations().length };
-  });
-  expect(still.row).toEqual(["fade", 150]);
-  expect(still.dots).toBe(0);
+  await signedIn(page, context, s);
+  board.grants(s);
+  board.approval(s, "a");
+  for (const path of ["/", "/approve/a", "/grants"]) {
+    await page.goto(`${s.origin}${path}`);
+    expect(await page.evaluate(() => document.getAnimations().map((a) => (a as CSSAnimation).animationName)), path).toEqual([]);
+  }
 });
 
 test("a screen reader finds its way, and large text fits", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
   const id = await waiting(app, "ssh down");
-  for (const path of ["/", `/approve/${id}`, "/grants", "/activity", "/passkeys"]) {
+  for (const path of ["/", `/approve/${id}`, "/grants", "/activity", "/passkeys", "/signin", "/setup/none"]) {
     await page.goto(`${s.origin}${path}`);
     const faults = await page.evaluate(() => {
       const out: string[] = [];
       if (document.documentElement.lang !== "en") out.push("no lang");
       if (document.querySelectorAll("main").length !== 1) out.push("not one main");
+      if (document.querySelectorAll("main h1").length !== 1) out.push("not one title");
+      for (const c of document.querySelectorAll("canvas")) if (!c.closest("[aria-hidden=true]")) out.push(`a print that is read out: ${c.outerHTML}`);
       for (const b of document.querySelectorAll("button, a")) {
         const name = (b.getAttribute("aria-label") ?? b.textContent ?? "").trim();
         if (!name && getComputedStyle(b).display !== "none") out.push(`no name: ${b.outerHTML.slice(0, 80)}`);

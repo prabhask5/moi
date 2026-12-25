@@ -210,9 +210,12 @@ fn device_name(agent: &str) -> String {
 
 /// The setup page from the one-time link.
 pub fn setup_page(here: &Here<'_>, code: &str) -> Response {
-    let live = allowed(here, &format!("setup:{code}")).is_ok();
-    let html = pages::setup(&here.look(), live.then_some(code));
-    if live { Response::html(html) } else { Response::with(410, "text/html; charset=utf-8", html) }
+    let left = allowed(here, &format!("setup:{code}"))
+        .ok()
+        .and_then(|()| here.store().secret("setup").ok().flatten())
+        .and_then(|(_, until, ..)| Some(until? - here.now));
+    let html = pages::setup(&here.look(), left.map(|l| (code, l)));
+    if left.is_some() { Response::html(html) } else { Response::with(410, "text/html; charset=utf-8", html) }
 }
 
 /// The PIN pad.

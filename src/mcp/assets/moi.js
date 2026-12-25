@@ -1,330 +1,478 @@
-/* moi's own pages: moving between them, reading again, passkeys and the PIN, approving.
-   ARCHITECTURE.md § The connector (moi's own pages). No library; every motion is the stylesheet's. */
-(function () {
-  "use strict";
-  var d = document, w = window;
-  var still = w.matchMedia("(prefers-reduced-motion: reduce)");
-  var bar = d.querySelector(".prog"), band = d.querySelector(".band");
-  var every = 10000, timer = 0, failing = 0, lastAnswer = Date.now();
+/* moi's own pages: moving between them, reading them again and changing in place only what changed,
+   passkeys and the PIN, approving, and moi not answering. ARCHITECTURE.md § The connector (moi's own
+   pages). No library; the prints are prints.js, every other motion is the stylesheet's. */
+const d = document, P = window.moiPrints;
+const $ = (s, r = d) => r.querySelector(s), $$ = (s, r = d) => [...r.querySelectorAll(s)];
+const wide = matchMedia("(min-width: 900px)");
+const main = () => $("#main"), page = () => d.body.dataset.page;
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const parse = (text) => new DOMParser().parseFromString(text, "text/html");
 
-  // the browser's offset from UTC, for the server's clock times
-  try { d.cookie = "moi_tz=" + (-new Date().getTimezoneOffset()) + "; Path=/; SameSite=Strict; Secure; Max-Age=31536000"; } catch (e) {}
-  if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {}); }
+// the browser's offset from UTC, for the server's clock times
+try { d.cookie = `moi_tz=${-new Date().getTimezoneOffset()}; Path=/; SameSite=Strict; Secure; Max-Age=31536000`; } catch { /* cookies off: times are UTC */ }
+navigator.serviceWorker?.register("/sw.js", { scope: "/" }).catch(() => {});
 
-  function $(s, r) { return (r || d).querySelector(s); }
-  function all(s, r) { return Array.prototype.slice.call((r || d).querySelectorAll(s)); }
-  function main() { return $("#main"); }
+// ------------------------------------------------------------------ the prints of a page
+let printed = false;
+const pictures = P.load(fetch($("#prints").href).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("no pictures"))))).then(() => { printed = true; });
+const large = (root = main()) => P.large(root).filter((c) => c.clientWidth);
+// a small print is drawn when it comes near the screen: a day's calls can be hundreds
+const near = new IntersectionObserver((seen) => seen.forEach((e) => {
+  if (!e.isIntersecting) return;
+  near.unobserve(e.target);
+  pictures.then(() => P.settle(e.target.parentElement)).catch(() => {});
+}), { rootMargin: "300px" });
+const small = (root = d) => $$("canvas.s", root).forEach((c) => near.observe(c));
+/** The prints of a page that has just come: out of the even dots, or out of the prints that were there. */
+const comes = (was, back) => {
+  const prints = large();
+  if (was === "waiting") return prints.forEach(P.wait);
+  if (!was?.length || !printed) {
+    prints.forEach(P.wait);
+    pictures.then(() => prints.forEach((c, i) => c.isConnected && P.develop(c, i * 90))).catch(() => {});
+  } else prints.forEach((c, i) => P.morph(c, was[i % was.length], i * 40, back ? 0 : 1));
+  if (page() === "home") calls(1300);
+  if (page() === "down") setTimeout(() => page() === "down" && large().forEach(P.slip), 950);
+};
+// the telephones that ring
+const calls = (after) => pictures.then(() => pause(after)).then(() => page() === "home" && large().filter((c) => c.dataset.v !== "ghost").forEach((c, i) => P.ring(c, i * 150))).catch(() => {});
 
-  // ------------------------------------------------------------------ the bar along the top
-  var shown = 0;
-  function progress(p) {
-    if (!bar) return;
-    clearTimeout(shown);
-    bar.classList.add("on");
-    bar.firstChild.style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + "%";
-    if (p >= 1) shown = setTimeout(function () { bar.classList.remove("on"); bar.firstChild.style.width = "0"; }, 350);
+// ------------------------------------------------------------------ fetching
+const get = async (url) => {
+  const r = await fetch(url, { headers: { Accept: "text/html" }, credentials: "same-origin", cache: "no-store" });
+  if (r.status >= 500) throw new Error("down");
+  return { doc: parse(await r.text()), url: r.url || url };
+};
+const json = async (url, body) => {
+  const o = { credentials: "same-origin", headers: { Accept: "application/json" } };
+  if (body !== undefined) Object.assign(o, { method: "POST", body: JSON.stringify(body), headers: { ...o.headers, "Content-Type": "application/json" } });
+  const r = await fetch(url, o);
+  return r.json().catch(() => ({ ok: false, error: `moi answered ${r.status}` }));
+};
+
+// ------------------------------------------------------------------ changing in place
+// `served` is the page as the server last gave it. What differs between it and the next one is
+// changed where it stands; what a person typed, chose or touched is theirs, and stays.
+let served = parse(d.documentElement.outerHTML);
+const leaving = new WeakSet(), ours = new WeakSet();
+const key = (n) => (n.nodeType === 1 && (n.dataset.k || n.dataset.pk)) || "";
+const same = (a, b) => a.nodeName === b.nodeName && key(a) === key(b);
+const kids = (n) => [...n.childNodes].filter((c) => !leaving.has(c) && !ours.has(c));
+const roll = (el, to) => {
+  const from = el.textContent;
+  if (P.still.matches || from === to) { el.textContent = to; return; }
+  const num = d.createElement("span");
+  num.className = "num";
+  num.append(...[from, to].map((t) => Object.assign(d.createElement("span"), { textContent: t })));
+  el.replaceChildren(num);
+  setTimeout(() => { el.textContent = to; }, 420);
+};
+let inked = 0;
+const reprint = (cv, to) => {
+  const was = P.rests(cv), next = { n: to.dataset.n, v: to.dataset.v, thin: to.dataset.thin ?? null };
+  const at = inked++;
+  if (cv.classList.contains("s") || !cv.clientWidth) { P.turnInto(cv, next); P.settle(cv.parentElement); }
+  else if (was.n !== next.n) { P.turnInto(cv, next); P.morph(cv, was, at * 40); }
+  else if (next.v === "ghost" && was.v !== "ghost") { P.turnInto(cv, next); P.lift(cv, was.v, at * 120); }
+  else if (was.v !== next.v) P.ink(cv, next.v, at * 260);
+  else { P.turnInto(cv, next); P.settle(cv.parentElement); }
+};
+/** The prints of a series after one came or went: the others make room. */
+const room = (series, before) => {
+  if (P.still.matches) return;
+  for (const c of P.large(series)) {
+    const was = before.get(c), r = c.getBoundingClientRect();
+    if (was) c.animate([{ transform: `translateX(${was.left + was.width / 2 - r.left - r.width / 2}px)` }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(.2,1,.3,1)" });
   }
-
-  // ------------------------------------------------------------------ fetching, with the waiting shape after 150 ms
-  function get(url, part) {
-    var h = { "Accept": "text/html" };
-    if (part) h["X-Moi-Part"] = "main";
-    return fetch(url, { headers: h, credentials: "same-origin", cache: "no-store" }).then(function (r) {
-      return r.text().then(function (t) { return { status: r.status, text: t, url: r.url }; });
-    });
+};
+const places = (el) => new Map(P.large(el).map((c) => [c, c.getBoundingClientRect()]));
+const goes = (n) => {
+  leaving.add(n);
+  if (n.nodeType !== 1 || P.still.matches) return n.remove();
+  if (n.matches(".series>canvas")) {
+    const series = n.parentElement;
+    return void P.gone(n).then(() => { const before = places(series); n.remove(); room(series, before); });
   }
-  function json(url, body) {
-    var o = { credentials: "same-origin", headers: { "Accept": "application/json" } };
-    if (body !== undefined) { o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
-    return fetch(url, o).then(function (r) { return r.json().catch(function () { return { ok: false, error: "moi answered " + r.status }; }); });
-  }
-  function parse(text) { return new DOMParser().parseFromString(text, "text/html"); }
-
-  var SKELETON = '<div class="skel" aria-hidden="true"><div class="ht sk1"></div><div class="ht sk2"></div><div class="ht sk3"></div><div class="ht sk4"></div><div class="ht sk5"></div></div><p class="q c skel sk6" role="status">Reading from the server…</p>';
-
-  // ------------------------------------------------------------------ page to page
-  function swap(doc, url, push) {
-    var next = doc.querySelector("#main");
-    // a page of another frame (the sign-in, the setup link) is loaded whole
-    if (!next || !!doc.querySelector(".tabs") !== !!$(".tabs")) { location.href = url; return; }
-    var now = main();
-    d.title = doc.title;
-    d.body.dataset.page = doc.body.dataset.page || "";
-    d.body.dataset.n = doc.body.dataset.n || "0";
-    all("[data-nav][aria-current]").forEach(function (a) { a.removeAttribute("aria-current"); });
-    var path = new URL(url, location.href).pathname;
-    all(".tabs a, .rail a").forEach(function (a) {
-      var p = a.getAttribute("href");
-      if (p === path || (p !== "/" && path.indexOf(p) === 0) || (p === "/" && path.indexOf("/approve/") === 0)) a.setAttribute("aria-current", "page");
-    });
-    badge(doc.body.dataset.n);
-    var top = doc.querySelector(".top"), here = $(".top");
-    if (top && here) here.innerHTML = top.innerHTML;
-    var finish = function () {
-      now.className = "enter";
-      now.innerHTML = next.innerHTML;
-      if (push) history.pushState({}, "", url);
-      w.scrollTo(0, 0);
-      wire(now);
-      setTimeout(function () { now.className = "arrive"; }, 460);
-    };
-    if (still.matches) { finish(); return; }
-    now.className = "leave";
-    setTimeout(finish, 220);
-  }
-  function go(url, push) {
-    var t0 = Date.now(), waited = setTimeout(function () { main().innerHTML = SKELETON; progress(0.2); }, 150);
-    progress(0.1);
-    return get(url, true).then(function (r) {
-      clearTimeout(waited);
-      progress(1);
-      answered();
-      swap(parse(r.text), r.url || url, push);
-      return Date.now() - t0;
-    }).catch(function () { clearTimeout(waited); progress(1); down(); });
-  }
-  d.addEventListener("click", function (e) {
-    var a = e.target.closest && e.target.closest("a[data-nav]");
-    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
-    var u = new URL(a.href, location.href);
-    if (u.origin !== location.origin) return;
-    e.preventDefault();
-    go(u.href, true);
+  if (n.matches(".body")) return leaves(n);
+  n.classList.add("going");
+  setTimeout(() => n.remove(), 250);
+};
+const patch = (live, was, is) => {
+  if (was.isEqualNode(is)) return;
+  if (live.nodeType !== 1) { live.data = is.data; return; }
+  if (live.nodeName === "CANVAS") return reprint(live, is);
+  for (const a of is.attributes) if (was.getAttribute(a.name) !== a.value) live.setAttribute(a.name, a.value);
+  for (const a of was.attributes) if (!is.hasAttribute(a.name)) live.removeAttribute(a.name);
+  if (live.matches(".st.on")) live.classList.add("now");
+  if (is.dataset.num !== undefined) return roll(live, is.textContent);
+  const A = [...was.childNodes], B = [...is.childNodes], L = kids(live);
+  // something else put its own nodes here (a password manager does): what the server says, whole
+  if (A.length !== L.length || A.some((a, i) => a.nodeName !== L[i].nodeName)) return live.replaceChildren(...d.importNode(is, true).childNodes);
+  if (A.length === B.length && A.every((a, i) => same(a, B[i]))) { A.forEach((a, i) => patch(L[i], a, B[i])); return; }
+  const free = new Set(A.keys()), fresh = [], prints = live.matches(".series") ? places(live) : null;
+  const list = B.map((b) => {
+    const i = [...free].find((k) => same(A[k], b));
+    if (i === undefined) { const n = d.importNode(b, true); fresh.push(n); return n; }
+    free.delete(i);
+    patch(L[i], A[i], b);
+    return L[i];
   });
-  w.addEventListener("popstate", function () { go(location.href, false); });
+  free.forEach((i) => goes(L[i]));
+  let at = live.firstChild;
+  const on = () => { while (at && (leaving.has(at) || ours.has(at))) at = at.nextSibling; };
+  for (const n of list) { on(); if (n === at) at = at.nextSibling; else live.insertBefore(n, at); }
+  for (const n of fresh) if (n.nodeType === 1 && n.nodeName !== "CANVAS") n.classList.add(n.matches(".body") ? "enter" : "new", ...(n.matches(".body") ? ["arrive"] : []));
+  small(live);
+  if (prints && fresh.length) { room(live, prints); pictures.then(() => fresh.forEach((c) => P.develop(c, 200))).catch(() => {}); }
+};
+/** What stands around a page: its attributes, the title, the rail, the tabs, the chip. */
+const around = (doc) => {
+  d.title = doc.title;
+  for (const n of d.body.getAttributeNames()) if (n.startsWith("data-")) d.body.removeAttribute(n);
+  for (const a of doc.body.attributes) d.body.setAttribute(a.name, a.value);
+  for (const part of [".rail", ".tabs", ".top"]) if ($(part) && $(part, doc)) patch($(part), $(part, served) || $(part, doc), $(part, doc));
+};
 
-  // ------------------------------------------------------------------ reading again, every 10 s
-  function badge(n) {
-    var i = $(".tabs a[href='/'] i");
-    if (!i) return;
-    if (n && n !== "0") { i.className = "n"; i.dataset.n = n; } else { i.className = ""; delete i.dataset.n; }
-    var t = d.title.replace(/^\(\d+\) /, "");
-    d.title = (n && n !== "0" ? "(" + n + ") " : "") + t;
+// ------------------------------------------------------------------ page to page
+const leaves = (old, back) => {
+  old.style.cssText = `position:absolute;left:0;right:0;top:${old.offsetTop - scrollY}px`;
+  old.classList.remove("enter", "arrive", "back");
+  old.classList.add("leave", ...(back ? ["back"] : []));
+  old.inert = true;
+  leaving.add(old);
+  setTimeout(() => old.remove(), P.still.matches ? 0 : 230);
+};
+/** A page in place of the one shown. `how`: back, or still (what was on its way has come). */
+const show = (doc, how = {}) => {
+  const next = $("#main", doc), now = main();
+  const was = how.shape ? "waiting" : waiting ? [] : large().map(P.rests);
+  if (doc.body.dataset.frame !== d.body.dataset.frame) {
+    around(doc);
+    d.body.replaceChildren(...d.importNode(doc.body, true).childNodes);
+    served = doc;
+    scrollTo(0, 0);
+  } else {
+    around(doc);
+    const old = $$(":scope>.body", now).filter((b) => !leaving.has(b)), from = scrollY;
+    const nodes = [...d.importNode(next, true).childNodes];
+    old.forEach((b) => (how.still ? b.remove() : leaves(b, how.back)));
+    $$(":scope>.series", now).forEach((x) => x.remove());
+    now.prepend(...nodes);
+    now.className = next.className;
+    served = doc;
+    if (from) scrollTo(0, 0);
   }
-  function roll(el, to) {
-    if (still.matches) { el.textContent = to; return; }
-    var from = el.textContent;
-    el.innerHTML = '<span class="num roll"><span></span><span></span></span>';
-    var spans = el.firstChild.children; spans[0].textContent = from; spans[1].textContent = to;
-    setTimeout(function () { el.textContent = to; }, 420);
+  $$(":scope>.body", main()).filter((b) => !leaving.has(b)).forEach((b) => b.classList.add("arrive", ...(how.still ? [] : ["enter"]), ...(how.back ? ["back"] : [])));
+  small();
+  comes(was, how.back);
+  const h = $("h1", main());
+  if (h && !how.first) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  if (!how.shape) remember(how.url);
+};
+// what each page looked like last: the waiting shape has the size and place of what comes
+const shapes = new Map();
+const remember = (url = location.href) => shapes.set(new URL(url, location.href).pathname, { page: page(), prints: large().length, n: $(".series", main())?.className, rows: Math.min(6, $$(".blocks>*", main()).length) || 3 });
+const shape = (url) => {
+  const path = new URL(url, location.href).pathname, to = shapes.get(path) || { page: path === "/" ? "home" : path.split("/")[1], n: "series n3", prints: 3, rows: 3 };
+  if (d.body.dataset.frame !== "app") return;
+  const doc = parse(`<title>moi</title><body data-frame="app"><main id="main"><div class="series"></div><div class="body skel"><div class="g"><div class="ht t1"></div><div class="ht t2"></div><div class="ht t3"></div>${'<div class="ht"></div>'.repeat(to.rows)}<p class="vh" role="status">Reading from the server</p></div></div></main></body>`);
+  doc.title = d.title;
+  doc.body.dataset.page = to.page;
+  const series = $(".series", doc);
+  series.className = to.n || "series n3";
+  for (let i = 0; i < to.prints; i++) series.append(Object.assign(doc.createElement("canvas"), { className: "pr" }));
+  $$("canvas", series).forEach((c) => Object.assign(c.dataset, { n: "phone", v: "ghost" }));
+  show(doc, { shape: true });
+  waiting = true;
+};
+const ORDER = ["/", "/grants", "/activity", "/passkeys"];
+let held = {}; // what the approval page held, for the PIN's page to send with it, and no other
+let turn = 0, waiting = false, timer = 0, busy = false, step = history.state?.step || 0;
+const go = async (url, o = {}) => {
+  const me = ++turn, to = new URL(url, location.href);
+  if (to.pathname !== "/pin") held = {};
+  clearTimeout(timer);
+  const back = o.back ?? (ORDER.includes(to.pathname) && ORDER.indexOf(to.pathname) < ORDER.indexOf(location.pathname));
+  waiting = false;
+  // the place that was tapped is the one shown as the page's, at once
+  if (ORDER.includes(to.pathname)) $$(".tabs a, .rail .to").forEach((a) => a.toggleAttribute("aria-current", false) || (a.pathname === to.pathname && a.setAttribute("aria-current", "page")));
+  const slow = setTimeout(() => me === turn && shape(to), 150);
+  try {
+    const r = await get(to);
+    clearTimeout(slow);
+    if (me !== turn) return;
+    if (o.push) history.pushState({ step: ++step }, "", r.url);
+    answered(true);
+    show(r.doc, { back, still: waiting, url: r.url });
+    waiting = false;
+    next();
+  } catch {
+    clearTimeout(slow);
+    if (me !== turn) return;
+    if (o.push) history.pushState({ step: ++step }, "", to);
+    down(true);
   }
-  // keyed: rows with a key the page had keep still; a new one arrives; numbers that changed roll
-  function merge(now, next) {
-    if (now.innerHTML === next.innerHTML) return;
-    var had = {}, nums = {};
-    all("[data-k]", now).forEach(function (o) { had[o.dataset.k] = true; });
-    all("[data-n]", now).forEach(function (o) { nums[o.dataset.n] = o.textContent; });
-    var scroll = w.scrollY;
-    now.innerHTML = next.innerHTML;
-    all("[data-k]", now).forEach(function (n) { if (!had[n.dataset.k] && !still.matches) n.classList.add("arrive-one"); });
-    all("[data-n]", now).forEach(function (n) { var was = nums[n.dataset.n]; if (was !== undefined && was !== n.textContent) { var to = n.textContent; n.textContent = was; roll(n, to); } });
-    wire(now);
-    w.scrollTo(0, scroll);
-  }
-  function again() {
-    clearTimeout(timer);
-    if (d.hidden || busy) { timer = setTimeout(again, every); return; }
-    if (band && !still.matches) { band.classList.remove("on"); void band.offsetWidth; band.classList.add("on"); }
-    get(location.href, true).then(function (r) {
-      answered();
-      if (r.status >= 500) throw new Error("down");
-      var doc = parse(r.text), next = doc.querySelector("#main");
-      if (next && !busy) { badge(doc.body.dataset.n); merge(main(), next); }
-      timer = setTimeout(again, every);
-    }).catch(function () { down(); });
-  }
-  d.addEventListener("visibilitychange", function () { if (!d.hidden) again(); });
+};
+addEventListener("popstate", (e) => { const to = e.state?.step || 0, back = to < step; step = to; go(location.href, { back }); });
 
-  // ------------------------------------------------------------------ not answering
-  var saved = null, count = 0;
-  function answered() {
-    failing = 0; lastAnswer = Date.now();
-    var off = $(".off-net");
-    if (off) { off.remove(); }
-    if (saved) { main().innerHTML = saved; saved = null; wire(main()); var chip = $(".top .chip"); if (chip && chip.dataset.was) chip.outerHTML = chip.dataset.was; }
-    all("[data-approve] .btn.k").forEach(function (b) { b.disabled = false; });
+// ------------------------------------------------------------------ reading again
+// every 10 s; sooner where something is happening: a change being made, a window that is open
+const every = () => ({ applying: 400, root: 2000, writes: 2000 })[page()] || 10_000;
+const next = () => { clearTimeout(timer); if (d.body.dataset.frame === "app") timer = setTimeout(again, every()); };
+const again = async (quiet) => {
+  clearTimeout(timer);
+  if (d.hidden || (busy && !quiet)) return next();
+  const me = turn;
+  try {
+    const r = await get(location.href);
+    if (me !== turn) return;
+    answered();
+    const now = main(), had = +($(".tabs em")?.textContent || 0);
+    if (r.doc.body.dataset.frame !== d.body.dataset.frame) return show(r.doc);
+    inked = 0;
+    const lines = $$(".ln", now).length;
+    patch(now, $("#main", served), $("#main", r.doc));
+    around(r.doc);
+    served = r.doc;
+    if (page() === "root" && $$(".ln", now).length > lines) large().forEach((c) => P.puff(c, 0, [0.5, 1]));
+    else if (every() === 10_000 && !inked && !P.moving) large().forEach((c, i) => P.puff(c, i * 120));
+    if (page() === "home" && +($(".tabs em")?.textContent || 0) > had) calls(900);
+    next();
+  } catch { if (me === turn) down(); }
+};
+d.addEventListener("visibilitychange", () => { if (!d.hidden && !lost && d.body.dataset.frame === "app") again(); });
+
+// ------------------------------------------------------------------ not answering
+let lost = null, failed = 0, last = Date.now(), counting = 0;
+const able = (yes) => $$("[data-approve] .k").forEach((b) => { b.disabled = !yes; });
+const answered = (moved) => {
+  failed = 0;
+  last = Date.now();
+  clearInterval(counting);
+  able(true);
+  if (!lost) return;
+  const kept = lost;
+  lost = null;
+  if (moved) return;
+  // what was there comes back as it was left, and is then brought up to date
+  const plug = large().map(P.rests);
+  around(served);
+  main().replaceChildren(...kept);
+  able(true);
+  large().forEach((c, i) => P.morph(c, plug[0], i * 40, 0));
+};
+const down = (now) => {
+  clearTimeout(timer);
+  clearInterval(counting);
+  failed += 1;
+  able(false);
+  if (!lost && (now || failed > 1)) {
+    lost = [...main().childNodes].filter((n) => !leaving.has(n));
+    const t = new Date(last).toTimeString().slice(0, 5);
+    const doc = parse(`<body data-page="down" data-frame="${d.body.dataset.frame}"><header class="top"><a class="logo" href="/" data-nav>moi</a><span class="chip off"><i></i>not reachable</span></header><main id="main"><div class="series n1"><canvas class="pr" data-n="plug" data-v="a" data-thin="12" data-slip></canvas></div><div class="body arrive"><div class="g"><h1>moi isn't answering</h1><p class="q">${navigator.onLine ? "Your device has signal, but the server doesn't reply." : "This device has no network."} Nothing waits on you meanwhile: an approval only runs when you press it.</p><div class="blocks"><div class="card row"><i class="st run"></i><div class="g"><b>Trying again in <span data-count>10</span> s</b><span class="q sm">last answer ${t}</span></div></div></div><button class="btn after" type="button" data-try>Try now</button></div></div></main></body>`);
+    const was = large().map(P.rests), top = $(".top");
+    d.body.dataset.page = "down";
+    d.body.removeAttribute("data-bar");
+    if (top) top.replaceChildren(...d.importNode($(".top", doc), true).childNodes);
+    main().replaceChildren(...d.importNode($("#main", doc), true).childNodes);
+    scrollTo(0, 0);
+    comes(was);
   }
-  function down() {
-    failing++;
-    all("[data-approve] .btn.k").forEach(function (b) { b.disabled = true; });
-    if (!saved && failing > 1) {
-      saved = main().innerHTML;
-      var last = new Date(lastAnswer), hh = ("0" + last.getHours()).slice(-2) + ":" + ("0" + last.getMinutes()).slice(-2);
-      main().innerHTML = '<div class="c"><div class="ht circle" aria-hidden="true"></div><h1>moi isn\'t answering</h1><p class="q lead">Your device has signal, but the server doesn\'t reply. Nothing waits on you meanwhile: an approval only runs when you press it.</p><p class="q sm" role="status">Trying again in <span data-count>10</span> s · last answer ' + hh + '</p><button class="btn rule" type="button" data-try>Try now</button></div>';
-      var c = $("[data-try]"); if (c) c.onclick = function () { again(); };
-      var chip = $(".top .chip"); if (chip) { chip.dataset.was = chip.outerHTML; chip.className = "chip p"; chip.textContent = "not reachable"; }
+  let left = 10;
+  counting = setInterval(() => {
+    left -= 1;
+    const n = $("[data-count]");
+    if (n) n.textContent = Math.max(1, left);
+    if (left <= 0) { clearInterval(counting); retry(); }
+  }, 1000);
+};
+const retry = () => (lost && !lost.length ? go(location.href) : again(true));
+
+// ------------------------------------------------------------------ passkeys
+const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
+const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const FACE = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8"/><path class="fc" stroke="var(--pink)" d="M23 24v5M41 24v5M32 25v11h-3M24 43c5 5 11 5 16 0"/></svg>';
+/** The sheet while the device looks: the key's inks change once a beat. Closed with how it went. */
+const sheet = () => {
+  const word = d.body.dataset.verifier, el = d.createElement("section");
+  el.className = "sheet";
+  el.setAttribute("role", "status");
+  el.innerHTML = `<canvas class="pr" data-n="key" data-v="pd"></canvas><div>${FACE}<p><b></b><span class="q sm">your passkey for ${location.hostname}</span></p></div>`;
+  $("b", el).textContent = word === "your passkey" ? "Your passkey" : word;
+  d.body.append(el);
+  const cv = $("canvas", el);
+  P.settle(el);
+  let i = 0;
+  const beat = setInterval(() => P.ink(cv, ["a", "c", "b", "d"][i++ % 4], 0, 400), 480);
+  return async (ok) => {
+    clearInterval(beat);
+    if (ok) P.puff(cv, 0, [0.4, 0.6], 600); else P.no(cv);
+    await pause(P.still.matches ? 0 : 420);
+    el.classList.add("away");
+    setTimeout(() => el.remove(), P.still.matches ? 0 : 260);
+  };
+};
+const say = (words) => {
+  let p = $(".said-error");
+  if (!p) {
+    p = Object.assign(d.createElement("p"), { className: "said-error sm" });
+    p.setAttribute("role", "alert");
+    ours.add(p);
+    ($(".panel") || $("form[data-pinpad]") || $(".body>.g", main())).append(p);
+  }
+  p.textContent = words;
+};
+/** Ask moi for a challenge for `purpose`, have the device sign it, and send it with `form`. */
+const passkey = async (purpose, form = {}, extra = {}) => {
+  if (busy) return null;
+  $(".said-error")?.remove();
+  if (!window.PublicKeyCredential) { say("This browser can't use passkeys: use your moi PIN."); return null; }
+  busy = true;
+  const close = sheet();
+  try {
+    const o = await json(`/api/webauthn?purpose=${encodeURIComponent(purpose)}`);
+    if (!o.ok) throw new Error(o.error);
+    const q = o.create || o.get, challenge = q.challenge, ids = (l) => l.map((x) => ({ type: x.type, id: bytes(x.id) }));
+    q.challenge = bytes(challenge);
+    let k, response;
+    if (o.create) {
+      q.user.id = bytes(q.user.id);
+      q.excludeCredentials = ids(q.excludeCredentials);
+      k = await navigator.credentials.create({ publicKey: q });
+      response = { clientDataJSON: text(k.response.clientDataJSON), attestationObject: text(k.response.attestationObject) };
+    } else {
+      q.allowCredentials = ids(q.allowCredentials);
+      k = await navigator.credentials.get({ publicKey: q });
+      response = { clientDataJSON: text(k.response.clientDataJSON), authenticatorData: text(k.response.authenticatorData), signature: text(k.response.signature), userHandle: k.response.userHandle ? text(k.response.userHandle) : null };
     }
-    count = 10;
-    clearInterval(down.tick);
-    down.tick = setInterval(function () {
-      count = count > 1 ? count - 1 : 10;
-      var n = $("[data-count]"); if (n) n.textContent = count;
-      if (count === 10) { clearInterval(down.tick); again(); }
-    }, 1000);
-  }
+    const r = await json("/api/webauthn", { purpose, challenge, credential: { id: k.id, rawId: text(k.rawId), type: k.type, response }, form, ...extra });
+    if (!r.ok) throw new Error(r.error);
+    close(true);
+    return r;
+  } catch (e) {
+    close(false);
+    say(e.name === "NotAllowedError" ? "Your passkey was not used, so nothing happened. Try again when you like." : e.name === "InvalidStateError" ? "This device has a passkey for moi already." : e.message);
+    return null;
+  } finally { busy = false; }
+};
+const after = (r) => {
+  if (r?.go) { if (r.go.startsWith("/")) go(r.go, { push: true }); else location.href = r.go; }
+  else if (r) again();
+};
+// both places a reason can be typed have one name: the one that was used counts
+const typed = (f) => { const o = {}; new FormData(f).forEach((v, k) => { o[k] = o[k] || v; }); return o; };
 
-  // ------------------------------------------------------------------ passkeys
-  function bytes(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
-  function text(buf) { var u = new Uint8Array(buf), s = ""; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
-  function sheet(on) { var s = $(".sheet"); if (s) { s.classList.toggle("on", on); s.setAttribute("aria-hidden", on ? "false" : "true"); } }
-  function say(msg) {
-    var p = $(".said-error");
-    if (!p) { p = d.createElement("p"); p.className = "q said-error rule"; p.setAttribute("role", "alert"); (d.querySelector("form, main") || d.body).appendChild(p); }
-    p.textContent = msg;
+// ------------------------------------------------------------------ approving and denying
+const approve = async (f, answer) => {
+  const id = f.dataset.approve;
+  if (answer === "deny" && !wide.matches && !main().dataset.step) {
+    main().dataset.step = "deny";
+    scrollTo({ top: 0 });
+    $("#why").focus({ preventScroll: true });
+    return;
   }
-  var busy = false;
-  // ask moi for a challenge for `purpose`, have the device sign it, send it with `form`
-  function passkey(purpose, form, extra) {
-    if (!w.PublicKeyCredential) { return Promise.reject(new Error("This browser can't use passkeys: use your moi PIN.")); }
-    busy = true;
-    return json("/api/webauthn?purpose=" + encodeURIComponent(purpose)).then(function (o) {
-      if (!o.ok) throw new Error(o.error);
-      var p;
-      if (o.create) {
-        var c = o.create;
-        c.challenge = bytes(c.challenge); c.user.id = bytes(c.user.id);
-        c.excludeCredentials = c.excludeCredentials.map(function (x) { return { type: x.type, id: bytes(x.id) }; });
-        p = navigator.credentials.create({ publicKey: c }).then(function (k) {
-          return { id: k.id, rawId: text(k.rawId), type: k.type, response: { clientDataJSON: text(k.response.clientDataJSON), attestationObject: text(k.response.attestationObject) } };
-        });
-      } else {
-        var g = o.get;
-        g.challenge = bytes(g.challenge);
-        g.allowCredentials = g.allowCredentials.map(function (x) { return { type: x.type, id: bytes(x.id) }; });
-        p = navigator.credentials.get({ publicKey: g }).then(function (k) {
-          return { id: k.id, rawId: text(k.rawId), type: k.type, response: { clientDataJSON: text(k.response.clientDataJSON), authenticatorData: text(k.response.authenticatorData), signature: text(k.response.signature), userHandle: k.response.userHandle ? text(k.response.userHandle) : null } };
-        });
-      }
-      var challenge = o.create ? o.create.challenge : o.get.challenge;
-      return p.then(function (cred) {
-        var body = { purpose: purpose, challenge: text(challenge), credential: cred, form: form || {} };
-        for (var k in extra || {}) body[k] = extra[k];
-        return json("/api/webauthn", body);
-      });
-    }).then(function (r) { busy = false; if (!r.ok) throw new Error(r.error); return r; }, function (e) { busy = false; throw e; });
-  }
-  function formData(f) { var o = {}; new FormData(f).forEach(function (v, k) { o[k] = v; }); return o; }
-  function after(r) {
-    if (r.go) { if (r.go.indexOf("/") === 0) go(r.go, true); else location.href = r.go; }
-    else if (r.reload) go(location.href, false);
-  }
+  const r = await passkey(`${answer}:${id}`, typed(f));
+  if (!r) return;
+  if (answer === "approve" && $("input[type=password]", main())) { large().forEach(P.seal); await pause(P.still.matches ? 0 : 1300); }
+  delete main().dataset.step;
+  again(true);
+};
+const windowed = (r) => {
+  const until = $("[data-until]"), h = +r.value, t = new Date(Date.now() + h * 3600e3);
+  until.classList.toggle("on", !!h);
+  until.textContent = `${h ? `Until ${t.toTimeString().slice(0, 5)}. ` : ""}Root, secrets and data gone for good still ask.`;
+};
 
-  // ------------------------------------------------------------------ approving
-  function applying(id) {
-    var rows = all('[data-k="changes"] .row');
-    var poll = function () {
-      json("/api/approve/" + id).then(function (s) {
-        if (!s.ok) return;
-        progress(s.total ? Math.min(0.95, (s.done + 0.5) / s.total) : 0.6);
-        rows.forEach(function (r, i) {
-          var st = r.querySelector("i");
-          if (i < s.done && st.className !== "st on") st.className = "st on now";
-          else if (i === s.done && s.state === "applying") st.className = "st run";
-        });
-        if (s.state === "applying") setTimeout(poll, 300);
-        else { progress(1); go("/approve/" + id, false); }
-      }).catch(function () { setTimeout(poll, 1000); });
-    };
-    poll();
+// ------------------------------------------------------------------ the PIN
+let digits = "";
+const press = async (k) => {
+  const f = $("[data-pinpad]"), inks = f.dataset.pinpad.split(" "), locks = large();
+  if (digits.length === 6) return;
+  if (k === "⌫") {
+    if (!digits) return;
+    digits = digits.slice(0, -1);
+    const cv = locks[digits.length], v = cv.dataset.v;
+    P.turnInto(cv, { v: "ghost" });
+    return P.lift(cv, v);
   }
-  function wireApprove(f) {
-    var id = f.dataset.approve, reason = f.querySelector(".deny-only");
-    var until = f.querySelector("[data-until]");
-    all("input[name=window]", f).forEach(function (r) {
-      r.addEventListener("change", function () {
-        var h = +r.value;
-        if (!until) return;
-        if (!h) { until.textContent = "Root, secrets and data gone for good still ask."; return; }
-        var t = new Date(Date.now() + h * 3600e3);
-        until.textContent = "Until " + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) + ". Root, secrets and data gone for good still ask.";
-      });
-    });
-    f.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var which = e.submitter && e.submitter.value;
-      var data = formData(f);
-      if (which === "deny") {
-        if (reason && !reason.classList.contains("shown")) { reason.classList.add("shown"); reason.focus(); return; }
-        passkey("deny:" + id, data).then(after).catch(function (er) { say(er.message); });
-        return;
-      }
-      sheet(true);
-      passkey("approve:" + id, data).then(function () {
-        sheet(false);
-        var head = $(".chip.p"); if (head) head.textContent = "approved · applying";
-        all(".btns, fieldset, .deny-only, textarea, aside .rule", f).forEach(function (n) { n.remove(); });
-        applying(id);
-      }).catch(function (er) { sheet(false); say(er.message); });
-    });
+  P.ink(locks[digits.length], inks[digits.length], 0, 320);
+  digits += k;
+  if (digits.length < 6) return;
+  const q = new URLSearchParams(location.search), body = { pin: digits, then: $("[name=then]", f).value || "/" };
+  if (q.get("purpose")) Object.assign(body, { purpose: q.get("purpose"), form: held });
+  const r = await json("/pin", body).catch(() => ({ ok: false, error: "moi isn't answering: try again" }));
+  await pause(P.still.matches ? 0 : 350);
+  digits = "";
+  if (r.ok) {
+    held = {};
+    locks.forEach((c, i) => P.puff(c, i * 50, [0.5, 0.5], 500));
+    await pause(P.still.matches ? 0 : 600);
+    return go(r.go || body.then, { push: true });
   }
+  say(r.left === undefined ? r.error : `That's not it. ${r.left} ${r.left === 1 ? "try" : "tries"} left.`);
+  locks.forEach((c, i) => P.no(c, () => { const v = c.dataset.v; P.turnInto(c, { v: "ghost" }); P.lift(c, v, i * 40); }));
+  if (r.left === undefined) go(location.href);
+};
+addEventListener("keydown", (e) => {
+  // Enter in a field is the form's main answer, never its first button (Deny, Cancel)
+  if (e.key === "Enter" && e.target.matches?.("input") && e.target.form) { e.preventDefault(); return $(".k", e.target.form).click(); }
+  if (!$("[data-pinpad]") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^\d$/.test(e.key)) press(e.key); else if (e.key === "Backspace") press("⌫");
+});
 
-  // ------------------------------------------------------------------ the PIN
-  function wirePin(f) {
-    var field = f.querySelector("input[name=pin]"), dots = all(".pins i", f), typed = "";
-    var show = function () { dots.forEach(function (dt, i) { dt.className = i < typed.length ? "on" : ""; }); };
-    var send = function () {
-      var body = { pin: typed, then: (f.querySelector("[name=then]") || {}).value || "/" };
-      var purpose = new URLSearchParams(location.search).get("purpose");
-      if (purpose) body.purpose = purpose;
-      json("/pin", body).then(function (r) {
-        if (r.ok) { after(r.go ? r : { go: "/" }); return; }
-        typed = ""; show();
-        say(r.left !== undefined ? "That's not it. " + r.left + " tries left." : r.error);
-      });
-    };
-    all("[data-key]", f).forEach(function (b) {
-      b.addEventListener("click", function () {
-        var k = b.dataset.key;
-        if (k === "⌫") typed = typed.slice(0, -1); else if (typed.length < 6) typed += k;
-        field.value = typed; show();
-        if (typed.length === 6) send();
-      });
-    });
-    field.addEventListener("input", function () { typed = field.value.replace(/\D/g, "").slice(0, 6); show(); if (typed.length === 6) send(); });
-  }
-
-  // ------------------------------------------------------------------ everything on a page
-  function wire(root) {
-    all("[data-approve]", root).forEach(wireApprove);
-    all("[data-pinpad]", root).forEach(wirePin);
-    all("[data-signin]", root).forEach(function (b) {
-      b.onclick = function () { passkey("signin", {}, { then: b.dataset.signin }).then(after).catch(function (e) { say(e.message); }); };
-    });
-    all("[data-register]", root).forEach(function (b) {
-      b.onclick = function () {
-        var p = b.dataset.register;
-        passkey(p === "add" ? "add" : p, {}).then(function (r) { after(p === "add" ? { reload: true } : r); }).catch(function (e) { say(e.message); });
-      };
-    });
-    all("form[data-passkey]", root).forEach(function (f) {
-      f.addEventListener("submit", function (e) {
-        e.preventDefault();
-        var which = e.submitter && e.submitter.value;
-        if (which === "cancel") { f.submit(); return; }
-        passkey(f.dataset.passkey, formData(f)).then(after).catch(function (er) { say(er.message); });
-      });
-    });
-    all("form[data-confirm], form[action$='/end']", root).forEach(function (f) {
-      if (f.dataset.passkey) return;
-      f.addEventListener("submit", function (e) {
-        e.preventDefault();
-        fetch(f.action, { method: "POST", credentials: "same-origin", body: new URLSearchParams(new FormData(f)) }).then(function () { go(location.href, false); });
-      });
-    });
-    all("[data-says]", root).forEach(function (seg) {
-      var said = root.querySelector("[data-said]");
-      all("input", seg).forEach(function (i) { i.addEventListener("change", function () { if (said) said.textContent = i.dataset.says; }); });
-    });
-    all(".prog.inline i[data-w]", root).forEach(function (i) { i.style.width = i.dataset.w + "%"; });
-    all(".typing .row", root).forEach(function (r) {
-      var c = r.querySelector(".cmd");
-      if (c) r.style.setProperty("--t", Math.min(700, 20 * c.textContent.length) + "ms");
-    });
-    var applyingChip = $(".chip.p", root);
-    if (applyingChip && /applying/.test(applyingChip.textContent)) {
-      var id = location.pathname.split("/")[2]; if (id) applying(id);
+// ------------------------------------------------------------------ what a person does
+const end = async (f) => {
+  const r = await fetch(f.action, { method: "POST", credentials: "same-origin", body: new URLSearchParams() }).catch(() => null);
+  if (!r) return down();
+  if (!["root", "writes"].includes(page())) return again(true);
+  await Promise.all(large().map((c) => P.gone(c, [0.5, 1.2])));
+  go("/grants", { push: true });
+};
+d.addEventListener("click", async (e) => {
+  const t = e.target.closest?.("a[data-nav],a[data-pin],button,.series>canvas");
+  if (!t || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const o = t.dataset;
+  if (t.nodeName === "CANVAS") return printed && P.touch(t);
+  if (o.pin) { held = typed($("[data-approve]")); e.preventDefault(); return go(t.href, { push: true }); }
+  if (t.nodeName === "A") { e.preventDefault(); return go(t.href, { push: true }); }
+  if (o.key) return press(o.key);
+  if (o.back !== undefined) { delete main().dataset.step; return scrollTo({ top: 0 }); }
+  if (o.try !== undefined) { clearInterval(counting); return retry(); }
+  if (o.signin) return after(await passkey("signin", {}, { then: o.signin }));
+  if (o.register) { const r = await passkey(o.register); return r && (o.register === "add" ? again() : after(r)); }
+  if (o.deny) return (await passkey(`deny:${o.deny}`)) && again();
+});
+d.addEventListener("submit", async (e) => {
+  const f = e.target, answer = e.submitter?.value;
+  if (answer === "cancel") { e.preventDefault(); return after(await json(f.action, typed(f))); }
+  if (f.dataset.approve) { e.preventDefault(); approve(f, answer); }
+  else if (f.dataset.passkey) { e.preventDefault(); after(await passkey(f.dataset.passkey, typed(f))); }
+  else if (f.dataset.end !== undefined) { e.preventDefault(); end(f); }
+  else if (f.dataset.pinpad) e.preventDefault();
+});
+d.addEventListener("change", (e) => {
+  const r = e.target;
+  if (r.name === "window") return windowed(r);
+  if (r.name !== "level") return;
+  $("[data-said]").textContent = r.dataset.says;
+  for (const i of $$("input[name=level]")) {
+    for (const [c, on] of [[$("canvas", i.parentElement), i.dataset.on], [$(`.series [data-pk="${i.value}"]`), i.dataset.wall]]) {
+      const v = i.checked ? on : i.dataset.off;
+      if (c.dataset.v !== v) P.ink(c, v);
     }
   }
-  wire(d);
-  timer = setTimeout(again, every);
-})();
+});
+
+// ------------------------------------------------------------------ the first page
+$$(".body").forEach((b) => b.classList.add("arrive"));
+small();
+if (page() === "down") {
+  // nothing was read yet: the first answer is the page itself
+  lost = null;
+  down(true);
+  lost = [];
+} else {
+  comes();
+  remember();
+  next();
+}

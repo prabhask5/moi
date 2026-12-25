@@ -1,7 +1,7 @@
 //! What moi's tools show in the chat (MCP Apps): one small page, served as the `ui://` resource every
 //! tool names, that shows the tool's answer from its structured content and, while an approval waits,
-//! asks `moi_wait` until the user answers and changes in place. The pages' own stylesheet comes first,
-//! so the chat has the pages' look.
+//! asks `moi_wait` until the user answers and changes in place. The pages' own stylesheet and prints come
+//! first, so the chat has the pages' look.
 //!
 //! Spec: ARCHITECTURE.md § The connector (In the chat).
 
@@ -17,9 +17,12 @@ pub const MIME: &str = "text/html;profile=mcp-app";
 #[must_use]
 pub fn page() -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>moi</title><style>{}{}</style></head><body><div id=\"w\" aria-live=\"polite\"></div><script>{}</script></body></html>",
-        include_str!("assets/moi.css"),
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>moi</title><style>{}{}</style></head><body><div id=\"w\" aria-live=\"polite\"></div><script>const PRINTS=\"{}\",PICTURES={};{}{}</script></body></html>",
+        super::app::CSS,
         include_str!("assets/widget.css"),
+        super::b64::encode(super::app::PRINTS),
+        super::prints::tables(),
+        super::app::PRINTS_JS,
         include_str!("assets/widget.js")
     )
 }

@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { App, Server, signedIn } from "./helpers";
+import { App, Server, deny, signedIn } from "./helpers";
 
 let s: Server;
 test.beforeEach(async () => {
@@ -51,8 +51,8 @@ async function chat(page: Page, app: App, said: string, result: object, theme = 
     await page.exposeFunction("moiSize", (h: number) => hosts.get(page)!.host.sizes.push(h));
   }
   hosts.set(page, { host, app });
-  await page.setContent(`<!doctype html><html><body style="margin:0;background:${theme === "dark" ? "#1f1e1d" : "#F8F6F2"};font:17px/1.45 Inter,sans-serif;color:${theme === "dark" ? "#eee" : "#333"}">
-<div style="width:620px;padding:28px 22px"><p style="margin:0 0 14px">${said}</p><iframe id="w" sandbox="allow-scripts" style="border:0;width:100%;height:120px;display:block"></iframe></div>
+  await page.setContent(`<!doctype html><html style="color-scheme:${theme}"><body style="margin:0;background:${theme === "dark" ? "#1f1e1d" : "#F7F6F2"};font:15px/1.4 Inter,sans-serif;color:${theme === "dark" ? "#eee" : "#333"}">
+<div style="width:680px;padding:22px 20px 28px"><p style="margin:0 0 14px">${said}</p><iframe id="w" sandbox="allow-scripts" style="border:0;width:100%;height:120px;display:block"></iframe></div>
 <script>
 {
 const frame = document.getElementById("w");
@@ -79,23 +79,25 @@ test("a plan, then the wait, then the user's yes changes the widget in place", a
   const plan = await app.call("moi_plan", { command: "ssh down" });
   await chat(chatPage, app, "I'll plan it first.", plan);
   const w = inside(chatPage);
-  await expect(w.locator(".tag")).toHaveText("moi · plan");
   await expect(w.locator("h2")).toHaveText("ssh down");
+  const inks = () => w.locator(".series canvas").evaluateAll((c) => c.map((x) => (x as HTMLElement).dataset.v));
+  for (const v of await inks()) expect(v).toMatch(/^p[abc]$/);
   await expect(w.locator(".chip")).toHaveText(/^not made yet · 15 min$/);
-  await expect(w.locator(".foot")).toContainText("Waits for you: it removes something");
+  await expect(w.locator(".after")).toContainText("It would wait for you: it removes something");
   const applied = await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
   const host = await chat(chatPage, app, "Removing it needs your yes, so I've sent it to your phone.", applied);
-  await expect(w.locator(".tag")).toHaveText("moi · waiting for you");
-  await expect(w.locator(".q").first()).toHaveText("It waits because it removes something. Approve or deny on your phone, or here:");
-  await w.locator("button.open").click();
+  await expect(w.locator(".chip")).toHaveText("waits for you");
+  await expect(w.locator(".q").first()).toHaveText("It waits because it removes something. Answer on your phone, or here.");
+  await expect(w.locator(".drain")).toContainText("60 min left");
+  await w.locator("button").click();
   await expect.poll(() => host.links).toEqual([`${s.origin}/approve/${applied.structuredContent.waiting}`]);
   // the widget asks moi_wait itself; the yes on the phone lands in the chat
   await expect.poll(() => host.calls.length).toBeGreaterThan(0);
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
-  await page.click("button[value=approve]");
-  await expect(w.locator(".tag")).toHaveText("moi · done", { timeout: 20000 });
-  await expect(w.locator(".stamp")).toHaveText("APPROVED");
-  await expect(w.locator(".foot")).toContainText("In moi log as Claude, this device (write, the real server)");
+  await page.click(".answers button[value=approve]");
+  await expect(w.locator(".stamp")).toHaveText("APPROVED", { timeout: 20000 });
+  await expect(w.locator(".after")).toContainText("In moi log as Claude, this device · write on the real server");
+  for (const v of await inks()) expect(v).toMatch(/^[a-h]$/);
   expect(host.calls.every((c) => c === "moi_wait")).toBe(true);
   // the frame takes the widget's own height
   expect(host.sizes.at(-1)).toBeGreaterThan(150);
@@ -108,15 +110,13 @@ test("a no lands as DENIED with the reason, and what moi read shows as status", 
   const chatPage = await context.newPage();
   await chat(chatPage, app, "Removing it needs your yes.", applied);
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
-  await page.click("button[value=deny]");
-  await page.fill("textarea[name=reason]", "Keep it, I still use it.");
-  await page.click("button[value=deny]");
+  await deny(page, "Keep it, I still use it.");
   const w = inside(chatPage);
   await expect(w.locator(".stamp")).toHaveText("DENIED", { timeout: 20000 });
-  await expect(w.locator(".quote")).toHaveText("“Keep it, I still use it.”");
+  await expect(w.locator(".quote")).toHaveText("Keep it, I still use it.");
   const status = await app.call("moi_read", { command: "status" });
   await chat(chatPage, app, "Here's how the server stands:", status);
-  await expect(w.locator(".tag")).toHaveText("moi · status");
+  await expect(w.locator(".chip")).toContainText(/^read \d/);
   await expect(w.locator("h2")).toBeVisible();
 });
 
@@ -134,18 +134,17 @@ test("text from the server stays text in the widget", async ({ page, context }) 
 // ------------------------------------------------------------------------------- the board's states
 
 const at = 1798191600; // 09:40 UTC, the board's clock: the browser runs in UTC
+const photos = [{ what: "Tunnel rule", before: "photos", after: null, undo: "`moi undo 7f3a`" }, { what: "DNS record", before: "photos.<domain>", after: null, undo: "`moi undo 91c2`" }, { what: "Uptime Kuma", before: "Photos monitor", after: "paused", undo: "`moi undo 0b44`" }];
 const by = { name: "Claude, laptop", level: "write", server: "the real server", at };
 const states: [string, string, object][] = [
   ["plan", "I'll plan a public name for photos first.", { structuredContent: { ok: true, until: at + 900, by, plan: { words: ["route", "add", "photos"], changes: [
     { what: "DNS record", before: null, after: "the tunnel" }, { what: "Tunnel rule", before: null, after: "photos:2342" },
     { what: "Sign-in in front", before: null, after: "Only me" }, { what: "Uptime Kuma", before: null, after: "Photos monitor" }] } } }],
   ["status", "Here's how the server stands:", { structuredContent: { ok: true, command: "moi status", by, waits_for_you: ["route remove photos"], answer: { running: true, not_working: [],
-    jobs: [...Array(11)].map((_, i) => ({ name: `check:c${i}`, last: { status: "up" } })).concat([{ name: "backup", last: { status: "ok", at: "2026-12-25T02:00:00Z" } }]) } } }],
-  ["waiting", "Removing it needs your yes, so I've sent it to your phone.", { structuredContent: { ok: true, waiting: "a1", link: "https://moi.example.com/approve/a1", sent: ["ntfy"], command: "moi route remove photos", why: "it removes something", by: { ...by, at: at + 60 } } }],
-  ["done", "You approved it, and it's done.", { structuredContent: { ok: true, state: "done", approved: true, command: "moi route remove photos", seconds: 2, by, changes: [
-    { what: "Tunnel rule", before: "photos", after: null, undo: "`moi undo 7f3a`" }, { what: "DNS record", before: "photos.<domain>", after: null, undo: "`moi undo 91c2`" },
-    { what: "Uptime Kuma", before: "Photos monitor", after: "paused", undo: "`moi undo 0b44`" }] } }],
-  ["denied", "You said no, so photos stays.", { structuredContent: { ok: true, state: "denied", command: "moi route remove photos", reason: "Keep photos, I still share albums from it.", by } }],
+    jobs: [...[...Array(11)].map((_, i) => ({ name: `check:c${i}`, last: { status: "up" } })), { name: "backup", last: { status: "ok", at: "2026-12-25T02:00:00Z" } }] } } }],
+  ["waiting", "Removing it needs your yes, so I've sent it to your phone.", { structuredContent: { ok: true, waiting: "a1", link: "https://moi.example.com/approve/a1", sent: ["ntfy"], command: "moi route remove photos", why: "it removes something", until: at + 60 + 58 * 60, wanted: photos, by: { ...by, at: at + 60 } } }],
+  ["done", "You approved it, and it's done.", { structuredContent: { ok: true, state: "done", approved: true, command: "moi route remove photos", seconds: 2, by, changes: photos } }],
+  ["denied", "You said no, so photos stays.", { structuredContent: { ok: true, state: "denied", command: "moi route remove photos", reason: "Keep photos, I still share albums from it.", wanted: photos, by } }],
   ["exec", "Checking the daemon on the test server:", { structuredContent: { ok: true, state: "done", kind: "exec", command: "systemctl status moi", exit: 0, seconds: 0, by: { ...by, server: "test server 1" },
     output: "● moi.service - moi daemon\n  Active: active (running) since 13:58\n  Memory: 21.4M" } }],
 ];
@@ -158,7 +157,7 @@ for (const theme of ["light", "dark"]) {
     await chatPage.emulateMedia({ colorScheme: theme as "light" | "dark", reducedMotion: "reduce" });
     for (const [name, said, result] of states) {
       await chat(chatPage, app, said, result, theme);
-      await expect(inside(chatPage).locator(".w")).toBeVisible();
+      await expect(inside(chatPage).locator(".wg")).toBeVisible();
       await chatPage.waitForTimeout(700);
       await expect(chatPage.locator("body > div")).toHaveScreenshot(`widget-${name}-${theme}.png`);
     }

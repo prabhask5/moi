@@ -104,3 +104,46 @@ fn moi_mcp_commands_prints_the_table() {
     assert_eq!(rows.len(), tiers::TABLE.len());
     assert!(rows.iter().any(|r| r["command"] == "moi route remove" && r["tier"] == "waits"));
 }
+
+/// The page of an approval and its push ask in words, never by the command alone.
+#[test]
+fn every_command_that_waits_asks_in_words() {
+    for r in tiers::TABLE.iter().filter(|r| matches!(r.tier, Tier::Waits(_))) {
+        let mut line = words(r.path);
+        line.push("photos".into());
+        let asks = tiers::asks(&line);
+        assert!(!asks.starts_with("Run moi"), "`{}` has no words", r.path);
+        assert!(asks.starts_with(|c: char| c.is_ascii_uppercase()) && !asks.ends_with(['?', '.']), "{asks}");
+    }
+    assert_eq!(tiers::asks(&words("route remove photos")), "Remove the name photos");
+    assert_eq!(tiers::asks(&words("firewall open 8443/tcp --from 10.0.0.0/8")), "Open port 8443/tcp in the firewall");
+    // one that waits for a flag's sake is its command
+    assert_eq!(tiers::asks(&words("devbox up --router-port")), "Run moi devbox up --router-port");
+}
+
+/// What is particular in a change's name decides its picture before what is general.
+#[test]
+fn a_change_and_a_command_have_their_picture() {
+    use cestmoi::mcp::prints::Picture;
+    for (what, picture) in [
+        ("Tunnel rule", Picture::Tunnel),
+        ("DNS record", Picture::Sign),
+        ("Uptime Kuma", Picture::Bell),
+        ("Sign-in in front of photos", Picture::Door),
+        ("the secret cloudflare_api_token", Picture::Envelope),
+        ("the container photos", Picture::Box),
+        ("Port 8443/tcp", Picture::Bricks),
+        ("the backup of photos", Picture::Safe),
+        ("something else", Picture::Computer),
+    ] {
+        assert_eq!(Picture::of_change(what), picture, "{what}");
+    }
+    for (line, picture) in [
+        ("route add photos", Picture::Tag),
+        ("clean", Picture::Scissors),
+        ("ssh down", Picture::Door),
+        ("devbox up", Picture::Computer),
+    ] {
+        assert_eq!(Picture::of_command(line), picture, "{line}");
+    }
+}

@@ -13,5 +13,6 @@ audit_ms = 10000
 daemon_rss_mb = 30
 daemon_cpu_percent = 0.5
 mcp_page_ms = 50
-mcp_assets_kb = 40
+mcp_assets_kb = 60
+mcp_prints_kb = 40
 mcp_rss_mb = 20

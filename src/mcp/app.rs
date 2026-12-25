@@ -13,24 +13,31 @@ use serde_json::{Value, json};
 
 use super::http::{Request, Response};
 use super::jobs::Jobs;
-use super::pages::{self, Look};
+use super::pages::{self, Look, Open};
 use super::store::{self, Store};
 use super::webauthn::Party;
 use crate::config::{Loaded, Paths};
 use crate::host::Host;
 use crate::state::db::Db;
 
-/// The stylesheet and the script, built in.
+/// The stylesheet, the scripts and the pictures of the prints, built in.
 pub const CSS: &str = include_str!("assets/moi.css");
 pub const JS: &str = include_str!("assets/moi.js");
+pub const PRINTS_JS: &str = include_str!("assets/prints.js");
+pub const PRINTS: &[u8] = include_bytes!("assets/prints.bin");
 pub const ICON: &str = include_str!("assets/icon.svg");
-pub const ICON_PNG: &[u8] = include_bytes!("assets/icon-180.png");
+/// The icon on a phone's home screen, and on a computer's.
+pub const ICON_180: &[u8] = include_bytes!("assets/icon-180.png");
+pub const ICON_512: &[u8] = include_bytes!("assets/icon-512.png");
 pub const WORKER: &str = include_str!("assets/sw.js");
 
 /// A short hash of the assets, in their addresses, so a new moi's are fetched at once.
 pub fn assets_version() -> &'static str {
     static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    V.get_or_init(|| store::hash(&format!("{CSS}{JS}{ICON}{WORKER}"))[..10].to_string())
+    V.get_or_init(|| {
+        let pictures = super::b64::encode(PRINTS);
+        store::hash(&format!("{CSS}{JS}{PRINTS_JS}{ICON}{WORKER}{pictures}"))[..10].to_string()
+    })
 }
 
 /// What a request is handled with.
@@ -86,13 +93,25 @@ impl Here<'_> {
         } else {
             "your passkey"
         };
-        Look {
+        let mut look = Look {
             now: self.now,
             tz,
             verifier,
-            waiting: self.store().waiting(self.now).map_or(0, |w| w.len()),
             assets: assets_version(),
+            waiting: 0,
+            grants: 0,
+            keys: 0,
+            open: Vec::new(),
+        };
+        if self.signed_in() {
+            let s = self.store();
+            look.waiting = s.waiting(self.now).map_or(0, |w| w.len());
+            look.grants = s.grants(self.now).map_or(0, |g| g.len());
+            look.keys = s.passkeys().map_or(0, |k| k.len());
+            let open = s.windows(self.now).unwrap_or_default().into_iter();
+            look.open = open.map(|w| Open { root: w.kind == "root", grant: w.grant, until: w.until }).collect();
         }
+        look
     }
 }
 
@@ -152,8 +171,11 @@ fn static_file(path: &str) -> Option<Response> {
     Some(match path {
         "/assets/moi.css" => Response::with(200, "text/css; charset=utf-8", CSS),
         "/assets/moi.js" => Response::with(200, "text/javascript; charset=utf-8", JS),
+        "/assets/prints.js" => Response::with(200, "text/javascript; charset=utf-8", PRINTS_JS),
+        "/assets/prints.bin" => Response::with(200, "application/octet-stream", PRINTS.to_vec()),
         "/assets/icon.svg" => Response::with(200, "image/svg+xml", ICON),
-        "/assets/icon-180.png" => Response::with(200, "image/png", ICON_PNG.to_vec()),
+        "/assets/icon-180.png" => Response::with(200, "image/png", ICON_180.to_vec()),
+        "/assets/icon-512.png" => Response::with(200, "image/png", ICON_512.to_vec()),
         // the service worker is fetched again on every visit, at the root of the site
         "/sw.js" => {
             Response::with(200, "text/javascript; charset=utf-8", WORKER.replace("__VERSION__", assets_version()))
@@ -167,7 +189,8 @@ fn static_file(path: &str) -> Option<Response> {
                 "background_color": "#F5F0E6", "theme_color": "#F5F0E6",
                 "icons": [
                     { "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml" },
-                    { "src": "/assets/icon-180.png", "sizes": "180x180", "type": "image/png" }
+                    { "src": "/assets/icon-180.png", "sizes": "180x180", "type": "image/png" },
+                    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
                 ]
             }),
         )
@@ -272,8 +295,6 @@ fn answer(here: &Here<'_>) -> Response {
         ("POST", ["pin"]) => super::auth::pin(here),
         ("GET", ["api", "webauthn"]) => super::auth::begin(here),
         ("POST", ["api", "webauthn"]) => super::auth::finish(here),
-        ("GET", ["api", "approve", id]) => super::approvals::state(here, id),
-        ("GET", ["api", "window", id]) => signed(here, |h| super::approvals::window_state(h, id)),
         _ => Response::with(
             404,
             "text/html; charset=utf-8",
