@@ -71,8 +71,51 @@ def main() -> None:
         # smartctl, the journal, the network and the Docker engine are the fixture's
         print("check_resources_storage_ms", ms("check", "resources", any_result=True) + ms("check", "storage", any_result=True))
         print("check_services_ms", ms("check", "services", any_result=True))
+        connector(Path(overlay), env)
         if Path("/proc/self/stat").exists():
             daemon(Path(overlay), env)
+
+
+def connector(overlay: Path, env: dict[str, str]) -> None:
+    """moi's own pages, answered by `moi mcp serve --here` on the fixture: what a page costs to make,
+    what the phone downloads, and what the process holds while it waits."""
+    import socket
+    import urllib.request
+
+    etc = overlay / "etc/moi"
+    etc.mkdir(parents=True, exist_ok=True)
+    config = (ATLAS / "root/etc/moi/moi.toml").read_text()
+    (etc / "moi.toml").write_text(config + '\n[mcp]\nenabled = true\nhostname = "moi.example.com"\n')
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen([MOI, "mcp", "serve", "--listen", f"127.0.0.1:{port}", "--here", origin], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(400):
+            try:
+                urllib.request.urlopen(f"{origin}/health", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.025)
+
+        def get(path: str) -> bytes:
+            with urllib.request.urlopen(origin + path, timeout=5) as r:
+                return r.read()
+
+        took = []
+        for _ in range(7):
+            began = time.perf_counter_ns()
+            get("/signin")
+            took.append(time.perf_counter_ns() - began)
+        print("mcp_page_ms", min(took) // 1_000_000)
+        print(f"mcp_assets_kb {(len(get('/assets/moi.css')) + len(get('/assets/moi.js'))) / 1024:.1f}")
+        if Path("/proc/self/stat").exists():
+            peak = next(x for x in Path(f"/proc/{proc.pid}/status").read_text().splitlines() if x.startswith("VmHWM:"))
+            print(f"mcp_rss_mb {int(peak.split()[1]) / 1024:.1f}")
+    finally:
+        proc.terminate()
+        proc.wait()
 
 
 def daemon(overlay: Path, env: dict[str, str]) -> None:
