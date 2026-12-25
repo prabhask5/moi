@@ -80,6 +80,27 @@ fn parse(words: &[String]) -> Result<crate::cli::Cli, String> {
     })
 }
 
+/// Why an answer the session gave is the user's to give: it is another than the one moi would take by
+/// itself. What its question says cannot be undone, and a word typed before such a thing
+/// (`crate::typed`: its question names it), is data gone for good.
+#[must_use]
+pub fn answered(q: &Asked) -> Option<Why> {
+    let answer = q.answer.as_deref().filter(|a| q.given && !a.is_empty())?;
+    let consents = match q.kind.as_str() {
+        "yes_no" => answer != "no" && q.default.as_deref() != Some("yes"),
+        "choice" => q.default.as_deref() != Some(answer),
+        _ => false,
+    };
+    let gone = q.text.lines().any(|l| l.trim().strip_prefix("Undo:").is_some_and(|u| u.trim().starts_with("none")));
+    let prompt = q.text.lines().last().unwrap_or_default().trim();
+    let typed = q.kind == "line"
+        && (q.text.contains(&format!("\"{answer}\"")) || (prompt.starts_with("Type ") && prompt.contains(answer)));
+    if typed || (consents && gone) {
+        return Some(Why::Data);
+    }
+    consents.then_some(Why::Answer)
+}
+
 /// Make the plan of `words` (the command line without `moi`) on `host`, which is only read.
 ///
 /// # Errors
@@ -118,17 +139,10 @@ pub fn make(host: &Arc<dyn Host>, words: &[String], answers: &BTreeMap<String, S
     };
     // moi's rule: `--yes` answers moi's own questions; what it still asks after a no-by-default (what
     // moi did not make) only the user says yes to
-    if why.is_none()
-        && done.asked.iter().any(|q| {
-            q.kind == "yes_no" && q.given && q.answer.as_deref() != Some("no") && q.default.as_deref() != Some("yes")
-        })
+    if let Some(answer) = done.asked.iter().filter_map(answered).max_by_key(|w| !w.window_lets_through())
+        && why.is_none_or(|w| w.window_lets_through() && !answer.window_lets_through())
     {
-        why = Some(Why::Answer);
-    }
-    // a word typed before what cannot be undone stands in quotes in its question (`crate::typed`)
-    let typed = |q: &Asked| q.answer.as_deref().is_some_and(|a| !a.is_empty() && q.text.contains(&format!("\"{a}\"")));
-    if why.is_none_or(Why::window_lets_through) && done.asked.iter().any(|q| q.kind == "line" && q.given && typed(q)) {
-        why = Some(Why::Data);
+        why = Some(answer);
     }
     let secrets: Vec<String> = done.asked.iter().filter(|q| q.kind == "secret").map(|q| q.id.clone()).collect();
     // a command stops where its secret is not typed: the rest of it runs when the user types it

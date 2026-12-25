@@ -61,6 +61,19 @@ fn flags_change_the_tier() {
     assert_eq!(tier("devbox up --host-shell"), Ok(Tier::Waits(Why::Root)));
     assert_eq!(tier("devbox up --ntfy-url https://ntfy.example.com"), Ok(Tier::Waits(Why::SendsOut)));
     assert_eq!(tier("devbox up --dry-run --dotfiles https://example.com/d.git"), Ok(Tier::Read));
+    assert_eq!(tier("devbox up --host-user alex"), Ok(Tier::Waits(Why::Root)));
+    assert_eq!(tier("devbox up --ntfy-topic FAKE-topic"), Ok(Tier::Waits(Why::SendsOut)));
+    assert_eq!(tier("init monitoring --beszel-remove"), Ok(Tier::Waits(Why::Data)));
+    // the drill starts containers, whatever else is asked for
+    assert_eq!(tier("backup --dry-run"), Ok(Tier::Read));
+    assert_eq!(tier("backup --dry-run --drill"), Ok(Tier::Write));
+    // only the flag of the command that runs is its dry run: not one of a command above it
+    assert_ne!(tier("devbox ssh keys add --dry-run ssh-ed25519-AAAAFAKE"), Ok(Tier::Read));
+    // what can be undone is read; an undo is the user's
+    assert_eq!(tier("undo"), Ok(Tier::Read));
+    assert_eq!(tier("undo --json"), Ok(Tier::Read));
+    assert_eq!(tier("undo 0a1b2c --yes"), Ok(Tier::Waits(Why::TakesBack)));
+    assert_eq!(tier("mcp revoke 0a1b2c"), Ok(Tier::Waits(Why::Access)));
 }
 
 #[test]
@@ -75,6 +88,10 @@ fn what_is_never_offered_is_refused_with_its_reason() {
         "devbox up --ssh-keys /root/.ssh/id_ed25519.pub",
         "devbox up --github-token-from gh",
         "init --watchdog-url-file=/etc/moi/secrets.toml",
+        "init mcp",
+        "init MCP --yes",
+        "init monitoring,mcp",
+        "init --dry-run mcp",
     ] {
         let why = tiers::classify(&words(line)).unwrap_err();
         assert!(why.contains("is not offered here"), "{line}: {why}");
@@ -89,6 +106,7 @@ fn a_write_window_never_lets_root_secrets_or_lost_data_through() {
     assert!(!Why::Root.window_lets_through());
     assert!(!Why::Secret.window_lets_through());
     assert!(!Why::Data.window_lets_through());
+    assert!(!Why::TakesBack.window_lets_through());
     for why in [Why::Removal, Why::Firewall, Why::SendsOut, Why::Access] {
         assert!(why.window_lets_through(), "{why:?}");
     }

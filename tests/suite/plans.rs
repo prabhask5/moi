@@ -267,12 +267,15 @@ fn questions_come_back_and_answers_are_taken() {
         ("", "no", None),
         ("N", "no", None),
     ] {
-        let answers = BTreeMap::from([(who.id.clone(), "2".to_string()), (go.id.clone(), given.to_string())]);
+        let answers = BTreeMap::from([(who.id.clone(), "1".to_string()), (go.id.clone(), given.to_string())]);
         let made = plan::make(&s.host, &line, &answers).unwrap();
         assert_eq!(made.why.as_deref(), why, "{given:?}");
         let answer = |id: &str| made.asked.iter().find(|q| q.id == id).unwrap().answer.clone().unwrap();
-        assert_eq!((answer(&who.id).as_str(), answer(&go.id).as_str()), ("Anyone", taken), "{given:?}");
+        assert_eq!((answer(&who.id).as_str(), answer(&go.id).as_str()), ("Me", taken), "{given:?}");
     }
+    // a choice other than the one Enter takes is the user's yes too
+    let answers = BTreeMap::from([(who.id.clone(), "Anyone".to_string())]);
+    assert_eq!(plan::make(&s.host, &line, &answers).unwrap().why.as_deref(), Some("answer"));
     // an answer to a question the plan did not ask is not kept for the apply
     let stray = BTreeMap::from([("0123456789ab".to_string(), "yes".to_string())]);
     assert!(plan::make(&s.host, &line, &stray).unwrap().answers.is_empty());
@@ -281,6 +284,36 @@ fn questions_come_back_and_answers_are_taken() {
     yes.push("--yes".into());
     let third = plan::make(&s.host, &yes, &BTreeMap::new()).unwrap();
     assert_eq!(third.why, None);
+}
+
+/// An answer that lets something go for good asks the user, inside a write window too.
+#[test]
+fn an_answer_that_cannot_be_undone_always_asks() {
+    let ask = |text: &str, kind: &str, default: Option<&str>, answer: &str| dry::Asked {
+        id: String::new(),
+        text: text.into(),
+        kind: kind.into(),
+        default: default.map(str::to_string),
+        choices: Vec::new(),
+        answer: Some(answer.into()),
+        given: true,
+    };
+    let gone = "The old bucket\n  If yes:   it is deleted.\n  Undo:     none.\nDelete it?";
+    let back = "The old bucket\n  If yes:   it is set aside.\n  Undo:     `moi undo 0a1b2c`.\nSet it aside?";
+    let typed = "This deletes the devbox's VM.\nType devbox to delete it: ";
+    for (asked, why) in [
+        (ask(gone, "yes_no", Some("no"), "yes"), Some("data")),
+        (ask(gone, "choice", Some("Keep it"), "Delete it"), Some("data")),
+        (ask(gone, "yes_no", Some("no"), "no"), None),
+        (ask(gone, "choice", Some("Keep it"), "Keep it"), None),
+        (ask(back, "yes_no", Some("no"), "yes"), Some("answer")),
+        (ask(back, "yes_no", Some("yes"), "yes"), None),
+        (ask(typed, "line", None, "devbox"), Some("data")),
+        (ask("Type \"backups\" to delete it: ", "line", None, "backups"), Some("data")),
+        (ask("The domain: ", "line", None, "example.com"), None),
+    ] {
+        assert_eq!(plan::answered(&asked).map(cestmoi::mcp::tiers::Why::key), why, "{asked:?}");
+    }
 }
 
 /// A question in one line, and an answer as its command takes it.

@@ -807,6 +807,53 @@ fn a_yes_is_to_the_plan_its_page_showed() {
 }
 
 #[test]
+fn an_undo_is_the_session_s_only_for_its_own_plain_write() {
+    let (mut s, mut phone) = signed_in("connector-undo");
+    let app = granted(&mut s, &mut phone, "write");
+    let undoable = |s: &Server| -> Vec<Value> {
+        let listed = call(s, &app, "moi_read", json!({ "command": "undo" }));
+        assert_eq!(listed["isError"], json!(false), "{listed}");
+        let all = serde_json::from_str::<Value>(&s.moi(&["undo", "--json"])).unwrap();
+        all["undoable"].as_array().unwrap().clone()
+    };
+    let plan = |s: &Server, line: &str| {
+        let r = call(s, &app, "moi_plan", json!({ "command": line }));
+        r["structuredContent"]["plan"].clone()
+    };
+    // what the user made at the terminal: the user's to take back
+    s.moi(&["keep", "supabase-pooler"]);
+    let theirs = undoable(&s)[0]["code"].as_str().unwrap().to_string();
+    let asked = plan(&s, &format!("undo {theirs} --yes"));
+    assert_eq!((&asked["why"], &asked["window_lets_through"]), (&json!("takes-back"), &json!(false)), "{asked}");
+    // what the session made by itself: its own
+    let made = plan(&s, "keep outline");
+    let applied = call(&s, &app, "moi_apply", json!({ "plan": made["id"] }));
+    until_done(&s, &app, applied["structuredContent"]["id"].as_str().unwrap());
+    let all = undoable(&s);
+    let mine =
+        all.iter().find(|u| u["by"].as_str().unwrap().starts_with("Claude")).unwrap_or_else(|| panic!("{all:?}"));
+    let code = mine["code"].as_str().unwrap();
+    let own = plan(&s, &format!("undo {code} --yes"));
+    assert_eq!((&own["tier"], &own["why"]), (&json!("write"), &Value::Null), "{own} {mine}");
+}
+
+/// What a session reads leaves the server as it was: a dry run of what writes, and the updates, whose
+/// list the terminal and the daemon write down.
+#[test]
+fn what_a_session_reads_changes_nothing() {
+    let (mut s, mut phone) = signed_in("connector-reads");
+    let app = granted(&mut s, &mut phone, "read");
+    let config = |s: &Server| s.cx.host.read_to_string(std::path::Path::new("/etc/moi/moi.toml")).unwrap();
+    let before = config(&s);
+    for line in ["updates", "backup --dry-run", "archive clean --dry-run", "snapshot --dry-run"] {
+        call(&s, &app, "moi_read", json!({ "command": line }));
+        assert_eq!(config(&s), before, "`moi {line}` wrote");
+    }
+    let r = call(&s, &app, "moi_read", json!({ "command": "backup --dry-run --drill" }));
+    assert_eq!(r["isError"], true, "{r}");
+}
+
+#[test]
 fn a_line_that_would_not_read_as_it_runs_is_refused() {
     let (mut s, mut phone) = signed_in("connector-unseen");
     let app = granted(&mut s, &mut phone, "exec");

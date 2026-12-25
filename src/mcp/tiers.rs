@@ -38,6 +38,9 @@ pub enum Why {
     SendsOut,
     /// It changes who may come in.
     Access,
+    /// It takes back a change that is not a plain write of the session's own: it can let in again what
+    /// the user shut out.
+    TakesBack,
     /// The session answered yes where moi asks before it touches what it did not make: moi's rule is
     /// that only the user says that yes.
     Answer,
@@ -55,15 +58,16 @@ impl Why {
             Why::Secret => "a secret is typed on your page",
             Why::SendsOut => "it sends something out that others can open",
             Why::Access => "it changes who may come in",
-            Why::Answer => "the answer lets moi change something it didn't make",
+            Why::TakesBack => "it takes back a change you made or allowed",
+            Why::Answer => "it holds an answer that is yours to give",
         }
     }
 
-    /// Whether a write window lets it through without asking. Root, secrets and data gone for good
-    /// always ask.
+    /// Whether a write window lets it through without asking. Root, secrets, data gone for good and
+    /// an undo of what is not the session's own always ask.
     #[must_use]
     pub fn window_lets_through(self) -> bool {
-        !matches!(self, Why::Root | Why::Secret | Why::Data)
+        !matches!(self, Why::Root | Why::Secret | Why::Data | Why::TakesBack)
     }
 
     /// The short name used in `--json` and the tables.
@@ -77,6 +81,7 @@ impl Why {
             Why::Secret => "secret",
             Why::SendsOut => "sends-out",
             Why::Access => "access",
+            Why::TakesBack => "takes-back",
             Why::Answer => "answer",
         }
     }
@@ -106,7 +111,7 @@ const fn row(path: &'static str, tier: Tier, note: &'static str) -> Row {
 }
 
 use Tier::{NotATool, Read, Waits, Write};
-use Why::{Access, Data, Firewall, Removal, Root, Secret, SendsOut};
+use Why::{Access, Data, Firewall, Removal, Root, Secret, SendsOut, TakesBack};
 
 /// Every command, by its path.
 pub const TABLE: &[Row] = &[
@@ -115,7 +120,7 @@ pub const TABLE: &[Row] = &[
     row("log", Read, ""),
     row("archive", Read, "the list; emptying it waits"),
     row("archive clean", Waits(Data), "data gone for good"),
-    row("undo", Write, "puts back one of moi's changes"),
+    row("undo", Waits(TakesBack), "a session's own plain write goes back without asking; with no code it reads"),
     row("diff", Read, ""),
     row("context", Write, "rewrites CONTEXT.md"),
     row("context share", Waits(SendsOut), "a link others can open; --list only reads"),
@@ -221,7 +226,7 @@ pub const TABLE: &[Row] = &[
     row("mcp", Read, ""),
     row("mcp commands", Read, "this table"),
     row("mcp grants", Read, "who holds which grant"),
-    row("mcp revoke", Write, "a session may end its own grant"),
+    row("mcp revoke", Waits(Access), "any grant can be named"),
     row("mcp passkey", NotATool("at the terminal only: a one-time link to add a passkey"), ""),
     row("mcp pin", NotATool("at the terminal only: the PIN is typed there"), ""),
     row("mcp serve", NotATool("run by systemd as moi-mcp"), ""),
@@ -247,8 +252,10 @@ fn refused_flag(flag: &str) -> Option<&'static str> {
 /// Flags that make a command wait for the user, whatever its row says.
 fn waiting_flag(flag: &str) -> Option<Why> {
     match ((), flag) {
-        (_, "--dotfiles" | "--host-shell" | "--host-shell-key" | "--release") => Some(Root),
-        (_, "--ntfy-url" | "--ntfy-server" | "--kuma-updates-url") => Some(SendsOut),
+        (_, "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release") => Some(Root),
+        // a yes to history gone for good, which its question asks with no as its default
+        (_, "--beszel-remove") => Some(Data),
+        (_, "--ntfy-url" | "--ntfy-topic" | "--ntfy-server" | "--kuma-updates-url") => Some(SendsOut),
         (_, "--router-port") => Some(Firewall),
         _ => None,
     }
@@ -296,6 +303,8 @@ pub fn asks(words: &[String]) -> String {
         "devbox ssh keys remove" => about("Remove the key ", &format!(" from {place}")),
         "devbox ssh unban" => about("Let ", " try the devbox again"),
         "devbox archive clean" => "Empty the devbox's archive".into(),
+        "undo" => "Take back one of moi's changes".into(),
+        "mcp revoke" => "End a grant of moi's".into(),
         "devbox password" => "Change the devbox's password".into(),
         _ => said(words),
     }
@@ -329,16 +338,21 @@ pub fn row_of(path: &str) -> Option<&'static Row> {
     TABLE.iter().find(|r| r.path == path)
 }
 
-/// The commands a command line comes to, as it is read when it runs: `None` when it is not one.
-fn path_of(words: &[String]) -> Option<String> {
-    let cmd = <crate::cli::Cli as clap::CommandFactory>::command();
-    let mut found = cmd.try_get_matches_from(std::iter::once("moi").chain(words.iter().map(String::as_str))).ok()?;
+/// The commands a command line comes to, as it is read when it runs, and whether it was given the
+/// `--dry-run` they take: `None` when it is not a command line.
+fn path_of(words: &[String]) -> Option<(String, bool)> {
+    let mut cmd = <crate::cli::Cli as clap::CommandFactory>::command();
+    let mut found =
+        cmd.try_get_matches_from_mut(std::iter::once("moi").chain(words.iter().map(String::as_str))).ok()?;
     let mut path = Vec::new();
     while let Some((name, inner)) = found.remove_subcommand() {
+        cmd = cmd.find_subcommand(&name)?.clone();
         path.push(name);
         found = inner;
     }
-    Some(path.join(" "))
+    let dry = cmd.get_arguments().find(|a| a.get_long() == Some("dry-run"));
+    let dry = dry.is_some_and(|a| found.try_get_one::<bool>(a.get_id().as_str()).ok().flatten() == Some(&true));
+    Some((path.join(" "), dry))
 }
 
 /// The row of the longest run of words the table knows, flags aside.
@@ -363,10 +377,10 @@ fn walked(words: &[String]) -> Option<&'static Row> {
 /// The words of the refusal when the command line is not offered: an unknown command, a command that is
 /// not a tool, or a flag that is refused.
 pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
-    let found = match path_of(words) {
-        Some(path) => row_of(&path),
+    let (found, dry) = match path_of(words) {
+        Some((path, dry)) => (row_of(&path), dry),
         // it does not read as a command line, so it cannot run either: its words say what it was to be
-        None => walked(words),
+        None => (walked(words), false),
     };
     let row = found.ok_or_else(|| {
         let first = words.first().map_or("", String::as_str);
@@ -377,6 +391,12 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
     }
     let flags: Vec<&str> =
         words.iter().filter(|w| w.starts_with("--")).map(|w| w.split('=').next().unwrap_or(w)).collect();
+    // it prints the one-time link that makes a passkey, as `mcp passkey` does
+    if row.path == "init" && words.iter().flat_map(|w| w.split(',')).any(|w| w.trim().eq_ignore_ascii_case("mcp")) {
+        return Err(
+            "`moi init mcp` is not offered here: at the terminal only, it prints a link that adds a passkey".into()
+        );
+    }
     if words.iter().any(|w| w == "-h") {
         return Err("`-h` is not offered here: `moi_commands` tells what each command takes".into());
     }
@@ -390,9 +410,12 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
         }
     }
     let mut tier = row.tier;
-    let dry = flags.contains(&"--dry-run");
+    // the drill makes and starts containers, whatever else is asked for
+    let dry = dry && !flags.contains(&"--drill");
     match (row.path, tier) {
         ("doctor" | "devbox doctor", _) if flags.contains(&"--fix") => tier = Write,
+        // the list of what can be undone
+        ("undo", _) if words.iter().filter(|w| !w.starts_with('-')).count() == 1 => tier = Read,
         ("audit", _) if flags.contains(&"--forget") => tier = Waits(Data),
         ("check", _) if flags.contains(&"--ack") => tier = Write,
         ("context share", _) if flags.contains(&"--list") => tier = Read,
