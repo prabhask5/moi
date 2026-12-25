@@ -208,6 +208,7 @@ fn user(s: &mut Session<'_>) -> Result<(), Error> {
     }
     s.changed(
         Change::new(Place::Server, format!("the user {user}"), "moi-mcp runs as its own user, with no root")
+            .before(format!("none: /etc/passwd has no {user}"))
             .after("a system user with no home and no shell, and its group")
             .undo(format!("none needed: `moi uninstall` removes it (userdel {user})")),
     );

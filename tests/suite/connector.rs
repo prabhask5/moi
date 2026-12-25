@@ -550,7 +550,7 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let app = granted(&mut s, &mut phone, "write");
     // a removal waits; approving it opens a write window of 4 hours
     let plan = |s: &Server, line: &str| call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone();
-    let p = plan(&s, "route proxy remove");
+    let p = plan(&s, "ssh down");
     assert_eq!(p["why"], "removal", "{p}");
     let waiting = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
@@ -558,7 +558,7 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     assert!(page.contains("And let Claude, laptop write without asking"), "{page}");
     assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "4" })).0, 200);
     // a window of a length moi does not open is refused
-    let p2 = plan(&s, "route proxy remove");
+    let p2 = plan(&s, "ssh down");
     // inside the window, another removal goes through at once
     let through = call(&s, &app, "moi_apply", json!({ "plan": p2["id"] }));
     assert!(through["structuredContent"]["waiting"].is_null(), "{through}");
@@ -574,10 +574,10 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let wid = serde_json::from_str::<Value>(&windows).unwrap()["windows"][0]["id"].as_str().unwrap().to_string();
     let cookie = s.cookie.clone().unwrap();
     assert_eq!(s.send("POST", &format!("/windows/{wid}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"").status, 303);
-    let p4 = plan(&s, "route proxy remove");
+    let p4 = plan(&s, "ssh down");
     assert!(call(&s, &app, "moi_apply", json!({ "plan": p4["id"] }))["structuredContent"]["waiting"].is_string());
     // a window is opened by the user only, never longer than 12 hours
-    let p5 = plan(&s, "route proxy remove");
+    let p5 = plan(&s, "ssh down");
     let id5 = call(&s, &app, "moi_apply", json!({ "plan": p5["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
     assert_eq!(s.sign(&mut phone, &format!("approve:{id5}"), json!({ "window": "13" })).0, 409);
 }
@@ -610,7 +610,7 @@ fn root_on_the_real_server_waits_outside_a_window() {
 fn an_approval_nobody_answers_runs_out() {
     let (mut s, mut phone) = signed_in("connector-expiry");
     let app = granted(&mut s, &mut phone, "write");
-    let p = call(&s, &app, "moi_plan", json!({ "command": "route proxy remove" }))["structuredContent"]["plan"].clone();
+    let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
     s.fixture.advance(Duration::from_secs(3601));
     // the access token lasted an hour too: the app refreshes it, as apps do
@@ -633,7 +633,7 @@ fn an_approval_nobody_answers_runs_out() {
 fn denying_tells_the_session_why() {
     let (mut s, mut phone) = signed_in("connector-deny");
     let app = granted(&mut s, &mut phone, "write");
-    let p = call(&s, &app, "moi_plan", json!({ "command": "route proxy remove" }))["structuredContent"]["plan"].clone();
+    let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let (status, _) = s.sign(&mut phone, &format!("deny:{id}"), json!({ "reason": "Keep the proxy, I still use it." }));
     assert_eq!(status, 200);
@@ -651,7 +651,7 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
     cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "246810").unwrap();
     assert!(cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "12345").is_err());
     let app = granted(&mut s, &mut phone, "write");
-    let p = call(&s, &app, "moi_plan", json!({ "command": "route proxy remove" }))["structuredContent"]["plan"].clone();
+    let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"].as_str().unwrap().to_string();
     s.cookie = None;
     // the PIN makes no passkey

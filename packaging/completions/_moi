@@ -98,7 +98,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
-'*::groups -- Set up only these groups, asking again about what is already set\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing:_default' \
+'*::groups -- Set up only these groups, asking again about what is already set\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, mcp, cleanup; without any, everything missing:_default' \
 && ret=0
 ;;
 (snapshot)

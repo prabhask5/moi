@@ -287,6 +287,9 @@ fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, boo
 fn plan_summary(p: &Value) -> String {
     let changes = p["changes"].as_array().map_or(0, Vec::len);
     let open: Vec<&Value> = p["asked"].as_array().into_iter().flatten().filter(|q| q["given"] != true && q["kind"] != "secret").collect();
+    if let Some(error) = p["error"].as_str() {
+        return format!("The plan of `moi {}` ends with an error, so it changes nothing: {error}", super::pages::command(p));
+    }
     let mut words = format!("Plan of `moi {}`: {changes} change{}", super::pages::command(p), if changes == 1 { "" } else { "s" });
     if let Some(why) = p["waits"].as_str() {
         words.push_str(&format!("; it waits for the user, because {why}"));
@@ -354,6 +357,9 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
     }
     if until <= here.now {
         return ("This plan ran out after 15 minutes: plan again.".into(), json!({ "ok": false, "expired": true }), true);
+    }
+    if let Some(error) = plan_json["error"].as_str() {
+        return (format!("This plan ended with an error, so there is nothing to apply: {error}"), json!({ "ok": false, "error": error }), true);
     }
     if plan_json["applied"] == true {
         return ("This plan was applied already: plan again for another change.".into(), json!({ "ok": false }), true);

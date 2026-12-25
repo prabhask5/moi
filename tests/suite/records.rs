@@ -77,6 +77,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
     ("src/fit.rs::kept", "a no of the user's to replacing an app of theirs: without it, asked"),
+    ("src/init/mcp.rs::look", "the user's answer about the connector: without it, `moi init` asks"),
     (
         "src/fit.rs::replacing",
         "the containers the command that replaces an app marked, each until a time: without it, none is being replaced",

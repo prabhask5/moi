@@ -868,7 +868,7 @@ pub fn man_page() -> String {
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Set up only these groups, asking again about what is already set: server, network, domain, r2,
-    /// backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing
+    /// backup, monitors, adguard, homepage, beszel, login, mcp, cleanup; without any, everything missing
     #[arg(value_name = "GROUP")]
     pub groups: Vec<String>,
     /// Print what was found and the configuration; write nothing

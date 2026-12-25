@@ -20,7 +20,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
 moi found on this server: 2 disks, 3 directories with data, Docker, Uptime Kuma at
 http://172.19.0.33:3001.
 
-[bold]── 1 of 12 · Passwords and keys moi keeps ──────────────────────────────────────────────────────────[/]
+[bold]── 1 of 13 · Passwords and keys moi keeps ──────────────────────────────────────────────────────────[/]
 [bold]The Cloudflare API token[/]
   · not stored: asked for when you say yes to what needs it, from step 4 (domain) on
   - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
@@ -61,12 +61,12 @@ http://172.19.0.33:3001.
     test]
 · Passwords and keys moi keeps: nothing changed
 
-[bold]── 2 of 12 · The server ────────────────────────────────────────────────────────────────────────────[/]
+[bold]── 2 of 13 · The server ────────────────────────────────────────────────────────────────────────────[/]
   atlas: moi checks processor, memory and temperature, disks, containers, public sites; 2 mounts
     watched for space and 20 apps asked whether they are well
 · The server: nothing changed
 
-[bold]── 3 of 12 · The shared network ────────────────────────────────────────────────────────────────────[/]
+[bold]── 3 of 13 · The shared network ────────────────────────────────────────────────────────────────────[/]
   to do: no Docker network is chosen for your proxy and apps to share
 Left alone, because whoever set them up kept them private (they publish no port, and share a network
 only with their own compose project): supabase-studio. `moi route list` shows them, and how to give
@@ -74,33 +74,33 @@ one a name at home.
 [green]✓[/] The shared network: homelab: 14 containers with a web page on it, and the reverse proxy
   dokploy-traefik
 
-[bold]── 4 of 12 · The names of your apps ────────────────────────────────────────────────────────────────[/]
+[bold]── 4 of 13 · The names of your apps ────────────────────────────────────────────────────────────────[/]
   names at home end in .home
   to do: whether you have a domain for names reached from outside your home (none is set)
 · The names of your apps: nothing changed
 
-[bold]── 5 of 12 · The copy off this server ──────────────────────────────────────────────────────────────[/]
+[bold]── 5 of 13 · The copy off this server ──────────────────────────────────────────────────────────────[/]
 · The copy off this server: nothing changed
 
-[bold]── 6 of 12 · Backups ───────────────────────────────────────────────────────────────────────────────[/]
+[bold]── 6 of 13 · Backups ───────────────────────────────────────────────────────────────────────────────[/]
   to do: nothing on this server is backed up
 · Backups: nothing changed
 
-[bold]── 7 of 12 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────[/]
+[bold]── 7 of 13 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────[/]
   Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 
-[bold]── 8 of 12 · AdGuard Home ──────────────────────────────────────────────────────────────────────────[/]
+[bold]── 8 of 13 · AdGuard Home ──────────────────────────────────────────────────────────────────────────[/]
   to do: AdGuard Home runs here (the container adguard), and moi has not put your apps' names into
     it yet
 [green]✓[/] AdGuard Home: AdGuard Home in the container adguard
 
-[bold]── 9 of 12 · Homepage ──────────────────────────────────────────────────────────────────────────────[/]
+[bold]── 9 of 13 · Homepage ──────────────────────────────────────────────────────────────────────────────[/]
   to do: whether you want Homepage, a page that shows your apps
 · Homepage: nothing changed
 
-[bold]── 10 of 12 · Beszel ───────────────────────────────────────────────────────────────────────────────[/]
+[bold]── 10 of 13 · Beszel ───────────────────────────────────────────────────────────────────────────────[/]
   to do: whether you want Beszel, graphs of this server's processor, memory, disks and containers
     over time
 [green]✓[/] Beszel: no Beszel, as you chose
@@ -110,11 +110,16 @@ well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; re
 answer):
   adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080
 
-[bold]── 11 of 12 · The screen at login ──────────────────────────────────────────────────────────────────[/]
+[bold]── 11 of 13 · The screen at login ──────────────────────────────────────────────────────────────────[/]
   to do: whether moi's screen greets you when you log in
 · The screen at login: nothing changed
 
-[bold]── 12 of 12 · The cleanup ──────────────────────────────────────────────────────────────────────────[/]
+[bold]── 12 of 13 · The connector ────────────────────────────────────────────────────────────────────────[/]
+  to do: moi's connector for Claude and ChatGPT
+moi's connector needs your domain at Cloudflare first: `moi init domain`.
+· The connector: nothing changed
+
+[bold]── 13 of 13 · The cleanup ──────────────────────────────────────────────────────────────────────────[/]
   what is left over and nobody's is cleaned up every day, after the night's backup
 · The cleanup: nothing changed
 
@@ -133,6 +138,7 @@ left open:
     `--homepage` says yes, `--no-homepage` no
   whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
     terminal
+  moi's connector: `moi init domain`, then `moi init mcp`
   8 things are left over on this server, nobody's, and still work: `moi doctor` at a terminal asks
     whether each stays
 
@@ -197,9 +203,10 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
   • Homepage [homepage]: whether you want Homepage, a page that shows your apps
   [green]✓[/] Beszel [beszel]: no Beszel, as you chose
   • The screen at login [login]: whether moi's screen greets you when you log in
+  • The connector [mcp]: moi's connector for Claude and ChatGPT
   [green]✓[/] The cleanup [cleanup]: what is left over and nobody's is cleaned up every day, after the night'…
 
-[bold]── 1 of 7 · Passwords and keys moi keeps ───────────────────────────────────────────────────────────[/]
+[bold]── 1 of 8 · Passwords and keys moi keeps ───────────────────────────────────────────────────────────[/]
 [bold]The Cloudflare API token[/]
   · not stored: asked for when you say yes to what needs it, from step 2 (domain) on
   - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
@@ -240,33 +247,38 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
     test]
 · Passwords and keys moi keeps: nothing changed
 
-[bold]── 2 of 7 · The names of your apps ─────────────────────────────────────────────────────────────────[/]
+[bold]── 2 of 8 · The names of your apps ─────────────────────────────────────────────────────────────────[/]
   names at home end in .home
   to do: whether you have a domain for names reached from outside your home (none is set)
 · The names of your apps: nothing changed
 
-[bold]── 3 of 7 · Backups ────────────────────────────────────────────────────────────────────────────────[/]
+[bold]── 3 of 8 · Backups ────────────────────────────────────────────────────────────────────────────────[/]
   to do: nothing on this server is backed up
 · Backups: nothing changed
 
-[bold]── 4 of 7 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────[/]
+[bold]── 4 of 8 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────[/]
   Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 
-[bold]── 5 of 7 · AdGuard Home ───────────────────────────────────────────────────────────────────────────[/]
+[bold]── 5 of 8 · AdGuard Home ───────────────────────────────────────────────────────────────────────────[/]
   AdGuard Home in the container adguard
   to do: AdGuard Home does not send names that end in .home to this server (its DNS rewrites)
   to do: how the devices at home come to use AdGuard Home
 · AdGuard Home: nothing changed
 
-[bold]── 6 of 7 · Homepage ───────────────────────────────────────────────────────────────────────────────[/]
+[bold]── 6 of 8 · Homepage ───────────────────────────────────────────────────────────────────────────────[/]
   to do: whether you want Homepage, a page that shows your apps
 · Homepage: nothing changed
 
-[bold]── 7 of 7 · The screen at login ────────────────────────────────────────────────────────────────────[/]
+[bold]── 7 of 8 · The screen at login ────────────────────────────────────────────────────────────────────[/]
   to do: whether moi's screen greets you when you log in
 · The screen at login: nothing changed
+
+[bold]── 8 of 8 · The connector ──────────────────────────────────────────────────────────────────────────[/]
+  to do: moi's connector for Claude and ChatGPT
+moi's connector needs your domain at Cloudflare first: `moi init domain`.
+· The connector: nothing changed
 
 left open:
   whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
@@ -283,3 +295,4 @@ left open:
     `--homepage` says yes, `--no-homepage` no
   whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
     terminal
+  moi's connector: `moi init domain`, then `moi init mcp`
