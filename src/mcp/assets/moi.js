@@ -392,7 +392,7 @@ const approve = async (f, answer) => {
 const windowed = (r) => {
   const until = $("[data-until]"), h = +r.value, t = new Date(Date.now() + h * 3600e3);
   until.classList.toggle("on", !!h);
-  until.textContent = `${h ? `Until ${t.toTimeString().slice(0, 5)}. ` : ""}Root, secrets and data gone for good still ask.`;
+  until.textContent = `${h ? `Until ${t.toTimeString().slice(0, 5)}. ` : ""}Root, secrets, undos, questions and data gone for good still ask.`;
 };
 
 // ------------------------------------------------------------------ the PIN

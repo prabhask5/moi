@@ -273,8 +273,8 @@ fn questions_come_back_and_answers_are_taken() {
         (" YES ", "yes", Some("answer")),
         ("Y", "yes", Some("answer")),
         ("maybe", "maybe", Some("answer")),
-        ("", "no", None),
-        ("N", "no", None),
+        ("", "no", Some("answer")),
+        ("N", "no", Some("answer")),
     ] {
         let answers = BTreeMap::from([(who.id.clone(), "1".to_string()), (go.id.clone(), given.to_string())]);
         let made = plan::make(&s.host, &line, &answers).unwrap();
@@ -313,16 +313,18 @@ fn an_answer_that_cannot_be_undone_always_asks() {
     for (asked, why) in [
         (ask(gone, "yes_no", Some("no"), "yes"), Some("data")),
         (ask(gone, "choice", Some("Keep it"), "Delete it"), Some("data")),
-        (ask(gone, "yes_no", Some("no"), "no"), None),
-        (ask(gone, "choice", Some("Keep it"), "Keep it"), None),
+        // a no can be kept as the user's: it asks, but nothing goes
+        (ask(gone, "yes_no", Some("no"), "no"), Some("answer")),
+        (ask(gone, "choice", Some("Keep it"), "Keep it"), Some("answer")),
         (ask(back, "yes_no", Some("no"), "yes"), Some("answer")),
         (ask(back, "yes_no", Some("yes"), "yes"), Some("answer")),
-        // the yes that Enter gives is a yes too; its choice is none
+        // what Enter gives is an answer too
         (dry::Asked { given: false, ..ask(back, "yes_no", Some("yes"), "yes") }, Some("answer")),
-        (dry::Asked { given: false, ..ask(back, "choice", Some("Keep it"), "Keep it") }, None),
+        (dry::Asked { given: false, ..ask(back, "choice", Some("Keep it"), "Keep it") }, Some("answer")),
         (ask(typed, "line", None, "devbox"), Some("data")),
+        (dry::Asked { answer: None, ..ask("The password: ", "secret", None, "") }, None),
         (ask("Type \"backups\" to delete it: ", "line", None, "backups"), Some("data")),
-        (ask("Your e-mail address: ", "line", Some("owner@example.com"), "owner@example.com"), None),
+        (ask("Your e-mail address: ", "line", Some("owner@example.com"), "owner@example.com"), Some("answer")),
         (ask("Your e-mail address: ", "line", Some("owner@example.com"), "else@example.com"), Some("answer")),
     ] {
         assert_eq!(plan::answered(&asked).map(cestmoi::mcp::tiers::Why::key), why, "{asked:?}");

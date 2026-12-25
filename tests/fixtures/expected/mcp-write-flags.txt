@@ -54,12 +54,5 @@ route edit --on
 route edit --yes
 route proxy install --yes
 snapshot --push
-ssh up --browser
-ssh up --hostname
-ssh up --keys-only
-ssh up --lasting-session
-ssh up --no-browser
-ssh up --no-lasting-session
-ssh up --yes
 updates bump --to
 updates bump --yes

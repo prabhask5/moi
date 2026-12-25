@@ -99,8 +99,8 @@ fn a_flag_that_opens_something_waits() {
         ("init backup --backup-dir /srv/share", Why::Answer),
         ("data fungible /opt", Why::Data),
         ("route add photos --video public", Why::Answer),
-        ("ssh up --user alex", Why::Access),
-        ("ssh up --passwords", Why::Access),
+        ("ssh up --yes", Why::Access),
+        ("ssh up --browser", Why::Access),
         ("devbox up --metrics-key ssh-ed25519-AAAAFAKE", Why::Access),
         ("devbox up --image images:other", Why::Root),
         ("init monitors --smtp-host mail.example.com", Why::SendsOut),
@@ -115,7 +115,6 @@ fn a_flag_that_opens_something_waits() {
         "route add photos --who me --yes",
         "route add photos --block /admin --only /share",
         "route add photos --health none --public none",
-        "ssh up --keys-only",
     ] {
         assert_eq!(tier(line), Ok(Tier::Write), "`{line}`");
     }

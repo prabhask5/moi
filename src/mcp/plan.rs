@@ -80,28 +80,27 @@ fn parse(words: &[String]) -> Result<crate::cli::Cli, String> {
     })
 }
 
-/// Why an answer the plan takes is the user's to give. `--yes` answers moi's own questions, so what is
-/// still asked is about what is the user's: every yes to it, also the one Enter gives, and every choice
-/// or line other than Enter's. What its question says cannot be undone, and a word typed before such a
-/// thing (`crate::typed`: its question names it), is data gone for good.
+/// Why a question a plan asks makes it wait: `--yes` answers moi's own questions, so what is still asked
+/// is the user's to answer, with whatever answer the plan took, given or Enter's: a no can be kept as the
+/// user's too. An answer whose question says that it cannot be undone, and a word typed before such a
+/// thing (`crate::typed`: its question names it), is data gone for good. A secret is not one: it is typed
+/// on the approval page.
 #[must_use]
 pub fn answered(q: &Asked) -> Option<Why> {
-    let answer = q.answer.as_deref().filter(|a| !a.is_empty())?;
+    if q.kind == "secret" {
+        return None;
+    }
+    let answer = q.answer.as_deref().unwrap_or_default();
     let consents = match q.kind.as_str() {
         "yes_no" => answer != "no",
-        // an address let in, a path opened: what is typed is another thing than what moi knows
-        "choice" | "line" => q.given && q.default.as_deref() != Some(answer),
-        _ => false,
+        _ => q.given && q.default.as_deref() != Some(answer),
     };
     let gone = q.text.lines().any(|l| l.trim().strip_prefix("Undo:").is_some_and(|u| u.trim().starts_with("none")));
     let prompt = q.text.lines().last().unwrap_or_default().trim();
     let typed = q.kind == "line"
         && q.given
         && (q.text.contains(&format!("\"{answer}\"")) || (prompt.starts_with("Type ") && prompt.contains(answer)));
-    if typed || (consents && gone) {
-        return Some(Why::Data);
-    }
-    consents.then_some(Why::Answer)
+    Some(if typed || (consents && gone) { Why::Data } else { Why::Answer })
 }
 
 /// Make the plan of `words` (the command line without `moi`) on `host`, which is only read.

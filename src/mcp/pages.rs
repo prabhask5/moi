@@ -943,7 +943,7 @@ fn asking(look: &Look, a: &Approve<'_>) -> String {
             );
         }
         side.push_str(
-            r#"</div><p class="q sm" data-until>Root, secrets and data gone for good still ask.</p></fieldset>"#,
+            r#"</div><p class="q sm" data-until>Root, secrets, undos, questions and data gone for good still ask.</p></fieldset>"#,
         );
     }
     let yes = match (changed, secrets.is_empty()) {
@@ -1129,7 +1129,9 @@ pub fn window(look: &Look, w: &Window, g: Option<&Grant>, jobs: &[Job], more: bo
             let lead = small(picture, prints::of_moment(picture, j.started));
             main.push_str(&row(&format!("j-{}", esc(&j.id)), &lead, &esc(&j.words), &sub, &right));
         }
-        main.push_str(r#"</div><p class="q sm after">Still asks you: root, secrets, data gone for good.</p>"#);
+        main.push_str(
+            r#"</div><p class="q sm after">Still asks you: root, secrets, undos, questions, data gone for good.</p>"#,
+        );
     }
     if open {
         let id = esc(&w.id);

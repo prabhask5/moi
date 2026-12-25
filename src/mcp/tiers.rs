@@ -172,7 +172,7 @@ pub const TABLE: &[Row] = &[
     row("daemon", NotATool("run by systemd"), ""),
     row("uninstall", NotATool("it removes the connector itself"), ""),
     row("ssh", Read, ""),
-    row("ssh up", Write, ""),
+    row("ssh up", Waits(Access), "a way in to this server from outside"),
     row("ssh status", Read, ""),
     row("ssh connect", Read, ""),
     row("ssh authorize", Waits(Root), "the key it adds can log in"),
@@ -264,7 +264,6 @@ fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
         }
         "--router-port" => Some(Firewall),
         "--metrics-key" => Some(Access),
-        "--user" | "--passwords" if path == "ssh up" => Some(Access),
         "--who" if route && value != "me" => Some(Access),
         "--email" if route => Some(Access),
         // each opens a path to everybody
@@ -316,6 +315,7 @@ pub fn asks(words: &[String]) -> String {
         "secret set" => about("Save a new secret, ", ""),
         "secret unset" => about("Remove the secret ", ""),
         "ssh authorize" => "Let a new key log in to the server".into(),
+        "ssh up" => "Open SSH from outside".into(),
         "ssh down" => "Take down SSH from outside".into(),
         "route remove" => about("Remove the name ", ""),
         "route proxy remove" => "Remove the proxy of the names".into(),
