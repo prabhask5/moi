@@ -443,6 +443,57 @@ fn a_dump_that_is_not_loaded_to_its_end_is_a_warning() {
     assert!(!out.contains("outline-postgres: dump loaded"), "{out}");
 }
 
+/// How often outline as a whole was started, and what restore said of it, when its first `fails` starts
+/// fail and its image is on this machine or not.
+fn outline_started(test: &str, fails: usize, image_here: bool) -> (usize, String) {
+    let host = outline_to_load(test, None);
+    let (_, _) = run(&host, &only(&["docker"]));
+    let up = host
+        .commands_run()
+        .into_iter()
+        .find(|c| c.starts_with("docker compose -p outline ") && c.ends_with(" up -d"))
+        .unwrap();
+    let images = format!("{}config --images", up.strip_suffix("up -d").unwrap());
+
+    let host = outline_to_load(&format!("{test}-again"), None);
+    host.add_command_then(&images, 0, "registry.example.com/outline:1\n");
+    host.add_command(
+        "docker image inspect --format {{.Id}} registry.example.com/outline:1",
+        i32::from(!image_here),
+        "",
+    );
+    for _ in 0..fails {
+        host.add_command_then(&up, 1, "");
+    }
+    host.add_command_then(&up, 0, "");
+    let (_, out) = run(&host, &only(&["docker"]));
+    (host.commands_run().iter().filter(|c| **c == up).count(), out)
+}
+
+#[test]
+fn a_stack_whose_image_could_not_be_downloaded_is_started_again() {
+    let (tries, out) = outline_started("restore-image-again", 2, false);
+    assert_eq!(tries, 3);
+    assert!(!out.contains("stack outline did not start"), "{out}");
+}
+
+#[test]
+fn a_stack_whose_image_never_comes_is_said_with_the_command_that_tries_again() {
+    let (tries, out) = outline_started("restore-image-away", 3, false);
+    assert_eq!(tries, 3);
+    assert!(
+        out.contains("stack outline did not start: an image of it could not be downloaded. `moi restore --only docker` tries again"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_stack_that_does_not_start_for_another_reason_is_said_at_once() {
+    let (tries, out) = outline_started("restore-no-start", 1, true);
+    assert_eq!(tries, 1);
+    assert!(out.contains("stack outline did not start: docker compose -p outline "), "{out}");
+}
+
 #[test]
 fn databases_come_up_first_and_an_empty_one_is_loaded_from_its_dump() {
     let host = outline_to_load("restore-db-first", None);
