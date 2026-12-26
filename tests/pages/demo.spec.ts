@@ -1,6 +1,7 @@
 // The demo: every screen, state and movement of the app plays without a fault, on a phone, on a computer
 // and in Safari's engine, and asks the server for nothing but the demo's own files.
 // ARCHITECTURE.md § The app (The demo).
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { open, play, scenes, troubles } from "./demo";
 import { Server } from "./helpers";
@@ -66,6 +67,66 @@ test("with Reduce Motion everything is simply there", async ({ page, context }) 
     const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a.effect as KeyframeEffect).target as Element).filter((e) => document.contains(e)).map((e) => e.outerHTML.slice(0, 200)));
     expect(moving, scene.name).toEqual([]);
   }
+});
+
+test("in large text every scene keeps its words on the screen and in their buttons", async ({ page, context }) => {
+  test.setTimeout(300_000);
+  test.skip(test.info().project.name === "safari");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(context, page, s);
+  await page.evaluate(() => (document.documentElement.style.setProperty("--t", "1.5px"), document.documentElement.classList.add("big")));
+  for (const scene of await scenes(page)) {
+    await play(page, scene.id);
+    await page.waitForTimeout(350);
+    const out = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth, view = [...document.querySelectorAll("#stage .view")].at(-1)!;
+      return [...view.querySelectorAll<HTMLElement>("h1, h2, b, p, span, button")].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && !e.closest(".xterm, .keys, .series, svg, .over-page") && (r.right > width + 1 || (e.matches(".btn") && e.scrollWidth > e.clientWidth + 1));
+      }).map((e) => `${e.className} ${e.textContent!.slice(0, 40)}`).slice(0, 4);
+    });
+    expect.soft(out, scene.name).toEqual([]);
+  }
+});
+
+test("a screen reader finds a name and a role for everything, in every scene", async ({ page, context }) => {
+  test.setTimeout(300_000);
+  test.skip(test.info().project.name === "safari");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(context, page, s);
+  await page.evaluate(readFileSync(require.resolve("axe-core/axe.min.js"), "utf8"));
+  for (const scene of await scenes(page)) {
+    await play(page, scene.id);
+    await page.waitForTimeout(350);
+    // the inks of good and bad are the design's own, with a word and a shape beside each; a device that asks
+    // for more contrast gets darker ones
+    const wrong = await page.evaluate(async () => {
+      const { axe } = window as unknown as { axe: { run: (at: object, how: object) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+      const seen = await axe.run({ include: [["#stage"], ["#rail"]] }, { resultTypes: ["violations"], rules: { region: { enabled: false }, "color-contrast": { enabled: false } } });
+      return seen.violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 120)}`);
+    });
+    expect.soft(wrong, scene.name).toEqual([]);
+  }
+});
+
+test("the keyboard alone opens what waits and answers it", async ({ page, context }) => {
+  test.skip(test.info().project.name !== "computer");
+  await open(context, page, s, "/");
+  await play(page, "home");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("3 things need you");
+  const to = async (words: string) => {
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => document.activeElement?.closest("#stage") && document.activeElement.textContent);
+      if (at?.startsWith(words)) return page.keyboard.press("Enter");
+    }
+    throw new Error(`Tab does not come to ${words}`);
+  };
+  await to("See");
+  await expect(page.locator("#stage .view:not([inert]) h1").last()).toHaveText("Remove the name photos.example.com?");
+  await page.waitForTimeout(700);
+  await to("Approve");
+  await expect(page.locator("#stage .view:not([inert]) h1").last()).toHaveText("Done", { timeout: 15_000 });
 });
 
 test("the bar goes through the scenes, slows them down and turns the night on", async ({ page, context }) => {

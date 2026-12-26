@@ -140,7 +140,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
 };
 
 // ------------------------------------------------------------------ setting up a device
-const steps = (n) => `<div class="steps" aria-label="Step ${n} of 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</div>`;
+const steps = (n) => `<div class="steps" role="img" aria-label="Step ${n} of 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</div>`;
 const big = (n, v) => one(n, v, 300, { cell: 5.4, fit: 1 });
 const number = (n) => `<b class="serif nb">${n}</b>`;
 export const setup = ({ ui, now }) => {

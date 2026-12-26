@@ -26,6 +26,22 @@ export const ui = {
   pin: { typed: "", left: 5 },
   demo: BASE !== "",
 };
+/** Text is as large as this device has it set: on an iPhone or iPad its own text size, elsewhere the
+ * browser's. */
+const sized = () => {
+  const e = document.createElement("i"), root = document.documentElement;
+  // a name only Apple's engine takes
+  if (phone || pad) e.style.font = "-apple-system-body";
+  const apple = !!e.style.font;
+  document.body.append(e);
+  const t = Math.min(1.7, Math.max(0.85, parseFloat(getComputedStyle(apple ? e : root).fontSize) / (apple ? 17 : 16) || 1));
+  e.remove();
+  if (t === 1) root.style.removeProperty("--t");
+  else root.style.setProperty("--t", `${t}px`);
+  root.classList.toggle("big", t > 1.15);
+};
+sized();
+addEventListener("visibilitychange", () => document.hidden || sized());
 let D = null, source = null, skew = 0;
 export const now = () => Math.floor((source?.now?.() ?? Date.now()) / 1000) + skew;
 export const data = () => D;

@@ -12,7 +12,7 @@ sheet.rel = "stylesheet";
 sheet.href = new URL("./xterm/xterm.css", import.meta.url).href;
 document.head.append(sheet);
 const KEYS = [["esc", "\x1b"], ["tab", "\t"], ["ctrl", null], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["/", "/"], ["Paste", null]];
-const SAID = { esc: "Escape", "↑": "Up", "↓": "Down", "←": "Left", "→": "Right", "/": "Slash" };
+const SAID = { "↑": "Up", "↓": "Down", "←": "Left", "→": "Right", "/": "Slash" };
 const theme = () => {
   const dark = night();
   return {
