@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -220,8 +221,11 @@ assert nobody.closed == 4001
 ticket = opened()
 shell = Shell(ticket)
 shell.types("echo user=$(whoami) home=$HOME; mark=kept; (sleep 3; echo went-$((40+2))-on) &\r")
-shell.waits(lambda s: "user=" in s.shown.replace("user=$", ""))
-print("the shell is", next(l for l in shell.shown.splitlines() if l.startswith("user=")))
+# the answer, not what was typed: a shell may put marks of its own in front of it, and what is typed comes
+# back in pieces
+who = re.compile(r"user=[\w-]+ home=/[\w./-]*")
+shell.waits(lambda s: who.search(s.shown))
+print("the shell is", who.search(shell.shown)[0])
 # the page is gone without a word; it comes back to the same shell, and nothing in it stopped
 shell.s.close()
 time.sleep(4)
