@@ -136,6 +136,17 @@ pub fn login(host: &dyn Host, loaded: &Loaded) -> Option<Login> {
     Some(Login { username: config.username.clone()?, password: password.expose().to_string() })
 }
 
+/// Whether AdGuard Home takes this password for moi's login. Nothing is written down of a refusal.
+///
+/// # Errors
+/// What it said.
+pub fn takes(host: &Arc<dyn Host>, loaded: &Loaded, password: &str) -> Result<(), String> {
+    let docker = Docker::new(Arc::clone(host));
+    let found = adguard(host, &docker).ok_or("no AdGuard Home runs here")?;
+    let login = login(host.as_ref(), loaded).map(|l| Login { password: password.to_string(), ..l });
+    Client::sign_in(host, &found, login.as_ref()).map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// A session with the AdGuard Home moi uses. The login is sent once; one that is refused is written
 /// down and not sent again by anything but `moi init`.
 ///

@@ -269,14 +269,14 @@ pub fn in_daemon(
     let ticking = cx.clone();
     // real time between ticks, as the daemon's own loop waits: what is due is decided by the host's clock
     std::thread::Builder::new().name("moi-app-tick".into()).spawn(move || {
-        let mut watch = crate::app::alerts::Watch::default();
+        let (mut watch, mut counters) = (crate::app::alerts::Watch::default(), None);
         for tick in 0_u64.. {
             std::thread::sleep(crate::app::alerts::EVERY);
             if tick.is_multiple_of(10) {
                 super::app::tick(&ticking);
             }
             if tick.is_multiple_of(20) {
-                crate::app::metrics::minute(&ticking);
+                crate::app::metrics::minute(&ticking, &mut counters);
             }
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch.look(&ticking)));
         }

@@ -1,6 +1,8 @@
 //! moi's app: the state its pages are drawn from, what its buttons do, who may use it, what rings.
 //! ARCHITECTURE.md § The app. The server is `connector::server`, on the atlas fixture.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -108,7 +110,7 @@ fn the_state_never_holds_a_secret() {
     let all = names.len();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), all);
+    assert_eq!(names.len(), all, "{names:?}: {list:#}");
 }
 
 /// What the PRESENCE of a part says: without Beszel, AdGuard, a devbox or a backup there is no card.
@@ -274,6 +276,7 @@ fn an_app_is_restarted_stopped_and_started_as_it_was() {
     soon("the start", || docker(&s).iter().any(|r| r == "POST /containers/bookorbit/start"));
     soon("up on its card", || app_of(&s, id)["state"] == "up");
     assert!(!policy(&s)[1].contains(r#""Name":"no""#), "its own policy is back: {:?}", policy(&s));
+    assert!(!apps::is_stopped(&db(&s), "bookorbit"));
     let (status, said) = s.act(None, "apps restart", json!({ "app": "nobody" }));
     assert_eq!(status, 409);
     assert!(said["error"].as_str().unwrap().contains("no app here is called nobody"), "{said}");
@@ -326,6 +329,40 @@ fn only_what_belongs_to_an_app_is_part_of_it() {
     let list = apps::list(&s.cx.host, &loaded, &db(&s)).unwrap();
     assert_eq!(list.iter().find(|a| a.id == "bookorbit").unwrap().parts, ["bookorbit", "books-db"]);
     assert_eq!(app_of(&s, "bookorbit")["containers"], 2);
+}
+
+/// What the user stopped stays off: a boot and a repair bring up what is left of its Compose project, and
+/// the check of the services does not call it trouble. Started again by hand, it is an app like any other.
+#[test]
+fn nothing_of_moi_s_starts_what_the_user_stopped() {
+    let (mut s, _) = signed_in("app-stays-off", "");
+    assert_eq!(s.act(None, "apps stop", json!({ "app": "bookorbit" })).0, 200);
+    soon("the stop", || apps::is_stopped(&db(&s), "bookorbit"));
+    let docker = cestmoi::docker::Docker::new(Arc::clone(&s.cx.host));
+    let books = docker.containers_inspect().unwrap().into_iter().find(|c| c["Name"] == "/bookorbit").unwrap();
+    let dir = books["Config"]["Labels"]["com.docker.compose.project.working_dir"].as_str().unwrap().to_string();
+    let service = books["Config"]["Labels"]["com.docker.compose.service"].as_str().unwrap().to_string();
+    let only = apps::to_bring_up(&docker, &db(&s), &dir).unwrap();
+    assert!(only.len() > 3 && !only.contains(&service), "{only:?}");
+    assert_eq!(apps::to_bring_up(&docker, &db(&s), "/opt/elsewhere").unwrap(), Vec::<String>::new());
+    let healer = cestmoi::heal::Healer {
+        host: Arc::clone(&s.cx.host),
+        docker,
+        state: cestmoi::state::StateDir::new("/var/lib/moi"),
+        act: true,
+    };
+    let line = format!("docker compose --project-directory {dir} up -d {}", only.join(" "));
+    s.fixture.add_command(&line, 0, "");
+    healer.compose_up(&dir, "a test", "none").unwrap();
+    assert!(s.fixture.commands_run().contains(&line));
+    // started by hand since: it is no longer off
+    let id = books["Id"].as_str().unwrap();
+    let mut again = books.clone();
+    again["State"]["Running"] = json!(true);
+    again["State"]["StartedAt"] = json!("2027-01-01T00:00:00Z");
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &again.to_string());
+    soon("up again", || app_of(&s, "bookorbit")["state"] != "stopped");
+    assert!(!apps::is_stopped(&db(&s), "bookorbit"));
 }
 
 #[test]
@@ -694,6 +731,48 @@ fn a_turn_is_told_once_and_a_first_up_is_no_news() {
     assert!(alerts::turns(&conn, 4).is_empty());
 }
 
+/// Kuma's own database, as it is on the server: the first look only learns where the record stands; what
+/// turns after it rings, once, and only while a device wants to hear it.
+#[test]
+fn what_was_down_before_the_first_look_does_not_ring() {
+    const KUMA: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
+    let (mut s, _) = signed_in("app-alerts", "");
+    let bytes = s.fixture.read(Path::new(KUMA)).unwrap();
+    s.fixture.write(Path::new(KUMA), &bytes, 0o644).unwrap();
+    let kuma = rusqlite::Connection::open(s.fixture.real_path(Path::new(KUMA)).unwrap()).unwrap();
+    let monitor: i64 = kuma.query_row("SELECT id FROM monitor WHERE type <> 'group' AND type <> 'push' AND active = 1 LIMIT 1", [], |r| r.get(0)).unwrap();
+    let turn = |up: bool| {
+        kuma.execute(
+            "INSERT INTO heartbeat (important, monitor_id, status, msg, time, ping, duration, down_count) VALUES (1, ?1, ?2, 'connect ECONNREFUSED 172.18.0.4:80', '2026-11-26 17:00:00', 1, 0, 0)",
+            (monitor, i64::from(up)),
+        )
+        .unwrap();
+    };
+    turn(true);
+    turn(false);
+    let ring = rings(&mut s, "201 Created");
+    let rang = || ring.sent.lock().unwrap().len() - 1; // but for the test itself
+    let mut watch = alerts::Watch::default();
+    watch.look(&s.cx);
+    assert_eq!(rang(), 0, "what was down before is not news");
+    watch.look(&s.cx);
+    assert_eq!(rang(), 0);
+    turn(true);
+    watch.look(&s.cx);
+    assert_eq!(rang(), 1);
+    watch.look(&s.cx);
+    assert_eq!(rang(), 1, "once");
+    turn(false);
+    // another daemon goes on where this one was
+    alerts::Watch::default().look(&s.cx);
+    assert_eq!(rang(), 2);
+    // a device that wants no alerts hears none
+    assert_eq!(s.act(None, "push down", json!({ "on": false })).0, 200);
+    turn(true);
+    watch.look(&s.cx);
+    assert_eq!(rang(), 2);
+}
+
 #[test]
 fn what_is_muted_or_stopped_does_not_ring() {
     let (s, _) = signed_in("app-quiet", "");
@@ -813,7 +892,7 @@ fn the_backup_says_how_far_it_is() {
 #[test]
 fn the_tick_of_the_daemon_keeps_a_reading_a_minute() {
     let (s, _) = signed_in("app-minute", "");
-    metrics::minute(&s.cx);
+    metrics::minute(&s.cx, &mut None);
     let kept: i64 = db(&s).conn().query_row("SELECT COUNT(*) FROM metrics WHERE mem > 0", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, 1);
     app::tick(&s.cx);

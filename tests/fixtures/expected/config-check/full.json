@@ -2,7 +2,12 @@
   "config": {
     "adguard": {},
     "app": {
-      "demo": false
+      "demo": false,
+      "enabled": false,
+      "listen": "127.0.0.1:8471",
+      "pages": "all",
+      "signed_in": 30,
+      "terminal_lock": 15
     },
     "archive": {
       "keep": "14d",
@@ -244,9 +249,6 @@
     },
     "mcp": {
       "approval_ttl": 60,
-      "approvals": [
-        "ntfy"
-      ],
       "enabled": false,
       "grant_days": {
         "exec": 7,
@@ -254,7 +256,6 @@
         "read": 30,
         "write": 7
       },
-      "listen": "127.0.0.1:8471",
       "plan_ttl": 15,
       "windows": [
         "1h",

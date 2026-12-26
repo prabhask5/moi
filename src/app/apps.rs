@@ -97,10 +97,8 @@ pub struct App {
     /// What a restart does to whoever uses it, where moi knows.
     pub busy_words: Option<&'static str>,
     /// Its containers, by name; the first is the one that answers.
-    #[serde(skip)]
     pub parts: Vec<String>,
     /// The Swarm service it is, if one.
-    #[serde(skip)]
     pub service: String,
     #[serde(skip)]
     pub monitor_id: Option<i64>,
@@ -137,18 +135,21 @@ pub fn worked(id: &str, well: bool) {
     super::live::stir_all();
 }
 
-/// Put what is being done now over how the apps were found.
+/// Put what is being done now over how the apps were found. What only moi needs to know of an app, its
+/// containers by name, does not go to the page.
 pub fn overlay(list: &mut Value) {
     let mut all = working();
     all.retain(|_, w| w.over.is_none_or(|at| at.elapsed() < LINGERS));
-    if all.is_empty() {
-        return;
-    }
     for app in list.as_array_mut().into_iter().flatten() {
         let mine = |key: &str| app["id"] == key || app["parts"].as_array().is_some_and(|p| p.iter().any(|n| n == key)) || app["service"] == key;
-        let Some((_, w)) = all.iter().find(|(key, _)| mine(key)) else { continue };
-        app["state"] = json!(w.state);
-        app["work"] = json!(w);
+        let work = all.iter().find(|(key, _)| mine(key)).map(|(_, w)| w);
+        let Some(fields) = app.as_object_mut() else { continue };
+        fields.remove("parts");
+        fields.remove("service");
+        if let Some(w) = work {
+            fields.insert("state".into(), json!(w.state));
+            fields.insert("work".into(), json!(w));
+        }
     }
 }
 
@@ -243,7 +244,7 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
     let now = crate::host::unix_seconds(host.now());
     let paused: BTreeSet<String> = crate::monitors::bindings(db).unwrap_or_default().into_iter().filter(|b| b.paused_by_moi).map(|b| b.owner).collect();
     let updates = crate::updates::Kept::load(db);
-    let stopped = stopped(db);
+    let stopped = still_stopped(db, &containers);
     let mutes = mutes(db);
     let backed_up = last_backup(db);
     let mut out = Vec::new();
@@ -305,7 +306,7 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
         }
         out.push(app);
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     ink(&mut out, db);
     if let Some(k) = &kuma {
         history(host.as_ref(), &k.db, &mut out, now);
@@ -550,16 +551,60 @@ struct Was {
     /// Each container's restart policy; a service's replicas under `replicas`.
     policies: BTreeMap<String, String>,
     replicas: u64,
+    /// When: a container that started since runs again, whoever started it.
+    at: i64,
 }
 
 fn stopped(db: &Db) -> BTreeMap<String, Was> {
     db.setting(STOPPED).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
+/// The apps the user stopped that are off: one that was started since, by whatever, is not.
+fn still_stopped(db: &Db, containers: &[Value]) -> BTreeMap<String, Was> {
+    let mut all = stopped(db);
+    let runs = |name: &str, since: i64| {
+        containers.iter().any(|c| {
+            name_of(c) == name
+                && c["State"]["Running"] == true
+                && c["State"]["StartedAt"].as_str().and_then(crate::host::parse_rfc3339).map(crate::host::unix_seconds).is_some_and(|t| t > since)
+        })
+    };
+    let back: Vec<String> = all.iter().filter(|(owner, was)| runs(owner, was.at)).map(|(owner, _)| owner.clone()).collect();
+    if !back.is_empty() {
+        db.change_json::<BTreeMap<String, Was>>(STOPPED, |kept| kept.retain(|owner, _| !back.contains(owner)));
+        all.retain(|owner, _| !back.contains(owner));
+    }
+    all
+}
+
 /// Whether the user stopped the app this container is part of: nothing of moi's starts it again.
 #[must_use]
 pub fn is_stopped(db: &Db, container: &str) -> bool {
     stopped(db).iter().any(|(owner, was)| owner == container || was.policies.contains_key(container))
+}
+
+/// The containers and services of the apps the user stopped.
+#[must_use]
+pub fn stopped_containers(db: &Db) -> Vec<String> {
+    stopped(db).into_iter().flat_map(|(owner, was)| was.policies.into_keys().chain([owner])).collect()
+}
+
+/// What to bring up of the Compose project in `dir`: everything (`Some` of nothing), or by name what the
+/// user has not stopped, or nothing at all.
+#[must_use]
+pub fn to_bring_up(docker: &Docker, db: &Db, dir: &str) -> Option<Vec<String>> {
+    let off = stopped_containers(db);
+    if off.is_empty() {
+        return Some(Vec::new());
+    }
+    let all = docker.containers_inspect().unwrap_or_default();
+    let here = all.iter().filter(|c| crate::docker::labels(c)["com.docker.compose.project.working_dir"] == dir);
+    let (stopped, others): (Vec<&Value>, Vec<&Value>) = here.partition(|c| off.contains(&name_of(c)));
+    if stopped.is_empty() {
+        return Some(Vec::new());
+    }
+    let names: BTreeSet<String> = others.iter().map(|c| label_of(c).to_string()).filter(|n| !n.is_empty()).collect();
+    (!names.is_empty()).then(|| names.into_iter().collect())
 }
 
 /// The app a command line names: by its id, its name or its container.
@@ -618,7 +663,8 @@ pub fn restart(host: &Arc<dyn Host>, db: &Db, app: &App) -> Result<Change, Strin
     work(&app.id, State::Starting, "Stopping it", 0.1);
     let done = (|| {
         if app.service.is_empty() {
-            for (i, part) in app.parts.iter().enumerate() {
+            // what it needs first, then the app itself
+            for (i, part) in app.parts.iter().rev().enumerate() {
                 docker.restart(part).map_err(|e| format!("Docker did not restart {part}: {e}"))?;
                 work(&app.id, State::Starting, "Starting it", 0.3 + 0.4 * (i + 1) as f32 / app.parts.len() as f32);
             }
@@ -647,7 +693,7 @@ pub fn restart(host: &Arc<dyn Host>, db: &Db, app: &App) -> Result<Change, Strin
 /// When Docker refuses.
 pub fn stop(host: &Arc<dyn Host>, db: &Db, app: &App) -> Result<Change, String> {
     let docker = Docker::new(Arc::clone(host));
-    let mut was = Was::default();
+    let mut was = Was { at: crate::host::unix_seconds(host.now()), ..Was::default() };
     if app.service.is_empty() {
         let all = docker.containers_inspect().map_err(|e| e.to_string())?;
         for part in &app.parts {

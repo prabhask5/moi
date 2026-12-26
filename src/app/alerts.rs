@@ -45,6 +45,8 @@ pub struct Turn {
 pub struct Watch {
     db: Option<(PathBuf, Connection, i64)>,
     looked_for: Option<std::time::Instant>,
+    /// The last record that was read, with news in it or not.
+    read: i64,
 }
 
 impl Watch {
@@ -75,6 +77,7 @@ impl Watch {
         }
         let Some(name) = hostname(&loaded) else { return };
         let origin = cx.origin.clone().unwrap_or_else(|| format!("https://{name}"));
+        let read = self.read;
         let Some((_, conn, version)) = self.open(cx, &loaded.config) else { return };
         let up = cx.host.read_to_string(Path::new("/proc/uptime")).ok();
         let up = up.and_then(|t| t.split('.').next()?.parse::<i64>().ok()).unwrap_or(QUIET);
@@ -83,7 +86,7 @@ impl Watch {
         let counter: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0)).unwrap_or(0);
         let boot = (now - up) / 120;
         let told = db.setting(TOLD).and_then(|t| t.parse::<i64>().ok());
-        let owes = up >= QUIET && up < QUIET + 3600 && told.is_none_or(|t| (t - boot).abs() > 1);
+        let owes = (QUIET..QUIET + 3600).contains(&up) && told.is_none_or(|t| (t - boot).abs() > 1);
         if counter == *version && !owes {
             return;
         }
@@ -103,7 +106,10 @@ impl Watch {
             db.set_setting(SEEN, &newest(conn).to_string());
             return;
         };
-        let turns = turns(conn, seen);
+        // each look reads what is new since the last one, not since the last news
+        let (from, top) = (read.max(seen), newest(conn));
+        let turns: Vec<Turn> = turns(conn, from).into_iter().filter(|t| t.id <= top).collect();
+        self.read = top;
         let Some(last) = turns.last() else { return };
         db.set_setting(SEEN, &last.id.to_string());
         if up < QUIET {

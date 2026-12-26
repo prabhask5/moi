@@ -344,6 +344,7 @@ pub fn asks(words: &[String]) -> String {
         "devbox archive clean" => "Empty the devbox's archive".into(),
         "undo" => "Take back one of moi's changes".into(),
         "mcp revoke" => "End a grant of moi's".into(),
+        "app devices remove" => "Stop a device from ringing".into(),
         "devbox password" => "Change the devbox's password".into(),
         _ => said(words),
     }

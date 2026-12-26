@@ -70,11 +70,13 @@ pub fn keep(db: &Db, at: i64, n: &Numbers) {
 }
 
 /// Keep the reading of this minute (the daemon, while the app is on).
-pub fn minute(cx: &crate::mcp::app::Cx) {
+///
+/// The processor is measured from one minute to the next, whoever looks at the numbers meanwhile.
+pub fn minute(cx: &crate::mcp::app::Cx, before: &mut Counters) {
     let Ok(loaded) = crate::config::load(cx.host.as_ref(), &cx.paths) else { return };
     let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
     if let Ok(db) = state.open_db(cx.host.as_ref()) {
-        keep(&db, crate::host::unix_seconds(cx.host.now()), &cx.live.numbers(cx.host.as_ref()));
+        keep(&db, crate::host::unix_seconds(cx.host.now()), &now(cx.host.as_ref(), before));
     }
 }
 
@@ -114,7 +116,7 @@ pub fn sampled(points: &[Point], now: i64, length: i64, every: i64) -> Vec<Optio
             if !near.is_empty() {
                 return Some(near.iter().sum::<f64>() / near.len() as f64);
             }
-            let before = points.iter().filter(|(t, _)| (*t as f64) <= at).next_back();
+            let before = points.iter().rfind(|(t, _)| (*t as f64) <= at);
             let after = points.iter().find(|(t, _)| *t as f64 > at);
             match (before, after) {
                 (Some((t0, a)), Some((t1, b))) if (*t1 - *t0) as f64 <= reach => {

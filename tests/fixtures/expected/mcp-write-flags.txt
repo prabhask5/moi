@@ -33,6 +33,7 @@ init --no-start
 init --verbose
 init --yes
 keep --list
+monitors mute --for
 monitors rename --default
 push --force
 route add --at-home

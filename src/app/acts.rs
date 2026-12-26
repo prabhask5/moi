@@ -340,7 +340,7 @@ fn set(here: &Here<'_>, who: &Who, id: &str, value: &str) -> Result<Value, Strin
     let (host, paths) = (&here.cx.host, &here.loaded.paths);
     let entries = crate::secret::list(here.host(), paths).map_err(|e| e.to_string())?;
     let entry = entries.iter().find(|e| e.name == id).ok_or("moi has no such secret")?;
-    crate::secret::trial(host, &here.loaded, &here.db, &entry.used_by, value)
+    crate::secret::trial(host, &here.loaded, &entry.used_by, value)
         .map_err(|e| format!("It was refused: {}. The old one stays.", here.loaded.masker.mask(&e).replace(value, "…")))?;
     let by = format!("{}: moi secret set", who.words());
     let _by = crate::talk::by(by.clone());

@@ -271,6 +271,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (clean)
 _arguments "${_arguments_options[@]}" : \
+'--only=[Remove only this one, as the list names it, without asking\: naming it is the answer]:WHAT:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \
@@ -365,6 +366,217 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(apps)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__apps_commands" \
+"*::: :->apps" \
+&& ret=0
+
+    case $state in
+    (apps)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-apps-command-$line[1]:"
+        case $line[1] in
+            (restart)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+(stop)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+(start)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(metrics)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(adguard)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__adguard_commands" \
+"*::: :->adguard" \
+&& ret=0
+
+    case $state in
+    (adguard)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-adguard-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(app)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__app_commands" \
+"*::: :->app" \
+&& ret=0
+
+    case $state in
+    (app)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-app-command-$line[1]:"
+        case $line[1] in
+            (devices)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__app__subcmd__devices_commands" \
+"*::: :->devices" \
+&& ret=0
+
+    case $state in
+    (devices)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-app-devices-command-$line[1]:"
+        case $line[1] in
+            (test)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':device -- The device'\''s id, from `moi app devices`:_default' \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':id -- Its id, from `moi app devices`:_default' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(serve)
+_arguments "${_arguments_options[@]}" : \
+'--listen=[Where to listen\: only an address of this machine]:LISTEN:_default' \
+'--here=[Answer here rather than through the daemon, served from this origin (a fixture server)]:ORIGIN:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (check)
 _arguments "${_arguments_options[@]}" : \
 '(--push)--ack=[storage only\: make the disks'\'' current SMART counters their new baseline and acknowledge a failed self-test (every disk, or the one named by device or serial number)]::DISK:_default' \
@@ -440,6 +652,65 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
+&& ret=0
+;;
+(pause)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+(resume)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+(mute)
+_arguments "${_arguments_options[@]}" : \
+'--for=[How long\: 1h, morning (until 08\:00) or up (until it is up again)]:FOR:((1h\:"One hour"
+morning\:"Until 08\:00 in the morning"
+up\:"Until it is up again"))' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+(unmute)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
 && ret=0
 ;;
 (manual)
@@ -924,6 +1195,20 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The name, as `moi secret list` has it:_default' \
 && ret=0
 ;;
 (unset)
@@ -1565,6 +1850,19 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(wake)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (doctor)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -1891,7 +2189,7 @@ _arguments "${_arguments_options[@]}" : \
     (mcp)
         words=($line[1] "${words[@]}")
         (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-app-command-$line[1]:"
+        curcontext="${curcontext%:*:*}:moi-mcp-command-$line[1]:"
         case $line[1] in
             (commands)
 _arguments "${_arguments_options[@]}" : \
@@ -1948,21 +2246,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (pin)
 _arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(serve)
-_arguments "${_arguments_options[@]}" : \
-'--listen=[Where to listen\: only an address of this machine]:LISTEN:_default' \
-'--here=[Answer here rather than through the daemon, served from this origin (a fixture server)]:ORIGIN:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \
@@ -2038,6 +2321,10 @@ _moi_commands() {
 'clean:Show what is left over that is nobody'\''s and how it goes, and remove it now after a yes' \
 'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
 'data:The data that can be had again\: list it, declare a path, keep one in the backup, take either back' \
+'apps:Your apps, everything that has a name\: whether each is up, its last day, its version; restart, stop or start one' \
+'metrics:The server'\''s memory, processor and heat, now and over the last day' \
+'adguard:AdGuard Home, as moi reads it' \
+'app:moi'\''s app on your phone and in your browser\: who is signed in and what rings (\`moi init app\`)' \
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
@@ -2066,6 +2353,73 @@ _moi_commands() {
 'man:Print the man page (roff)' \
     )
     _describe -t commands 'moi commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__adguard_commands] )) ||
+_moi__subcmd__adguard_commands() {
+    local commands; commands=(
+'status:What AdGuard Home answered and blocked in the last day' \
+    )
+    _describe -t commands 'moi adguard commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__adguard__subcmd__status_commands] )) ||
+_moi__subcmd__adguard__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi adguard status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app_commands] )) ||
+_moi__subcmd__app_commands() {
+    local commands; commands=(
+'devices:The devices that ring, the browsers signed in, and the apps you let in' \
+'serve:moi-app\: the app'\''s and the connector'\''s front door, as moi-app.service runs it' \
+    )
+    _describe -t commands 'moi app commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app__subcmd__devices_commands] )) ||
+_moi__subcmd__app__subcmd__devices_commands() {
+    local commands; commands=(
+'test:Send a device a test push' \
+'remove:Take away an app you let in, or sign a device out' \
+    )
+    _describe -t commands 'moi app devices commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app__subcmd__devices__subcmd__remove_commands] )) ||
+_moi__subcmd__app__subcmd__devices__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi app devices remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app__subcmd__devices__subcmd__test_commands] )) ||
+_moi__subcmd__app__subcmd__devices__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi app devices test commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app__subcmd__serve_commands] )) ||
+_moi__subcmd__app__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi app serve commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__apps_commands] )) ||
+_moi__subcmd__apps_commands() {
+    local commands; commands=(
+'restart:Stop an app'\''s containers and start them again' \
+'stop:Stop an app\: it stays off, also after a reboot, until it is started; nothing rings for it' \
+'start:Start an app that was stopped' \
+    )
+    _describe -t commands 'moi apps commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__apps__subcmd__restart_commands] )) ||
+_moi__subcmd__apps__subcmd__restart_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi apps restart commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__apps__subcmd__start_commands] )) ||
+_moi__subcmd__apps__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi apps start commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__apps__subcmd__stop_commands] )) ||
+_moi__subcmd__apps__subcmd__stop_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi apps stop commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__archive_commands] )) ||
 _moi__subcmd__archive_commands() {
@@ -2231,6 +2585,7 @@ _moi__subcmd__devbox_commands() {
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the devbox, gateway, routing and health on one screen' \
 'sleep:Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
+'wake:Wake the devbox now, from the memory it saved when it went to sleep' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
@@ -2371,6 +2726,11 @@ _moi__subcmd__devbox__subcmd__update_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox update commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__devbox__subcmd__wake_commands] )) ||
+_moi__subcmd__devbox__subcmd__wake_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox wake commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__diff_commands] )) ||
 _moi__subcmd__diff_commands() {
     local commands; commands=()
@@ -2449,9 +2809,8 @@ _moi__subcmd__mcp_commands() {
 'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
 'grants:Who holds which grant, and the windows open' \
 'revoke:End a grant\: its next call is refused, a running exec command stopped' \
-'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
+'passkey:A one-time link that makes a passkey for moi'\''s app, for a new device or when every one is lost' \
 'pin:Set or change the moi PIN, for devices where no passkey works' \
-'serve:moi-app\: the connector'\''s front door, as moi-app.service runs it' \
     )
     _describe -t commands 'moi mcp commands' commands "$@"
 }
@@ -2480,10 +2839,10 @@ _moi__subcmd__mcp__subcmd__revoke_commands() {
     local commands; commands=()
     _describe -t commands 'moi mcp revoke commands' commands "$@"
 }
-(( $+functions[_moi__subcmd__mcp__subcmd__serve_commands] )) ||
-_moi__subcmd__mcp__subcmd__serve_commands() {
+(( $+functions[_moi__subcmd__metrics_commands] )) ||
+_moi__subcmd__metrics_commands() {
     local commands; commands=()
-    _describe -t commands 'moi mcp serve commands' commands "$@"
+    _describe -t commands 'moi metrics commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__monitors_commands] )) ||
 _moi__subcmd__monitors_commands() {
@@ -2491,6 +2850,10 @@ _moi__subcmd__monitors_commands() {
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
 'test:Send a test through every place moi'\''s alerts go' \
+'pause:Stop watching an app\: its monitor is paused until you resume it, and nothing rings' \
+'resume:Watch an app again' \
+'mute:Keep your phone quiet about an app that is down; it still shows as down' \
+'unmute:Let your phone ring for an app again' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
 'rename:Give one of moi'\''s monitors your own name, in place (its history stays); moi keeps it' \
@@ -2512,10 +2875,25 @@ _moi__subcmd__monitors__subcmd__manual_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors manual commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__monitors__subcmd__mute_commands] )) ||
+_moi__subcmd__monitors__subcmd__mute_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors mute commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__pause_commands] )) ||
+_moi__subcmd__monitors__subcmd__pause_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors pause commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__monitors__subcmd__rename_commands] )) ||
 _moi__subcmd__monitors__subcmd__rename_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors rename commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__resume_commands] )) ||
+_moi__subcmd__monitors__subcmd__resume_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors resume commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__monitors__subcmd__sync_commands] )) ||
 _moi__subcmd__monitors__subcmd__sync_commands() {
@@ -2526,6 +2904,11 @@ _moi__subcmd__monitors__subcmd__sync_commands() {
 _moi__subcmd__monitors__subcmd__test_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors test commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__unmute_commands] )) ||
+_moi__subcmd__monitors__subcmd__unmute_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors unmute commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__notes_commands] )) ||
 _moi__subcmd__notes_commands() {
@@ -2617,6 +3000,7 @@ _moi__subcmd__secret_commands() {
     local commands; commands=(
 'set:Store a secret\: asked for without echo, or from --stdin or --from-file' \
 'list:List the secrets and the settings that use them (never their values)' \
+'show:Show a secret'\''s value\: at the server'\''s terminal only (or in moi'\''s app, after your passkey)' \
 'unset:Remove a secret' \
     )
     _describe -t commands 'moi secret commands' commands "$@"
@@ -2630,6 +3014,11 @@ _moi__subcmd__secret__subcmd__list_commands() {
 _moi__subcmd__secret__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'moi secret set commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__secret__subcmd__show_commands] )) ||
+_moi__subcmd__secret__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi secret show commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__secret__subcmd__unset_commands] )) ||
 _moi__subcmd__secret__subcmd__unset_commands() {

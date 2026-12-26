@@ -474,12 +474,9 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
 pub fn trial(
     host: &Arc<dyn Host>,
     loaded: &crate::config::Loaded,
-    db: &crate::state::db::Db,
     keys: &[String],
     value: &str,
 ) -> Result<(), String> {
-    let mut tried = loaded.clone();
-    let new = || Some(crate::config::Secret::new(value.to_string()));
     for key in keys {
         match key.as_str() {
             "cloudflare.api_token" => {
@@ -491,21 +488,13 @@ pub fn trial(
                     crate::cloudflare::token::Tested::Refused(why) => return Err(why),
                 }
             }
-            "beszel.password" => {
-                tried.config.beszel.password = new();
-                crate::beszel::open(host, &tried.config).map_err(|e| e.to_string())?;
-            }
+            "beszel.password" => crate::beszel::takes(host, &loaded.config, value)?,
             "monitors.kuma.password" => {
-                tried.config.monitors.kuma.password = new();
+                let mut tried = loaded.clone();
+                tried.config.monitors.kuma.password = Some(crate::config::Secret::new(value.to_string()));
                 crate::monitors::connect(host, &tried.config).map_err(|e| e.to_string())?;
             }
-            "adguard.password" => {
-                tried.config.adguard.password = new();
-                let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
-                let docker = crate::docker::Docker::new(Arc::clone(host));
-                let cx = crate::routes::Cx { host, loaded: &tried, state: &state, db };
-                crate::house::session(&cx, &docker)?;
-            }
+            "adguard.password" => crate::house::takes(host, loaded, value)?,
             _ => {}
         }
     }

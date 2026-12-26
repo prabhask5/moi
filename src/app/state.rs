@@ -328,7 +328,7 @@ fn part_backups(cx: &Cx) -> Value {
 /// AdGuard's day: what the house asked, and what was not answered.
 fn part_adguard(cx: &Cx) -> Value {
     let Some(w) = with(cx) else { return Value::Null };
-    if !w.loaded.config.adguard.password.is_some() {
+    if crate::house::login(w.host.as_ref(), &w.loaded).is_none() {
         return Value::Null;
     }
     let docker = Docker::new(Arc::clone(&w.host)).with_timeout(seconds(10));
@@ -434,7 +434,16 @@ fn words_of(name: &str, used: &[String]) -> (String, String) {
         k if k.starts_with("adguard.") => of("AdGuard", "password"),
         k if k.starts_with("routes.npm") => of("Nginx Proxy Manager", "password"),
         k if k.starts_with("monitors.healthchecks") => of("Healthchecks.io", "ping address"),
-        k if k.starts_with("context.share") => of("Context links", if k.ends_with("endpoint") { "address" } else { "key" }),
+        k if k.starts_with("context.share") => of(
+            "Context links",
+            if k.ends_with("endpoint") {
+                "address"
+            } else if k.ends_with("_id") {
+                "key ID"
+            } else {
+                "secret key"
+            },
+        ),
         _ => {
             let kinds = [("_api_key", "key"), ("_key", "key"), ("_token", "token"), ("_password", "password"), ("_secret", "secret")];
             let (bare, kind) = kinds.iter().find_map(|(end, k)| Some((name.strip_suffix(end)?, *k))).unwrap_or((name, "secret"));

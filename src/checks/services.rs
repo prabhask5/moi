@@ -395,7 +395,12 @@ impl Services {
         let replacing = {
             let state = crate::state::StateDir::new(std::path::PathBuf::from(&cx.config.state.dir));
             match cx.host.exists(&state.db()).then(|| state.open_db(cx.host.as_ref())) {
-                Some(Ok(db)) => crate::fit::replacing(cx.host.as_ref(), &db),
+                // and an app the user stopped is meant to be off
+                Some(Ok(db)) => {
+                    let mut away = crate::fit::replacing(cx.host.as_ref(), &db);
+                    away.extend(crate::app::apps::stopped_containers(&db));
+                    away
+                }
                 _ => Vec::new(),
             }
         };

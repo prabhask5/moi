@@ -303,13 +303,13 @@ pub(super) fn watch(
     done.map_err(Error::Monitors)?;
     let (before, after) = ("paused: nothing rings for it", "watching");
     let (before, after) = if on { (before, after) } else { (after, before) };
-    let back = if on { "pause" } else { "resume" };
+    let undo = if on { format!("`moi monitors pause {}`", app.id) } else { format!("`moi monitors resume {}`", app.id) };
     talk::changed(
         host.as_ref(),
         Change::new(Place::Kuma, format!("monitor of {}", app.name), "you asked for it")
             .before(before)
             .after(after)
-            .undo(format!("`moi monitors {back} {}`", app.id)),
+            .undo(undo),
     );
     Ok(())
 }
