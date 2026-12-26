@@ -19,7 +19,12 @@ done
 versions
 verify_whole
 systemctl is-active moi.service
+# what the verification lets be, because it still starts ten minutes after a reboot at most, is waited for
 for container in uptime-kuma moi-adguard homepage beszel traefik notes; do
+  for _ in $(seq 84); do
+    [ "$(docker inspect -f '{{.State.Running}}' "$container" 2> /dev/null)" = true ] && break
+    sleep 5
+  done
   test "$(docker inspect -f '{{.State.Running}}' "$container")" = true
 done
 systemctl is-active moi-metrics-agent.service
