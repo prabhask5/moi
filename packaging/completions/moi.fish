@@ -915,7 +915,7 @@ complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s pages, for when every device is lost'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "serve" -d 'moi-mcp: the connector\'s front door, as moi-mcp.service runs it'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin serve" -f -a "serve" -d 'moi-app: the connector\'s front door, as moi-app.service runs it'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l json -d 'Machine-readable JSON output where supported'

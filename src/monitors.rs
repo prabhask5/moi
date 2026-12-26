@@ -36,7 +36,7 @@ pub const MANUAL_TAG: &str = "manual";
 pub const DEVBOX_UPDATES: &str = "devbox:updates";
 /// The owner of the push monitor the daemon's `devbox:dns` job reports to.
 pub const DEVBOX_DNS: &str = "devbox:dns";
-const ADGUARD: &str = "adguard:dns";
+pub const ADGUARD: &str = "adguard:dns";
 /// The owner of the monitor that pings healthchecks.io: the watchdog moi makes (ARCHITECTURE.md § Alerts).
 pub const WATCHDOG: &str = "watchdog";
 /// The description of a monitor of moi's: the owner key in it is how moi finds the monitor again.

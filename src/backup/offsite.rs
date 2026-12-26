@@ -281,6 +281,7 @@ pub fn run(
             offsite.keep.daily, offsite.keep.weekly, offsite.keep.monthly
         )),
     );
+    super::progress::at(db, super::progress::Step::Check, "copied");
     // ---- 4. retention: forgetting is cheap; pruning rewrites data and happens once a week
     let keep = &offsite.keep;
     let (daily, weekly, monthly) = (keep.daily.to_string(), keep.weekly.to_string(), keep.monthly.to_string());

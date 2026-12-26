@@ -12,7 +12,6 @@ use sha2::{Digest, Sha256};
 
 use super::app::{Here, fields, refuse};
 use super::http::{self, Response};
-use super::pages;
 use super::store::{self, Level};
 
 /// How long an access token lasts.
@@ -50,7 +49,6 @@ pub fn handle(here: &Here<'_>, segments: &[&str]) -> Response {
             }),
         ),
         ("POST", ["oauth", "register"]) => register(here),
-        ("GET", ["oauth", "authorize"]) => authorize_page(here),
         ("POST", ["oauth", "authorize"]) => {
             // only a cancel comes as a form: allowing is a passkey's answer, through /api/webauthn
             let f = fields(here.req);
@@ -145,33 +143,23 @@ fn sent_back(f: &BTreeMap<String, String>, params: &[(&str, &str)]) -> String {
     url
 }
 
-const KEPT: [&str; 7] =
-    ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource"];
-
-fn authorize_page(here: &Here<'_>) -> Response {
-    let f = &here.req.query;
-    let client = match check_request(here, f) {
-        Ok(c) => c,
-        Err(e) => {
-            return Response::with(
-                400,
-                "text/html; charset=utf-8",
-                pages::trouble(&here.look(), "This app's request is not right", &e),
-            );
-        }
+/// `GET /api/adding`: what the page asks the user about an app that wants to use moi.
+pub fn adding(here: &Here<'_>) -> Response {
+    let client = match check_request(here, &here.req.query) {
+        Ok(client) => client,
+        Err(e) => return refuse(400, &e),
     };
-    let fields: Vec<(String, String)> =
-        KEPT.iter().filter_map(|k| f.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect();
-    let servers = vec!["real".to_string()];
-    let html = pages::authorize(
-        &here.look(),
-        &client.name,
-        here.signed_in(),
-        &fields,
-        &servers,
-        &super::auth::levels(&here.loaded.config),
-    );
-    Response::html(html)
+    let levels = super::auth::levels(&here.loaded.config);
+    Response::json(
+        200,
+        &json!({
+            "ok": true,
+            "app": client.name,
+            "client": client.id,
+            "servers": ["real"],
+            "days": levels.iter().map(|(level, days)| json!({ "level": level.name(), "days": days })).collect::<Vec<_>>(),
+        }),
+    )
 }
 
 /// The user allowed the grant with their passkey: keep it, and send the app on with a code.

@@ -578,6 +578,15 @@ impl<'a> Store<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
+    /// The latest commands run as root, newest first.
+    pub fn commands(&self, limit: usize) -> Result<Vec<Job>, Error> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let sql = format!("{JOB} WHERE kind = 'exec' ORDER BY started DESC LIMIT ?1");
+        let mut statement = self.c().prepare(&sql).map_err(err)?;
+        let rows = statement.query_map([limit], job_row).map_err(err)?;
+        rows.collect::<Result<_, _>>().map_err(err)
+    }
+
     pub fn running(&self) -> Result<Vec<Job>, Error> {
         let mut st = self.c().prepare(&format!("{JOB} WHERE state = 'running' ORDER BY started")).map_err(err)?;
         let rows = st.query_map([], job_row).map_err(err)?;
@@ -726,30 +735,6 @@ impl<'a> Store<'a> {
             )
             .map(|_| ())
             .map_err(err)
-    }
-
-    pub fn add_session(&self, cookie: &str, made: i64, until: i64) -> Result<(), Error> {
-        self.c()
-            .execute(
-                "INSERT INTO mcp_sessions (hash, made, until) VALUES (?1, ?2, ?3)",
-                params![hash(cookie), made, until],
-            )
-            .map_err(err)?;
-        self.c().execute("DELETE FROM mcp_sessions WHERE until <= ?1", [made]).map(|_| ()).map_err(err)
-    }
-
-    pub fn session(&self, cookie: &str, now: i64) -> Result<bool, Error> {
-        self.c()
-            .query_row("SELECT 1 FROM mcp_sessions WHERE hash = ?1 AND until > ?2", params![hash(cookie), now], |_| {
-                Ok(())
-            })
-            .optional()
-            .map(|r| r.is_some())
-            .map_err(err)
-    }
-
-    pub fn end_sessions(&self) -> Result<(), Error> {
-        self.c().execute("DELETE FROM mcp_sessions", []).map(|_| ()).map_err(err)
     }
 
     pub fn add_challenge(&self, challenge: &str, purpose: &str, until: i64) -> Result<(), Error> {

@@ -1108,6 +1108,34 @@ pub fn offer_each(
     done
 }
 
+/// Remove one thing that is left over and still works, named by who runs this: that is the answer to its
+/// question. Into the archive first, a change with its undo, like a yes at the terminal.
+///
+/// # Errors
+/// When nothing of that name waits for an answer.
+pub fn remove_one(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    db: &Db,
+    name: &str,
+    out: &mut dyn std::io::Write,
+) -> Result<Done, crate::error::Error> {
+    let found = survey(host, config, state, Some(db));
+    let of = |i: &&Item| i.goes == Goes::Asked && (i.id == name || named(&i.id) == name || i.what == name);
+    let Some(item) = found.items.iter().find(of) else {
+        return Err(crate::error::Error::Usage(format!(
+            "{name} is not among what waits for your answer, so nothing was removed: `moi clean` lists what is left over"
+        )));
+    };
+    let mut done = Done::default();
+    let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
+    let said = "nobody owned it, and you said to remove it";
+    Removal { host, engine: &engine, state, db, said }.archive_and_take(&[item], &mut done, out);
+    keep_standing(host.as_ref(), db, &survey(host, config, state, Some(db)));
+    Ok(done)
+}
+
 /// `moi clean`: show what is left over and how each goes and, at a terminal, do now what the daily
 /// cleanup would do, after one yes. `backup` takes a backup, and is called only when something that
 /// would go holds data the last off-site backup does not hold as it is now. Without a terminal the
@@ -1275,6 +1303,18 @@ pub struct Standing {
     pub items: usize,
     /// What is nobody's and still works, which waits for the user's answer.
     pub asked: usize,
+    /// The same, one by one, for the app's Home.
+    pub questions: Vec<Asks>,
+}
+
+/// Something left over that waits for the user's answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Asks {
+    /// [`Item::id`].
+    pub id: String,
+    pub what: String,
+    pub note: String,
 }
 
 /// Look, and keep what was found for the screen (the daily job).
@@ -1291,6 +1331,16 @@ pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
         bytes: found.marked_bytes(),
         items: found.items.iter().filter(|i| i.class == Class::Marked).count(),
         asked: found.items.iter().filter(|i| i.goes == Goes::Asked).count(),
+        questions: found
+            .items
+            .iter()
+            .filter(|i| i.goes == Goes::Asked)
+            .map(|i| Asks {
+                id: i.id.clone(),
+                what: i.what.clone(),
+                note: if i.note.is_empty() { "nobody on this server owns it, and it still works".into() } else { i.note.clone() },
+            })
+            .collect(),
     };
     let stacks: Vec<&str> = found.items.iter().filter(|i| i.group == stacks::GROUP).map(|i| i.what.as_str()).collect();
     stacks::remember(db, standing.at, &stacks);

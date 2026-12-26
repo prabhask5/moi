@@ -167,6 +167,166 @@ pub fn vm_disk(host: &Arc<dyn Host>, config: &Config) -> Option<String> {
     Some(devbox_core::sessions::disk_line(disk["total"].as_u64()?, disk["free"].as_u64()?))
 }
 
+/// The newest release of devbox, as GitHub last said, and when it was asked.
+const NEWEST: &str = "devbox.newest";
+/// How long that answer stands.
+const NEWEST_FOR: i64 = 6 * 3600;
+
+/// The newest release of devbox (`1.16.0`) and since when moi knows it, asked at most every six hours;
+/// `None` where GitHub did not say.
+fn newest(host: &Arc<dyn Host>, db: &Db) -> Option<(String, i64)> {
+    let now = crate::host::unix_seconds(host.now());
+    let kept: serde_json::Value = db.setting(NEWEST).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let of = |v: &serde_json::Value| Some((v["version"].as_str()?.to_string(), v["since"].as_i64()?));
+    if kept["at"].as_i64().is_some_and(|at| (0..NEWEST_FOR).contains(&(now - at))) {
+        return of(&kept);
+    }
+    let url = format!("https://github.com/{}/releases/latest", devbox_core::setup::update::REPOSITORY);
+    let answer = crate::net::Client::new(Arc::clone(host)).with_timeout(HEALTH_TIMEOUT).send("GET", &url, &[], None);
+    let version = answer.ok().and_then(|a| {
+        let to = a.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("location"))?.1.clone();
+        Some(to.rsplit("/tag/v").next().filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))?.to_string())
+    });
+    let version = version.or_else(|| of(&kept).map(|(v, _)| v));
+    let same = version.is_some() && version.as_deref() == kept["version"].as_str();
+    let since = if same { kept["since"].as_i64().unwrap_or(now) } else { now };
+    let new = serde_json::json!({ "at": now, "version": version, "since": since });
+    db.set_setting(NEWEST, &new.to_string());
+    of(&new)
+}
+
+/// The devbox as the app's page has it: how it is and since when, its release and a newer one, its
+/// memory and disk, its names. It is asked of the gateway and of Incus, and wakes no VM.
+pub fn for_app(host: &Arc<dyn Host>, config: &Config, db: &Db) -> serde_json::Value {
+    let system = DevboxHost(host.as_ref());
+    let paths = Paths::default();
+    let found = host_config(host.as_ref(), config).unwrap_or_default();
+    let name = found.get("instance").and_then(toml::Value::as_str).unwrap_or("devbox").to_string();
+    let vm = sleeps(host, config);
+    let gateway = gateway_json(host, config, "/__devbox/status").unwrap_or_default();
+    let version = devbox_core::setup::update::installed(&system, &Paths::from_env(&system))
+        .map(|v| v.trim_start_matches('v').to_string());
+    let waking = gateway["state"] == "waking" || waking(None);
+    let state = match &vm {
+        _ if waking && vm != Some(Vm::Awake) => "waking",
+        Some(Vm::Awake) => "awake",
+        Some(Vm::Asleep { .. }) => "asleep",
+        _ => "down",
+    };
+    let millis = |v: &serde_json::Value| v.as_i64().map(|ms| ms / 1000);
+    let since = match state {
+        "asleep" => millis(&gateway["lastStop"]["at"]),
+        "awake" => millis(&gateway["wake"]["endedAt"]).or_else(|| millis(&gateway["wake"]["at"])),
+        _ => None,
+    };
+    let incus = devbox_core::incus::Incus::new(&system, &paths.incus_socket);
+    let size = |key: &str| -> Option<u64> {
+        let instance = incus.instance(&name).ok()??;
+        let text = if key == "disk" {
+            instance.expanded_devices.get("root")?.get("size")?.clone()
+        } else {
+            instance.expanded_config.get("limits.memory")?.clone()
+        };
+        text.parse::<crate::config::Size>().ok().map(crate::config::Size::bytes)
+    };
+    let used = (state == "awake")
+        .then(|| {
+            let out = host
+                .run(&Cmd::new("incus").args(["query", &format!("/1.0/instances/{name}/state")]).timeout(Duration::from_secs(5)))
+                .ok()
+                .filter(host::CmdOutput::success)?;
+            serde_json::from_slice::<serde_json::Value>(&out.stdout).ok()?["memory"]["usage"].as_u64()
+        })
+        .flatten();
+    let disk = &gateway["vmDisk"];
+    let disk = disk["total"].as_u64().zip(disk["free"].as_u64()).map(|(t, f)| (t.saturating_sub(f), t));
+    let newer = newest(host, db).filter(|(v, _)| {
+        version.as_deref().is_some_and(|have| {
+            let parts = |t: &str| t.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+            parts(v) > parts(have)
+        })
+    });
+    let book = crate::routes::Book::load(db);
+    let hosts = |key: &str| found.get("hosts").and_then(|h| h.get(key)).and_then(toml::Value::as_str).map(str::to_string);
+    let names: Vec<String> = [hosts("code"), hosts("ports").or_else(|| hosts("dev"))].into_iter().flatten().collect();
+    let home: Vec<String> =
+        book.names.iter().filter(|e| !e.public && e.name.starts_with("code.") || e.name.starts_with("dev.")).filter(|e| !e.public).map(|e| e.name.clone()).collect();
+    let why = match &vm {
+        Some(Vm::Other(words)) => Some(words.clone()),
+        _ => None,
+    };
+    serde_json::json!({
+        "state": state,
+        "since": since,
+        "why": why,
+        "version": version,
+        "next": newer.as_ref().map(|(v, _)| v),
+        "next_since": newer.as_ref().map(|(_, at)| at),
+        "updating": updating(None),
+        "memory": [used.unwrap_or(0), size("memory").unwrap_or(0)],
+        "disk": [disk.map_or(0, |d| d.0), disk.map(|d| d.1).or_else(|| size("disk")).unwrap_or(0)],
+        "names": names,
+        "home": home,
+    })
+}
+
+/// Whether this process wakes the devbox now; `Some` says so.
+pub fn waking(now: Option<bool>) -> bool {
+    static NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    flag(&NOW, now)
+}
+
+/// Whether this process updates devbox now; `Some` says so.
+pub fn updating(now: Option<bool>) -> bool {
+    static NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    flag(&NOW, now)
+}
+
+fn flag(kept: &std::sync::atomic::AtomicBool, now: Option<bool>) -> bool {
+    if let Some(now) = now {
+        kept.store(now, std::sync::atomic::Ordering::SeqCst);
+        crate::app::live::stir_all();
+    }
+    kept.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// `moi devbox wake`: the VM started, from its saved memory where there is one, as its gateway does when
+/// somebody opens it.
+///
+/// # Errors
+/// When there is no devbox, or Incus does not start it.
+pub fn wake(host: &Arc<dyn Host>, config: &Config) -> Result<String, Error> {
+    let found = host_config(host.as_ref(), config)
+        .ok_or_else(|| Error::Usage("there is no devbox on this server: `moi devbox up` makes one".into()))?;
+    let name = found.get("instance").and_then(toml::Value::as_str).unwrap_or("devbox");
+    let mut saved = false;
+    match sleeps(host, config) {
+        Some(Vm::Asleep { memory_saved }) => saved = memory_saved,
+        Some(Vm::Awake) => return Ok("The devbox is awake already: nothing was changed.".into()),
+        Some(Vm::Other(why)) => return Err(Error::Usage(why)),
+        _ => {}
+    }
+    waking(Some(true));
+    let system = DevboxHost(host.as_ref());
+    let paths = Paths::default();
+    let started = devbox_core::incus::Incus::new(&system, &paths.incus_socket).change_state(
+        name,
+        "start",
+        saved,
+        Duration::from_secs(180),
+    );
+    waking(Some(false));
+    started.map_err(|e| Error::Usage(format!("Incus did not start the devbox: {e}")))?;
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(crate::talk::Place::Devbox, "the devbox", "you asked for it")
+            .before("asleep")
+            .after("awake")
+            .undo("`moi devbox sleep`"),
+    );
+    Ok("The devbox is awake. It sleeps by itself again when nothing uses it.".into())
+}
+
 /// The setting in `moi.db` that holds the gateway's last answer and when it was asked.
 const HEALTH_KEPT: &str = "devbox.health";
 /// How long the gateway's answer stands for the daemon's jobs and the screen: the job `metrics` and every

@@ -33,7 +33,7 @@ export class Server {
     s.overlay = mkdtempSync(join(tmpdir(), "moi-pages-"));
     mkdirSync(join(s.overlay, "etc/moi"), { recursive: true });
     const config = readFileSync(join(FIXTURE, "root/etc/moi/moi.toml"), "utf8");
-    writeFileSync(join(s.overlay, "etc/moi/moi.toml"), `${config}\n[mcp]\nenabled = true\nhostname = "moi.example.com"\n${extra}`);
+    writeFileSync(join(s.overlay, "etc/moi/moi.toml"), `${config}\n[app]\nenabled = true\nhostname = "moi.example.com"\n[mcp]\nenabled = true\n${extra}`);
     const p = await port();
     s.origin = `http://localhost:${p}`;
     s.env = { ...process.env, MOI_ROOT: FIXTURE, MOI_ROOT_OVERLAY: s.overlay };

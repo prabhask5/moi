@@ -1,5 +1,5 @@
 //! The connector's front door (ARCHITECTURE.md § The connector): OAuth, passkeys, the PIN, grants,
-//! the six tools, approvals and windows, every request through `mcp::app::handle` as moi-mcp hands
+//! the six tools, approvals and windows, every request through `mcp::app::handle` as moi-app hands
 //! it on. A software passkey signs as a phone's would; every way around it is tried and refused.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -151,7 +151,7 @@ pub(crate) fn server(test: &str, extra: &str) -> Server {
     let config = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/moi.toml")).unwrap();
     std::fs::write(
         overlay.join("etc/moi/moi.toml"),
-        format!("{config}\n[mcp]\nenabled = true\nhostname = \"{RP}\"\n{extra}"),
+        format!("{config}\n[app]\nenabled = true\nhostname = \"{RP}\"\n[mcp]\nenabled = true\n{extra}"),
     )
     .unwrap();
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
@@ -1119,9 +1119,9 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     // moi knows the user's address from a name made before
     assert_eq!(s.add().0, 0);
     for line in [
-        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-mcp",
+        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-app",
         "systemctl daemon-reload",
-        "systemctl enable --now moi-mcp.service",
+        "systemctl enable --now moi-app.service",
         "systemctl restart moi.service",
     ] {
         s.fixture.add_command(line, 0, "");
@@ -1149,16 +1149,16 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     assert!(open.iter().any(|o| o.contains("`moi init monitors`")), "{open:?}");
     let config = s.read("/etc/moi/moi.toml");
     assert!(config.contains("[mcp]") && config.contains("enabled = true"), "{config}");
-    let unit = s.read("/etc/systemd/system/moi-mcp.service");
+    let unit = s.read("/etc/systemd/system/moi-app.service");
     assert!(
-        unit.contains("User=moi-mcp")
+        unit.contains("User=moi-app")
             && unit.contains("mcp serve --listen 127.0.0.1:8471")
             && unit.contains("NoNewPrivileges=yes"),
         "{unit}"
     );
     let ran = s.fixture.commands_run();
     assert!(ran.iter().any(|c| c.starts_with("useradd --system")), "{ran:?}");
-    assert!(ran.iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
+    assert!(ran.iter().any(|c| c == "systemctl enable --now moi-app.service"));
     assert_eq!(s.api.records_of("moi.example.com").len(), 1, "{said}");
     let file = s.file();
     assert!(
@@ -1310,13 +1310,13 @@ fn an_approval_by_e_mail_signs_in_and_keeps_the_message_whole() {
 fn uninstall_takes_the_connector_s_service_and_user_with_it() {
     let s = server("connector-uninstall", "");
     s.fixture.add_command("systemctl daemon-reload", 0, "");
-    s.fixture.add_command("systemctl disable --now moi-mcp.service", 0, "");
-    s.fixture.add_command("userdel moi-mcp", 0, "");
+    s.fixture.add_command("systemctl disable --now moi-app.service", 0, "");
+    s.fixture.add_command("userdel moi-app", 0, "");
     let passwd = s.fixture.read_to_string(std::path::Path::new("/etc/passwd")).unwrap();
     s.fixture
         .write(
             std::path::Path::new("/etc/passwd"),
-            format!("{passwd}moi-mcp:x:991:991::/nonexistent:/usr/sbin/nologin\n").as_bytes(),
+            format!("{passwd}moi-app:x:991:991::/nonexistent:/usr/sbin/nologin\n").as_bytes(),
             0o644,
         )
         .unwrap();
@@ -1331,11 +1331,11 @@ fn uninstall_takes_the_connector_s_service_and_user_with_it() {
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         flat.contains(
-            "the service moi-mcp.service (/etc/systemd/system/moi-mcp.service): enabled at boot and running → gone"
+            "the service moi-app.service (/etc/systemd/system/moi-app.service): enabled at boot and running → gone"
         ),
         "{out}"
     );
-    assert!(flat.contains("the user moi-mcp: moi-mcp's own system user → gone"), "{out}");
+    assert!(flat.contains("the user moi-app: moi-app's own system user → gone"), "{out}");
     assert!(!s.fixture.exists(std::path::Path::new(cestmoi::init::mcp::UNIT_FILE)));
 }
 
@@ -1343,21 +1343,21 @@ fn uninstall_takes_the_connector_s_service_and_user_with_it() {
 fn a_rebuilt_server_gets_the_connector_s_user_and_unit_again() {
     let s = server("connector-restore", "");
     for line in [
-        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-mcp",
+        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-app",
         "systemctl daemon-reload",
-        "systemctl enable --now moi-mcp.service",
+        "systemctl enable --now moi-app.service",
     ] {
         s.fixture.add_command(line, 0, "");
     }
     let done = cestmoi::init::mcp::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", "127.0.0.1:8471").unwrap();
-    assert_eq!(done, ["the user moi-mcp", cestmoi::init::mcp::UNIT_FILE], "{done:?}");
+    assert_eq!(done, ["the user moi-app", cestmoi::init::mcp::UNIT_FILE], "{done:?}");
     let unit = s.fixture.read_to_string(std::path::Path::new(cestmoi::init::mcp::UNIT_FILE)).unwrap();
     assert!(
-        unit.contains("User=moi-mcp")
+        unit.contains("User=moi-app")
             && unit.contains("ExecStart=/usr/local/bin/moi mcp serve --listen 127.0.0.1:8471"),
         "{unit}"
     );
-    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now moi-app.service"));
 }
 
 #[test]

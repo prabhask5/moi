@@ -40,6 +40,7 @@ const OPENS_WITH: &[&str] = &[
     "pages.js",
     "parts.js",
     "patch.js",
+    "server.js",
     "stamp.js",
     "words.js",
     "style.css",
@@ -51,7 +52,7 @@ const OPENS_WITH: &[&str] = &[
 
 /// A script or a stylesheet as a browser gets it: without its comments, which stand on lines of their own,
 /// and its indentation. (No string in them goes over a line.)
-fn bare(text: &str) -> String {
+pub fn bare(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut comment = false;
     for line in text.lines().map(str::trim) {
@@ -96,6 +97,7 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         "parts.js",
         "patch.js",
         "scenes.js",
+        "server.js",
         "shell.js",
         "stamp.js",
         "terminal.js",
@@ -136,8 +138,8 @@ pub fn sizes() -> Vec<(&'static str, usize)> {
 }
 
 /// The page every address of the app answers with; the app itself reads the address.
-fn shell(base: &str) -> Response {
-    Response::html(SHELL.replace("{base}", base).replace("{version}", version()))
+pub fn page(base: &str, status: u16) -> Response {
+    Response::with(status, "text/html; charset=utf-8", SHELL.replace("{base}", base).replace("{version}", version()))
 }
 
 /// What the app's pages may load: their own files, and nothing written into the page. A style of one
@@ -193,7 +195,7 @@ fn worker(base: &str) -> Response {
 }
 
 /// The files of the app under `base`: "" or "/demo". None where the address is not one of a file.
-fn served(req: &Request, base: &str) -> Option<Response> {
+pub fn served(req: &Request, base: &str) -> Option<Response> {
     let rest = req.path.strip_prefix(base)?;
     match rest {
         "/manifest.webmanifest" => Some(manifest(base)),
@@ -226,7 +228,7 @@ pub fn demo(req: &Request) -> Response {
         ("GET" | "HEAD", "/end") => Response::redirect("/demo/start").header("set-cookie", cookie(false)),
         ("GET" | "HEAD", "/start") => Response::html(SWITCH.replace("{version}", version())),
         ("GET" | "HEAD", _) => served(req, "/demo").unwrap_or_else(|| match demo_is_on(req) {
-            true => shell("/demo"),
+            true => page("/demo", 200),
             false => Response::redirect("/demo/start"),
         }),
         _ => Response::new(405),

@@ -1,9 +1,9 @@
 //! The little HTTP the connector speaks: one request read from a connection, one response written.
 //!
-//! Spec: ARCHITECTURE.md § The connector (The front door). moi-mcp is the only thing that reads
+//! Spec: ARCHITECTURE.md § The connector (The front door). moi-app is the only thing that reads
 //! HTTP from outside, through moi's own tunnel; it keeps to HTTP/1.1 with `Content-Length` bodies, a
 //! head of at most 16 KB and a body of at most 1 MB, and closes each connection after its answer
-//! unless the client keeps it alive. Requests and responses also travel as JSON between moi-mcp and
+//! unless the client keeps it alive. Requests and responses also travel as JSON between moi-app and
 //! the daemon, which is what [`Request`] and [`Response`] serialize to.
 
 use std::collections::BTreeMap;
@@ -250,6 +250,20 @@ fn reason(status: u16) -> &'static str {
         503 => "Service Unavailable",
         _ => "",
     }
+}
+
+/// Write the head of an answer whose body follows in pieces, as long as it goes on.
+///
+/// # Errors
+/// When the connection cannot be written.
+pub fn write_head(out: &mut dyn Write, response: &Response) -> io::Result<()> {
+    let mut head = format!("HTTP/1.1 {} {}\r\n", response.status, reason(response.status));
+    for (name, value) in &response.headers {
+        head.push_str(&format!("{name}: {}\r\n", value.replace(['\r', '\n'], " ")));
+    }
+    head.push_str("transfer-encoding: chunked\r\nconnection: close\r\n\r\n");
+    out.write_all(head.as_bytes())?;
+    out.flush()
 }
 
 /// Write `response`, with its length.

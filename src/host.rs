@@ -332,7 +332,7 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     /// previous run left there.
     fn listen_unix(&self, path: &Path, mode: u32) -> io::Result<Box<dyn Listener>>;
 
-    /// Listen on a TCP address of this machine (`127.0.0.1:8471`: moi-mcp, behind moi's tunnel).
+    /// Listen on a TCP address of this machine (`127.0.0.1:8471`: moi-app, behind moi's tunnel).
     fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn Listener>> {
         let _ = address;
         Err(io::Error::new(io::ErrorKind::Unsupported, "this host listens on no TCP port"))

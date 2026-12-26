@@ -685,6 +685,16 @@ impl Docker {
         self.send("POST", "/services/create", Some(spec), false).map(|_| ())
     }
 
+    /// Change a Swarm service: the one found (its id and version are what Docker asks for) to `spec`.
+    pub fn service_update(&self, found: &Value, spec: &Value) -> Result<()> {
+        let path = format!(
+            "/services/{}/update?version={}",
+            http::encode(found["ID"].as_str().unwrap_or_default()),
+            found["Version"]["Index"].as_u64().unwrap_or(0)
+        );
+        self.send("POST", &path, Some(spec), false).map(|_| ())
+    }
+
     /// The host this client talks through.
     pub fn host(&self) -> &Arc<dyn Host> {
         &self.host

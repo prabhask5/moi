@@ -352,11 +352,16 @@ export const prove = async (title, words, purpose) => {
     throw e;
   }
 };
+/** What a passkey is asked for: this act, about this one thing. moi works it out the same way. */
+const purpose = (what, about) => {
+  const on = [about.id ?? about.grant ?? about.code ?? "", ...(about.hours ? [about.hours] : [])].join(":");
+  return on ? `${what}:${on}` : what;
+};
 const FACEY = () => `your passkey for ${esc(D?.host || location.hostname)}`;
 /** Do something on the server; where it is sensitive, after the passkey. */
 const act = async (what, about = {}, asks) => {
   try {
-    const proof = asks ? await prove(asks[0], asks[1], what) : undefined;
+    const proof = asks ? await prove(asks[0], asks[1], purpose(what, about)) : undefined;
     return (await source.act(what, about, proof)) || {};
   } catch (e) {
     if (!e.closed) wrong(e);
@@ -433,7 +438,7 @@ const verbs = {
     e.textContent = "";
     const s = D.secrets.list.find((x) => x.id === id);
     try {
-      const proof = await prove("Replace a secret", esc(s.name), "secret set");
+      const proof = await prove("Replace a secret", esc(s.name), `secret set:${id}`);
       await source.act("secret set", { id, value }, proof);
     } catch (x) {
       if (!x.closed) e.textContent = x.message;
@@ -553,7 +558,7 @@ const verbs = {
   "grant:yes": async () => {
     ui.grant.name = $("input[name=name]", view).value.trim() || ui.grant.name;
     try {
-      const proof = await prove(capital(ui.verifier), FACEY(), "grant");
+      const proof = await prove(capital(ui.verifier), FACEY(), `grant:${ui.grant.client}`);
       await source.grant({ level: ["read", "plan", "write", "exec"][ui.grant.level], server: ui.grant.servers[ui.grant.server], days: ui.grant.days[ui.grant.until], name: ui.grant.name }, proof);
     } catch (e) {
       if (!e.closed) wrong(e);
@@ -866,6 +871,8 @@ export const lost = (last) => {
   develop(c);
   after(900, () => ui.lost && slip(c));
 };
+/** What was asked for did not work after all. */
+export const trouble = (words) => toast("That did not work", words);
 /** The seconds until the next try. */
 export const tries = (s) => {
   const e = ui.lost && $(".tries", ui.lost.view);
@@ -907,7 +914,7 @@ const start = async (to) => {
       } else throw e;
     }
     if (D.pages === "mcp" && !["mcp", "root", "writes", "approval", "settings", "pairing"].includes(next.name)) return go("/mcp-sessions", { replace: true });
-    source.listen({ take, reads, lost, tries, stopped });
+    source.listen({ take, reads, lost, tries, stopped, trouble });
   } else await source.before?.(next, ui);
   if (next.name === "pairing") ui.pair = await source.pairing();
   return go(to, { replace: true });
@@ -937,6 +944,8 @@ export const boot = async () => {
   }
   document.documentElement.classList.add("ready");
   setInterval(refresh, 1000);
+  // a tap on a push while moi is open goes to its page
+  navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});
 };
 /** The opening, and behind it a page. */

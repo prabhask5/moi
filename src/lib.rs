@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adguard;
+pub mod app;
 pub mod apps;
 pub mod archive;
 pub mod audit;

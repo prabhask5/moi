@@ -8,7 +8,7 @@
 
 mod custom;
 mod push;
-mod resources;
+pub(crate) mod resources;
 pub(crate) mod services;
 mod ssh;
 pub(crate) mod storage;

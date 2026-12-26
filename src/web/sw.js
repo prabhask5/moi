@@ -11,6 +11,29 @@ self.addEventListener("activate", (e) =>
       .then(() => self.clients.claim()),
   ),
 );
+// a push says what happened and which page tells more; the pages that are open are told that it came
+self.addEventListener("push", (e) => {
+  const p = e.data?.json() || { title: "moi", words: "", go: "/" };
+  e.waitUntil(
+    Promise.all([
+      self.registration.showNotification(p.title, { body: p.words, tag: p.about, renotify: true, icon: "{base}/app/{version}/icon-180.png", data: { go: p.go } }),
+      p.needs ? self.navigator.setAppBadge?.(p.needs) : null,
+      p.about === "test" ? self.clients.matchAll({ includeUncontrolled: true }).then((all) => all.forEach((c) => c.postMessage("rang"))) : null,
+    ]),
+  );
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const go = `{base}${e.notification.data?.go || "/"}`;
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
+      const open = all.find((c) => new URL(c.url).pathname.startsWith("{base}/"));
+      if (!open) return self.clients.openWindow(go);
+      open.postMessage({ go });
+      return open.focus();
+    }),
+  );
+});
 self.addEventListener("fetch", (e) => {
   const at = new URL(e.request.url);
   if (e.request.method !== "GET" || at.origin !== location.origin) return;

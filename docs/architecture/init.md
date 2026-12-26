@@ -138,7 +138,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `mcp` | `enabled` | asked (mcp) | the connector for Claude and ChatGPT |
 | `mcp.grant_days` | `exec`, `plan`, `read`, `write` | default |  |
 | `mcp` | `hostname` | default | moi.<cloudflare.domain> |
-| `mcp` | `listen` | default | moi-mcp listens on this machine only, behind moi's tunnel |
+| `mcp` | `listen` | default | moi-app listens on this machine only, behind moi's tunnel |
 | `mcp` | `ntfy` | asked (mcp) | the topic Uptime Kuma pushes to, kept as a secret |
 | `mcp` | `plan_ttl` | default | 15 minutes: then a plan is made again |
 | `mcp` | `smtp` | asked (mcp) | Uptime Kuma's e-mail settings, kept as a secret |

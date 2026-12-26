@@ -1891,7 +1891,7 @@ _arguments "${_arguments_options[@]}" : \
     (mcp)
         words=($line[1] "${words[@]}")
         (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-mcp-command-$line[1]:"
+        curcontext="${curcontext%:*:*}:moi-app-command-$line[1]:"
         case $line[1] in
             (commands)
 _arguments "${_arguments_options[@]}" : \
@@ -2451,7 +2451,7 @@ _moi__subcmd__mcp_commands() {
 'revoke:End a grant\: its next call is refused, a running exec command stopped' \
 'passkey:A one-time link that makes a passkey for moi'\''s pages, for when every device is lost' \
 'pin:Set or change the moi PIN, for devices where no passkey works' \
-'serve:moi-mcp\: the connector'\''s front door, as moi-mcp.service runs it' \
+'serve:moi-app\: the connector'\''s front door, as moi-app.service runs it' \
     )
     _describe -t commands 'moi mcp commands' commands "$@"
 }

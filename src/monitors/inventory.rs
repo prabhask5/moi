@@ -338,3 +338,32 @@ pub fn heartbeats(host: &dyn Host, db: &str, token: &str, limit: usize) -> Vec<H
     })
     .unwrap_or_default()
 }
+
+/// How long a monitor's target took to answer, since `from`: when, and how many milliseconds. `db` is
+/// the database's real path.
+pub fn pings(db: &Path, monitor: i64, from: i64) -> Option<Vec<(i64, f64)>> {
+    let conn = open_read_only(db)?;
+    let mut statement = conn
+        .prepare(
+            "SELECT CAST(strftime('%s', time) AS INTEGER), ping FROM heartbeat
+             WHERE monitor_id = ?1 AND time > datetime(?2, 'unixepoch') AND ping IS NOT NULL ORDER BY time",
+        )
+        .ok()?;
+    let rows = statement.query_map((monitor, from), |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+    Some(rows.flatten().collect())
+}
+
+/// The share of its looks since `from` at which a monitor was up; `None` where it never looked.
+pub fn share_up(db: &Path, monitor: i64, from: i64) -> Option<f64> {
+    let conn = open_read_only(db)?;
+    let (up, all): (i64, i64) = conn
+        .query_row(
+            "SELECT IFNULL(SUM(status = 1), 0), IFNULL(SUM(status IN (0, 1)), 0) FROM heartbeat
+             WHERE monitor_id = ?1 AND time > datetime(?2, 'unixepoch')",
+            (monitor, from),
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok()?;
+    #[allow(clippy::cast_precision_loss)] // looks of a day
+    (all > 0).then(|| up as f64 / all as f64)
+}

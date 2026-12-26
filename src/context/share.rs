@@ -387,6 +387,30 @@ pub struct Active {
     pub expires: String,
 }
 
+/// The shares whose time is not up, as `moi.db` has them: the bucket is not asked.
+pub fn open_links(db: &Db, now: i64) -> Vec<Active> {
+    db.conn()
+        .prepare("SELECT key, created_at, expires_at FROM context_shares WHERE expires_at > ?1 ORDER BY created_at DESC")
+        .and_then(|mut s| {
+            s.query_map([now], |r| {
+                Ok(Active { key: r.get(0)?, created: rfc3339(r.get(1)?), expires: rfc3339(r.get(2)?) })
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Delete one shared copy: its link stops working at once.
+///
+/// # Errors
+/// When the bucket does not delete it: the link still works then.
+pub fn revoke_one(host: &Arc<dyn Host>, config: &Config, db: &Db, key: &str) -> Result<(), Error> {
+    let bucket = Bucket::new(host, &config.context.share)?;
+    bucket.delete(key).map_err(|e| bucket.explained(e))?;
+    db.conn().execute("DELETE FROM context_shares WHERE key = ?1", [key]).map_err(db_err)?;
+    Ok(())
+}
+
 fn db_err(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
 }

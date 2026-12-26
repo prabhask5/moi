@@ -466,6 +466,68 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
     Ok(Some(said))
 }
 
+/// Try a new value for the settings `keys` before it is kept: with the service itself, where moi can ask
+/// it. `Ok` where nothing can be asked.
+///
+/// # Errors
+/// What the service said.
+pub fn trial(
+    host: &Arc<dyn Host>,
+    loaded: &crate::config::Loaded,
+    db: &crate::state::db::Db,
+    keys: &[String],
+    value: &str,
+) -> Result<(), String> {
+    let mut tried = loaded.clone();
+    let new = || Some(crate::config::Secret::new(value.to_string()));
+    for key in keys {
+        match key.as_str() {
+            "cloudflare.api_token" => {
+                let token = crate::config::Secret::new(value.to_string());
+                let scopes = [crate::cloudflare::token::Scope::All];
+                match crate::cloudflare::token::test(host, &token, None, &scopes) {
+                    crate::cloudflare::token::Tested::Good(_) => {}
+                    crate::cloudflare::token::Tested::Lacks { why, .. } => return Err(why),
+                    crate::cloudflare::token::Tested::Refused(why) => return Err(why),
+                }
+            }
+            "beszel.password" => {
+                tried.config.beszel.password = new();
+                crate::beszel::open(host, &tried.config).map_err(|e| e.to_string())?;
+            }
+            "monitors.kuma.password" => {
+                tried.config.monitors.kuma.password = new();
+                crate::monitors::connect(host, &tried.config).map_err(|e| e.to_string())?;
+            }
+            "adguard.password" => {
+                tried.config.adguard.password = new();
+                let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
+                let docker = crate::docker::Docker::new(Arc::clone(host));
+                let cx = crate::routes::Cx { host, loaded: &tried, state: &state, db };
+                crate::house::session(&cx, &docker)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// A secret was replaced: what the daemon's last looks said of the old one is looked at anew.
+pub fn looked_again(
+    host: &Arc<dyn Host>,
+    loaded: &crate::config::Loaded,
+    db: &crate::state::db::Db,
+    keys: &[String],
+) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), &loaded.paths) else { return };
+    if keys.iter().any(|k| k.starts_with("beszel.")) {
+        crate::beszel::keep(host, &loaded.config, db);
+    }
+    if keys.iter().any(|k| k.starts_with("cloudflare.")) {
+        crate::cloudflare::keep(host, &loaded, db, false);
+    }
+}
+
 /// Where to get a secret and what it must be allowed to do, for the setting that uses it (`key`, as
 /// `moi secret list` names it): said with every question for it. A new secret setting gets a line
 /// here, and a change in what a token needs changes its line (tests/secret.rs holds every setting to one).
