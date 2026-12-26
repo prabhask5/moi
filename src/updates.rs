@@ -556,7 +556,9 @@ fn take(
     let task = crate::ui::current()
         .task(&format!("updating {}", one.app))
         .explain("its new image is loaded; then it stops for a copy of what it keeps, starts on the new image, and moi waits until it is well");
+    // its card in the app shows each step
     let done = apply::update(cx, docker, &one.key, &one.container, &next, file, large);
+    crate::app::apps::worked(&one.container, matches!(done, Done::Updated { .. }));
     let mut kept = Kept::load(cx.db);
     let app = kept.apps.entry(one.key.clone()).or_default();
     let now = unix_seconds(cx.host.now());

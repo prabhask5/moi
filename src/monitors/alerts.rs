@@ -1,6 +1,7 @@
 //! Where alerts go: the notifications in Uptime Kuma that every monitor of moi's carries
-//! (ARCHITECTURE.md § Alerts). moi makes at most two of its own, one for email and one for the phone,
-//! knows them by the ids it wrote down, and never changes one it did not make.
+//! (ARCHITECTURE.md § Alerts). moi makes at most one of its own, for email, knows it by the id it wrote
+//! down, and never changes one it did not make. A phone is rung by moi's app, not through Uptime Kuma: once
+//! one rings, ntfy comes off moi's monitors ([`ntfy_leaves`]).
 
 use std::sync::Arc;
 
@@ -8,12 +9,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::kuma::{Kuma, Notification};
+use crate::app::devices;
+use crate::config::{Config, Paths};
 use crate::host::Host;
 use crate::state::db::Db;
+use crate::talk::{Change, Place};
 
-/// The names of moi's own two notifications in Kuma.
+/// The name of moi's own notification in Kuma.
 pub const EMAIL: &str = "Email (moi)";
-pub const PHONE: &str = "Phone (moi)";
 
 /// Who a mail service wants as the SMTP user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,42 +156,6 @@ pub fn email(name: &str, mail: &Mail) -> Value {
     })
 }
 
-/// A push to a phone through ntfy, as Kuma's own form saves it.
-pub fn ntfy(name: &str, server: &str, topic: &str, token: Option<&str>) -> Value {
-    let mut settings = json!({
-        "name": name,
-        "type": "ntfy",
-        "isDefault": false,
-        "applyExisting": false,
-        "ntfyserverurl": server.trim_end_matches('/'),
-        "ntfytopic": topic,
-        "ntfyPriority": 5,
-        "ntfyAuthenticationMethod": "none",
-    });
-    if let Some(token) = token {
-        settings["ntfyAuthenticationMethod"] = json!("accessToken");
-        settings["ntfyaccesstoken"] = json!(token);
-    }
-    settings
-}
-
-/// ntfy's public server.
-pub const NTFY: &str = "https://ntfy.sh";
-
-/// A topic nobody can guess: on a public ntfy server the topic's name is the only lock. 120 bits from
-/// the system's random source, as letters and digits.
-pub fn topic(host: &dyn Host) -> Result<String, String> {
-    const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
-    let bytes = host.random_bytes(24).map_err(|e| format!("cannot read random bytes: {e}"))?;
-    let word: String = bytes.iter().map(|b| char::from(LETTERS[usize::from(b & 31)])).collect();
-    Ok(format!("moi-{word}"))
-}
-
-/// What a phone subscribes to.
-pub fn subscribe_address(server: &str, topic: &str) -> String {
-    format!("{}/{topic}", server.trim_end_matches('/'))
-}
-
 /// A password for Kuma's first user: 144 bits, letters and digits (Kuma refuses a weak one).
 pub fn password(host: &dyn Host) -> Result<String, String> {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -201,6 +168,7 @@ pub fn password(host: &dyn Host) -> Result<String, String> {
 #[serde(default)]
 pub struct Made {
     pub email: Option<i64>,
+    /// The push through ntfy, until a phone rings through moi's app.
     pub phone: Option<i64>,
 }
 
@@ -215,40 +183,20 @@ fn remember(db: &Db, made: Made) {
     db.set_setting(MADE, &serde_json::to_string(&made).unwrap_or_default());
 }
 
-/// Which of moi's two a notification is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Own {
-    Email,
-    Phone,
-}
-
-impl Own {
-    pub fn name(self) -> &'static str {
-        match self {
-            Own::Email => EMAIL,
-            Own::Phone => PHONE,
-        }
-    }
-}
-
-/// Save one of moi's own two: the one moi made before is changed in place, so the monitors that carry
+/// Save moi's own notification: the one moi made before is changed in place, so the monitors that carry
 /// it keep it; otherwise a new one is made, under a name no other has. Returns its name. A
 /// notification moi did not make is never written to, whatever it is called.
-pub fn save(kuma: &mut Kuma, db: &Db, own: Own, mut settings: Value) -> Result<String, String> {
+pub fn save(kuma: &mut Kuma, db: &Db, mut settings: Value) -> Result<String, String> {
     let have = kuma.notifications()?;
     let mut made = made(db);
-    let slot = match own {
-        Own::Email => &mut made.email,
-        Own::Phone => &mut made.phone,
-    };
-    let mine = slot.and_then(|id| have.iter().find(|n| n.id == id));
+    let mine = made.email.and_then(|id| have.iter().find(|n| n.id == id));
     let name = match mine {
         Some(mine) => mine.name.clone(),
         None => {
-            let mut name = own.name().to_string();
+            let mut name = EMAIL.to_string();
             let mut n = 2;
             while have.iter().any(|other| other.name == name) {
-                name = format!("{} {n}", own.name());
+                name = format!("{EMAIL} {n}");
                 n += 1;
             }
             name
@@ -258,9 +206,103 @@ pub fn save(kuma: &mut Kuma, db: &Db, own: Own, mut settings: Value) -> Result<S
     // whether Kuma's form ticks it on new monitors is the user's decision, made elsewhere
     settings["isDefault"] = json!(mine.is_some_and(|m| m.is_default));
     let id = kuma.save_notification(&settings, mine.map(|m| m.id))?;
-    *slot = Some(id);
+    made.email = Some(id);
     remember(db, made);
     Ok(name)
+}
+
+/// ntfy is to come off moi's monitors, and did not yet (`moi.db`).
+pub const NTFY_LEAVES: &str = "alerts.ntfy_leaves";
+
+/// Whether a phone or a computer rings through moi's app when something is down.
+pub fn rings(db: &Db) -> bool {
+    devices::all(db).iter().any(devices::Device::rings)
+}
+
+/// A phone rings through moi's app: ntfy comes off moi's monitors, so that nothing rings twice. The one moi
+/// made goes, with its topic and its token; one of the user's stays in Uptime Kuma, on their own monitors.
+/// Their names.
+///
+/// # Errors
+/// Uptime Kuma did not answer or refused, or moi.toml could not be written.
+pub fn ntfy_leaves(host: &Arc<dyn Host>, paths: &Paths, config: &Config, db: &Db) -> Result<Vec<String>, String> {
+    let (mut made, listed) = (made(db), &config.monitors.kuma.notifications);
+    if db.setting(NTFY_LEAVES).is_none() || !rings(db) {
+        return Ok(Vec::new());
+    }
+    if !config.monitors.kuma.enabled || (made.phone.is_none() && listed.is_empty()) {
+        db.unset_setting(NTFY_LEAVES);
+        return Ok(Vec::new());
+    }
+    let mut kuma = super::connect(host, config).map_err(|e| e.to_string())?;
+    let leaving: Vec<Notification> = kuma
+        .notifications()?
+        .into_iter()
+        .filter(|n| n.kind == "ntfy" && (Some(n.id) == made.phone || listed.contains(&n.name)))
+        .collect();
+    let gone = |name: &String| leaving.iter().any(|n| n.name == *name);
+    if listed.iter().any(gone) {
+        let rest: Vec<String> = listed.iter().filter(|name| !gone(name)).map(|n| crate::secret::quote(n)).collect();
+        crate::init::edit::apply(host.as_ref(), paths, |text| {
+            crate::init::edit::set(text, "monitors.kuma", "notifications", &format!("[{}]", rest.join(", ")))
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    let inventory = if leaving.is_empty() { super::Inventory::default() } else { kuma.inventory()? };
+    let ours: Vec<i64> = super::bindings(db).map_err(|e| e.to_string())?.iter().filter_map(|b| b.kuma_id).collect();
+    for n in &leaving {
+        let change = Change::new(
+            Place::Kuma,
+            format!("the notification \"{}\"", n.name),
+            "your phone rings through moi's app now, and once is enough",
+        )
+        .before("a push through ntfy, on moi's monitors");
+        if Some(n.id) == made.phone {
+            kuma.delete_notification(n.id)?;
+            made.phone = None;
+            remember(db, made);
+            crate::talk::changed(
+                host.as_ref(),
+                change
+                    .after("deleted, with its topic: the app ntfy can leave the phone")
+                    .undo("none: moi's app rings in its place"),
+            );
+            continue;
+        }
+        for m in inventory.monitors.iter().filter(|m| ours.contains(&m.id) && m.notifications.contains(&n.name)) {
+            let mut monitor = kuma.monitor(m.id)?;
+            if let Some(list) = monitor["notificationIDList"].as_object_mut() {
+                list.remove(&n.id.to_string());
+            }
+            kuma.edit_monitor(&monitor)?;
+        }
+        crate::talk::changed(
+            host.as_ref(),
+            change
+                .after("off moi's monitors; it stays in Uptime Kuma, and on yours")
+                .undo(format!("`moi init monitors --notification \"{}\"` puts it on moi's monitors again", n.name)),
+        );
+    }
+    db.unset_setting(NTFY_LEAVES);
+    Ok(leaving.into_iter().map(|n| n.name).collect())
+}
+
+/// Send the app's test push to every device that rings, for `moi monitors test` and `moi init`.
+pub fn test_devices(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<Tested> {
+    let origin = format!("https://{}", crate::mcp::app::name_of(config).unwrap_or_default());
+    devices::all(db)
+        .iter()
+        .filter(|d| d.rings())
+        .map(|d| {
+            let sent = crate::app::push::test(host, db, &origin, &d.id);
+            Tested {
+                notification: format!("moi's app on {}", d.name),
+                place: "phone".to_string(),
+                ok: sent.is_ok(),
+                error: sent.err(),
+            }
+        })
+        .collect()
 }
 
 /// Make moi's own notifications the ones Kuma's form ticks on every new monitor. Only those moi made.
@@ -339,6 +381,7 @@ fn titled(kind: &str, settings: &Value) -> Value {
     let mut settings = settings.clone();
     match kind {
         "smtp" => settings["customSubject"] = json!(TEST_TITLE),
+        // one of the user's own
         "ntfy" => {
             settings["ntfyUseTemplate"] = json!(true);
             settings["ntfyCustomTitle"] = json!(TEST_TITLE);

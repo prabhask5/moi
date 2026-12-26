@@ -85,7 +85,7 @@ struct Part {
 }
 
 /// What each part of moi needs. The order is the order of `moi doctor`.
-const PARTS: [Part; 15] = [
+const PARTS: [Part; 16] = [
     Part { key: "record", title: "Record, checks, context", needs: &[], used: Use::Always },
     Part { key: "service", title: "The service", needs: &[Need::Systemd], used: Use::Always },
     Part { key: "software", title: "Installed software", needs: &[Need::Packages], used: Use::Shown },
@@ -120,6 +120,15 @@ const PARTS: [Part; 15] = [
         title: "AdGuard Home",
         needs: &[Need::Program(Tool::Docker)],
         used: Use::Config { on: |_, config| config.adguard.username.is_some(), before: false },
+    },
+    Part {
+        key: "terminal",
+        title: "Terminal in moi's app",
+        needs: &[Need::Systemd, Need::Program(Tool::Tmux)],
+        used: Use::Config {
+            on: |_, config| config.app.enabled && config.app.pages == crate::config::Pages::All,
+            before: false,
+        },
     },
     Part {
         key: "homepage",

@@ -1,0 +1,60 @@
+/* Times, sizes and counts in words, on the device's own clock. */
+const two = (n) => String(n).padStart(2, "0");
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (at) => {
+  const d = new Date(at * 1000);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+};
+/** 09:41 */
+export const clock = (at) => {
+  const d = new Date(at * 1000);
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+/** The day of `at` seen from `now`: nothing for today, else yesterday, Tuesday, 3 Dec. */
+export const dayOf = (at, now) => {
+  const days = Math.round((day(now) - day(at)) / 86400000), d = new Date(at * 1000);
+  return days === 0 ? "" : days === 1 ? "yesterday" : days === -1 ? "tomorrow" : days > 1 && days < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+};
+/** 09:41 today, else its day. */
+export const when = (at, now) => dayOf(at, now) || clock(at);
+/** today, 03:30 */
+export const dayAndClock = (at, now) => `${dayOf(at, now) || "today"}, ${clock(at)}`;
+export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** 24 DEC · 09:42, as a stamp has it. */
+export const stamped = (at) => {
+  const d = new Date(at * 1000);
+  return `${d.getDate()} ${MONTHS[d.getMonth()].toUpperCase()} · ${clock(at)}`;
+};
+/** 58 min, 3 h 12 min, 6 days: how long until, or since. */
+export const span = (s) => {
+  s = Math.max(0, Math.floor(s));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)} min` : ""}`;
+  return plural(Math.floor(s / 86400), "day", "days");
+};
+/** The same, one unit only: 3 h. */
+export const roughly = (s) => (s < 60 ? `${Math.max(0, Math.floor(s))} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : plural(Math.floor(s / 86400), "day", "days"));
+export const plural = (n, one, many) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+/** 1.2 GB */
+export const size = (bytes) => {
+  if (bytes == null) return "–";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let n = bytes, i = 0;
+  while (n >= 999.5 && i < 4) {
+    n /= 1000;
+    i++;
+  }
+  return `${n >= 10 || i < 2 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, "")} ${units[i]}`;
+};
+/** 31 of 84 MB; 500 MB of 4 TB */
+export const sizes = (a, b) => {
+  const [n, unit] = size(a).split(" "), of = size(b);
+  return `${!a || of.endsWith(` ${unit}`) ? n : `${n} ${unit}`} of ${of}`;
+};
+/** 99.8 % */
+export const share = (f, digits = 1) => (f == null ? "–" : `${(f * 100).toFixed(digits).replace(/\.0+$/, "")} %`);
+export const count = (n) => (n == null ? "–" : n.toLocaleString("en"));
+/** Everything that comes from outside is text, never markup. */
+export const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

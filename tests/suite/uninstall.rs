@@ -51,14 +51,21 @@ impl Server {
         StateDir::new("/var/lib/moi").open_db(self.host.as_ref()).unwrap()
     }
 
-    /// moi's monitors, a phone notification and the status page, as `moi init` leaves them.
+    /// moi's monitors, an email notification and the status page, as `moi init` leaves them.
     fn kuma_as_init_leaves_it(&self) {
         assert_eq!(self.moi(&["monitors", "sync"]).0, 0);
         let loaded = config::load(self.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
         let mut kuma = monitors::connect(&self.host, &loaded.config).unwrap();
         let db = self.db();
-        alerts::save(&mut kuma, &db, alerts::Own::Phone, alerts::ntfy("", "https://ntfy.sh", "moi-FAKEtopic", None))
-            .unwrap();
+        let mail = alerts::Mail {
+            host: "mail.example.com".into(),
+            port: 465,
+            user: "moi".into(),
+            password: "FAKEmailpassword".into(),
+            from: "alerts@example.com".into(),
+            to: "alex@example.com".into(),
+        };
+        alerts::save(&mut kuma, &db, alerts::email("", &mail)).unwrap();
         let made = page::Page {
             title: "Atlas status".into(),
             description: String::new(),
@@ -98,8 +105,8 @@ fn what_moi_made_in_kuma_goes_after_a_yes_and_nothing_else_does() {
     let asked = s.fixture.asked()[before..].to_vec();
     assert!(asked[0].starts_with(&format!("\nmoi's {ours} monitors in Uptime Kuma\n")), "{asked:#?}");
     assert!(asked[0].contains("  If no:"), "every question says what no does: {asked:#?}");
-    assert!(asked[1].starts_with("\nThe notification \"Phone (moi)\" in Uptime Kuma\n"), "{asked:#?}");
-    assert!(asked[1].contains("a push to your phone"), "{asked:#?}");
+    assert!(asked[1].starts_with("\nThe notification \"Email (moi)\" in Uptime Kuma\n"), "{asked:#?}");
+    assert!(asked[1].contains("Uptime Kuma alerts you by email"), "{asked:#?}");
     assert!(asked[2].contains("/status/moi"), "{asked:#?}");
     assert!(asked[3].starts_with(STATE_QUESTION), "{asked:#?}");
     assert_eq!(s.ours_in_kuma(), 0, "{out}");
@@ -109,7 +116,7 @@ fn what_moi_made_in_kuma_goes_after_a_yes_and_nothing_else_does() {
     // each deletion is a change of its own, in the summary at the end (and kept for `moi log`)
     let deleted = out.lines().filter(|l| l.starts_with("    - the monitor ")).count();
     assert_eq!(deleted, ours, "{out}");
-    assert!(out.contains("    - the notification \"Phone (moi)\": alerts by a push to your phone → gone;"), "{out}");
+    assert!(out.contains("    - the notification \"Email (moi)\": alerts by email → gone;"), "{out}");
     assert!(out.contains("kept: the status page /status/moi\n"), "{out}");
     assert!(out.contains("Nothing moi did not make was touched.\n"), "{out}");
 }

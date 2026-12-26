@@ -2,7 +2,7 @@
 # The real services the integration tests (`standards run integration`) talk to, in Docker:
 # Uptime Kuma 1.23.17 and 2.5.13 (the release moi installs: `monitors::install::VERSION`, which
 # tests/suite/alerts.rs holds equal to this file), and for the alerts a second pair of them on one network with
-# a mail server that keeps what it gets (Mailpit) and an ntfy (moi's own Kuma is started by its
+# a mail server that keeps what it gets (Mailpit) (moi's own Kuma is started by its
 # test, from moi's compose file, in MOI_IT_KUMA_DIR), Postgres 16, an S3-compatible server (CloudServer, which checks
 # SigV4, so presigned links are really tested), AdGuard Home v0.107.43, the oldest release moi
 # talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
@@ -171,13 +171,11 @@ up() {
   programs
   updates
   # Two Kumas of their own for the alerts (the monitors' tests start from Kumas nobody has touched);
-  # they send their test notifications to these two, by name, over this network.
+  # they send their test notifications to the mail server, by name, over this network.
   docker network create moi-it-alerts >/dev/null
   # any login is taken, without TLS: what is tested is that Kuma sends what moi told it to
   docker run -d --name moi-it-mail --network moi-it-alerts -p 127.0.0.1:8025:8025 \
     -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 axllent/mailpit:v1.21 >/dev/null
-  docker run -d --name moi-it-ntfy --network moi-it-alerts -p 127.0.0.1:8090:80 \
-    -e NTFY_BASE_URL=http://moi-it-ntfy binwiederhier/ntfy:v2.11.0 serve >/dev/null
   docker run -d --name moi-it-alerts-kuma --network moi-it-alerts -p 127.0.0.1:3011:3001 louislam/uptime-kuma:1.23.17 >/dev/null
   docker run -d --name moi-it-alerts-kuma2 --network moi-it-alerts -p 127.0.0.1:3012:3001 -e UPTIME_KUMA_DB_TYPE=sqlite "$kuma_new" >/dev/null
   docker run -d --name moi-it-kuma -p 3001:3001 louislam/uptime-kuma:1.23.17 >/dev/null
@@ -213,7 +211,6 @@ up() {
   wait_for "Uptime Kuma 1.23 for the alerts" curl -fsS -o /dev/null http://127.0.0.1:3011
   wait_for "Uptime Kuma 2 for the alerts" curl -fsS -o /dev/null http://127.0.0.1:3012
   wait_for "the mail server" curl -fsS -o /dev/null http://127.0.0.1:8025/api/v1/info
-  wait_for "ntfy" curl -fsS -o /dev/null http://127.0.0.1:8090/v1/health
   wait_for "Postgres" docker exec moi-it-postgres pg_isready -q -U postgres
   wait_for "the S3 server" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://localhost:8000 | grep -qE "^[1-5]"'
   wait_for "Homepage" curl -fsS -o /dev/null http://localhost:3005/api/services
@@ -253,8 +250,6 @@ export MOI_IT_ALERTS_KUMA_URL=http://127.0.0.1:3011
 export MOI_IT_ALERTS_KUMA2_URL=http://127.0.0.1:3012
 export MOI_IT_MAIL_SMTP=moi-it-mail:1025
 export MOI_IT_MAIL_URL=http://127.0.0.1:8025
-export MOI_IT_NTFY_SERVER=http://moi-it-ntfy
-export MOI_IT_NTFY_URL=http://127.0.0.1:8090
 export MOI_IT_ALERTS_NETWORK=moi-it-alerts
 export MOI_IT_PG_URL=postgres://postgres:fake-password@localhost:5432/postgres
 export MOI_IT_S3_ENDPOINT=http://localhost:8000
@@ -306,7 +301,7 @@ down() {
     docker run --rm --entrypoint rm -v "$kuma_dir:/dir" "$kuma_new" -rf /dir/data >/dev/null 2>&1 || true
     rm -rf "$kuma_dir"
   fi
-  docker rm -fv moi-it-mail moi-it-ntfy moi-it-alerts-kuma moi-it-alerts-kuma2 >/dev/null 2>&1 || true
+  docker rm -fv moi-it-mail moi-it-alerts-kuma moi-it-alerts-kuma2 >/dev/null 2>&1 || true
   docker rm -f moi-it-kuma moi-it-kuma2 moi-it-postgres moi-it-s3 moi-it-homepage-file moi-it-homepage-owner moi-it-adguard-old moi-adguard >/dev/null 2>&1 || true
   if [[ -f $homepage/first/compose.yaml ]]; then
     docker compose -f "$homepage/first/compose.yaml" down >/dev/null 2>&1 || true

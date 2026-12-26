@@ -136,6 +136,10 @@ pub const TABLE: &[Row] = &[
     row("monitors sync", Write, "waits when it asks: about monitors moi didn't make"),
     row("monitors list", Read, ""),
     row("monitors test", Write, ""),
+    row("monitors mute", Write, ""),
+    row("monitors unmute", Write, ""),
+    row("monitors pause", Write, ""),
+    row("monitors resume", Write, ""),
     row("monitors manual", Write, ""),
     row("monitors managed", Write, ""),
     row("monitors rename", Write, ""),
@@ -166,6 +170,7 @@ pub const TABLE: &[Row] = &[
     row("secret", Read, ""),
     row("secret set", Waits(Secret), "typed on your page, never in the chat"),
     row("secret list", Read, "names and where they're used, never values"),
+    row("secret show", NotATool("in the app after your passkey, or at the terminal"), ""),
     row("secret unset", Waits(Secret), "a secret removed"),
     row("status", Read, ""),
     row("doctor", Read, "--fix is write"),
@@ -178,7 +183,6 @@ pub const TABLE: &[Row] = &[
     row("ssh authorize", Waits(Root), "the key it adds can log in"),
     row("ssh confirm", Write, ""),
     row("ssh down", Waits(Removal), ""),
-    row("ssh session", NotATool("run by sshd"), ""),
     row("cloudflare", Read, ""),
     row("cloudflare status", Read, ""),
     row("cloudflare r2", Write, ""),
@@ -201,6 +205,7 @@ pub const TABLE: &[Row] = &[
     row("devbox update", Write, ""),
     row("devbox status", Read, ""),
     row("devbox sleep", Write, ""),
+    row("devbox wake", Write, ""),
     row("devbox doctor", Read, ""),
     row("devbox pair", Waits(Access), "a device comes in"),
     row("devbox ssh", Read, ""),
@@ -228,7 +233,20 @@ pub const TABLE: &[Row] = &[
     row("mcp revoke", Waits(Access), "any grant can be named"),
     row("mcp passkey", NotATool("at the terminal only: a one-time link to add a passkey"), ""),
     row("mcp pin", NotATool("at the terminal only: the PIN is typed there"), ""),
-    row("mcp serve", NotATool("run by systemd as moi-mcp"), ""),
+    row("app", Read, ""),
+    row("app devices", Read, "the devices that ring"),
+    row("app devices test", Write, ""),
+    row("app devices remove", Waits(Access), "a device goes out"),
+    row("app serve", NotATool("run by systemd as moi-app"), ""),
+    row("terminal", NotATool("run by systemd as the server's user"), ""),
+    row("terminal serve", NotATool("run by systemd as the server's user"), ""),
+    row("apps", Read, "every app: state, last day, version"),
+    row("apps restart", Write, ""),
+    row("apps start", Write, ""),
+    row("apps stop", Write, "it stays off until it is started"),
+    row("metrics", Read, "the numbers behind the graphs"),
+    row("adguard", Read, ""),
+    row("adguard status", Read, ""),
 ];
 
 /// Flags never offered over the connector, whatever the command: they name a file on the server that
@@ -257,7 +275,7 @@ fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
         "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release" | "--image" => Some(Root),
         // a yes to history gone for good, which its question asks with no as its default
         "--beszel-remove" => Some(Data),
-        "--ntfy-url" | "--ntfy-topic" | "--ntfy-server" | "--kuma-updates-url" => Some(SendsOut),
+        "--ntfy-url" | "--ntfy-topic" | "--kuma-updates-url" => Some(SendsOut),
         // where what moi sends goes, the approvals' links with it
         "--email-provider" | "--email-user" | "--email-from" | "--email-to" | "--smtp-host" | "--smtp-port" => {
             Some(SendsOut)
@@ -327,6 +345,7 @@ pub fn asks(words: &[String]) -> String {
         "devbox archive clean" => "Empty the devbox's archive".into(),
         "undo" => "Take back one of moi's changes".into(),
         "mcp revoke" => "End a grant of moi's".into(),
+        "app devices remove" => "Stop a device from ringing".into(),
         "devbox password" => "Change the devbox's password".into(),
         _ => said(words),
     }

@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Metadata, Pipes, RawTerminal};
+use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Metadata, Pipes};
 use super::{label, rooted};
 
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
@@ -244,29 +244,6 @@ impl Host for RealHost {
         })
     }
 
-    fn raw_terminal(&self) -> io::Result<RawTerminal> {
-        use rustix::termios::{OptionalActions, tcgetattr, tcgetwinsize, tcsetattr};
-        struct Restore(rustix::termios::Termios);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                let _ = tcsetattr(io::stdin(), OptionalActions::Drain, &self.0);
-            }
-        }
-        let before = tcgetattr(io::stdin())?;
-        let mut raw = before.clone();
-        raw.make_raw();
-        tcsetattr(io::stdin(), OptionalActions::Now, &raw)?;
-        Ok(RawTerminal {
-            read: Box::new(io::stdin()),
-            // past the line buffer of `io::stdout`: what is shown is not lines
-            write: Box::new(fs::File::from(rustix::io::dup(io::stdout())?)),
-            size: Box::new(|| {
-                tcgetwinsize(io::stdin()).map_or((80, 24), |size| (size.ws_col.max(1), size.ws_row.max(1)))
-            }),
-            restore: Box::new(Restore(before)),
-        })
-    }
-
     fn converse(&self, cmd: &Cmd) -> io::Result<Pipes> {
         struct Ended(std::process::Child);
         impl Drop for Ended {
@@ -316,6 +293,18 @@ impl Host for RealHost {
             return Err(self.refuse(&format!("listen on {}", path.display())));
         }
         bind_unix(path, mode)
+    }
+
+    fn handed_socket(&self) -> io::Result<Box<dyn super::Listener>> {
+        use std::os::fd::AsFd;
+        if !self.is_system() {
+            return Err(self.refuse("take the service manager's socket"));
+        }
+        let socket = io::stdin().as_fd().try_clone_to_owned()?;
+        if rustix::net::sockopt::socket_acceptconn(&socket).ok() != Some(true) {
+            return Err(io::Error::other("systemd starts this with its socket (moi-terminal.socket)"));
+        }
+        Ok(Box::new(std::os::unix::net::UnixListener::from(socket)))
     }
 
     fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn super::Listener>> {
@@ -601,6 +590,10 @@ impl super::Listener for std::os::unix::net::UnixListener {
 }
 
 impl Conn for TcpStream {
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+
     fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.set_read_timeout(timeout)?;
         self.set_write_timeout(timeout)
@@ -612,6 +605,10 @@ impl Conn for TcpStream {
 }
 
 impl Conn for UnixStream {
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+
     fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.set_read_timeout(timeout)?;
         self.set_write_timeout(timeout)

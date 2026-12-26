@@ -315,6 +315,61 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE mcp_windows ADD COLUMN warned INTEGER;
     ",
     },
+    Migration {
+        version: 16,
+        name: "the app",
+        sql: "
+        -- a signed-in browser or Home Screen app: how it signed in and when it was used last
+        DROP TABLE mcp_sessions;
+        CREATE TABLE app_sessions (
+            hash    TEXT PRIMARY KEY,                  -- SHA-256 of its cookie
+            device  TEXT NOT NULL,                     -- the device's kind: iPhone, Mac
+            passkey TEXT,                              -- the passkey it signed in with; none for the PIN
+            made    INTEGER NOT NULL,
+            used    INTEGER NOT NULL
+        );
+        -- a device that gets pushes: its address at Apple's or Google's push service, and its keys
+        CREATE TABLE app_devices (
+            id       TEXT PRIMARY KEY,
+            name     TEXT NOT NULL,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh   TEXT NOT NULL,
+            auth     TEXT NOT NULL,
+            session  TEXT NOT NULL,                    -- the hash of the session that asked for them
+            down     INTEGER NOT NULL DEFAULT 1,       -- whether it wants to hear that something is down
+            made     INTEGER NOT NULL,
+            pushed   INTEGER,                          -- the last push it took
+            failed   INTEGER                           -- since when it takes none
+        );
+        -- an app the user let in by comparing six signs, and its token
+        CREATE TABLE app_tokens (
+            id   TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            hash TEXT NOT NULL UNIQUE,
+            made INTEGER NOT NULL,
+            used INTEGER
+        );
+        -- an app that asks to be let in
+        CREATE TABLE app_pairs (
+            challenge TEXT PRIMARY KEY,                -- SHA-256 of what the app keeps to itself
+            name      TEXT NOT NULL,
+            until     INTEGER NOT NULL,
+            answer    TEXT                             -- yes, no
+        );
+        -- what doesn't ring, until when (0: until it is up again)
+        CREATE TABLE mutes (
+            app   TEXT PRIMARY KEY,
+            until INTEGER NOT NULL
+        );
+        -- the last 24 hours, a reading each minute
+        CREATE TABLE metrics (
+            at   INTEGER PRIMARY KEY,
+            mem  REAL,                                 -- bytes in use
+            cpu  REAL,                                 -- percent of all cores
+            heat REAL                                  -- degrees Celsius
+        );
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

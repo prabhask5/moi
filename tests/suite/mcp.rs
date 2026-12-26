@@ -97,14 +97,14 @@ fn a_flag_that_opens_something_waits() {
         ("data fungible /opt", Why::Data),
         ("route add photos --video public", Why::Answer),
         ("ssh up --yes", Why::Access),
-        ("ssh up --browser", Why::Access),
+        ("ssh up --passwords", Why::Access),
         ("devbox up --metrics-key ssh-ed25519-AAAAFAKE", Why::Access),
         ("devbox up --image images:other", Why::Root),
         ("init monitors --smtp-host mail.example.com", Why::SendsOut),
         ("init monitors --email-to else@example.com", Why::SendsOut),
         // the reason that no window lets through is the one that counts, in either order
-        ("init monitors --beszel-remove x --ntfy-server https://ntfy.example.com", Why::Data),
-        ("init monitors --ntfy-server https://ntfy.example.com --beszel-remove x", Why::Data),
+        ("init monitors --beszel-remove x --smtp-host mail.example.com", Why::Data),
+        ("init monitors --smtp-host mail.example.com --beszel-remove x", Why::Data),
     ] {
         assert_eq!(tier(line), Ok(Tier::Waits(why)), "`{line}`");
     }
@@ -151,7 +151,7 @@ fn every_flag_that_writes_at_once_was_looked_at() {
 
 #[test]
 fn what_is_never_offered_is_refused_with_its_reason() {
-    for line in ["uninstall", "recovery-card", "notes", "daemon", "completions bash", "ssh session", "man"] {
+    for line in ["uninstall", "recovery-card", "notes", "daemon", "completions bash", "terminal serve", "man"] {
         let why = tiers::classify(&words(line)).unwrap_err();
         assert!(why.contains("is not offered here"), "{line}: {why}");
     }

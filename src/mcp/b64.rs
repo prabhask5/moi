@@ -33,6 +33,12 @@ pub fn url(data: &[u8]) -> String {
     with(URL, data, false)
 }
 
+/// Base64 of either kind, where it is that.
+#[must_use]
+pub fn from_url(text: &str) -> Option<Vec<u8>> {
+    decode(text).ok()
+}
+
 /// Either kind, padded or not.
 ///
 /// # Errors

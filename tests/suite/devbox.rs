@@ -1866,7 +1866,8 @@ fn moi_devbox_is_devbox() {
         }
         below.extend(command.get_subcommands());
     }
-    let ours: BTreeSet<&str> = devbox.get_subcommands().map(clap::Command::get_name).collect();
+    // `wake` is moi's own: the button of the app, for a devbox that nobody uses yet
+    let ours: BTreeSet<&str> = devbox.get_subcommands().map(clap::Command::get_name).filter(|n| *n != "wake").collect();
     let theirs: BTreeSet<&str> = devbox_core::commands::HOST_COMMANDS.iter().map(|c| c.name).collect();
     assert_eq!(ours, theirs);
     for command in devbox_core::commands::HOST_COMMANDS {

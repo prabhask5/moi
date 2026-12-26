@@ -101,6 +101,9 @@ pub fn describe_record(record: &Value) -> String {
     )
 }
 
+/// The type of every Access application of moi's: a sign-in, and what is behind it as it is.
+pub const SIGN_IN: &str = "self_hosted";
+
 /// A name moi serves through the tunnel.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
@@ -110,7 +113,7 @@ pub struct Route {
     pub zone: String,
     pub record: Option<String>,
     pub app: Option<String>,
-    /// The application's type: `ssh` (a terminal in the browser) or `self_hosted`.
+    /// The type of the application in front of it ([`SIGN_IN`]); empty where everybody passes.
     #[serde(default)]
     pub app_kind: String,
     /// It has no rule of its own in the tunnel: its domain's two rules lead to the proxy
@@ -498,7 +501,7 @@ impl Account<'_> {
                     )
                     .before("none: the zone had none")
                     .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
-                    .undo(away(&route.hostname, route.app_kind == "ssh")),
+                    .undo(away(&route.hostname, route.service.starts_with("ssh://"))),
                 );
             }
             return Ok(Was::Missing);
@@ -661,7 +664,7 @@ impl Account<'_> {
             "name": name,
             "domain": first,
             "destinations": destinations,
-            "type": "self_hosted",
+            "type": SIGN_IN,
             "session_duration": SESSION,
             "app_launcher_visible": false,
             "policies": [{ "id": policy, "precedence": 1 }],
@@ -781,11 +784,11 @@ impl Account<'_> {
 
     /// The Access application of a name (or of a path of it, `host/path`): policy "Only me",
     /// sign-in by one-time PIN and straight to it, for a month. Without the policy's or the
-    /// sign-in's id (a look before they exist) only its presence is looked at.
+    /// sign-in's id (a look before they exist) only its presence is looked at. `ssh`: it is SSH's name.
     pub fn ensure_app(
         &self,
         domain: &str,
-        kind: &str,
+        ssh: bool,
         known: &mut Option<String>,
         policy: &str,
         otp: &str,
@@ -795,7 +798,7 @@ impl Account<'_> {
         let want = json!({
             "name": name,
             "domain": domain,
-            "type": kind,
+            "type": SIGN_IN,
             "session_duration": SESSION,
             "allowed_idps": [otp],
             "auto_redirect_to_identity": true,
@@ -822,7 +825,7 @@ impl Account<'_> {
                     )
                     .before("none: the account had none")
                     .after(format!("a visitor of {domain} signs in first, with a code e-mailed to the allowed address"))
-                    .undo(away(domain.split('/').next().unwrap_or(domain), kind == "ssh")),
+                    .undo(away(domain.split('/').next().unwrap_or(domain), ssh)),
                 );
             }
             return Ok(Was::Missing);

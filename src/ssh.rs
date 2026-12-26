@@ -7,8 +7,6 @@
 //! nothing back. A change made through the tunnel itself runs behind a timer that undoes it unless
 //! it is confirmed from a new connection.
 
-pub mod session;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +21,6 @@ use crate::host::{self, Cmd, Host};
 use crate::net::Client;
 use crate::state::StateDir;
 use crate::state::db::Db;
-use crate::system::names::Tool;
 use crate::talk::{Change, Place, Question, Steps};
 
 /// Where the rule sends connections: the host's own sshd.
@@ -35,11 +32,14 @@ pub const APPLY_UNIT: &str = "moi-ssh-apply";
 const PENDING: &str = "ssh.pending";
 /// Password logins off. First in its directory: sshd takes the first value it reads.
 pub const SSHD_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-keys-only.conf";
-/// The certificate authority of the terminal in a browser, and the drop-in that makes sshd trust it.
+/// What the terminal at `https://ssh.<domain>/` left at sshd: a certificate authority of Cloudflare's, the
+/// drop-in that made sshd trust it, and the script that kept its session. `up` and `down` take them away:
+/// a shell in a browser is Terminal in moi's app (ARCHITECTURE.md § The app, Terminal).
 pub const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
 pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
-/// The comment of a second name moi gives the user's account, by which `down` knows it again.
-const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
+pub const ACCESS_SESSION: &str = "/etc/ssh/moi-browser-session";
+/// The comment of a second name moi gave the user's account for it, by which it is known again.
+pub const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
 
 /// Whether an account's comment (`/etc/passwd`'s fifth field) marks it as moi's second name for the
 /// user's account, for Cloudflare Access's sign-in: it is moi's, made again by `moi ssh up`, and no
@@ -61,10 +61,6 @@ pub struct Settings {
     pub monitor: Option<String>,
     /// Whether `up` turns password logins off.
     pub keys_only: bool,
-    /// Whether the Access application opens a terminal in the browser.
-    pub browser: bool,
-    /// Whether that terminal comes back to its session.
-    pub lasting_session: bool,
     /// Whether `[ssh]` in `moi.toml` already says all of this.
     pub recorded: bool,
 }
@@ -84,8 +80,6 @@ fn settings_for(host: &dyn Host, config: &crate::config::Config, hostname: Strin
         metrics: crate::cloudflare::tunnel::metrics(host),
         monitor: crate::monitors::check_monitor(config, "ssh"),
         keys_only: ssh.keys_only,
-        browser: ssh.browser,
-        lasting_session: ssh.lasting_session,
     }
 }
 
@@ -144,12 +138,6 @@ pub struct Plan {
     email: String,
     /// What sits on the name, is not moi's, and goes: the user said yes.
     replace: Vec<Foreign>,
-    /// The application's type: `ssh` with the terminal in a browser, else `self_hosted`.
-    app_kind: &'static str,
-    /// Second names to create for the user: Cloudflare's terminal logs in as the name before `@`.
-    alias_user: Option<String>,
-    /// The second name whose terminal keeps its session.
-    session: Option<String>,
     /// Password logins are on and can be turned off without locking the user out.
     close_passwords: bool,
     /// The name answers already (somebody's record, or moi's) and this run changes the way to it.
@@ -167,9 +155,6 @@ impl Plan {
             zone: Zone::default(),
             email: String::new(),
             replace: Vec::new(),
-            app_kind: "ssh",
-            alias_user: None,
-            session: None,
             close_passwords: false,
             touches_the_path: false,
             archive: PathBuf::new(),
@@ -194,7 +179,7 @@ impl Plan {
         self.steps.iter().filter(|s| s.action == Action::Change).count()
     }
 
-    /// Settings the command line chose (`--user`, `--no-browser`, `--passwords`) that `[ssh]` does not
+    /// Settings the command line chose (`--user`, `--passwords`) that `[ssh]` does not
     /// say yet: moi's block is written again, with them.
     pub fn record_again(&mut self) {
         if !self.settings.recorded {
@@ -533,12 +518,6 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         );
     };
     plan.email.clone_from(&email);
-    let browser = browser(host.as_ref(), &plan.settings, &email);
-    let (kind, alias_user) = match &browser {
-        Ok(alias) => ("ssh", alias.clone()),
-        Err(_) => ("self_hosted", None),
-    };
-    plan.app_kind = kind;
     let mut route = pieces.route(&hostname).cloned().unwrap_or_default();
     route.hostname.clone_from(&hostname);
     route.zone.clone_from(&zone.id);
@@ -546,7 +525,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         let (pin, method) = account.ensure_otp(&mut pieces, false)?;
         let app = account.ensure_app(
             &hostname,
-            kind,
+            true,
             &mut route.app,
             pieces.only_me.as_deref().unwrap_or_default(),
             &pin,
@@ -558,32 +537,9 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         Ok(looked) => looked,
         Err(why) => return stop(plan, "access", why),
     };
-    let ca = match (&route.app, kind) {
-        (Some(id), "ssh") => api.access_ca(account.id, id, false).unwrap_or_default(),
-        _ => None,
-    };
-    let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
-    let sshd_trusts = kind != "ssh"
-        || (ca.as_deref().is_some_and(|key| on_disk(ACCESS_CA).trim() == key)
-            && trusts_access(&on_disk(ACCESS_DROP_IN)));
-    // the second name that is there already, as moi makes it, is right
-    let alias_right =
-        alias_user.as_deref().is_none_or(|alias| alias_is_right(host.as_ref(), alias, &plan.settings.user));
     let who = format!("only {email} passes, with a code Cloudflare e-mails there at each sign-in (once a month)");
-    let terminal = match (&browser, &alias_user) {
-        (Ok(_), Some(alias)) => format!(
-            "; https://{hostname}/ opens a terminal in the browser, where {email} logs in as {alias}, a second name made for the account {}",
-            plan.settings.user
-        ),
-        (Ok(_), None) => format!("; https://{hostname}/ opens a terminal in the browser"),
-        (Err(_), _) => String::new(),
-    };
-    if [&policy, &method, &app].iter().all(|was| **was == Was::Right) && sshd_trusts && alias_right {
-        plan.step(
-            "access",
-            Action::Ok,
-            format!("Access application \"{}\": {who}{terminal}", pieces::app_name(&hostname)),
-        );
+    if [&policy, &method, &app].iter().all(|was| **was == Was::Right) {
+        plan.step("access", Action::Ok, format!("Access application \"{}\": {who}", pieces::app_name(&hostname)));
     } else {
         path_changes |= matches!(app, Was::Wrong(_));
         let mut what = vec![match &app {
@@ -600,18 +556,14 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         if method != Was::Right {
             what.push("sign-in by a code sent by e-mail (one-time PIN) switched on for the account".to_string());
         }
-        if !sshd_trusts {
-            what.push(format!(
-                "sshd trusts the short-lived certificates of the terminal in the browser ({ACCESS_DROP_IN}; sshd is reloaded, open sessions stay)"
-            ));
-        }
-        plan.step("access", Action::Change, format!("{}: {who}{terminal}", what.join("; ")));
+        plan.step("access", Action::Change, format!("{}: {who}", what.join("; ")));
     }
-    let made = alias_user.is_some();
-    plan.alias_user = alias_user;
-    match browser {
-        Err(why) => plan.step("access", Action::Note, why),
-        Ok(_) => session_step(host.as_ref(), &mut plan, &email, made),
+    if terminal_was_here(host.as_ref()) {
+        plan.step(
+            "terminal",
+            Action::Change,
+            format!("the terminal at https://{hostname}/ goes: sshd trusts Cloudflare's certificates no longer (it is reloaded, open sessions stay). A shell in a browser is Terminal in moi's app (`moi init app`)"),
+        );
     }
 
     // 4. the rule, then the record
@@ -669,119 +621,6 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     Ok(plan)
 }
 
-/// Whether the application can open a terminal in the browser, where Access signs a short-lived
-/// certificate for each session and logs in as the name before `@` of the address. `Ok` with the
-/// second name the user's account needs for that, if any; `Err` says why there is no terminal (the
-/// sign-in stands in front of the name all the same).
-fn browser(host: &dyn Host, settings: &Settings, email: &str) -> Result<Option<String>, String> {
-    if !settings.browser {
-        return Err("no terminal in the browser ([ssh] browser = false)".to_string());
-    }
-    let user = &settings.user;
-    let Some((uid, ..)) = passwd_entry(host, user) else {
-        return Err(format!("there is no user {user} on this server: no terminal in the browser"));
-    };
-    if let Some(sshd) = Sshd::ask(host) {
-        let ca = sshd.value("trustedusercakeys");
-        if !matches!(ca, "" | "none" | ACCESS_CA) {
-            return Err(format!(
-                "sshd trusts certificates from {ca} already: moi leaves sshd's certificates as they are, so no terminal in the browser"
-            ));
-        }
-        let file = sshd.value("authorizedprincipalsfile");
-        if !matches!(file, "" | "none") {
-            return Err(format!(
-                "sshd reads principals from {file}: moi does not change that, so no terminal in the browser"
-            ));
-        }
-    }
-    let name = email.split('@').next().unwrap_or_default();
-    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
-    match passwd_entry(host, name) {
-        _ if name == user => Ok(None),
-        Some((their_uid, ..)) if their_uid == uid => Ok(None),
-        Some(_) => Err(format!(
-            "{email} would sign in as the user {name}, who is someone else on this server: no terminal in the browser"
-        )),
-        None if plain => Ok(Some(name.to_string())),
-        None => Err(format!("the name before @ of {email} cannot be a user name: no terminal in the browser")),
-    }
-}
-
-/// Whose terminal can keep its session, or why none can: only a second name moi made has one, because
-/// what sshd starts for it is not started for anybody's `ssh`.
-fn session_for(host: &dyn Host, settings: &Settings, email: &str, made: bool) -> Result<String, String> {
-    if !settings.lasting_session {
-        return Err("switched off ([ssh] lasting_session = false)".to_string());
-    }
-    let name = email.split('@').next().unwrap_or_default();
-    if !made && !alias_users(host).iter().any(|alias| alias == name) {
-        return Err(format!(
-            "it signs in as {name}, a name moi did not make for it: what moi set up for that name would also meet everything else that logs in with it"
-        ));
-    }
-    if let Err(why) = crate::init::binary(host) {
-        return Err(why.to_string());
-    }
-    session::impossible(host).map_or_else(|| Ok(name.to_string()), Err)
-}
-
-/// Whether everything of the session is there for `alias`.
-fn session_is_right(host: &dyn Host, alias: &str) -> bool {
-    let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
-    session::set_up_for(&on_disk(ACCESS_DROP_IN)).as_deref() == Some(alias)
-        && crate::init::binary(host).is_ok_and(|moi| on_disk(session::SCRIPT) == session::script(moi))
-        && crate::system::has(host, Tool::Tmux.program())
-}
-
-fn session_step(host: &dyn Host, plan: &mut Plan, email: &str, made: bool) {
-    let had = host.exists(Path::new(session::SCRIPT));
-    match session_for(host, &plan.settings, email, made) {
-        Ok(alias) => {
-            let what = "the terminal in the browser keeps its session: a refresh, a closed tab or another device comes back to it, with everything still running";
-            if session_is_right(host, &alias) {
-                plan.step("session", Action::Ok, what);
-            } else {
-                let system = crate::system::detect(host);
-                let tmux = if crate::system::has(host, Tool::Tmux.program()) {
-                    String::new()
-                } else {
-                    let commands = crate::system::parts::install_commands(host, &system, &[Tool::Tmux]);
-                    let lines: Vec<String> = commands.iter().map(Cmd::line).collect();
-                    format!("; tmux, which keeps it, is installed: {}", lines.join("; then "))
-                };
-                plan.step("session", Action::Change, format!("{what} (only for {alias}: `ssh` from a computer stays as it is; sshd is reloaded, open sessions stay){tmux}"));
-            }
-            plan.session = Some(alias);
-        }
-        Err(why) if had => plan.step(
-            "session",
-            Action::Change,
-            format!(
-                "the terminal in the browser no longer keeps its session: {why}. One that is open stays until `exit`"
-            ),
-        ),
-        Err(why) => plan.step(
-            "session",
-            Action::Note,
-            format!("each opening of the terminal in the browser is a new session: {why}"),
-        ),
-    }
-}
-
-/// Whether a drop-in of moi's trusts Access's certificates as it should, whatever it says of a session.
-fn trusts_access(text: &str) -> bool {
-    same_settings(text, &access_drop_in(session::set_up_for(text).as_deref()))
-}
-
-/// What moi's drop-in for the terminal in a browser says; `session`: the second name that keeps one.
-pub fn access_drop_in(session: Option<&str>) -> String {
-    let session = session.map(session::drop_in).unwrap_or_default();
-    format!(
-        "# Written by `moi ssh up`; removed by `moi ssh down`. Cloudflare Access signs a short-lived certificate for each\n# terminal opened in a browser; `moi ssh up --no-browser` leaves this out.\nTrustedUserCAKeys {ACCESS_CA}\n{session}"
-    )
-}
-
 /// Whether two sshd configuration texts say the same: their settings, in order, without comments,
 /// blank lines, or how the words are spaced or the keywords written (sshd reads keywords in any case).
 /// A drop-in that differs from moi's only in its comments is right.
@@ -799,14 +638,6 @@ pub fn same_settings(a: &str, b: &str) -> bool {
             .collect()
     };
     said(a) == said(b)
-}
-
-/// Whether `alias` is a second name of `user` as moi makes it: the same id, group and home.
-fn alias_is_right(host: &dyn Host, alias: &str, user: &str) -> bool {
-    match (passwd_entry(host, alias), passwd_entry(host, user)) {
-        (Some((uid, gid, home, _)), Some((u, g, h, _))) => (uid, gid, home) == (u, g, h),
-        _ => false,
-    }
 }
 
 /// One line of `/etc/passwd`: (uid, gid, home, shell).
@@ -1007,7 +838,7 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
     let mut route = pieces.route_mut(hostname).clone();
     route.service = SERVICE.to_string();
     route.zone.clone_from(&plan.zone.id);
-    route.app_kind = plan.app_kind.to_string();
+    route.app_kind = pieces::SIGN_IN.to_string();
     let keep = |pieces: &mut Pieces, route: &Route| {
         *pieces.route_mut(hostname) = route.clone();
         pieces.save(cx.db);
@@ -1046,7 +877,7 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
         }
     }
     let only_me = pieces.only_me.clone().unwrap_or_default();
-    let app = account.ensure_app(hostname, plan.app_kind, &mut route.app, &only_me, &pin, true);
+    let app = account.ensure_app(hostname, true, &mut route.app, &only_me, &pin, true);
     keep(&mut pieces, &route);
     app?;
 
@@ -1087,170 +918,42 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
 
 use pieces::Route;
 
-/// sshd and the terminal in a browser: the application's certificate authority is trusted, and
-/// the name Cloudflare's terminal logs in as is a second name of the user's account. sshd checks
-/// the configuration before it is told about it; otherwise the files go again.
-pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> {
+/// Whether something of the terminal at `https://ssh.<domain>/` is still here.
+fn terminal_was_here(host: &dyn Host) -> bool {
+    [ACCESS_DROP_IN, ACCESS_CA, ACCESS_SESSION].iter().any(|f| host.exists(Path::new(f)))
+        || !alias_users(host).is_empty()
+}
+
+/// Take away what the terminal at `https://ssh.<domain>/` left: what sshd trusted for it, its session's
+/// script, and the second name of the account it signed in as. A session that runs stays its user's.
+///
+/// # Errors
+/// What could not be removed.
+pub(crate) fn terminal_gone(cx: &Cx<'_>, why: &str, say: &mut Saying) -> Result<(), String> {
     let host = cx.host.as_ref();
-    let hostname = &plan.settings.hostname;
-    if plan.app_kind != "ssh" {
-        if remove_access_files(host)? {
-            reload_sshd(cx)?;
-        }
-        return Ok(None);
+    if [ACCESS_DROP_IN, ACCESS_CA, ACCESS_SESSION].iter().any(|f| host.exists(Path::new(f))) {
+        let change = Change::new(Place::Server, format!("sshd: {ACCESS_DROP_IN} and {ACCESS_CA}"), why)
+            .before("sshd trusts certificates from Cloudflare Access, for a terminal in a browser")
+            .undo("none: Terminal in moi's app is in its place (`moi init app`)");
+        say.change(host, change, || remove_access_files(host).and_then(|_| reload_sshd(cx)))?;
     }
-    let (Some(secret), Some(app)) =
-        (plan.token.clone(), Pieces::load(cx.db).route(hostname).and_then(|r| r.app.clone()))
-    else {
-        return Ok(None);
-    };
-    let key = Api::new(cx.host, secret)
-        .access_ca(&plan.zone.account, &app, true)
-        .map_err(|e| format!("the certificate authority for short-lived certificates cannot be made: {e}"))?
-        .filter(|key| key.starts_with("ecdsa-") || key.starts_with("ssh-"))
-        .ok_or("Cloudflare gave no public key for the certificate authority")?;
-    if let Some(alias) = plan.alias_user.as_deref().filter(|a| passwd_entry(host, a).is_none()) {
-        let user = &plan.settings.user;
-        let Some((uid, gid, home, shell)) = passwd_entry(host, user) else {
-            return Err(format!("there is no user {user} on this server"));
-        };
-        let groups = groups_of(host, user).join(",");
-        let comment = format!("{user}, {ALIAS_MARK}");
-        let mut args = vec!["-o", "-u", &uid, "-g", &gid, "-d", &home, "-M", "-s", &shell, "-c", &comment];
-        if !groups.is_empty() {
-            args.extend(["-G", &groups]);
-        }
-        args.push(alias);
-        cx.run("useradd", &args).and_then(|()| cx.run("passwd", &["-q", "-l", alias]))?;
-        crate::talk::changed(
-            host,
-            Change::new(
-                Place::Server,
-                format!("user name {alias} (a second name of {user}: the same account, the same home)"),
-                format!("Cloudflare's terminal in the browser logs in as the part before @ of {}", plan.email),
-            )
-            .before(format!("none: /etc/passwd has no user {alias}"))
-            .after(format!("{alias}, with {user}'s id {uid}, its password locked"))
-            .undo(crate::undo::command(crate::undo::Action::UserGone { user: alias.to_string() })),
-        );
+    for alias in alias_users(host) {
+        let change = Change::new(
+            Place::Server,
+            format!("user name {alias} (a second name moi gave an account; its home stays)"),
+            why,
+        )
+        .before("there, for a terminal in a browser")
+        .undo("none: Terminal in moi's app needs no second name");
+        say.change(host, change, || cx.run("userdel", &["-f", alias.as_str()]))?;
     }
-    let on_disk = |path: &str| host.read_to_string(Path::new(path)).ok();
-    let ca_was_right = on_disk(ACCESS_CA).is_some_and(|ca| ca.trim() == key)
-        && on_disk(ACCESS_DROP_IN).is_some_and(|t| trusts_access(&t));
-    // tmux missing and not to be had is no reason to be without a terminal
-    let mut without = None;
-    let session = plan.session.as_deref().filter(|_| {
-        if crate::system::has(host, Tool::Tmux.program()) {
-            return true;
-        }
-        let why = "you said yes to `moi ssh up`: tmux keeps the session of the terminal in the browser";
-        without = crate::system::parts::install_for(host, &[Tool::Tmux], why).err();
-        without.is_none()
-    });
-    let moi = session.and_then(|_| crate::init::binary(host).ok());
-    let session = session.filter(|_| moi.is_some());
-    let session_was_right = match session {
-        Some(alias) => session_is_right(host, alias),
-        None => {
-            !host.exists(Path::new(session::SCRIPT))
-                && session::set_up_for(&on_disk(ACCESS_DROP_IN).unwrap_or_default()).is_none()
-        }
-    };
-    let new_each_time = without.map(|why| {
-        format!("each opening of the terminal in the browser is a new session, because tmux could not be installed: {why}. `moi ssh up` tries again")
-    });
-    if ca_was_right && session_was_right {
-        return Ok(new_each_time);
-    }
-    // what is there now, for a configuration sshd refuses
-    let before: Vec<(&str, Option<String>)> =
-        [ACCESS_CA, ACCESS_DROP_IN, session::SCRIPT].into_iter().map(|path| (path, on_disk(path))).collect();
-    let had = match (before[0].1.is_some(), before[1].1.is_some()) {
-        (false, false) => "none: neither file was there".to_string(),
-        _ => "sshd trusted another key or other settings for the terminal in the browser".to_string(),
-    };
-    let write = |path: &str, text: &str| {
-        let mode = if path == session::SCRIPT { 0o755 } else { 0o644 };
-        let path = Path::new(path);
-        host.create_dir_all(path.parent().unwrap_or(Path::new("/")), 0o755)
-            .and_then(|()| host.write(path, text.as_bytes(), mode))
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))
-    };
-    let done = write(ACCESS_CA, &format!("{key}\n"))
-        .and_then(|()| moi.map_or(Ok(()), |moi| write(session::SCRIPT, &session::script(moi))))
-        .and_then(|()| write(ACCESS_DROP_IN, &access_drop_in(session)))
-        .and_then(|()| cx.run("sshd", &["-t"]))
-        .and_then(|()| reload_sshd(cx));
-    if let Err(why) = done {
-        if ca_was_right {
-            // the terminal that worked goes on working
-            for (path, text) in &before {
-                match text {
-                    Some(text) => write(path, text)?,
-                    None => drop(host.remove_file(Path::new(path))),
-                }
-            }
-            return Err(format!(
-                "the terminal in the browser stays as it was, without the change to its session: {why}. {ACCESS_DROP_IN} was put back"
-            ));
-        }
-        let _ = remove_access_files(host);
-        return Err(format!(
-            "the terminal in the browser is not on: {why}. {ACCESS_DROP_IN} and {ACCESS_CA} were taken away again; SSH through cloudflared works all the same"
-        ));
-    }
-    if session.is_none() {
-        let _ = host.remove_file(Path::new(session::SCRIPT));
-    }
-    if !ca_was_right {
-        crate::talk::changed(
-            host,
-            Change::new(
-                Place::Server,
-                format!("sshd: {ACCESS_DROP_IN} and {ACCESS_CA}"),
-                format!("the terminal in the browser at https://{hostname}/ logs in with a short-lived certificate Cloudflare Access signs"),
-            )
-            .before(had)
-            .after("sshd trusts certificates from Cloudflare Access for this name (reloaded; open sessions stayed)")
-            .undo("`moi ssh up --no-browser` takes the terminal in the browser away again; `moi ssh down` takes all of it away"),
-        );
-    }
-    if !session_was_right {
-        let what = format!("the session of the terminal in the browser ({} and {ACCESS_DROP_IN})", session::SCRIPT);
-        let change = match session {
-            Some(alias) => {
-                Change::new(Place::Server, what, "a refresh of the page would end what runs in the terminal")
-                    .before("none: each opening of the terminal was a new session")
-                    .after(format!(
-                        "one session for {alias}, kept by tmux until `exit`; every other login is as before"
-                    ))
-                    .undo("`moi ssh up --no-lasting-session`")
-            }
-            None => Change::new(
-                Place::Server,
-                what,
-                "you ran `moi ssh up`, and the terminal in the browser is to keep none",
-            )
-            .before("one session, kept until `exit`")
-            .after("none: each opening of the terminal is a new session; one that is open runs until it ends")
-            .undo("`moi ssh up --lasting-session`"),
-        };
-        crate::talk::changed(host, change);
-    }
-    let kept = if session.is_some() { "; a refresh or a closed tab comes back to the same session" } else { "" };
-    let mut line = format!(
-        "a terminal in the browser: open https://{hostname}/ and sign in with the code Cloudflare e-mails you{kept}"
-    );
-    if let Some(why) = new_each_time {
-        line.push_str(&format!("\n  {why}"));
-    }
-    Ok(Some(line))
+    Ok(())
 }
 
 /// The files of the terminal in a browser, gone. Whether one was there.
 fn remove_access_files(host: &dyn Host) -> Result<bool, String> {
     let mut was = false;
-    for path in [ACCESS_DROP_IN, ACCESS_CA, session::SCRIPT] {
+    for path in [ACCESS_DROP_IN, ACCESS_CA, ACCESS_SESSION] {
         match host.remove_file(Path::new(path)) {
             Ok(()) => was = true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1315,13 +1018,8 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
         text.push('\n');
     }
     let quote = |s: &str| toml::Value::String(s.to_string()).to_string();
-    // what `--no-browser`, `--passwords` and `--no-lasting-session` chose; the defaults are not written
-    let chosen = format!(
-        "{}{}{}",
-        if settings.browser { "" } else { "browser = false\n" },
-        if settings.keys_only { "" } else { "keys_only = false\n" },
-        if settings.lasting_session { "" } else { "lasting_session = false\n" }
-    );
+    // what `--passwords` chose; the default is not written
+    let chosen = if settings.keys_only { "" } else { "keys_only = false\n" };
     text.push_str(&format!(
         "\n{BLOCK_BEGIN}\n[ssh]\nhostname = {}\nalias = {}\nuser = {}\n{chosen}{BLOCK_END}\n",
         quote(&settings.hostname),
@@ -1342,12 +1040,10 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
             "moi's [ssh], with the settings of before".to_string()
         })
         .after(format!(
-            "hostname {}, alias {}, user {}, {}{}, {}",
+            "hostname {}, alias {}, user {}, {}",
             settings.hostname,
             settings.alias,
             settings.user,
-            if settings.browser { "a terminal in the browser" } else { "no terminal in the browser" },
-            if settings.browser && !settings.lasting_session { " (a new session each time)" } else { "" },
             if settings.keys_only { "keys only" } else { "password logins as they are" }
         ))
         .undo("`moi ssh down` takes it out with the rest"),
@@ -1569,22 +1265,7 @@ fn remove_route(
                 .undo("`moi ssh up` makes it again");
         say.change(host, change, || gone(api.delete_access(account.id, "apps", id)))?;
     }
-    if host.exists(Path::new(ACCESS_DROP_IN)) || host.exists(Path::new(ACCESS_CA)) {
-        let change = Change::new(Place::Server, format!("sshd: {ACCESS_DROP_IN} and {ACCESS_CA}"), why)
-            .before("sshd trusts certificates from Cloudflare Access (the terminal in the browser)")
-            .undo("`moi ssh up` writes them again");
-        say.change(host, change, || remove_access_files(host).and_then(|_| reload_sshd(cx)))?;
-    }
-    for alias in alias_users(host) {
-        let change = Change::new(
-            Place::Server,
-            format!("user name {alias} (a second name moi gave an account; its home stays)"),
-            why,
-        )
-        .before("there, for the terminal in the browser")
-        .undo("`moi ssh up` makes it again");
-        say.change(host, change, || cx.run("userdel", &["-f", alias.as_str()]))?;
-    }
+    terminal_gone(cx, why, say)?;
     // in the caller's copy also on a dry run, which then says what goes with the last name
     pieces.routes.retain(|r| r.hostname != hostname);
     if !dry_run {
@@ -1660,7 +1341,7 @@ fn find_again(account: &Account<'_>, pieces: &mut Pieces, zone: &Zone, hostname:
         // a record that is somebody's is not moi's to find
         let _ = account.ensure_record(&mut route, &tunnel, false);
     }
-    account.ensure_app(hostname, "ssh", &mut route.app, "", "", false)?;
+    account.ensure_app(hostname, true, &mut route.app, "", "", false)?;
     account.ensure_only_me(pieces, false)?;
     let found = route.record.is_some() || route.app.is_some() || pieces.tunnel.is_some();
     if found || pieces.route(hostname).is_some() {
@@ -2325,8 +2006,6 @@ pub struct Status {
     pub aliases: Vec<String>,
     /// Other names of the user's account (the same id and home) that moi did not make.
     pub other_names: Vec<String>,
-    /// The session of the terminal in the browser; `None` where there is no such terminal.
-    pub session: Option<session::Session>,
 }
 
 pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
@@ -2355,10 +2034,8 @@ pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
             .filter(|(_, mois)| !*mois)
             .map(|(name, _)| name)
             .collect(),
-        session: None,
     };
     let pieces = Pieces::load(cx.db);
-    status.session = session_now(host.as_ref(), settings, pieces.email.as_deref().unwrap_or_default());
     if let (Some(secret), Some(tunnel), Some(mut route)) =
         (token::stored(host.as_ref(), cx.loaded), pieces.tunnel.clone(), pieces.route(&settings.hostname).cloned())
     {
@@ -2376,25 +2053,6 @@ pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
         });
     }
     status
-}
-
-/// The browser terminal's session as it is on this server, where there is such a terminal.
-fn session_now(host: &dyn Host, settings: &Settings, email: &str) -> Option<session::Session> {
-    let text = host.read_to_string(Path::new(ACCESS_DROP_IN)).ok()?;
-    let why = match session::set_up_for(&text) {
-        Some(_) if !crate::system::has(host, Tool::Tmux.program()) => {
-            Some("tmux, which keeps it, is gone (`moi ssh up` installs it again)".to_string())
-        }
-        Some(alias) if !session_is_right(host, &alias) => {
-            Some("its files are not as moi writes them (`moi ssh up` writes them again)".to_string())
-        }
-        Some(_) => session::impossible(host),
-        None => Some(match session_for(host, settings, email, false) {
-            Ok(_) => "`moi ssh up` makes it last".to_string(),
-            Err(why) => why,
-        }),
-    };
-    Some(session::Session::now(host, &settings.user, why))
 }
 
 pub fn render_status(status: &Status) -> String {
@@ -2423,9 +2081,6 @@ pub fn render_status(status: &Status) -> String {
         out.push_str(&format!(
             "  account    {name}: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it\n"
         ));
-    }
-    if let Some(session) = &status.session {
-        out.push_str(&format!("  session    {}\n", session.line));
     }
     for finding in &status.sshd {
         out.push_str(&format!("  ⚠ {finding}\n"));

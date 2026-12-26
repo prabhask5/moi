@@ -9,7 +9,6 @@
 #                    reports the connections the fake's edge says it has. The real cloudflared against
 #                    the real edge is not tested here: that takes a real account (scripts/try-cloudflare.sh).
 #   Mailpit          on the shared network as `mailpit`, its API on 127.0.0.1:8025
-#   ntfy             on the shared network as `ntfy`, on 127.0.0.1:8090
 #
 # Each fake is started with `--restart unless-stopped`, outside any Compose project: it ran on the old
 # server, so `moi verify` holds the rebuilt one to it, and the rebuilt one starts its own.
@@ -41,16 +40,14 @@ cloudflare_state() {
   curl -fsS "$MOI_CF_API_URL/state"
 }
 
-# the shared network, and the mail server and ntfy on it
+# the shared network, and the mail server on it
 start_fakes() {
   docker network inspect web > /dev/null 2>&1 || docker network create web
   # on a rebuilt server the restore already brought them back, as the old server ran them
   docker inspect mailpit > /dev/null 2>&1 || docker run -d --name mailpit --restart unless-stopped --network web \
     -p 127.0.0.1:8025:8025 -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 axllent/mailpit:v1.21
-  docker inspect ntfy > /dev/null 2>&1 || docker run -d --name ntfy --restart unless-stopped --network web \
-    -p 127.0.0.1:8090:80 -e NTFY_BASE_URL=http://ntfy binwiederhier/ntfy:v2.11.0 serve
-  docker start mailpit ntfy > /dev/null
-  for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8090/v1/health && curl -fsS -o /dev/null http://127.0.0.1:8025/api/v1/messages && return; sleep 2; done
+  docker start mailpit > /dev/null
+  for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8025/api/v1/messages && return; sleep 2; done
   return 1
 }
 
@@ -84,9 +81,22 @@ owners_record() {
     "$MOI_CF_API_URL/zones/zone1/dns_records" > /dev/null
 }
 
+# moi's app used as a phone uses it, on a passkey made with a new one-time link. moi stops on the way, and
+# its services start again; the shell goes on.
+use_the_app() {
+  systemctl is-active moi-app.service moi-terminal.socket
+  local listen
+  listen=$(sed -n 's/^ExecStart=.* app serve --listen //p' /etc/systemd/system/moi-app.service)
+  for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done
+  MOI_STOPS=1 python3 /root/app.py "$listen" "https://moi.$zone" "$(moi mcp passkey | grep -o 'https://.*/setup/.*')" notes
+  # the shell is a person's own, never moi-app's; moi-app has no root and cannot read what moi keeps
+  test "$(stat -c '%U' "/proc/$(systemctl show -p MainPID --value moi-app.service)")" = moi-app
+  if runuser -u moi-app -- test -r /etc/moi/secrets.toml; then echo "moi-app reads the secrets" >&2; return 1; fi
+}
+
 # What the user's apps are, to compare before and after moi goes.
 owners() {
-  docker ps --format '{{.Names}} {{.Image}}' | grep -E '^(traefik|notes|mailpit|ntfy) ' | sort
+  docker ps --format '{{.Names}} {{.Image}}' | grep -E '^(traefik|notes|mailpit) ' | sort
   sha256sum /opt/services/owner/compose.yaml
   cloudflare_state | python3 -c 'import json, sys; print(sorted((r["name"], r["content"]) for r in json.load(sys.stdin)["result"]["records"] if r["name"] == "www.moi-e2e.test"))'
 }

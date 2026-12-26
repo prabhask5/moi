@@ -191,7 +191,7 @@ impl Pinned {
             )));
         }
         if let Some(member) = member {
-            self.unpack(host.as_ref(), &path, member).map_err(&fail)?;
+            self.unpack(host.as_ref(), &path, member).map_err(fail)?;
         }
         host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))?;
         // a program, not a library, whatever SELinux makes of the directory it is in

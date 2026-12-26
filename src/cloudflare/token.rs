@@ -176,6 +176,12 @@ pub fn link_for(server: &str, scopes: &[Scope]) -> String {
     )
 }
 
+/// [`link_for`] everything moi may need: what the app offers beside a token to replace.
+#[must_use]
+pub fn template_link() -> String {
+    link_for("this server", &[Scope::All])
+}
+
 /// The page where the user's API tokens are listed: short enough to type on a phone.
 pub const TOKENS_PAGE: &str = "https://dash.cloudflare.com/profile/api-tokens";
 

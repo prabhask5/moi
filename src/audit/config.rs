@@ -86,7 +86,7 @@ fn moi_s_own(path: &str) -> bool {
         crate::ssh::SSHD_DROP_IN,
         crate::ssh::ACCESS_CA,
         crate::ssh::ACCESS_DROP_IN,
-        crate::ssh::session::SCRIPT,
+        crate::ssh::ACCESS_SESSION,
         crate::screen::login::SCRIPT,
     ]
     .contains(&path)

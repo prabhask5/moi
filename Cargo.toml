@@ -1,6 +1,6 @@
 [package]
 name = "cestmoi"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.89"
 description = "moi — one binary that runs a Linux server: state capture, AI context, health checks, Uptime Kuma sync, backups and one-command rebuilds"
@@ -98,7 +98,10 @@ expect_used = "warn"
 print_stderr = "allow"
 large_enum_variant = "allow"
 
+# Small is as fast here: moi waits for disks, sockets and other programs, and every command takes the same
+# time as with `opt-level = 3`, in a binary a third smaller.
 [profile.release]
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true

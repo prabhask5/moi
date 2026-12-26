@@ -992,11 +992,11 @@ impl Daemon {
                 })
                 .map_err(Error::Io)?;
         }
-        // the connector's side door, for moi-mcp
-        if self.core.config.mcp.enabled
+        // the app's side door, for moi-app
+        if self.core.config.app.enabled
             && let Err(e) = crate::mcp::serve::in_daemon(&host, &self.core.paths, &self.core.state)
         {
-            log.warn(&format!("the connector: cannot listen on {}: {e}", crate::mcp::serve::SOCKET), &[]);
+            log.warn(&format!("the app: cannot listen on {}: {e}", crate::mcp::serve::SOCKET), &[]);
         }
         // said before the first job has ended: the screen at a login in the first minute after a
         // boot knows that the service runs and is taking its first look

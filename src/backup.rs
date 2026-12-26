@@ -7,6 +7,7 @@ pub mod archive;
 pub mod drill;
 pub mod offsite;
 pub mod plan;
+pub mod progress;
 pub mod run;
 
 use std::collections::BTreeSet;

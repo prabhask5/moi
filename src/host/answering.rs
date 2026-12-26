@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Listener, Metadata, Pipes, RawTerminal, Watch};
+use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Listener, Metadata, Pipes, Watch};
 use crate::talk::{Change, Record, Terminal};
 
 /// What is told of each change as an apply makes it.
@@ -156,9 +156,6 @@ impl Host for AnsweringHost {
     }
     fn run_interactive(&self, _cmd: &Cmd) -> io::Result<i32> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "nobody is at a terminal"))
-    }
-    fn raw_terminal(&self) -> io::Result<RawTerminal> {
-        Err(io::ErrorKind::Unsupported.into())
     }
     fn converse(&self, cmd: &Cmd) -> io::Result<Pipes> {
         self.inner.converse(cmd)

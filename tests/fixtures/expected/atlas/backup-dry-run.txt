@@ -17,10 +17,10 @@ paths:
   /var/lib/docker/volumes/dokploy-docker-config/_data       14 B       1 files  volume dokploy-docker-config of service dokploy
   /var/lib/docker/volumes/shelfmark-redis-m3n4-data/_data      18 B       1 files  volume shelfmark-redis-m3n4-data of service shelfmark-redis-m3n4
   /var/lib/docker/volumes/stencil-data/_data                13 B       1 files  volume stencil-data of service stencil-planner-x7k2
-  /var/lib/moi                                            521 KB     418 files  moi's state
+  /var/lib/moi                                            569 KB     418 files  moi's state
 the biggest in them:
   /var/lib/moi/state                                      292 KB
-  /var/lib/moi/moi.db                                     228 KB
+  /var/lib/moi/moi.db                                     276 KB
   /opt/services/monitoring                               28.5 KB
   /opt/scripts/service-check.sh                           9.7 KB
   /etc/moi/moi.toml                                       7.1 KB

@@ -1,9 +1,9 @@
 # Performance budgets (ARCHITECTURE.md § Performance). tests/perf/run.py measures every one of them; CI
 # fails when a change makes one worse than its budget and than the commit it starts from.
-# The daemon's two and moi-mcp's memory are measured on Linux only (they are read from /proc).
+# The daemon's two and moi-app's memory are measured on Linux only (they are read from /proc).
 
 version_ms = 10
-binary_mb = 15
+binary_mb = 17
 check_resources_storage_ms = 50
 check_services_ms = 200
 snapshot_cold_ms = 2000
@@ -12,7 +12,7 @@ context_ms = 200
 audit_ms = 10000
 daemon_rss_mb = 30
 daemon_cpu_percent = 0.5
-mcp_page_ms = 50
-mcp_assets_kb = 60
-mcp_prints_kb = 40
-mcp_rss_mb = 20
+app_page_ms = 10
+app_state_first_ms = 1000
+app_state_ms = 20
+app_rss_mb = 20

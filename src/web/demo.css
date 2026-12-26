@@ -1,0 +1,29 @@
+/* The demo's own: the bar over the app, the phone's lock screen, a push as it slides in. */
+body:has(#demo) { padding-top: calc(var(--strip) + 48px); --strip: env(safe-area-inset-top, 0px); }
+:root:has(#demo) { --top: 0px; }
+@media (max-width: 819px) { :root:has(#demo) { --bar: 50px; } }
+#demo { position: fixed; inset: 0 0 auto; z-index: 90; color: var(--paper); background: var(--ink); padding-top: var(--strip); font-size: 13px; }
+#demo.open { bottom: 0; display: flex; flex-direction: column; }
+#demo .strip { height: 48px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 16px; box-shadow: 0 3px 0 var(--pink); position: relative; z-index: 2; max-width: 1400px; }
+#demo .strip button { height: 40px; min-width: 38px; text-align: center; font-weight: 600; padding: 0 7px; border-radius: 9px; }
+#demo .strip [data-d="list"] { flex: 1; min-width: 0; text-align: left; padding: 0; font-weight: 400; line-height: 1.25; }
+#demo .strip b, #demo .strip span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#demo .strip b::after { content: " ▾"; color: var(--pink); }
+#demo.open .strip b::after { content: " ▴"; }
+#demo .strip span { opacity: .8; font-size: 12px; }
+#demo .scenes { flex: 1; overflow: auto; background: var(--paper) var(--grain); color: var(--ink); padding: 18px 18px calc(env(safe-area-inset-bottom, 0px) + 30px); }
+#demo .scenes > div { display: flex; flex-wrap: wrap; gap: 8px; }
+#demo .scenes button { border: 1.5px solid var(--line); border-radius: 11px; padding: 8px 12px; font-weight: 600; background: var(--paper); }
+#demo .scenes .on, #demo .scenes [aria-pressed="true"] { background: var(--ink); color: var(--paper); box-shadow: 3px 3px 0 var(--pink); }
+#demo h2 { margin: 22px 0 10px; font-size: 19px; }
+.finger-tip { position: fixed; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: var(--pink); border: 1.5px solid var(--line); pointer-events: none; z-index: 95; }
+.lockscreen { position: absolute; inset: 0; z-index: 55; background: var(--paper) var(--grain); overflow: hidden; }
+.lockscreen .ringer { position: absolute; left: 0; right: 0; bottom: 0; }
+.lock-time { position: relative; text-align: center; padding-top: 38px; }
+.lock-time .serif { font-size: 84px; line-height: 1; text-shadow: 3px 2px 0 var(--mis); }
+.lockscreen .list { position: relative; margin: 26px 14px 0; }
+@media (min-width: 820px) { .lockscreen .list { width: 400px; margin: 26px auto 0; } }
+.push { align-items: flex-start; width: 100%; }
+.push .ml, .banner .ml { margin-bottom: 0; }
+.banner { position: absolute; top: 12px; left: 14px; right: 14px; z-index: 70; }
+@media (min-width: 820px) { .banner { left: auto; right: 24px; width: 380px; } }

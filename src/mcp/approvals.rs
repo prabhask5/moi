@@ -10,11 +10,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::app::{Here, refuse};
-use super::http::Response;
-use super::pages::{self, Standing};
+use super::app::Here;
 use super::plan::Plan;
 use super::store::{self, Approval, Grant, Level};
+use super::words;
 
 /// The approvals that ran out are marked so, windows past their time closed (with their push), and
 /// the push before a window ends sent: on every request, and every 30 seconds in the daemon.
@@ -33,34 +32,30 @@ pub fn tidy(here: &Here<'_>) {
     }
 }
 
-/// What Needs you shows.
-pub fn home(here: &Here<'_>) -> pages::Home {
-    let s = here.store();
-    let mut home = pages::Home { grants: s.grants(here.now).map_or(0, |g| g.len()), ..pages::Home::default() };
-    for a in s.waiting(here.now).unwrap_or_default() {
-        let plan = s.plan(&a.plan).ok().flatten().map(|(_, p, _)| p).unwrap_or(Value::Null);
-        let grant = s.grant(&a.grant).ok().flatten();
-        home.waiting.push((a, plan, grant));
-    }
-    for w in s.windows(here.now).unwrap_or_default() {
-        let grant = s.grant(&w.grant).ok().flatten();
-        let count = s.jobs_of_window(&w.id).map_or(0, |j| j.len());
-        home.windows.push((w, grant, count));
-    }
-    for j in s.running().unwrap_or_default() {
-        let grant = s.grant(&j.grant).ok().flatten();
-        home.running.push((j, grant));
-    }
-    home.lately = s
-        .calls(40)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|c| {
-            !matches!(c.tool.as_str(), "moi_wait" | "moi_plan" | "moi_commands") && !c.outcome.starts_with("refused")
-        })
-        .take(8)
-        .collect();
-    home
+/// Where an approval stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    Waiting,
+    /// It waits again: the server changed since the plan, and this is the plan as it is now.
+    Changed,
+    /// This many of its changes are made.
+    Applying(usize),
+    Done {
+        at: i64,
+        seconds: i64,
+    },
+    Denied {
+        at: i64,
+        reason: Option<String>,
+    },
+    Expired {
+        at: i64,
+    },
+    /// Why, and whether some of it was made.
+    Failed {
+        why: String,
+        made: bool,
+    },
 }
 
 /// Where an approval stands now.
@@ -96,52 +91,13 @@ pub fn standing(here: &Here<'_>, a: &Approval) -> (Standing, Value) {
     };
     let mut plan = plan;
     if let Some(job) = plan["job"].as_str().and_then(|j| s.job(j).ok().flatten()) {
-        // the changes made, with their undo codes, as moi log has them
-        if job.state != "running" && job.changes.as_array().is_some_and(|c| !c.is_empty()) {
-            plan["changes"] = job.changes.clone();
+        // the changes made so far, with their undo codes, as moi log has them
+        if job.changes.as_array().is_some_and(|c| !c.is_empty()) {
+            plan["planned"] = plan["changes"].clone();
+            plan["made"] = job.changes.clone();
         }
     }
     (standing, plan)
-}
-
-/// The approval page.
-pub fn page(here: &Here<'_>, id: &str) -> Response {
-    let s = here.store();
-    let Ok(Some(a)) = s.approval(id) else {
-        return Response::with(
-            404,
-            "text/html; charset=utf-8",
-            pages::trouble(&here.look(), "Not here", "No approval has this address: it may be one of another server."),
-        );
-    };
-    let (standing, plan) = standing(here, &a);
-    let grant = s.grant(&a.grant).ok().flatten();
-    let windows = if plan["window_lets_through"] == true
-        && grant.as_ref().is_some_and(|g| g.level >= Level::Write)
-        && plan["tier"] != "exec"
-    {
-        here.loaded.config.mcp.hours()
-    } else {
-        Vec::new()
-    };
-    let pin = s.secret("pin").ok().flatten().is_some();
-    let view = pages::Approve { approval: &a, plan: &plan, grant: grant.as_ref(), standing, windows: &windows, pin };
-    Response::html(pages::approve(&here.look(), &view))
-}
-
-/// Deny, from a signed-in page: nothing changes, and the session gets the reason.
-pub fn deny_form(here: &Here<'_>, id: &str) -> Response {
-    if !here.signed_in() {
-        return refuse(401, "sign in first: denying is yours to do");
-    }
-    let reason = super::app::fields(here.req)
-        .get("reason")
-        .map(|r| r.trim().chars().take(500).collect::<String>())
-        .filter(|r| !r.is_empty());
-    match deny(here, id, reason.as_deref()) {
-        Ok(()) => Response::redirect(&format!("/approve/{id}")),
-        Err(e) => refuse(409, &e),
-    }
 }
 
 /// Deny an approval.
@@ -175,7 +131,7 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     let a = s.approval(id).ok().flatten().ok_or("no approval has this id")?;
     let (grant_id, mut plan_json, _) = s.plan(&a.plan).ok().flatten().ok_or("its plan is gone")?;
     let grant = s.grant(&grant_id).ok().flatten().filter(|g| g.live(here.now)).ok_or("its grant ended")?;
-    if form.get("shown") != Some(&pages::shown(&plan_json)) {
+    if form.get("shown") != Some(&words::shown(&plan_json)) {
         return Err("the plan is not the one this page showed: read it as it is now, then answer".into());
     }
     let hours = form.get("window").and_then(|w| w.parse::<u64>().ok()).filter(|h| *h > 0);
@@ -251,29 +207,15 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     };
     plan_json["job"] = json!(job);
     let _ = s.replace_plan(&a.plan, &plan_json);
-    let _ = s.call(here.now, &grant.id, "approval", Some(&pages::command(&plan_json)), "approved by you", Some(&job));
+    let _ = s.call(here.now, &grant.id, "approval", Some(&words::command(&plan_json)), "approved by you", Some(&job));
     Ok(job)
 }
 
-/// Grants.
-pub fn grants_page(here: &Here<'_>) -> Response {
-    let s = here.store();
-    let grants = s.grants(here.now).unwrap_or_default();
-    let windows = s
-        .windows(here.now)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|w| {
-            let g = s.grant(&w.grant).ok().flatten();
-            let n = s.jobs_of_window(&w.id).map_or(0, |j| j.len());
-            (w, g, n)
-        })
-        .collect::<Vec<_>>();
-    Response::html(pages::grants(&here.look(), &grants, &windows, &here.loaded.config.mcp.hours()))
-}
-
 /// End a grant: its next call is refused, a running exec is stopped.
-pub fn end_grant(here: &Here<'_>, id: &str) -> Response {
+///
+/// # Errors
+/// When there is no such grant, or it ended already.
+pub fn end_grant(here: &Here<'_>, id: &str) -> Result<(), String> {
     let s = here.store();
     let running: Vec<String> = s
         .running()
@@ -282,28 +224,16 @@ pub fn end_grant(here: &Here<'_>, id: &str) -> Response {
         .filter(|j| j.grant == id && j.kind == "exec")
         .map(|j| j.id)
         .collect();
-    if s.end_grant(id, here.now).unwrap_or(false) {
-        here.cx.jobs.stop(&running);
-        let _ = s.call(here.now, id, "grant", None, "ended by you", None);
+    if !s.end_grant(id, here.now).unwrap_or(false) {
+        return Err("that session ended already".into());
     }
-    back(here, "/grants")
-}
-
-/// A root or write window, live.
-pub fn window_page(here: &Here<'_>, grant: &str, kind: &str) -> Response {
-    let s = here.store();
-    let kind = if kind == "root" { "root" } else { "writes" };
-    let g = s.grant(grant).ok().flatten();
-    let Some(w) = s.last_window(grant, kind).ok().flatten() else {
-        return Response::html(pages::trouble(&here.look(), "No window", "This grant has had no window open."));
-    };
-    let jobs = s.jobs_of_window(&w.id).unwrap_or_default();
-    let more = kind == "writes" && w.until - w.opened < 12 * 3600;
-    Response::html(pages::window(&here.look(), &w, g.as_ref(), &jobs, more))
+    here.cx.jobs.stop(&running);
+    let _ = s.call(here.now, id, "grant", None, "ended by you", None);
+    Ok(())
 }
 
 /// End a window now: a change already running finishes; a root command running is stopped.
-pub fn end_window(here: &Here<'_>, id: &str) -> Response {
+pub fn end_window(here: &Here<'_>, id: &str) {
     let s = here.store();
     if let Ok(Some(w)) = s.window_by_id(id)
         && s.close_window(id, "ended by you", here.now).unwrap_or(false)
@@ -320,7 +250,6 @@ pub fn end_window(here: &Here<'_>, id: &str) -> Response {
         }
         let _ = s.call(here.now, &w.grant, "window", None, &format!("you ended the {} window", w.kind), None);
     }
-    back(here, "/")
 }
 
 /// Open a root window for an exec grant on the real server, for `hours`.
@@ -365,16 +294,4 @@ pub fn more(here: &Here<'_>, id: &str) -> Result<(), String> {
     s.extend_window(id, until).map_err(|e| e.to_string())?;
     let _ = s.call(here.now, &w.grant, "window", None, "you gave the write window 1 hour more", None);
     Ok(())
-}
-
-/// Back to the page the form was on, or `fallback`.
-fn back(here: &Here<'_>, fallback: &str) -> Response {
-    let to = here
-        .req
-        .header("referer")
-        .and_then(|r| r.strip_prefix(&here.party.origin))
-        .filter(|p| p.starts_with('/'))
-        .unwrap_or(fallback)
-        .to_string();
-    Response::redirect(&to)
 }

@@ -1396,7 +1396,7 @@ fn make(
         route.zone.clone_from(&plan.zone.id);
         route.through_proxy = true;
         if entry.who == Who::Me {
-            route.app_kind = "self_hosted".to_string();
+            route.app_kind = pieces::SIGN_IN.to_string();
         }
     }
     pieces.save(cx.db);
@@ -1419,7 +1419,7 @@ fn make(
         pieces.save(cx.db);
         let only_me = pieces.only_me.clone().unwrap_or_default();
         let mut app = pieces.route(name).and_then(|r| r.app.clone());
-        let mut was = account.ensure_app(name, "self_hosted", &mut app, &only_me, &pin, true);
+        let mut was = account.ensure_app(name, false, &mut app, &only_me, &pin, true);
         // Cloudflare may take one application for a name only. Then moi's cannot stand next to
         // somebody else's, and the name goes off the air instead: the other tunnel's rule first, so
         // that nothing leads to the app, then the old application, then moi's
@@ -1431,7 +1431,7 @@ fn make(
             off_the_air(host.as_ref(), account, plan, &kept, made, done)?;
             off = true;
             foreign_apps(host.as_ref(), account, plan, &kept, made)?;
-            was = account.ensure_app(name, "self_hosted", &mut app, &only_me, &pin, true);
+            was = account.ensure_app(name, false, &mut app, &only_me, &pin, true);
         }
         pieces.route_mut(name).app.clone_from(&app);
         pieces.save(cx.db);

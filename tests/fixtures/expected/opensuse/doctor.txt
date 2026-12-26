@@ -11,6 +11,7 @@ opensuse: openSUSE Leap 16.1, x86_64. Tested with moi.
   off       Docker
   off       Names of the apps
   off       AdGuard Home
+  off       Terminal in moi's app
   off       Homepage
   off       Beszel
   off       Firewall

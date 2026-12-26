@@ -2,6 +2,14 @@ heal = []
 
 [adguard]
 
+[app]
+demo = false
+enabled = false
+listen = "127.0.0.1:8471"
+pages = "all"
+signed_in = 30
+terminal_lock = 15
+
 [archive]
 keep = "14d"
 max_size = "5GB"
@@ -237,9 +245,7 @@ enabled = false
 
 [mcp]
 approval_ttl = 60
-approvals = ["ntfy"]
 enabled = false
-listen = "127.0.0.1:8471"
 plan_ttl = 15
 windows = [
     "1h",
@@ -281,10 +287,8 @@ name = "full"
 timezone = "Etc/UTC"
 
 [ssh]
-browser = true
 enabled = false
 keys_only = true
-lasting_session = true
 
 [state]
 dir = "/var/lib/moi"

@@ -2,7 +2,7 @@
 //! JSON response).
 //!
 //! Spec: ARCHITECTURE.md § The connector (The six tools). Every call is checked against its grant
-//! here, in the daemon, whatever moi-mcp checked before; every call goes in `mcp_calls`. Text moi
+//! here, in the daemon, whatever moi-app checked before; every call goes in `mcp_calls`. Text moi
 //! read from the server (a log, an app's page) comes back marked as data: no answer of a tool asks
 //! the model to do anything, and no approval depends on what a model says.
 
@@ -384,7 +384,7 @@ fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, boo
         .into_iter()
         .filter(|a| a.grant == grant.id)
         .filter_map(|a| here.store().plan(&a.plan).ok().flatten())
-        .map(|(_, p, _)| super::pages::command(&p))
+        .map(|(_, p, _)| super::words::command(&p))
         .collect();
     let value = json!({
         "ok": ok,
@@ -404,11 +404,11 @@ fn plan_summary(p: &Value) -> String {
     if let Some(error) = p["error"].as_str() {
         return format!(
             "The plan of `moi {}` ends with an error, so it changes nothing: {error}",
-            super::pages::command(p)
+            super::words::command(p)
         );
     }
     let mut words =
-        format!("Plan of `moi {}`: {changes} change{}", super::pages::command(p), if changes == 1 { "" } else { "s" });
+        format!("Plan of `moi {}`: {changes} change{}", super::words::command(p), if changes == 1 { "" } else { "s" });
     if let Some(why) = p["waits"].as_str() {
         words.push_str(&format!("; it waits for the user, because {why}"));
     }
@@ -513,7 +513,7 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
     if plan_json["applied"] == true {
         return ("This plan was applied already: plan again for another change.".into(), json!({ "ok": false }), true);
     }
-    let line = super::pages::command(&plan_json);
+    let line = super::words::command(&plan_json);
     let waits = plan_json["tier"] == "waits";
     let window = s.window(&grant.id, "writes", here.now).ok().flatten();
     let through = window.as_ref().filter(|_| plan_json["window_lets_through"] == true);
@@ -598,7 +598,7 @@ fn wait(here: &Here<'_>, grant: &Grant, id: &str, seconds: u64) -> (String, Valu
                 return ("This is another grant's.".into(), json!({ "ok": false }), true);
             }
             let plan = s.plan(&a.plan).ok().flatten().map(|(_, p, _)| p).unwrap_or(Value::Null);
-            let mut command = super::pages::command(&plan);
+            let mut command = super::words::command(&plan);
             if plan["tier"] != "exec" {
                 command.insert_str(0, "moi ");
             }
@@ -732,7 +732,7 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
         };
         let ttl = i64::try_from(here.loaded.config.mcp.approval_ttl * 60).unwrap_or(3600);
         let plan = json!({
-            "tier": "exec", "command": shell, "place": place, "where": grant.server_words(), "limit": super::pages::left(i64::try_from(seconds).unwrap_or(600)),
+            "tier": "exec", "command": shell, "place": place, "where": grant.server_words(), "limit": super::words::left(i64::try_from(seconds).unwrap_or(600)),
             "limit_seconds": seconds, "changes": [], "words": [ shell.clone() ], "window_lets_through": false
         });
         if s.add_plan(&pid, &grant.id, &plan, "exec", here.now, here.now + ttl).is_err() {

@@ -410,6 +410,12 @@ impl State {
                 if self.notifications.len() == before {
                     return (json!({ "ok": false, "msg": "notification not found" }), Vec::new());
                 }
+                // Kuma's database takes it off every monitor with it
+                for monitor in self.monitors.values_mut() {
+                    if let Some(list) = monitor["notificationIDList"].as_object_mut() {
+                        list.remove(&id_arg.to_string());
+                    }
+                }
                 return (
                     json!({ "ok": true, "msg": "Deleted" }),
                     vec![emit("notificationList", json!(self.notifications))],

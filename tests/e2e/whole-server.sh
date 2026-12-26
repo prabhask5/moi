@@ -64,9 +64,9 @@ printf 'FAKE-e2e-smtp-key\n' > /root/smtp-key
 fakes_for_the_daemon
 init_everything() {
   moi init --yes --network web --backup-dir /srv/backups --login-screen --ending home \
-    --kuma-user admin --alerts both --email-provider other --smtp-host mailpit --smtp-port 1025 \
+    --kuma-user admin --alerts email --email-provider other --smtp-host mailpit --smtp-port 1025 \
     --email-user moi --email-key-file /root/smtp-key --email-from alerts@moi-e2e.test --email-to "$owner_email" \
-    --ntfy-server http://ntfy --no-watchdog --status-page --status-title "e2e" \
+    --no-watchdog --status-page --status-title "e2e" \
     --homepage --adguard-user admin --adguard-password-file /root/adguard-password --adguard-devices none --free-port-53 \
     --beszel --beszel-own-hub --beszel-email "$owner_email" --beszel-password-file /root/beszel-password \
     2>&1 | tee "$1"
@@ -148,7 +148,7 @@ ls -lZ /opt/services/owner/dynamic
 curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep 'Welcome to nginx' >/dev/null
 # the server itself still asks public DNS servers, and port 53 is AdGuard Home's
 grep -q 'DNS=9.9.9.9 1.1.1.1' /etc/systemd/resolved.conf.d/moi.conf
-# Uptime Kuma: moi's monitors, both alerts sent through, the status page
+# Uptime Kuma: moi's monitors, the alert sent through, the status page
 moi monitors sync
 moi monitors list | tee /root/monitors.txt
 grep -q 'moi' /root/monitors.txt
@@ -189,6 +189,10 @@ moi cloudflare status | tee /root/cloudflare-status.txt
 # exit 1 says a part in use does not work; the lines say which
 moi doctor | tee /root/doctor.txt || [ "${PIPESTATUS[0]}" -eq 1 ]
 for part in 'Names of the apps' 'AdGuard Home' 'Homepage' 'Beszel'; do grep -qE "^ *works +$part" /root/doctor.txt; done
+
+# ---- moi's app: its name in the tunnel, its services, and everything a phone does with it
+moi init app --yes 2>&1 | tee /root/init-app.txt
+use_the_app
 
 # ---- the screen with everything on, as an owner sees it, and what the daemon costs
 sleep 60

@@ -8,7 +8,10 @@ useDefault = true
 
 [allowlist]
 description = "fixture values are marked FAKE; goldens and fixture hosts hold nothing else"
-regexes = ['''FAKE''', '''fake-''', '''example\.com''']
+regexes = [
+  '''FAKE''', '''fake-''', '''example\.com''',
+  '''dGhlIHNhbXBsZSBub25jZQ==''',   # the handshake key of RFC 6455's own example ("the sample nonce")
+]
 paths = [
   '''^tests/fixtures/ssh/cloudflare-main\.gpg$''',   # Cloudflare's public package key
   '''^Cargo\.lock$''',

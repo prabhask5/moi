@@ -94,9 +94,9 @@ test("a plan, then the wait, then the user's yes changes the widget in place", a
   // the widget asks moi_wait itself; the yes on the phone lands in the chat
   await expect.poll(() => host.calls.length).toBeGreaterThan(0);
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
-  await page.click(".answers button[value=approve]");
+  await page.locator('[data-do="approve"]').click();
   await expect(w.locator(".stamp")).toHaveText("APPROVED", { timeout: 20000 });
-  await expect(w.locator(".after")).toContainText("In moi log as Claude, this device · write on the real server");
+  await expect(w.locator(".after")).toContainText(/In moi log as Claude, (iPhone|Mac) · write on the real server/);
   for (const v of await inks()) expect(v).toMatch(/^[a-h]$/);
   expect(host.calls.every((c) => c === "moi_wait")).toBe(true);
   // the frame takes the widget's own height
