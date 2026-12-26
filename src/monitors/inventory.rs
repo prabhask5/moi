@@ -365,5 +365,5 @@ pub fn share_up(db: &Path, monitor: i64, from: i64) -> Option<f64> {
         )
         .ok()?;
     #[allow(clippy::cast_precision_loss)] // looks of a day
-    (all > 0).then(|| up as f64 / all as f64)
+    (all > 0).then_some(up as f64 / all as f64)
 }

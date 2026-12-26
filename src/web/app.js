@@ -688,8 +688,25 @@ const hidden = async (plays) => {
 addEventListener("visibilitychange", () => document.hidden && hidden(false));
 
 // ------------------------------------------------------------------ approvals, windows
-/** Get an approval, and show what became of it. */
-const ask = async (id) => {
+/** Get an approval, and show what became of it: one at a time, or an answer from before the last one could
+ * come after it and stay. */
+const ask = (id) => {
+  if (asks.id === id) {
+    asks.again = true;
+    return asks.done;
+  }
+  const mine = (asks = { id, again: true });
+  mine.done = (async () => {
+    while (mine.again && asks === mine) {
+      mine.again = false;
+      await asked(id);
+    }
+    if (asks === mine) asks = {};
+  })();
+  return mine.done;
+};
+let asks = {};
+const asked = async (id) => {
   let a;
   try {
     a = await source.approval(id);
@@ -702,7 +719,7 @@ const ask = async (id) => {
     return;
   }
   const was = ui.approval?.id === id ? ui.approval.state : null;
-  if (was === a.state && ["waits", "applying"].includes(was)) {
+  if (was === a.state) {
     ui.approval = a;
     return refresh();
   }
@@ -837,6 +854,11 @@ const icons = () => {
   const n = needs();
   if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 };
+/** Something is not as it was: what this page shows beyond the state is asked for again. */
+export const moved = () => {
+  if (at?.name === "approval") ask(at.arg);
+  if (["root", "writes"].includes(at?.name)) feed(at.arg, at.name).then(refresh);
+};
 /** The server's state came: the page changes where it differs. */
 export const take = (state) => {
   const before = D;
@@ -855,8 +877,7 @@ export const take = (state) => {
     return show(at);
   }
   if (!before || !at) return;
-  if (at.name === "approval") ask(at.arg);
-  if (["root", "writes"].includes(at.name)) feed(at.arg, at.name).then(refresh);
+  moved();
   const more = D.needs.filter((n) => !before.needs.some((x) => x.id === n.id));
   refresh();
   if (at.name === "home" && more.length) later(700, () => big(view).slice(0, needs()).forEach((c, i) => D.needs[i] && more.includes(D.needs[i]) && ring(c)));
@@ -927,7 +948,7 @@ const start = async (to) => {
     stage.append(view);
     lost(null);
     ui.lost.to = to;
-    source.listen({ take, reads, lost, tries, stopped, trouble });
+    source.listen({ take, moved, reads, lost, tries, stopped, trouble });
     return view;
   }
 };
@@ -947,7 +968,7 @@ const opened = async (to) => {
       } else throw e;
     }
     if (D.pages === "mcp" && !["mcp", "root", "writes", "approval", "settings", "pairing"].includes(next.name)) return go("/mcp-sessions", { replace: true });
-    source.listen({ take, reads, lost, tries, stopped, trouble });
+    source.listen({ take, moved, reads, lost, tries, stopped, trouble });
   } else await source.before?.(next, ui);
   // a link that was used, on the device it set up: moi itself
   if (next.name === "setup" && ui.setup?.gone && ui.standalone) return start("/");

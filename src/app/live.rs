@@ -110,6 +110,11 @@ impl Live {
         lock(&self.troubles).iter().filter(|(at, d, _)| *at > after && d == device).map(|(.., w)| w.clone()).collect()
     }
 
+    /// How often something changed.
+    pub fn turns(&self) -> u64 {
+        *lock(&self.turn)
+    }
+
     /// Something changed: every open page is sent how it stands now.
     pub fn stir(&self) {
         *lock(&self.turn) += 1;
@@ -229,7 +234,7 @@ fn event(out: &mut dyn Write, name: &str, data: &str) -> std::io::Result<()> {
 }
 
 /// Send the state while the page is open: at once, then whenever it differs, with the numbers every
-/// second. Ends when the connection does, or when whoever opened it is signed out.
+/// second; `moved` where something changed that the state does not hold (an approval's own changes). Ends when the connection does, or when whoever opened it is signed out.
 pub fn pour(cx: &Cx, req: &Request, out: &mut dyn Write) {
     if cx.live.streams.fetch_add(1, Ordering::SeqCst) >= STREAMS {
         cx.live.streams.fetch_sub(1, Ordering::SeqCst);
@@ -246,6 +251,7 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
     let mut last = Instant::now();
     let mut seen = cx.live.turn();
     let mut told = Instant::now();
+    let mut stirred = false;
     loop {
         let mut now = None;
         within(cx, req, |here| {
@@ -264,6 +270,10 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
             event(out, "state", &with)?;
             sent = text;
             last = Instant::now();
+        } else if stirred {
+            // what changed is not in the state: a page that shows more of something asks for it again
+            event(out, "moved", "{}")?;
+            last = Instant::now();
         }
         loop {
             let turn = cx.live.wait(seen, Duration::from_secs(1).saturating_sub(numbers.elapsed()));
@@ -273,10 +283,12 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
                 read["now"] = json!(crate::host::unix_seconds(cx.host.now()));
                 event(out, "numbers", &read.to_string())?;
                 last = Instant::now();
+                stirred = turn != seen;
                 seen = turn;
                 break;
             }
             if turn != seen {
+                stirred = true;
                 seen = turn;
                 break;
             }

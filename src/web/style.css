@@ -132,6 +132,7 @@ p.lower, .lower { margin-bottom: 12px; }
 .facts span:last-child { text-align: right; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .field { border: 1.5px solid var(--line); border-radius: 12px; background: var(--field); padding: 12px 14px; width: 100%; font-size: 14px; display: block; resize: none; }
 .field.mono { overflow-wrap: anywhere; }
+.whole { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; color: var(--ink); }
 ::placeholder { color: var(--ink2); opacity: 1; }
 input.field { font-size: 16px; padding: 10.6px 14px; }
 input.field.mono { letter-spacing: 2px; }

@@ -46,6 +46,9 @@ for (const part of [0, 1, 2, 3]) {
       // and nothing of it is wider than the screen
       const wide = await page.evaluate(() => [...document.querySelectorAll("#stage .view:last-of-type *")].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 24 && getComputedStyle(e).position !== "absolute" && !e.closest(".xterm,.series,svg,.over-page")).map((e) => `${e.className} ${e.textContent?.slice(0, 40)}`));
       expect(wide.slice(0, 3), scene.name).toEqual([]);
+      // a button stays in its card, and its words in the button
+      const out = await page.evaluate(() => [...document.querySelectorAll("#stage .view:last-of-type .btn")].filter((b) => b.scrollWidth > b.clientWidth + 1 || (b.closest(".card") && b.getBoundingClientRect().right > b.closest(".card")!.getBoundingClientRect().right)).map((b) => b.textContent));
+      expect.soft(out, scene.name).toEqual([]);
     }
     expect(outside).toEqual([]);
   });

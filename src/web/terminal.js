@@ -70,7 +70,8 @@ export class Terminal {
     this.last = 0;
     shell.on({ data: (d) => ((this.last = performance.now()), this.term.write(d)), anew: () => this.term.reset(), state: (s) => this.says(s), ended: (next) => this.ended(next) });
     shell.resize(this.term.cols, this.term.rows);
-    this.seen = new ResizeObserver(() => this.size());
+    // in the next frame: a size that changes the place it is measured of would be asked for twice in one
+    this.seen = new ResizeObserver(() => requestAnimationFrame(() => this.size()));
     this.seen.observe(place);
     if (!wide) this.row(keys);
     this.touches(signal);

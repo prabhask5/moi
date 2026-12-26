@@ -47,6 +47,13 @@ impl Jobs {
         f(&Store::new(&db)).ok()
     }
 
+    /// What moi.db knows of a job is not as it was: every open page is told.
+    fn keeps<T>(&self, f: impl FnOnce(&Store<'_>) -> Result<T, crate::error::Error>) -> Option<T> {
+        let kept = self.with_db(f);
+        crate::app::live::stir_all();
+        kept
+    }
+
     /// Start applying `plan` for `grant`, as `by`, with the secrets typed on the approval page; the
     /// job's id. `window` is the write window it goes through, if one.
     pub fn apply(
@@ -73,7 +80,7 @@ impl Jobs {
             ended: None,
             window,
         };
-        self.with_db(|s| s.add_job(&job));
+        self.keeps(|s| s.add_job(&job));
         let me = Arc::clone(self);
         let made: Arc<Mutex<Vec<Value>>> = Arc::default();
         std::thread::spawn(move || {
@@ -84,7 +91,7 @@ impl Jobs {
                 let mut all = seen.lock().unwrap_or_else(PoisonError::into_inner);
                 all.push(serde_json::to_value(change).unwrap_or(Value::Null));
                 let now = Value::Array(all.clone());
-                writer.with_db(|s| s.update_job(&job_id, "running", "", &now, None, None));
+                writer.keeps(|s| s.update_job(&job_id, "running", "", &now, None, None));
             });
             let host = Arc::clone(&me.host);
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -109,9 +116,10 @@ impl Jobs {
                     Value::Array(made.lock().unwrap_or_else(PoisonError::into_inner).clone()),
                 ),
             };
-            me.with_db(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
+            me.keeps(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
             if let (Some(done), Some(job)) = (done, me.with_db(|s| s.job(&job.id)).flatten()) {
                 done(&job);
+                crate::app::live::stir_all();
             }
         });
         id
@@ -142,7 +150,7 @@ impl Jobs {
             ended: None,
             window,
         };
-        self.with_db(|s| s.add_job(&job));
+        self.keeps(|s| s.add_job(&job));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Arc::clone(&stop));
         let me = Arc::clone(self);
@@ -189,7 +197,7 @@ impl Jobs {
                 ),
                 Err(e) => ("failed", format!("it could not start: {e}"), None),
             };
-            me.with_db(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
+            me.keeps(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
             me.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&job.id);
         });
         id

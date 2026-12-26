@@ -1,7 +1,7 @@
 /* Every screen, state, message and movement of the app, one scene each. ARCHITECTURE.md § The app (The
    demo). A scene starts from the same fresh server: `set` changes it, `at` is the page, `play` does
    what a person or the server would do next. A new state gets a scene in the change that brings it. */
-import { APPROVAL, START, needing } from "./world.js";
+import { APPROVAL, AS_ROOT, START, needing } from "./world.js";
 
 const media = (W) => W.apps[0], down = (W, id) => (W.needs = W.needs.filter((n) => n.id !== id));
 const well = (W) => {
@@ -79,6 +79,8 @@ export const GROUPS = [
     s("ask-denied", "Denied, as it stays", "", "/approve/photos", { set: waits({ state: "denied", reason: "Keep photos, I still share albums from it.", answered: START + 60 }) }),
     s("ask-secret", "A secret is needed", "You type it here. The chat never sees it.", "/approve/photos", { set: waits({ asks: "Run moi init domain?", command: "init domain", window: false, where: "at Cloudflare and here", secrets: [{ name: "cloudflare", title: "A new Cloudflare token", label: "Cloudflare API token", permissions: "Zone read, DNS edit, Tunnel edit", link: "https://dash.cloudflare.com/profile/api-tokens" }] }) }),
     s("ask-moved", "The server changed", "Here is the new plan.", "/approve/photos", { set: (W) => (waits({ moved: "Someone paused the Photos monitor at 09:40. It's one change fewer." })(W), (W.approval.changes[2] = { ...W.approval.changes[2], dropped: true, note: "already paused" })) }),
+    s("ask-root", "A command as root", "All of it, as it will run.", "/approve/photos", { set: (W) => (W.approval = AS_ROOT()) }),
+    s("ask-answers", "The session answered", "What moi asked, and what Claude said for you.", "/approve/photos", { set: waits({ answers: [{ question: "The public name photos.example.com: Take it away?", answer: "yes", given: true }, { question: "Its monitor in Uptime Kuma: Delete it with its history?", answer: "no", given: true }] }) }),
     s("ask-late", "It ran out", "After an hour. Print after print loses its colour.", "/approve/photos", { set: waits({ state: "expired", until: START - 60 }) }),
     s("ask-fails", "It stops half way", "What was made can be undone.", "/approve/photos", { set: (W) => (waits({})(W), (W.failsAt = 2)), play: async (h) => (await h.rest(900), h.tap("Approve")) }),
     s("ask-ended", "The session has ended", "Before you answered.", "/approve/photos", { set: waits({ state: "ended" }) }),

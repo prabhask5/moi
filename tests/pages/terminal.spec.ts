@@ -74,10 +74,13 @@ test("two devices share one session, each at its own width", async ({ page, cont
   await open(other);
   // the same session, with everything in it
   await expect(screen(other)).toContainText("from the first");
+  let asked = 0;
   const columns = async (p: Page) => {
-    await type(p, "clear; stty size\n");
-    await expect.poll(() => shows(p)).toMatch(/^\d+ \d+\n/);
-    return Number((await shows(p)).match(/^\d+ (\d+)/)![1]);
+    // numbered: what the other one was answered is on this screen too
+    const mark = `n${++asked}`;
+    await type(p, `clear; echo ${mark} $(stty size)\n`);
+    await expect.poll(() => shows(p), { timeout: 15_000 }).toMatch(new RegExp(`^${mark} \\d+ \\d+\n`));
+    return Number((await shows(p)).match(/^n\d+ \d+ (\d+)/)![1]);
   };
   const second = await columns(other);
   const first = await columns(page);

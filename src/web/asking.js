@@ -15,6 +15,14 @@ const each = (changes, wide, h, inks, more = () => ({})) => {
   return `<div class="series" style="--n:${across}">${some.map((c, i) => print(c.icon, inks(i, c), each, { fit: 0.96, ...(wide ? { cell: 4.6 } : lines === 2 ? { cell: 2.3 } : {}), ...more(i, c) })).join("")}</div>`;
 };
 const change = (c, mark, end = "") => row(mark, esc(c.what), esc(c.note), end, { key: c.id });
+/** What moi does if the user says yes: a command of root's stands whole, as it will run; a change is a line. */
+const wants = (a, plan, moved = "") =>
+  a.root ? `${h2("The command, whole")}<pre class="card pad mono whole" tabindex="0">${esc(a.command)}</pre>` : `${h2(moved ? "What changes now" : "What changes")}${plan}`;
+/** What the session answered in the user's place, each beside the question moi asked. */
+const answered = (a) => {
+  const given = (a.answers || []).filter((x) => x.given);
+  return given.length ? `${h2(`What ${esc(a.who.split(",")[0])} answered`)}${list(given.map((x, i) => row("", esc(x.question), `“${esc(x.answer)}”`, "", { key: `answer-${i}` })))}` : "";
+};
 const about = (a, id = "") => `Asked by <b class="in">${esc(a.who)}</b> at ${clock(a.at)}${id}`;
 const nothing = "then nothing happens";
 const undoable = (a) => (a.undoable === false ? " It can't be undone." : " Each change can be undone.");
@@ -116,7 +124,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
   if (wide)
     return {
       art,
-      body: `<div class="ask"><div><h1>${title}</h1><p class="quiet sub">${sub}</p>${time}${h2(moved ? "What changes now" : "What changes")}${plan}<p class="quiet over">The command: <span class="mono">moi ${esc(a.command)}</span></p></div><div class="card why"><h2 class="first">Why it waits</h2><p class="quiet">${esc(capital(a.why))}.${undoable(a)}</p><div class="dash"></div>${secret ? `${a.secrets.map((s) => typed(s, `secret:${s.name}`)).join("")}<div class="dash"></div>` : ""}${window ? `<b class="then">And then let it write without asking?</b>${window}<p class="quiet small over">Root, secrets and data gone for good still ask.</p>` : ""}<textarea class="field reason" rows="2" name="reason" placeholder="Reason, if you deny (${esc(a.who.split(",")[0])} is told)" aria-label="Your reason, if you deny"></textarea><div class="pair">${button("Deny", { b: 1, do: "deny", on: a.id })}${button(`${approve} with ${ui.verifier}`, { b: 1, k: 1, do: "approve", on: a.id })}</div></div></div>`,
+      body: `<div class="ask"><div><h1>${title}</h1><p class="quiet sub">${sub}</p>${time}${wants(a, plan, moved)}${answered(a)}${a.root ? `<p class="quiet over">It runs as root on ${esc(a.where)}, for ${esc(a.limit)} at most.</p>` : `<p class="quiet over">The command: <span class="mono">moi ${esc(a.command)}</span></p>`}</div><div class="card why"><h2 class="first">Why it waits</h2><p class="quiet">${esc(capital(a.why))}.${undoable(a)}</p><div class="dash"></div>${secret ? `${a.secrets.map((s) => typed(s, `secret:${s.name}`)).join("")}<div class="dash"></div>` : ""}${window ? `<b class="then">And then let it write without asking?</b>${window}<p class="quiet small over">Root, secrets and data gone for good still ask.</p>` : ""}<textarea class="field reason" rows="2" name="reason" placeholder="Reason, if you deny (${esc(a.who.split(",")[0])} is told)" aria-label="Your reason, if you deny"></textarea><div class="pair">${button("Deny", { b: 1, do: "deny", on: a.id })}${button(moved ? approve : `${approve} with ${ui.verifier}`, { b: 1, k: 1, do: "approve", on: a.id })}</div></div></div>`,
       back: HOME,
       right: "",
     };
@@ -124,7 +132,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
     art,
     title,
     sub,
-    body: `${time}${h2(moved ? "What changes now" : "What changes")}${plan}${moved ? "" : `<p class="quiet over">It waits because ${esc(a.why)}.${undoable(a)}</p>`}`,
+    body: `${time}${wants(a, plan, moved)}${answered(a)}${moved ? "" : `<p class="quiet over">${a.root ? `It is stopped after ${esc(a.limit)}. ` : ""}It waits because ${esc(a.why)}.${undoable(a)}</p>`}`,
     back: HOME,
     right: "",
     acts: `${window && !moved ? `<div class="after"><b>And then let it write without asking?</b>${window}</div>` : ""}${button("Deny", { b: 1, do: "denying" })}${button(approve, { b: 1, k: 1, do: "approve", on: a.id })}`,

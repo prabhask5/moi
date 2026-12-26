@@ -98,7 +98,10 @@ expect_used = "warn"
 print_stderr = "allow"
 large_enum_variant = "allow"
 
+# Small is as fast here: moi waits for disks, sockets and other programs, and every command takes the same
+# time as with `opt-level = 3`, in a binary a third smaller.
 [profile.release]
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true

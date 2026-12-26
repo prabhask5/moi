@@ -71,50 +71,73 @@ def main() -> None:
         # smartctl, the journal, the network and the Docker engine are the fixture's
         print("check_resources_storage_ms", ms("check", "resources", any_result=True) + ms("check", "storage", any_result=True))
         print("check_services_ms", ms("check", "services", any_result=True))
-        connector(Path(overlay), env)
+        app(Path(overlay), env)
         if Path("/proc/self/stat").exists():
             daemon(Path(overlay), env)
 
 
-def connector(overlay: Path, env: dict[str, str]) -> None:
-    """moi's own pages, answered by `moi mcp serve --here` on the fixture: what a page costs to make,
-    what the phone downloads, and what the process holds while it waits."""
+def app(overlay: Path, env: dict[str, str]) -> None:
+    """moi's app: moi-app as systemd runs it (what a page's files cost, what the process holds), and the
+    state its pages are drawn from, made for the first time and asked for again."""
+    import hashlib
     import socket
+    import sqlite3
     import urllib.request
 
     etc = overlay / "etc/moi"
     etc.mkdir(parents=True, exist_ok=True)
     config = (ATLAS / "root/etc/moi/moi.toml").read_text()
-    (etc / "moi.toml").write_text(config + '\n[mcp]\nenabled = true\nhostname = "moi.example.com"\n')
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    origin = f"http://127.0.0.1:{port}"
-    proc = subprocess.Popen([MOI, "mcp", "serve", "--listen", f"127.0.0.1:{port}", "--here", origin], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
+    (etc / "moi.toml").write_text(config + '\n[app]\nenabled = true\nhostname = "moi.example.com"\n[mcp]\nenabled = true\n')
+
+    def started(*args: str) -> tuple[subprocess.Popen, str]:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        origin = f"http://127.0.0.1:{port}"
+        proc = subprocess.Popen([MOI, "app", "serve", "--listen", f"127.0.0.1:{port}", *(a.format(origin) for a in args)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(400):
             try:
-                urllib.request.urlopen(f"{origin}/health", timeout=1)
-                break
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                return proc, origin
             except OSError:
                 time.sleep(0.025)
+        proc.terminate()
+        sys.exit("moi app serve does not listen")
 
-        def get(path: str) -> bytes:
-            with urllib.request.urlopen(origin + path, timeout=5) as r:
-                return r.read()
+    def get(address: str, token: str = "") -> bytes:
+        asked = urllib.request.Request(address, headers={"Authorization": f"Bearer {token}"} if token else {})
+        with urllib.request.urlopen(asked, timeout=30) as r:
+            return r.read()
 
+    def ms(address: str, token: str = "", best_of: int = 7) -> int:
         took = []
-        for _ in range(7):
+        for _ in range(best_of):
             began = time.perf_counter_ns()
-            get("/signin")
+            get(address, token)
             took.append(time.perf_counter_ns() - began)
-        print("mcp_page_ms", min(took) // 1_000_000)
-        assets = [len(get(f"/assets/{name}")) for name in ("moi.css", "moi.js", "prints.js")]
-        print(f"mcp_assets_kb {sum(assets) / 1024:.1f}")
-        print(f"mcp_prints_kb {len(get('/assets/prints.bin')) / 1024:.1f}")
+        return min(took) // 1_000_000
+
+    proc, origin = started()
+    try:
+        page = get(f"{origin}/").decode()
+        files = page.split('src="/app/')[1].split("/")[0]
+        print("app_page_ms", ms(f"{origin}/"))
+        for name in ("app.js", "pages.js", "style.css", "dots.js", "pictures.bin", "terminal.js"):
+            get(f"{origin}/app/{files}/{name}")
         if Path("/proc/self/stat").exists():
             peak = next(x for x in Path(f"/proc/{proc.pid}/status").read_text().splitlines() if x.startswith("VmHWM:"))
-            print(f"mcp_rss_mb {int(peak.split()[1]) / 1024:.1f}")
+            print(f"app_rss_mb {int(peak.split()[1]) / 1024:.1f}")
+    finally:
+        proc.terminate()
+        proc.wait()
+
+    proc, origin = started("--here", "{}")
+    try:
+        with sqlite3.connect(overlay / "var/lib/moi/moi.db", timeout=10) as db:
+            token = "FAKE-token-of-the-budgets"
+            db.execute("INSERT OR REPLACE INTO app_tokens (id, name, hash, made) VALUES ('budgets', 'budgets', ?, 1)", (hashlib.sha256(token.encode()).hexdigest(),))
+        print("app_state_first_ms", ms(f"{origin}/api/v1/state", token, best_of=1))
+        print("app_state_ms", ms(f"{origin}/api/v1/state", token))
     finally:
         proc.terminate()
         proc.wait()

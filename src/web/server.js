@@ -67,6 +67,7 @@ const open = () => {
     tell.reads(n);
     drawn.forEach((g) => g());
   }));
+  stream.addEventListener("moved", heard(() => tell.moved?.()));
   stream.addEventListener("trouble", heard((x) => tell.trouble?.(x.words)));
   stream.addEventListener("signin", () => location.reload());
   stream.onerror = () => gone();

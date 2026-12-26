@@ -57,6 +57,11 @@ export const APPROVAL = () => ({
   id: "photos", state: "waits", asks: `Remove the name photos.${DOMAIN}?`, who: "Claude, laptop", at: START, until: START + 58 * 60 + 30, lasts: 3600, shown: "demo", command: "route remove photos", window: true,
   why: "it removes something", did: `photos.${DOMAIN} is gone`, changes: PLAN.map((c) => ({ ...c })),
 });
+/** A command as root: nothing is planned, the whole of it is shown. */
+export const AS_ROOT = () => ({
+  ...APPROVAL(), asks: "Run a command as root", root: true, window: false, undoable: false, changes: [], where: "the real server", limit: "10 min", did: "The command ran",
+  command: "docker exec photos sh -c 'cd /data && find . -name \"*.tmp\" -mtime +7 -print0 | xargs -0 rm -f && du -sh .'", why: "it runs as root on the real server, outside a root window",
+});
 const NEED = {
   photos: () => ({ id: "photos", kind: "approval", title: `Remove photos.${DOMAIN}`, who: "Claude, laptop", until: START + 58 * 60 + 30 }),
   media: () => ({ id: "down-media", kind: "down", app: "media", title: "Media", since: when(9, 38), why: "Connection refused." }),

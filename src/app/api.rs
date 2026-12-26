@@ -298,6 +298,7 @@ pub fn approval(here: &Here<'_>, id: &str) -> Value {
         "command": command,
         "root": exec,
         "where": plan["where"],
+        "limit": plan["limit"],
         "window": plan["window_lets_through"] == true && write && !exec,
         "why": a.why,
         "undoable": undo && !exec,

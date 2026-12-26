@@ -46,7 +46,7 @@ const PHONE: Look[] = [
   { scene: "metrics", page: "metrics", at: [3300, 3500, 4200], most: 1.6, taps: [[3000, ".sg button:nth-child(3)", ".choice button:nth-child(3)"]] },
   { scene: "backups", page: "backups", at: [3000] },
   { scene: "backups", page: "backups", at: [4000, 9000], most: 1.6, taps: [[2000, '[data-do="bak"]', '[data-do="backup"]']] },
-  { scene: "backups-bad", page: "bakfail", at: [2500] },
+  { scene: "backups-bad", page: "bakfail", at: [2500], most: 1 },
   { scene: "adguard", page: "adguard", at: [3000] },
   { scene: "adguard-wrong", page: "notset", at: [2500] },
   { scene: "secrets", page: "secrets", at: [3000] },

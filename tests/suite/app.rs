@@ -471,6 +471,9 @@ fn the_stream_sends_what_changed_and_ends_with_the_sign_in() {
     cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db(&s), "246810").unwrap();
     s.cx.live.stir();
     while next(&mut lines, "state")["settings"]["pin"] != true {}
+    // one that the state does not hold is said too: an approval that is open asks for itself again
+    s.cx.live.stir();
+    next(&mut lines, "moved");
     // signed out: the stream says so and is over
     assert_eq!(s.post("/api/signout", &json!({})).0, 200);
     assert_eq!(next(&mut lines, "signin"), json!({}));

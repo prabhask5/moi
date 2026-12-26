@@ -327,7 +327,8 @@ pub fn in_daemon(
     // real time between ticks, as the daemon's own loop waits: what is due is decided by the host's clock
     std::thread::Builder::new().name("moi-app-tick".into()).spawn(move || {
         let (mut watch, mut counters) = (crate::app::alerts::Watch::default(), None);
-        for tick in 0_u64.. {
+        let mut tick = 0_u64;
+        loop {
             std::thread::sleep(crate::app::alerts::EVERY);
             if tick.is_multiple_of(10) {
                 super::app::tick(&ticking);
@@ -336,6 +337,7 @@ pub fn in_daemon(
                 crate::app::metrics::minute(&ticking, &mut counters);
             }
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch.look(&ticking)));
+            tick += 1;
         }
     })?;
     std::thread::Builder::new().name("moi-app".into()).spawn(move || {

@@ -19,7 +19,7 @@ export const play = (page: Page, id: string) => page.evaluate(`import(${modules}
 /** What goes wrong on a page from now on. */
 export function troubles(page: Page): string[] {
   const all: string[] = [];
-  page.on("pageerror", (e) => all.push(String(e.stack ?? e).slice(0, 400)));
+  page.on("pageerror", (e) => all.push(`${e.name}: ${e.message} ${e.stack}`.slice(0, 400)));
   page.on("console", (m) => {
     if (m.type() === "error") all.push(m.text().slice(0, 300));
   });

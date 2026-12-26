@@ -226,7 +226,12 @@ fn answer(here: &Here<'_>) -> Response {
         ("GET" | "HEAD", ["setup", code]) => crate::web::setup(code, 200),
         ("GET" | "HEAD", ["oauth", "authorize"]) => crate::web::page("", 200),
         (_, [".well-known", ..] | ["oauth", ..]) => super::oauth::handle(here, &segments),
-        (_, ["mcp"]) => super::tools::handle(here),
+        (_, ["mcp"]) => {
+            let answer = super::tools::handle(here);
+            // what a session asked for or did is on the pages: they hear of it at once
+            here.cx.live.stir();
+            answer
+        }
         ("GET" | "HEAD", _) => {
             let all = here.loaded.config.app.pages == Pages::All;
             let known = PAGES.iter().any(|(name, connectors)| *name == first && (all || *connectors));
