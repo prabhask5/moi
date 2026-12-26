@@ -237,6 +237,7 @@ pub const TABLE: &[Row] = &[
     row("app devices", Read, "the devices that ring"),
     row("app devices test", Write, ""),
     row("app devices remove", Waits(Access), "a device goes out"),
+    row("app demo", Waits(Access), "one path of the app opens to everybody"),
     row("app serve", NotATool("run by systemd as moi-app"), ""),
     row("terminal", NotATool("run by systemd as the server's user"), ""),
     row("terminal serve", NotATool("run by systemd as the server's user"), ""),
@@ -346,6 +347,7 @@ pub fn asks(words: &[String]) -> String {
         "undo" => "Take back one of moi's changes".into(),
         "mcp revoke" => "End a grant of moi's".into(),
         "app devices remove" => "Stop a device from ringing".into(),
+        "app demo" => "Turn the app's demo on or off".into(),
         "devbox password" => "Change the devbox's password".into(),
         _ => said(words),
     }

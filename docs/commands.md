@@ -29,6 +29,7 @@ What every command does, with its flags, for whoever changes one. The clap defin
 | `moi recovery-card` | What must be kept outside the server to rebuild it; at a terminal, after a yes, the values of its secrets once (they are only on this server, inside the backup they unlock), then whether they are kept elsewhere, which `moi status` reminds of until a yes |
 | `moi daemon` | The service: scheduler, watcher, checks, heal actions, boot tasks, backups |
 | `moi app devices` / `moi app devices test\|remove <device>` | The devices that ring, the browsers signed in and the apps that were let in; send one a test; stop one from ringing |
+| `moi app demo [on\|off]` | The demo at `https://moi.<domain>/demo`: every page, state and movement of the app on an invented server, nothing of this one. `on` opens that one path to everybody who has the address, in front of Cloudflare's sign-in; `off` closes it; without a word, whether it is on |
 | `moi app serve` (run by systemd) | moi-app's loop: the app's files, and every other request handed to the daemon (ARCHITECTURE.md § The app, The front door) |
 | `moi mcp commands` | Every command and what it is to a session of the connector: read, write, waits for you (and why), or not offered; `--json` for the table (ARCHITECTURE.md § The connector) |
 | `moi mcp grants` | Who holds which grant of the connector (its id, name, level, server, days left, app) and the windows open; `--json` |

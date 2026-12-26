@@ -366,6 +366,9 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
             "Open this link on your phone within 15 minutes; it works once. It puts moi on the Home Screen, makes your passkey and lets the phone ring:\n\n  {link}\n\n{drawn}"
         ));
     }
+    if !mcp {
+        s.tell("`moi app demo on` shows every page of it on an invented server, for anybody who has the address.");
+    }
     if mcp {
         s.tell(&format!(
             "Then add moi in Claude (Settings → Connectors → Add custom connector) or ChatGPT (Settings → Apps → Create) with the address https://{name}/mcp. `moi mcp pin` sets a PIN for devices where no passkey works."
@@ -522,6 +525,55 @@ pub fn put_back(host: &dyn Host, binary: &str, config: &crate::config::Config) -
     }
     done.extend(settle(host, config, binary)?.into_iter().map(str::to_string));
     Ok(done)
+}
+
+/// Turn the demo on or off (`moi app demo`): the key, and the one path that is then open to everybody in
+/// front of Cloudflare's sign-in.
+///
+/// # Errors
+/// moi.toml cannot be written, or the name's path could not be changed at Cloudflare.
+pub fn demo(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    db: &crate::state::db::Db,
+    name: &str,
+    on: bool,
+) -> Result<(), Error> {
+    use crate::routes::{self, public};
+    let was = crate::config::load(host.as_ref(), paths)?.config.app.demo;
+    let (word, back) = if on { ("on", "off") } else { ("off", "on") };
+    if was != on {
+        super::edit::apply(host.as_ref(), paths, |text| super::edit::set(text, "app", "demo", &on.to_string()))?;
+        crate::talk::changed(
+            host.as_ref(),
+            Change::new(
+                Place::Server,
+                format!("[app] demo in {}", paths.config.display()),
+                format!("you ran `moi app demo {word}`"),
+            )
+            .before(back)
+            .after(word)
+            .undo(if on { "`moi app demo off`" } else { "`moi app demo on`" }),
+        );
+    }
+    let loaded = crate::config::load(host.as_ref(), paths)?;
+    let Some(entry) = routes::Book::load(db).entry(name).cloned() else { return Ok(()) };
+    let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
+    let cx = routes::Cx { host, loaded: &loaded, state: &state, db };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let asked = public::Asked {
+        open: Some(open_paths(&loaded.config.app)),
+        editing: Some(entry),
+        yes: true,
+        ..public::Asked::default()
+    };
+    match public::plan(&cx, &docker, &asked)? {
+        public::Planned::Go(plan) => routes::open(&cx, &docker, false)
+            .and_then(|opened| public::apply(&cx, &opened, &plan))
+            .map(|_| ())
+            .map_err(|why| Error::Usage(format!("{}. `moi app demo {word}` tries again", loaded.masker.mask(&why)))),
+        public::Planned::Stop(why, _) => Err(Error::Usage(loaded.masker.mask(&why).to_string())),
+    }
 }
 
 /// The app's public name: a route of moi's to moi-app's port, only for the user but for what is called

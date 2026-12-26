@@ -52,6 +52,13 @@ pub enum AppCommand {
         #[command(subcommand)]
         action: Option<DevicesCommand>,
     },
+    /// The demo: every page, state and movement of the app on an invented server, at `/demo`
+    Demo {
+        /// on: anybody who has the address may open it; it holds nothing of this server. off: it is gone.
+        /// Without it: whether it is on
+        #[arg(value_enum)]
+        to: Option<Switch>,
+    },
     /// moi-app: the app's and the connector's front door, as moi-app.service runs it
     #[command(hide = true)]
     Serve {
@@ -62,6 +69,12 @@ pub enum AppCommand {
         #[arg(long, value_name = "ORIGIN")]
         here: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
 }
 
 #[derive(Debug, Subcommand)]
@@ -219,12 +232,38 @@ pub(super) fn terminal(host: &Arc<dyn Host>) -> Result<(), Error> {
     Ok(())
 }
 
+fn demo(cli: &Cli, to: Option<Switch>, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let w = with(cli, host.as_ref())?;
+    if !w.loaded.config.app.enabled {
+        return Err(Error::Usage("moi's app is off, and its demo with it: `moi init app` sets it up".into()));
+    }
+    let name = crate::mcp::app::hostname(&w.loaded)
+        .ok_or_else(|| Error::Usage("moi's app has no name: `moi init app` gives it one".into()))?;
+    let (was, on) = (w.loaded.config.app.demo, to.map_or(w.loaded.config.app.demo, |to| to == Switch::On));
+    // said again it is put right again: the path at Cloudflare too
+    if to.is_some() {
+        crate::init::app::demo(host, &cli.paths(), &w.db, &name, on)?;
+    }
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "demo": on, "changed": was != on }));
+    } else if on {
+        writeln!(
+            out,
+            "The demo is on: https://{name}/demo, for anybody who has the address. `moi app demo off` takes it away."
+        )?;
+    } else {
+        writeln!(out, "The demo is off. `moi app demo on` shows every page of the app on an invented server.")?;
+    }
+    Ok(())
+}
+
 pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let action = match action {
         AppCommand::Serve { listen, here } => {
             return crate::mcp::serve::run(host, &cli.paths(), listen, here.as_deref())
                 .map_err(|e| Error::host(format!("cannot serve on {listen}"), e));
         }
+        AppCommand::Demo { to } => return demo(cli, *to, host, out),
         AppCommand::Devices { action } => action,
     };
     let w = with(cli, host.as_ref())?;

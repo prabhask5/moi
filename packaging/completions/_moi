@@ -556,6 +556,20 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(demo)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::to -- on\: anybody who has the address may open it; it holds nothing of this server. off\: it is gone. Without it\: whether it is on:(on off)' \
+&& ret=0
+;;
 (serve)
 _arguments "${_arguments_options[@]}" : \
 '--listen=[Where to listen\: only an address of this machine]:LISTEN:_default' \
@@ -2390,9 +2404,15 @@ _moi__subcmd__adguard__subcmd__status_commands() {
 _moi__subcmd__app_commands() {
     local commands; commands=(
 'devices:The devices that ring, the browsers signed in, and the apps you let in' \
+'demo:The demo\: every page, state and movement of the app on an invented server, at \`/demo\`' \
 'serve:moi-app\: the app'\''s and the connector'\''s front door, as moi-app.service runs it' \
     )
     _describe -t commands 'moi app commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app__subcmd__demo_commands] )) ||
+_moi__subcmd__app__subcmd__demo_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi app demo commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__app__subcmd__devices_commands] )) ||
 _moi__subcmd__app__subcmd__devices_commands() {

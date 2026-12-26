@@ -89,6 +89,13 @@ use_the_app() {
   listen=$(sed -n 's/^ExecStart=.* app serve --listen //p' /etc/systemd/system/moi-app.service)
   for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done
   MOI_STOPS=1 python3 /root/app.py "$listen" "https://moi.$zone" "$(moi mcp passkey | grep -o 'https://.*/setup/.*')" notes
+  # the demo is open to everybody while it is on, and nothing of it is left afterwards
+  moi app demo on
+  curl -fsS "http://$listen/demo/start" | grep -q 'Open the demo'
+  demo_is_open() { cloudflare_state | python3 -c 'import json, sys; sys.exit("/demo" not in str(json.load(sys.stdin)["result"]["apps"]))'; }
+  demo_is_open
+  moi app demo off
+  if demo_is_open; then echo "the demo's path is still open" >&2; return 1; fi
   # the shell is a person's own, never moi-app's; moi-app has no root and cannot read what moi keeps
   test "$(stat -c '%U' "/proc/$(systemctl show -p MainPID --value moi-app.service)")" = moi-app
   if runuser -u moi-app -- test -r /etc/moi/secrets.toml; then echo "moi-app reads the secrets" >&2; return 1; fi
