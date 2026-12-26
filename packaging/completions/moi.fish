@@ -305,14 +305,15 @@ complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcommand_from status" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -f -a "devices" -d 'The devices that ring, the browsers signed in, and the apps you let in'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices serve" -f -a "serve" -d 'moi-app: the app\'s and the connector\'s front door, as moi-app.service runs it'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -f -a "devices" -d 'The devices that ring, the browsers signed in, and the apps you let in'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -f -a "demo" -d 'The demo: every page, state and movement of the app on an invented server, at `/demo`'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -f -a "serve" -d 'moi-app: the app\'s and the connector\'s front door, as moi-app.service runs it'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -l json -d 'Machine-readable JSON output where supported'
@@ -321,6 +322,12 @@ complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -f -a "test" -d 'Send a device a test push'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -f -a "remove" -d 'Take away an app you let in, or sign a device out'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from demo" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from demo" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from demo" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from demo" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from demo" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from demo" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from serve" -l listen -d 'Where to listen: only an address of this machine' -r
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from serve" -l here -d 'Answer here rather than through the daemon, served from this origin (a fixture server)' -r
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from serve" -l config -d 'Config file' -r -F

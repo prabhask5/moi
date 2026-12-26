@@ -236,7 +236,12 @@ pub fn settings_changed(old: &Entry, new: &Entry, why: &str) -> Option<Change> {
     }
     let before = fields.iter().map(|f| format!("{} {}", f.0, f.2)).collect::<Vec<_>>().join(", ");
     let after = fields.iter().map(|f| format!("{} {}", f.0, f.3)).collect::<Vec<_>>().join(", ");
-    let undo = fields.iter().map(|f| format!("{} {}", f.1, f.2)).collect::<Vec<_>>().join(" ");
+    // as a shell takes it: paths go in one word, and what holds a space in quotes
+    let word = |flag: &str, value: &str| match flag {
+        "--public" | "--block" | "--only" => value.replace(' ', ","),
+        _ => crate::snapshot::sh_quote(value),
+    };
+    let undo = fields.iter().map(|f| format!("{} {}", f.1, word(f.1, &f.2))).collect::<Vec<_>>().join(" ");
     Some(
         Change::new(Place::Server, format!("the settings of the public name {}", new.name), why)
             .before(before)

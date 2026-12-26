@@ -1228,6 +1228,21 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
         file.contains("Host(`moi.example.com`)") && file.contains("127.0.0.1:8471") || file.contains("moi.example.com"),
         "{file}"
     );
+    // the demo: one path more in front of the sign-in, and gone again
+    let open_now = |s: &crate::routes::Server| {
+        let apps = s.api.state().apps.clone();
+        apps.iter().any(|a| a.to_string().contains("moi.example.com/demo"))
+    };
+    let set_up = s.api.state().apps.len();
+    assert!(!open_now(&s));
+    assert_eq!(s.moi(&["app", "demo"]).0, 0);
+    let (code, out) = s.moi(&["app", "demo", "on"]);
+    assert!(code == 0 && out.contains("The demo is on: https://moi.example.com/demo"), "{out}");
+    assert!(s.read("/etc/moi/moi.toml").contains("demo = true") && open_now(&s));
+    let (code, out) = s.moi(&["app", "demo", "off"]);
+    assert!(code == 0 && out.contains("The demo is off."), "{out}");
+    assert!(!open_now(&s), "{:?}", s.api.state().apps);
+    assert_eq!(s.api.state().apps.len(), set_up);
     // the group is set now; named again with a no, it turns off
     let (_, _, db) = (0, 0, s.db());
     assert_eq!(db.setting(cestmoi::init::app::ASKED_MCP).as_deref(), Some("yes"));

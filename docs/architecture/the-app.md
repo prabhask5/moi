@@ -56,7 +56,7 @@ An app that is stopped stays off: its containers' restart policy becomes `no` an
 
 **Offline.** A service worker keeps what the app opens with, so it opens at once; it never keeps a page's state or an answer of the server.
 
-**The demo.** `/demo` is the same app on an invented server in the browser's tab (`demo.js`, `world.js`): every page, with no request to the server but for the demo's own files. It exists so that the look and the feel of every state can be judged without making that state happen, and so that the tests can play each. `[app] demo` turns it on for the server; a browser opts in at `/demo/start`, which sets a cookie; until then every address under `/demo` leads there, and while it is on, the app's own addresses lead to the demo's.
+**The demo.** `/demo` is the same app on an invented server in the browser's tab (`demo.js`, `world.js`): every page, with no request to the server but for the demo's own files. It exists so that the look and the feel of every state can be judged without making that state happen, and so that the tests can play each. `moi app demo on` turns it on for the server (`[app] demo`) and opens its path in front of the sign-in; a browser opts in at `/demo/start`, which sets a cookie; until then every address under `/demo` leads there, and while it is on, the app's own addresses lead to the demo's.
 
 Everything the demo needs is under `/demo`, files, manifest and service worker too, and none of it says anything of the server. So where the app stands behind a sign-in (Cloudflare Access), this one path can be left open.
 

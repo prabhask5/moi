@@ -148,6 +148,9 @@ _moi() {
             moi__subcmd__adguard,status)
                 cmd="moi__subcmd__adguard__subcmd__status"
                 ;;
+            moi__subcmd__app,demo)
+                cmd="moi__subcmd__app__subcmd__demo"
+                ;;
             moi__subcmd__app,devices)
                 cmd="moi__subcmd__app__subcmd__devices"
                 ;;
@@ -488,8 +491,30 @@ _moi() {
             return 0
             ;;
         moi__subcmd__app)
-            opts="-q -h -V --config --secrets --json --quiet --help --version devices serve"
+            opts="-q -h -V --config --secrets --json --quiet --help --version devices demo serve"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__app__subcmd__demo)
+            opts="-q -h -V --config --secrets --json --quiet --help --version on off"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
