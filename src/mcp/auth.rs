@@ -1,20 +1,22 @@
 //! Who is at moi's pages: passkeys, the PIN, the one-time setup link, and what each proves.
 //!
-//! Spec: ARCHITECTURE.md § The connector (Passkeys). Everything that changes something on behalf of
-//! the user goes through one of two checks, made for that one thing: a passkey's signature over a
-//! challenge moi made for that purpose, or the PIN, where no passkey works on the device. The
-//! purpose is kept with the challenge in moi.db, so a signature made to sign in cannot approve, an
-//! approval's cannot approve another, and none can be used twice.
+//! Spec: ARCHITECTURE.md § The connector (Passkeys) and § The app (Getting in). Everything that changes
+//! something on behalf of the user goes through one of two checks, made for that one thing: a
+//! passkey's signature over a challenge moi made for that purpose, or the PIN, typed a moment ago,
+//! where no passkey works on the device. The purpose is kept with the challenge in moi.db, so a
+//! signature made to sign in cannot approve, an approval's cannot approve another, and none can be used
+//! twice.
 
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::app::{Here, fields, refuse, session_cookie};
+use super::app::{Here, refuse};
 use super::http::Response;
-use super::pages;
 use super::store::{self, Level};
 use super::webauthn;
+use crate::app::api::{Who, cookie_line, who};
+use crate::app::devices;
 
 /// How long a challenge may be answered.
 const CHALLENGE: i64 = 5 * 60;
@@ -29,19 +31,45 @@ fn allowed(here: &Here<'_>, purpose: &str) -> Result<(), String> {
     let s = here.store();
     let (kind, arg) = purpose.split_once(':').unwrap_or((purpose, ""));
     match kind {
-        "signin" | "grant" => Ok(()),
-        "approve" | "deny" => match s.approval(arg).ok().flatten() {
+        "signin" | "grant" => return Ok(()),
+        "setup" => {
+            return setup_until(here, arg)
+                .map(|_| ())
+                .ok_or_else(|| "this setup link was used or ran out: run `moi mcp passkey` on the server".into());
+        }
+        _ => {}
+    }
+    if who(here).is_none() {
+        return Err("sign in first".into());
+    }
+    if kind == "approve" {
+        return match s.approval(arg).ok().flatten() {
             Some(a) if a.answer.is_none() && a.until > here.now => Ok(()),
             Some(_) => Err("it was answered already, or ran out".into()),
             None => Err("no approval has this id".into()),
-        },
-        "setup" => match s.secret("setup").ok().flatten() {
-            Some((hash, Some(until), ..)) if hash == store::hash(arg) && until > here.now => Ok(()),
-            _ => Err("this setup link was used or ran out: run `moi mcp passkey` on the server".into()),
-        },
-        "add" | "root" | "more" | "remove" if here.signed_in() => Ok(()),
-        "add" | "root" | "more" | "remove" => Err("sign in first".into()),
-        _ => Err("moi does not know what this is for".into()),
+        };
+    }
+    // the purposes of the buttons, as `acts::sensitive` names them, and a new device
+    const KINDS: [&str; 10] = [
+        "add",
+        "answer",
+        "window more",
+        "window root",
+        "secret show",
+        "secret set",
+        "passkey remove",
+        "undo",
+        "pin set",
+        "pair",
+    ];
+    if KINDS.contains(&kind) { Ok(()) } else { Err("moi does not know what this is for".into()) }
+}
+
+/// Until when the one-time link with this code works; `None` where it does not.
+pub fn setup_until(here: &Here<'_>, code: &str) -> Option<i64> {
+    match here.store().secret("setup").ok().flatten() {
+        Some((hash, Some(until), ..)) if hash == store::hash(code) && until > here.now => Some(until),
+        _ => None,
     }
 }
 
@@ -95,194 +123,175 @@ pub fn begin(here: &Here<'_>) -> Response {
     )
 }
 
-/// `POST /api/webauthn`: the passkey's answer, and what it was for, done.
+/// `POST /api/webauthn`: the passkey's answer where it lets somebody in: signing in, a new passkey, a
+/// chat that may use moi.
 pub fn finish(here: &Here<'_>) -> Response {
     let body = here.req.json();
-    let challenge = body["challenge"].as_str().unwrap_or_default();
-    let s = here.store();
-    let Some(purpose) = s.take_challenge(challenge, here.now).ok().flatten() else {
-        return refuse(403, "this passkey's answer is for a request moi no longer waits for: try again");
-    };
-    if body["purpose"].as_str() != Some(purpose.as_str()) {
-        return refuse(403, "this passkey's answer was made for something else");
-    }
-    if let Err(e) = allowed(here, &purpose) {
-        return refuse(403, &e);
-    }
-    let credential = &body["credential"];
-    let registering = purpose.starts_with("setup:") || purpose == "add";
-    if registering {
-        let made = match webauthn::register(credential, challenge, &here.party) {
-            Ok(c) => c,
-            Err(e) => return refuse(403, &format!("the passkey was not made: {e}")),
-        };
-        let name = device_name(here.req.header("user-agent").unwrap_or_default());
-        if s.add_passkey(&made, &name, here.now).is_err() {
-            return refuse(409, "this device has a passkey for moi already");
-        }
-        if purpose.starts_with("setup:") {
-            let _ = s.remove_secret("setup");
-        }
-        let _ = s.call(here.now, "", "passkey", Some(&name), "you added a passkey", None);
-        return done(here, &json!({ "ok": true, "go": "/" }));
-    }
-    let keys: Vec<webauthn::Credential> = s.passkeys().unwrap_or_default().into_iter().map(|k| k.credential).collect();
-    let proved = match webauthn::verify(credential, challenge, &here.party, &keys) {
-        Ok(p) => p,
-        Err(e) => return refuse(403, &format!("the passkey's answer does not hold: {e}")),
-    };
-    let _ = s.used_passkey(&proved.id, proved.sign_count, here.now);
-    act(here, &purpose, &body)
-}
-
-/// Do what a passkey's or the PIN's answer was for.
-fn act(here: &Here<'_>, purpose: &str, body: &Value) -> Response {
-    let (kind, arg) = purpose.split_once(':').unwrap_or((purpose, ""));
-    let form: BTreeMap<String, String> = match &body["form"] {
-        Value::Object(map) => {
-            map.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
-        }
-        _ => BTreeMap::new(),
-    };
-    let result = match kind {
-        "signin" => Ok(json!({ "ok": true, "go": safe_then(body["then"].as_str().unwrap_or("/")) })),
-        "approve" => super::approvals::approve(here, arg, &form).map(|job| json!({ "ok": true, "job": job })),
-        "deny" => {
-            super::approvals::deny(here, arg, form.get("reason").map(String::as_str).filter(|r| !r.trim().is_empty()))
-                .map(|()| json!({ "ok": true, "go": format!("/approve/{arg}") }))
-        }
-        "grant" => super::oauth::allow(here, &form),
-        "root" => {
-            let hours = form.get("hours").and_then(|h| h.parse().ok()).unwrap_or(0);
-            super::approvals::open_root(here, arg, hours)
-                .map(|_| json!({ "ok": true, "go": format!("/grants/{arg}/root") }))
-        }
-        "more" => super::approvals::more(here, arg).map(|()| json!({ "ok": true, "reload": true })),
-        "remove" => {
-            let s = here.store();
-            if s.passkeys().map_or(0, |k| k.len()) <= 1 {
-                Err("this is your only passkey: add another before you remove it".into())
-            } else {
-                s.remove_passkey(arg).map(|_| json!({ "ok": true, "reload": true })).map_err(|e| e.to_string())
+    let purpose = body["purpose"].as_str().unwrap_or_default().to_string();
+    let (kind, _) = purpose.split_once(':').unwrap_or((purpose.as_str(), ""));
+    match kind {
+        "setup" | "add" => made(here, &purpose, &body),
+        "signin" => match signature(here, &purpose, &body) {
+            Ok(key) => signed_in(here, Some(&key), &json!({ "ok": true })),
+            Err(refused) => refused,
+        },
+        "grant" => {
+            let form: BTreeMap<String, String> = body["form"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string)))
+                .collect();
+            if purpose != format!("grant:{}", form.get("client_id").map_or("", String::as_str)) {
+                return refuse(403, "this passkey's answer was made for something else");
+            }
+            // on a browser that has no passkey the PIN, typed a moment ago, answers
+            let by = who(here);
+            let key = match (&by, body["proof"]["pin"] == true) {
+                (Some(w), true) => proven(here, w, &purpose, &body["proof"]).map(|()| None),
+                _ => signature(here, &purpose, &body).map(Some),
+            };
+            match key {
+                Err(refused) => refused,
+                Ok(key) => match super::oauth::allow(here, &form) {
+                    Ok(value) if by.is_some() => Response::json(200, &value),
+                    Ok(value) => signed_in(here, key.as_deref(), &value),
+                    Err(e) => refuse(409, &e),
+                },
             }
         }
-        _ => Err("moi does not know what this is for".into()),
-    };
-    match result {
-        Ok(v) => done(here, &v),
-        Err(e) => refuse(409, &e),
+        _ => refuse(403, "moi does not know what this is for"),
     }
 }
 
-/// A success, which also signs the browser in.
-fn done(here: &Here<'_>, value: &Value) -> Response {
-    let mut r = Response::json(200, value);
-    if let Some(cookie) = session_cookie(here) {
-        r = r.header("set-cookie", cookie);
-    }
-    r
-}
-
-/// Only moi's own paths are gone to after signing in.
-fn safe_then(then: &str) -> String {
-    if then.starts_with('/') && !then.starts_with("//") && !then.contains('\\') { then.to_string() } else { "/".into() }
-}
-
-/// What a device is called on Passkeys, from how its browser names itself.
-fn device_name(agent: &str) -> String {
-    let name = if agent.contains("iPhone") {
-        "iPhone"
-    } else if agent.contains("iPad") {
-        "iPad"
-    } else if agent.contains("Macintosh") {
-        "Mac"
-    } else if agent.contains("Android") {
-        "Android"
-    } else if agent.contains("Windows") {
-        "Windows"
-    } else if agent.contains("Linux") {
-        "Linux"
-    } else {
-        "A device"
-    };
-    name.to_string()
-}
-
-/// The setup page from the one-time link.
-pub fn setup_page(here: &Here<'_>, code: &str) -> Response {
-    let left = allowed(here, &format!("setup:{code}"))
-        .ok()
-        .and_then(|()| here.store().secret("setup").ok().flatten())
-        .and_then(|(_, until, ..)| Some(until? - here.now));
-    let html = pages::setup(&here.look(), left.map(|l| (code, l)));
-    if left.is_some() { Response::html(html) } else { Response::with(410, "text/html; charset=utf-8", html) }
-}
-
-/// The PIN pad.
-pub fn pin_page(here: &Here<'_>) -> Response {
+/// A passkey's answer over the challenge moi made for `purpose`: which passkey it was.
+fn signature(here: &Here<'_>, purpose: &str, proof: &Value) -> Result<String, Response> {
+    let challenge = proof["challenge"].as_str().unwrap_or_default();
     let s = here.store();
-    let then = here.req.query.get("then").cloned().unwrap_or_else(|| "/".into());
-    match s.secret("pin").ok().flatten() {
-        None => Response::html(pages::trouble(
-            &here.look(),
-            "No moi PIN",
-            "moi has no PIN: `moi mcp pin` on the server sets one, for devices where no passkey works.",
-        )),
-        Some((_, _, tries, locked)) => {
-            let locked = locked.filter(|l| *l > here.now);
-            Response::html(pages::pin(&here.look(), &then, PIN_TRIES - tries, locked))
+    let Some(kept) = s.take_challenge(challenge, here.now).ok().flatten() else {
+        return Err(refuse(403, "this passkey's answer is for a request moi no longer waits for: try again"));
+    };
+    if kept != purpose {
+        return Err(refuse(403, "this passkey's answer was made for something else"));
+    }
+    allowed(here, purpose).map_err(|e| refuse(403, &e))?;
+    let keys: Vec<webauthn::Credential> = s.passkeys().unwrap_or_default().into_iter().map(|k| k.credential).collect();
+    let proved = webauthn::verify(&proof["credential"], challenge, &here.party, &keys)
+        .map_err(|e| refuse(403, &format!("the passkey's answer does not hold: {e}")))?;
+    let _ = s.used_passkey(&proved.id, proved.sign_count, here.now);
+    Ok(proved.id)
+}
+
+/// Whether whoever asks proved who they are for `purpose`: with a passkey asked for just that, or,
+/// where they came in with the PIN because no passkey works there, with the PIN typed a moment ago.
+///
+/// # Errors
+/// The answer that refuses it.
+pub fn proven(here: &Here<'_>, by: &Who, purpose: &str, proof: &Value) -> Result<(), Response> {
+    if let Who::Browser(session) = by
+        && session.passkey.is_none()
+        && proof["credential"].is_null()
+    {
+        if here.now - session.made < devices::PIN_FOR {
+            return Ok(());
         }
+        let words = "type your PIN again: this one is sensitive";
+        return Err(Response::json(403, &json!({ "ok": false, "error": words, "pin": true })));
+    }
+    if proof["credential"].is_null() {
+        return Err(refuse(403, "this one is sensitive: it needs your passkey"));
+    }
+    signature(here, purpose, proof).map(|_| ())
+}
+
+/// A new passkey: from the one-time link, or beside those there are.
+fn made(here: &Here<'_>, purpose: &str, body: &Value) -> Response {
+    let challenge = body["challenge"].as_str().unwrap_or_default();
+    let s = here.store();
+    if s.take_challenge(challenge, here.now).ok().flatten().as_deref() != Some(purpose) {
+        return refuse(403, "this passkey's answer is for a request moi no longer waits for: try again");
+    }
+    if let Err(e) = allowed(here, purpose) {
+        return refuse(403, &e);
+    }
+    let by = who(here);
+    // a passkey is made with a passkey or the link, never with the PIN
+    if purpose == "add" && !matches!(&by, Some(Who::Browser(b)) if b.passkey.is_some()) {
+        return refuse(403, "a passkey is added from a device that has one, or with the link of `moi mcp passkey`");
+    }
+    let new = match webauthn::register(&body["credential"], challenge, &here.party) {
+        Ok(c) => c,
+        Err(e) => return refuse(403, &format!("the passkey was not made: {e}")),
+    };
+    let name = devices::named(here.req.header("user-agent").unwrap_or_default());
+    if s.add_passkey(&new, name, here.now).is_err() {
+        return refuse(409, "this device has a passkey for moi already");
+    }
+    if purpose.starts_with("setup:") {
+        let _ = s.remove_secret("setup");
+    }
+    let _ = s.call(here.now, "", "passkey", Some(name), "you added a passkey", None);
+    here.keys_changed();
+    here.cx.live.stir();
+    signed_in(here, Some(&new.id), &json!({ "ok": true }))
+}
+
+/// A success that signs the browser in.
+fn signed_in(here: &Here<'_>, passkey: Option<&str>, value: &Value) -> Response {
+    let device = devices::named(here.req.header("user-agent").unwrap_or_default());
+    // the browser's old cookie is worth nothing from here on, and what rang on it rings on
+    let old = who(here).and_then(|w| w.session().map(str::to_string));
+    let r = Response::json(200, value);
+    match devices::sign_in(here.host(), &here.db, device, passkey, here.now) {
+        Ok(cookie) => {
+            if let Some(old) = old {
+                devices::moved(&here.db, &old, &cookie);
+            }
+            r.header("set-cookie", cookie_line(&cookie, here.loaded.config.app.signed_in))
+        }
+        Err(e) => refuse(503, &e),
     }
 }
 
-/// `POST /pin`: the PIN, and what it is for (`then`: sign in and go there, or a purpose).
+/// `GET /api/pin`: how many tries are left, and until when it is locked.
+pub fn pin_now(here: &Here<'_>) -> Response {
+    let Some((_, _, tries, locked)) = here.store().secret("pin").ok().flatten() else {
+        return refuse(409, "moi has no PIN: `moi mcp pin` on the server sets one");
+    };
+    let locked = locked.filter(|until| *until > here.now);
+    Response::json(200, &json!({ "ok": true, "left": PIN_TRIES - tries, "locked": locked }))
+}
+
+/// `POST /api/pin`: the PIN, where no passkey works. It signs in, and answers for a moment for what is
+/// sensitive.
 pub fn pin(here: &Here<'_>) -> Response {
-    let body = here.req.json();
-    let f = fields(here.req);
-    let typed = f.get("pin").cloned().unwrap_or_default();
+    let typed = here.req.json()["pin"].as_str().unwrap_or_default().to_string();
     let s = here.store();
     let Some((hash, _, tries, locked)) = s.secret("pin").ok().flatten() else {
         return refuse(409, "moi has no PIN: `moi mcp pin` on the server sets one");
     };
-    if locked.is_some_and(|l| l > here.now) {
-        return locked_out("the PIN is locked for 15 minutes after 5 wrong tries");
+    let locked_out = |until: i64| {
+        let words = "5 wrong tries: the PIN is locked for 15 minutes";
+        Response::json(423, &json!({ "ok": false, "error": words, "left": 0, "locked": until }))
+    };
+    if let Some(until) = locked.filter(|l| *l > here.now) {
+        return locked_out(until);
     }
     let right = typed.len() == 6
         && typed.chars().all(|c| c.is_ascii_digit())
         && devbox_core::password::verify(&hash, &typed).unwrap_or(false);
     if !right {
         let tries = tries + 1;
-        let locks = tries >= PIN_TRIES;
-        let _ = s.set_tries("pin", if locks { 0 } else { tries }, locks.then_some(here.now + PIN_LOCK));
-        if locks {
+        let until = (tries >= PIN_TRIES).then_some(here.now + PIN_LOCK);
+        let _ = s.set_tries("pin", if until.is_some() { 0 } else { tries }, until);
+        if let Some(until) = until {
             super::push::locked(here);
-            return locked_out("5 wrong tries: the PIN is locked for 15 minutes, and the push told you");
+            return locked_out(until);
         }
         return Response::json(403, &json!({ "ok": false, "error": "that is not the PIN", "left": PIN_TRIES - tries }));
     }
     let _ = s.set_tries("pin", 0, None);
-    let purpose = body["purpose"].as_str().map(str::to_string).or_else(|| f.get("purpose").cloned());
-    match purpose {
-        Some(purpose) => {
-            if let Err(e) = allowed_by_pin(here, &purpose) {
-                return refuse(403, &e);
-            }
-            act(here, &purpose, &body)
-        }
-        None => done(here, &json!({ "ok": true, "go": safe_then(f.get("then").map_or("/", String::as_str)) })),
-    }
-}
-
-fn locked_out(words: &str) -> Response {
-    Response::json(423, &json!({ "ok": false, "error": words, "locked": true }))
-}
-
-/// What the PIN may do: what a passkey may, but make a passkey.
-fn allowed_by_pin(here: &Here<'_>, purpose: &str) -> Result<(), String> {
-    if purpose.starts_with("setup:") || purpose == "add" {
-        return Err("a passkey is made with a passkey, not the PIN".into());
-    }
-    allowed(here, purpose)
+    signed_in(here, None, &json!({ "ok": true }))
 }
 
 /// The PIN, set or changed at the terminal: six digits, hashed with Argon2id.

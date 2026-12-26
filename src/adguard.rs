@@ -645,6 +645,21 @@ impl Drop for Client {
     }
 }
 
+/// What AdGuard Home counted.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Stats {
+    pub questions: u64,
+    pub blocked: u64,
+    /// How long an answer took, in milliseconds.
+    pub answers_ms: Option<f64>,
+    /// How many devices asked.
+    pub devices: usize,
+    /// What it blocked most, with how often.
+    pub most: Vec<(String, u64)>,
+    /// The share it blocked in each hour, the latest last.
+    pub hours: Vec<f64>,
+}
+
 impl Client {
     /// Sign in to an AdGuard Home that [`find`] found. The login is sent once, whatever happens;
     /// where none is set, none is sent.
@@ -879,6 +894,41 @@ impl Client {
     }
 
     // ------------------------------------------------------------------------------------ DNS
+
+    /// What it answered in the time it keeps statistics for (a day, as moi sets it up).
+    ///
+    /// # Errors
+    /// AdGuard Home did not answer, or no longer accepts the session.
+    pub fn stats(&self) -> Result<Stats> {
+        let s = self.get("give its statistics", "/control/stats")?;
+        let count = |key: &str| s[key].as_u64().unwrap_or(0);
+        let list = |key: &str| -> Vec<u64> {
+            s[key].as_array().into_iter().flatten().map(|n| n.as_u64().unwrap_or(0)).collect()
+        };
+        #[allow(clippy::cast_precision_loss)] // questions of a day
+        let share = |blocked: u64, all: u64| if all == 0 { 0.0 } else { blocked as f64 / all as f64 };
+        let by_hour = s["time_units"].as_str().is_none_or(|u| u == "hours");
+        let (asked, blocked) = (list("dns_queries"), list("blocked_filtering"));
+        Ok(Stats {
+            questions: count("num_dns_queries"),
+            blocked: count("num_blocked_filtering")
+                + count("num_replaced_safebrowsing")
+                + count("num_replaced_parental"),
+            answers_ms: s["avg_processing_time"].as_f64().map(|t| t * 1000.0).filter(|t| *t > 0.0),
+            devices: s["top_clients"].as_array().map_or(0, Vec::len),
+            most: s["top_blocked_domains"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| {
+                    let (name, n) = d.as_object()?.iter().next()?;
+                    Some((name.clone(), n.as_u64()?))
+                })
+                .take(6)
+                .collect(),
+            hours: if by_hour { asked.iter().zip(blocked).map(|(a, b)| share(b, *a)).collect() } else { Vec::new() },
+        })
+    }
 
     /// Ask this AdGuard Home's DNS server for a name, and say what came back.
     ///

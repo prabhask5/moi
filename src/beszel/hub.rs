@@ -240,6 +240,36 @@ impl Hub {
             .collect())
     }
 
+    /// What the hub recorded of a system since `from`: `of` is `system_stats` or `container_stats`,
+    /// `kind` how much time one record stands for (`1m`, `10m`, `20m`, `120m`, `480m`). Oldest first.
+    ///
+    /// # Errors
+    /// The hub does not answer as expected.
+    pub fn records(&self, of: &str, system: &str, kind: &str, from: i64) -> Result<Vec<(i64, Value)>, String> {
+        let at = crate::host::format_rfc3339(
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(from).unwrap_or(0)),
+        );
+        // PocketBase compares times as it writes them
+        let since = at.replace('T', " ");
+        let filter = format!("system='{system}' && type='{kind}' && created>'{since}'");
+        let answer = self.call(
+            "GET",
+            &format!(
+                "/api/collections/{of}/records?perPage=1000&skipTotal=1&sort=created&fields=created,stats&filter={}",
+                crate::net::encode(&filter)
+            ),
+            None,
+        )?;
+        let items = answer["items"].as_array().ok_or("the hub gave no list of records")?;
+        Ok(items
+            .iter()
+            .filter_map(|item| {
+                let at = item["created"].as_str().and_then(crate::host::parse_rfc3339)?;
+                Some((crate::host::unix_seconds(at), item["stats"].clone()))
+            })
+            .collect())
+    }
+
     /// Add a system the hub reaches at `host`. The hub starts it as `pending` and dials by itself. No
     /// port is given: the hub uses none for a socket.
     ///

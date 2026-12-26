@@ -1,11 +1,7 @@
-//! The prints of moi's pages: which everyday object a page shows for a change, a command or a grant, in
-//! which inks, and the elements the page's script (`assets/prints.js`) prints them in.
+//! Which everyday object stands for a change, a command or a grant, in the app and in the chat.
 //!
-//! Spec: ARCHITECTURE.md § The connector (The look). Each object means one thing everywhere, and a
-//! series always counts something: one print for each change, grant, passkey, digit or call. The
-//! pictures themselves are `assets/prints.bin`, drawn from their shapes by `tests/suite/prints.rs`.
-
-use std::fmt::Write as _;
+//! Spec: ARCHITECTURE.md § The connector (The look). Each object means one thing everywhere. The
+//! pictures themselves are drawn from their shapes by `tests/suite/prints.rs`.
 
 /// An everyday object, and the one thing it means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,91 +150,6 @@ pub fn tables() -> serde_json::Value {
     serde_json::json!({ "changes": plain(CHANGES), "commands": plain(COMMANDS) })
 }
 
-/// The inks a finished print takes in a series, by its place in it.
-const FULL: [&str; 7] = ["a", "e", "c", "b", "d", "h", "f"];
-/// The same places before anything is made: white on its ground.
-const PROOF: [&str; 3] = ["pa", "pb", "pc"];
-
-/// The inks of the `i`th finished print of a series.
-#[must_use]
-pub fn full(i: usize) -> &'static str {
-    FULL[i % FULL.len()]
-}
-
-/// The inks of the `i`th print of a series of which nothing is made yet.
-#[must_use]
-pub fn proof(i: usize) -> &'static str {
-    PROOF[i % PROOF.len()]
-}
-
-/// Only its dots: no colour.
-pub const GHOST: &str = "ghost";
-
-/// One print.
-#[derive(Debug, Clone)]
-pub struct Print {
-    pub picture: Picture,
-    /// The set of inks, as `assets/prints.js` names them.
-    pub inks: &'static str,
-    /// What tells it from the others of its series when the page is read again; letters and digits.
-    pub key: String,
-    /// How much of its dots has gone, in hundredths.
-    pub thin: u8,
-}
-
-impl Print {
-    #[must_use]
-    pub fn new(picture: Picture, inks: &'static str) -> Self {
-        Self { picture, inks, key: String::new(), thin: 0 }
-    }
-
-    #[must_use]
-    pub fn key(mut self, key: &str) -> Self {
-        self.key = key.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
-        self
-    }
-
-    #[must_use]
-    pub fn thin(mut self, thin: u8) -> Self {
-        self.thin = thin;
-        self
-    }
-
-    /// The canvas the page's script prints it on.
-    #[must_use]
-    pub fn html(&self, class: &str) -> String {
-        let key = if self.key.is_empty() { String::new() } else { format!(r#" data-pk="{}""#, self.key) };
-        let thin = if self.thin == 0 { String::new() } else { format!(r#" data-thin="{}""#, self.thin) };
-        format!(
-            r#"<canvas class="{class}" data-n="{}" data-v="{}"{key}{thin}></canvas>"#,
-            self.picture.name(),
-            self.inks
-        )
-    }
-}
-
-/// The most prints a series shows; the page's list has them all.
-pub const MOST: usize = 12;
-
-/// Prints edge to edge: up to four of them in a row, more in two, and on a computer up to six in one.
-/// How tall they stand is the stylesheet's, by the page they are on.
-#[must_use]
-pub fn series(prints: &[Print]) -> String {
-    let shown = &prints[..prints.len().min(MOST)];
-    let mut out = format!(r#"<div class="series n{}" data-k="prints" aria-hidden="true">"#, shown.len());
-    for p in shown {
-        out.push_str(&p.html("pr"));
-    }
-    out.push_str("</div>");
-    out
-}
-
-/// The small print at the start of a row.
-#[must_use]
-pub fn small(picture: Picture, inks: &'static str) -> String {
-    Print::new(picture, inks).html("pr s").replace("<canvas ", r#"<canvas aria-hidden="true" "#)
-}
-
 /// The inks of a small print in a list of calls: the same for the same call each time it is read.
 #[must_use]
 pub fn of_moment(picture: Picture, at: i64) -> &'static str {
@@ -247,27 +158,4 @@ pub fn of_moment(picture: Picture, at: i64) -> &'static str {
         return "g";
     }
     SOME[usize::try_from(at.rem_euclid(7)).unwrap_or(0)]
-}
-
-/// Time left as a line of dots: the ones left, the one going now, the specks of those gone. `left` is
-/// what is left of the whole, 0 to 1; `says` how long that is, `then` what happens at its end.
-#[must_use]
-pub fn drain(left: f64, says: &str, then: &str) -> String {
-    let mut out = format!(
-        r#"<div class="drain" data-k="time"><div class="ft"><span data-num>{says}</span><span>{then}</span></div>"#
-    );
-    // more dots where there is more room: a phone's line, a computer's
-    for (dots, class) in [(40_u8, "m-only"), (64, "d-only")] {
-        let _ = write!(out, r#"<svg class="{class}" viewBox="0 0 {} 9" aria-hidden="true">"#, u16::from(dots) * 9);
-        let whole = left.clamp(0.0, 1.0) * f64::from(dots);
-        for i in 0..dots {
-            let of_it = (whole - f64::from(i)).clamp(0.0, 1.0);
-            let going = if of_it > 0.0 && whole - f64::from(i) <= 1.0 { r#" class="lit""# } else { "" };
-            let (x, r) = (f64::from(i) * 9.0 + 4.5, 0.9 + 3.1 * of_it);
-            let _ = write!(out, r#"<circle cx="{x}" cy="4.5" r="{r:.2}"{going}/>"#);
-        }
-        out.push_str("</svg>");
-    }
-    out.push_str("</div>");
-    out
 }

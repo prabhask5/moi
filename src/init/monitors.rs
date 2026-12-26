@@ -12,7 +12,7 @@ use std::time::Duration;
 use super::groups::{Reply, Session, Standing};
 use crate::docker::Docker;
 use crate::error::Error;
-use crate::monitors::alerts::{self, Mail, Own, User};
+use crate::monitors::alerts::{self, Mail, User};
 use crate::monitors::kuma::Kuma;
 use crate::monitors::{self, install, page};
 use crate::talk::{Change, Place, Question, Steps};
@@ -53,12 +53,6 @@ pub struct Answers {
     /// Another mail server's port [default: 465]
     #[arg(long, value_name = "PORT")]
     pub smtp_port: Option<u16>,
-    /// Your own ntfy server, in place of https://ntfy.sh
-    #[arg(long, value_name = "URL")]
-    pub ntfy_server: Option<String>,
-    /// A file that holds the access token of your own ntfy server and nothing else
-    #[arg(long, value_name = "FILE")]
-    pub ntfy_token_file: Option<PathBuf>,
     /// Give moi's notifications to every monitor made in Uptime Kuma from now on, also by other tools
     #[arg(long)]
     pub default_notifications: bool,
@@ -96,6 +90,8 @@ pub struct Answers {
 const KUMA: &str = "init.kuma";
 const WATCHDOG: &str = "init.watchdog";
 const STATUS_PAGE: &str = "init.status_page";
+/// The phone was chosen for alerts, which moi's app rings: nothing of it is in `moi.toml`.
+const BY_APP: &str = "init.alerts_by_app";
 const DECLINED: &str = "declined";
 
 /// The secret the watchdog's ping address is kept as.
@@ -601,7 +597,7 @@ fn replace(s: &mut Session<'_>, docker: &Docker, container: &str) -> Result<Repl
         super::edit::unset(&text, "monitors.kuma", "notifications")
     })?;
     db.unset_setting(alerts::MADE);
-    for key in [WATCHDOG, STATUS_PAGE] {
+    for key in [WATCHDOG, STATUS_PAGE, BY_APP] {
         if db.setting(key).is_some_and(|said| said != DECLINED) {
             db.unset_setting(key);
         }
@@ -732,11 +728,12 @@ struct Choice {
 /// Step three: where alerts go. `true`: the choice changed.
 fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
     let loaded = s.loaded()?;
-    if !loaded.config.monitors.kuma.notifications.is_empty() && !s.change {
-        return Ok(false);
-    }
     let flags = s.flags.alerts_flags.clone();
     let (_, _, db) = s.state()?;
+    let answered = !loaded.config.monitors.kuma.notifications.is_empty() || db.setting(BY_APP).is_some();
+    if answered && !s.change {
+        return Ok(false);
+    }
     let made = alerts::made(&db);
     let there = match connect(s).and_then(|mut kuma| kuma.notifications()) {
         Ok(there) => there,
@@ -748,7 +745,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
             return Ok(false);
         }
     };
-    // moi's own two are offered as "email" and "phone", the rest by name
+    // moi's own is offered as "email", the rest by name
     let others: Vec<(String, String)> = there
         .iter()
         .filter(|n| Some(n.id) != made.email && Some(n.id) != made.phone)
@@ -783,7 +780,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
             offers.extend(
                 [
                     ("Email", "moi sets up sending through a mail service you have (Resend, Brevo, SMTP2GO, Mailjet, Gmail or another), and tests it"),
-                    ("Phone", "a push to the free ntfy app, on a topic moi makes for this server, tested too"),
+                    ("Phone", "moi's own app rings it (`moi init app` sets it up), tested too"),
                     ("Both", "email and the phone"),
                     ("Not now", "nobody is told for now, and `moi init monitors` asks again"),
                 ]
@@ -803,7 +800,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                 } else {
                     format!("moi's monitors alert through {}", before.join(", "))
                 })
-                .undo("`moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
+                .undo("`moi init monitors` asks again; moi's own email notification stays in Uptime Kuma until you delete it there");
             let picked = if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question) } else { None };
             picked.map(|n| match (keep, n) {
                 (true, 0) => Choice { existing: working.clone(), ..Choice::default() },
@@ -841,14 +838,18 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         if choice.email {
             match email(s, round == 0)? {
                 Branch::Set(name) => names.push(name),
+                Branch::App => {}
                 Branch::NotNow => not_now(s, &mut names, "email", alerts::EMAIL),
                 Branch::Failed => all = false,
             }
         }
         if choice.phone && all {
-            match phone(s, round == 0)? {
-                Branch::Set(name) => names.push(name),
-                Branch::NotNow => not_now(s, &mut names, "the phone", alerts::PHONE),
+            match phone(s)? {
+                // until one rings, what rang the phone before goes on
+                Branch::App if !alerts::rings(&db) => names.extend(
+                    working.iter().filter(|name| there.iter().any(|n| n.name == **name && n.kind == "ntfy")).cloned(),
+                ),
+                Branch::Set(_) | Branch::App | Branch::NotNow => {}
                 Branch::Failed => all = false,
             }
         }
@@ -865,23 +866,29 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         // back to the question: another way may work where this one did not
     };
     names.extend(choice.existing.iter().cloned());
+    if choice.phone {
+        db.set_setting(BY_APP, "yes");
+    } else {
+        db.unset_setting(BY_APP);
+    }
     if names.is_empty() {
-        if !choice.email && !choice.phone {
+        let none = !choice.email && !choice.phone;
+        if none {
             s.say(&format!(
                 "Not now: {}. `moi status`, `moi audit` and moi's screen say so until you choose: `moi init monitors`.",
                 monitors::NOBODY
             ));
-            if !before.is_empty() {
-                s.set("monitors.kuma", "notifications", "[]")?;
-                config_change(
-                    s,
-                    "[monitors.kuma] notifications",
-                    Some(before.join(", ")),
-                    "none: moi no longer sets them",
-                    "you said not now",
-                );
-                s.say("moi's monitors keep the notifications they have in Uptime Kuma until you take them off there.");
-            }
+        }
+        if !choice.email && !before.is_empty() {
+            s.set("monitors.kuma", "notifications", "[]")?;
+            config_change(
+                s,
+                "[monitors.kuma] notifications",
+                Some(before.join(", ")),
+                "none: moi no longer sets them",
+                if none { "you said not now" } else { "you chose the phone, which moi's app rings" },
+            );
+            s.say("moi's monitors keep the notifications they have in Uptime Kuma until you take them off there.");
         }
         return Ok(false);
     }
@@ -1278,6 +1285,8 @@ fn at_cloudflare(
 enum Branch {
     /// Set up and tested: the notification's name.
     Set(String),
+    /// moi's app does it, or will once a device rings: nothing in Uptime Kuma.
+    App,
     /// An empty answer, or nobody there: not now, which is no failure.
     NotNow,
     /// Tried, and it did not work.
@@ -1395,8 +1404,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     }
     let (_, _, db) = s.state()?;
     let had = alerts::made(&db).email.is_some();
-    let name =
-        connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Email, settings)).map_err(Error::Monitors)?;
+    let name = connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, settings)).map_err(Error::Monitors)?;
     let mut change =
         Change::new(Place::Kuma, format!("the notification \"{name}\""), "you chose email, and the test arrived")
             .after(format!("email from {} to {} through {}:{}", mail.from, mail.to, mail.host, mail.port))
@@ -1412,161 +1420,39 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     Ok(Branch::Set(name))
 }
 
-/// The steps on the phone: the ntfy app, subscribed to this server's topic.
-fn phone_steps(server: &str, topic: &str, own_server: bool) -> Steps {
-    let host = server.trim_start_matches("https://").trim_start_matches("http://");
-    let mut steps = Steps::new(
-        "On your phone: this server's alerts in the ntfy app",
-        "moi has Uptime Kuma send a test push to the topic, and asks you whether it arrived",
-        format!("check that the topic in the app is exactly {topic} and that the phone allows notifications from ntfy; then answer no, and moi asks again"),
-    )
-    .why("ntfy is a free app that shows the pushes sent to a topic, a name like a channel's. moi made one for this server that nobody can guess.")
-    .step("Install the app ntfy: from Google Play or F-Droid on Android, from the App Store on an iPhone.")
-    .at("Open it, tap + to add a topic, and type this topic:", topic)
-    .careful(
-        "Keep the topic to yourself.",
-        "whoever knows the topic's name can read these alerts and send to it: do not share it or post a screenshot of it. It is not shown again",
-    );
-    if own_server {
-        steps = steps
-            .at("Turn on \"Use another server\" (a tick on Android, a switch on iPhone) and type this server:", server);
+/// The phone: moi's app rings it. A device that rings gets the test; where none does yet, how one comes to.
+fn phone(s: &mut Session<'_>) -> Result<Branch, Error> {
+    let (loaded, _, db) = s.state()?;
+    if !alerts::rings(&db) {
+        let app = &loaded.config.app;
+        s.say(if app.enabled && app.pages == crate::config::Pages::All {
+            "Your phone rings once moi's app is on its Home Screen and may send notifications: open the app there. `moi mcp passkey` prints a link for a new device."
+        } else {
+            "Your phone rings through moi's app: `moi init app` sets it up, in three steps on the phone. Nothing else is needed here."
+        });
+        s.leave_open("a push to your phone: `moi init app`, then moi's app on the phone's Home Screen");
+        return Ok(Branch::App);
     }
-    steps.step("Tap Subscribe.").instead(
-        Steps::new(
-            "On Android, with the app installed: open the link instead of typing",
-            "the same test push",
-            "type the topic as in the first way",
-        )
-        .at("Open this link on the phone (or scan the code below with its camera): it opens the app and subscribes to the topic.", format!("ntfy://{host}/{topic}")),
-    )
-}
-
-/// The phone: a topic of moi's own at ntfy, shown as an address and a QR code to subscribe to; tested,
-/// then saved as moi's own notification. `None`: not set up.
-fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
-    let none = Answers::default();
-    let flags = if first_round { s.flags.alerts_flags.clone() } else { none };
-    let question = Question::text(
-        "The ntfy server that sends pushes to the phone",
-        format!("Its address [{}]:", alerts::NTFY),
-        format!("{}, ntfy's own free server", alerts::NTFY),
-    )
-    .yes("the address of your own ntfy server, if you run one (an address starts with https://)");
-    let Some(server) = value(s, flags.ntfy_server.as_ref(), &question, Some(alerts::NTFY)) else {
-        return Ok(Branch::NotNow);
-    };
-    let server = server.trim_end_matches('/').to_string();
-    if !(server.starts_with("https://") || server.starts_with("http://")) {
-        s.say("That is not an address (one starts with https://): no phone alerts are set up.");
+    let tested = alerts::test_devices(s.host, &loaded.config, &db);
+    for one in tested.iter().filter(|t| !t.ok) {
+        s.say(&format!("The test did not reach {}: {}", one.notification, one.error.clone().unwrap_or_default()));
+    }
+    let reached: Vec<String> = tested.iter().filter(|t| t.ok).map(|t| t.notification.clone()).collect();
+    if reached.is_empty() {
         return Ok(Branch::Failed);
     }
-    let own_server = server != alerts::NTFY;
-    let token = if own_server {
-        let question = Question::secret(
-            format!("An access token for {server}"),
-            "Paste it (Enter for none):",
-            "Uptime Kuma sends without one: fine where the server lets anyone send",
-        )
-        .yes("Uptime Kuma sends with it; it is kept in Uptime Kuma's notification");
-        secret(s, flags.ntfy_token_file.as_ref(), &question)?
-    } else {
-        None
-    };
-    // the topic this server has stays: the phone that subscribed to it goes on hearing
-    let (_, _, db) = s.state()?;
-    let made = alerts::made(&db);
-    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
-    let kept = connect(s).and_then(|mut kuma| kuma.notifications()).ok().and_then(|there| {
-        let mine = phone_of(&there, made.phone, &named)?;
-        (mine.config["ntfyserverurl"].as_str() == Some(server.as_str()))
-            .then(|| mine.config["ntfytopic"].as_str().map(str::to_string))?
-    });
-    let topic = match kept {
-        Some(topic) => topic,
-        None => alerts::topic(s.host.as_ref()).map_err(Error::Monitors)?,
-    };
-    let address = alerts::subscribe_address(&server, &topic);
-    let host = server.trim_start_matches("https://").trim_start_matches("http://");
-    s.say(&phone_steps(&server, &topic, own_server).render(crate::talk::width()));
-    if let Some(code) = crate::qr::encode(&format!("ntfy://{host}/{topic}")) {
-        s.say(&format!("\n{}", crate::qr::terminal(&code)));
-    }
-    s.say(&format!("(In a browser, {address} shows the topic's pushes too.)"));
-    if typing(s) {
-        let question =
-            Question::text("The phone", "Enter when the phone is subscribed:", "moi sends the test push now")
-                .now(format!("the topic {topic} on {server} is waiting for a phone"));
-        let _ = s.answer(&question);
-    }
-    let settings = alerts::ntfy(alerts::PHONE, &server, &topic, token.as_deref());
-    if !tested(s, &settings, "push", "the phone", "check the topic in the app and that ntfy may show notifications") {
-        return Ok(Branch::Failed);
-    }
-    let had = made.phone.is_some();
-    let name =
-        connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Phone, settings)).map_err(Error::Monitors)?;
-    let mut change = Change::new(
-        Place::Kuma,
-        format!("the notification \"{name}\""),
-        "you chose the phone, and the test push arrived",
+    let question = Question::yes_no(
+        "The test push to the phone",
+        "Did it arrive?",
+        "moi asks again how alerts should go; open moi's app on the phone and look under Settings, Devices",
     )
-    .after(format!("a push through {server} to the topic this server has (not shown)"))
-    .undo(if had {
-        "`moi init monitors` sets it again as you want it".to_string()
-    } else {
-        crate::undo::command(crate::undo::Action::KumaNotificationGone { notification: name.clone() })
-    });
-    if had {
-        change = change.before("moi's phone notification, as it was");
-    }
-    s.changed(change);
-    Ok(Branch::Set(name))
+    .now(format!("moi just sent a test to {}, the way it will send an alert", reached.join(" and ")))
+    .yes("the phone rings when something is down, as it is");
+    Ok(if s.confirm(&question, true).unwrap_or(true) { Branch::App } else { Branch::Failed })
 }
 
-/// The ntfy server and topic of moi's phone notification in Uptime Kuma, where there is one.
-pub(crate) fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
-    let (_, _, db) = s.state().ok()?;
-    let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
-    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
-    let mine = phone_of(&there, alerts::made(&db).phone, &named)?;
-    Some((mine.config["ntfyserverurl"].as_str()?.to_string(), mine.config["ntfytopic"].as_str()?.to_string()))
-}
-
-/// The SMTP settings and the address of Uptime Kuma's e-mail notification, where there is one: the
-/// one of moi's monitors' notifications (by name) that is e-mail, else the only one.
-pub(crate) fn mail_settings(s: &Session<'_>) -> Option<(crate::mcp::mail::Smtp, String)> {
-    let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
-    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
-    let mail: Vec<&crate::monitors::kuma::Notification> = there.iter().filter(|n| n.kind == "smtp").collect();
-    let mine = mail.iter().find(|n| named.contains(&n.name)).or_else(|| (mail.len() == 1).then(|| &mail[0]))?;
-    let to = mine.config["smtpTo"].as_str()?.split(',').next()?.trim().to_string();
-    Some((crate::mcp::mail::Smtp::from_kuma(&mine.config)?, to))
-}
-
-/// The ntfy notification the phone hears from: the one moi made, else the one of moi's monitors'
-/// notifications (by name) that is ntfy, else the only ntfy notification in Uptime Kuma. One made by
-/// hand, or by a moi that did not write it down, is found as well as moi's own.
-fn phone_of<'a>(
-    there: &'a [crate::monitors::kuma::Notification],
-    made: Option<i64>,
-    named: &[String],
-) -> Option<&'a crate::monitors::kuma::Notification> {
-    let ntfy: Vec<&crate::monitors::kuma::Notification> = there.iter().filter(|n| n.kind == "ntfy").collect();
-    made.and_then(|id| ntfy.iter().find(|n| n.id == id))
-        .or_else(|| ntfy.iter().find(|n| named.contains(&n.name)))
-        .or_else(|| (ntfy.len() == 1).then(|| &ntfy[0]))
-        .copied()
-}
-
-/// The steps at healthchecks.io, for a watchdog; with the phone's ntfy topic, how healthchecks.io
-/// pushes to it too (its integration "ntfy": Topic, Server URL, the two priorities; its own form).
-fn watchdog_steps(server: &str, ntfy: Option<&(String, String)>) -> Steps {
-    let tell = match ntfy {
-        Some((at, topic)) => format!(
-            "Open Integrations (at the top), find ntfy and click Add Integration. Topic: {topic}. Server URL: {at}. Priority for \"down\" events: 5 (max); for \"up\" events: 3. Click Save Integration: your phone hears from healthchecks.io on the same topic as from Uptime Kuma. Then, on the check's page, make sure ntfy is among the integrations it notifies."
-        ),
-        None => "Open Integrations (at the top) and check that the email or phone you want to be told on is there: that is what tells you.".to_string(),
-    };
+/// The steps at healthchecks.io, for a watchdog.
+fn watchdog_steps(server: &str) -> Steps {
     Steps::new(
         "At healthchecks.io: a check that tells you when this server goes quiet",
         "moi pings the address once and sees healthchecks.io accept it; the check there shows its first ping",
@@ -1577,7 +1463,7 @@ fn watchdog_steps(server: &str, ntfy: Option<&(String, String)>) -> Steps {
     .at("It has a free plan; what each plan includes is on its page of prices:", "https://healthchecks.io/pricing/")
     .step(format!("On the Checks page of your project, click Add Check, and give it the Name {server}."))
     .step("Set its schedule: Period 1 minute, Grace Time 5 minutes.")
-    .step(tell)
+    .step("Open Integrations (at the top) and check that the email or phone you want to be told on is there: that is what tells you, since moi's own app runs on this server.")
     .careful(
         "Copy the check's ping address: it starts with https://hc-ping.com/ and goes on with a long code.",
         "whoever has the address can ping the check and keep it quiet: moi keeps it in secrets.toml, readable by root only, and never shows it",
@@ -1649,8 +1535,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         )?;
         true
     } else if typing(s) {
-        let ntfy = phone_topic(s);
-        s.say(&watchdog_steps(&server, ntfy.as_ref()).render(crate::talk::width()));
+        s.say(&watchdog_steps(&server).render(crate::talk::width()));
         let mut stored = false;
         let mut refused: Option<String> = None;
         for _ in 0..crate::secret::TRIES {
@@ -1914,7 +1799,9 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
         return Ok(());
     }
     let url = s.loaded().ok().and_then(|l| monitors::url(s.host, &l.config)).unwrap_or_default();
-    let wanted = if flags.status_page {
+    // a public name for it is a yes to it
+    let named = flags.status_name.as_deref().is_some_and(|name| name != "none");
+    let wanted = if flags.status_page || named {
         Some(true)
     } else {
         let question = Question::yes_no(
@@ -1928,7 +1815,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
             page::SLUG
         ))
         .undo(format!("{}; `moi uninstall` also offers to remove it", crate::undo::LISTED));
-        s.confirm(&question, true)
+        s.confirm(&question, false)
     };
     match wanted {
         Some(true) => {}

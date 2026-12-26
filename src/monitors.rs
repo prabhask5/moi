@@ -36,7 +36,7 @@ pub const MANUAL_TAG: &str = "manual";
 pub const DEVBOX_UPDATES: &str = "devbox:updates";
 /// The owner of the push monitor the daemon's `devbox:dns` job reports to.
 pub const DEVBOX_DNS: &str = "devbox:dns";
-const ADGUARD: &str = "adguard:dns";
+pub const ADGUARD: &str = "adguard:dns";
 /// The owner of the monitor that pings healthchecks.io: the watchdog moi makes (ARCHITECTURE.md § Alerts).
 pub const WATCHDOG: &str = "watchdog";
 /// The description of a monitor of moi's: the owner key in it is how moi finds the monitor again.
@@ -1649,12 +1649,19 @@ pub fn who_is_told(config: &Config, db: &Db) -> Told {
     if !config.monitors.kuma.enabled {
         return Told::default();
     }
-    match standing(db) {
+    let mut told = match standing(db) {
         Some(Standing { alerts: Some(places), watchdog, .. }) => Told { places, watchdog, unknown: false },
         // monitors that are not made yet tell nobody
         _ if bindings(db).unwrap_or_default().is_empty() => Told::default(),
         _ => Told { unknown: true, ..Told::default() },
+    };
+    // moi's app rings a phone by itself: Uptime Kuma has no notification for it
+    if alerts::rings(db) && !told.places.iter().any(|place| place == "phone") {
+        let after_mail = told.places.iter().take_while(|place| *place == "email").count();
+        told.places.insert(after_mail, "phone".into());
+        told.unknown = false;
     }
+    told
 }
 
 const STANDING: &str = "monitors.standing";

@@ -5,6 +5,9 @@
 //! Output contract: results on stdout (human text, or one JSON document with `--json` that always has
 //! an `ok` field), diagnostics and log lines on stderr, exit codes as in `error`.
 
+mod app;
+pub use app::{AppCommand, TerminalCommand};
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -95,7 +98,11 @@ pub enum Command {
         forget: Option<String>,
     },
     /// Show what is left over that is nobody's and how it goes, and remove it now after a yes
-    Clean,
+    Clean {
+        /// Remove only this one, as the list names it, without asking: naming it is the answer
+        #[arg(long, value_name = "WHAT")]
+        only: Option<String>,
+    },
     /// Keep something that is left over as yours: the cleanup leaves it from then on
     Keep {
         /// Its path, its unit or its container, as `moi clean` lists it; or key:<name>, a key into the devbox
@@ -110,6 +117,23 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<DataCommand>,
     },
+    /// Your apps, everything that has a name: whether each is up, its last day, its version; restart, stop
+    /// or start one
+    Apps {
+        #[command(subcommand)]
+        action: Option<app::AppsCommand>,
+    },
+    /// The server's memory, processor and heat, now and over the last day
+    Metrics,
+    /// AdGuard Home, as moi reads it
+    #[command(subcommand)]
+    Adguard(app::AdguardCommand),
+    /// moi's app on your phone and in your browser: who is signed in and what rings (`moi init app`)
+    #[command(subcommand)]
+    App(app::AppCommand),
+    /// The shell of moi's app (run by systemd as the server's user)
+    #[command(subcommand, hide = true)]
+    Terminal(app::TerminalCommand),
     /// Run health checks
     Check(CheckArgs),
     /// Uptime Kuma monitors
@@ -243,6 +267,8 @@ pub enum DevboxCommand {
         #[arg(long)]
         if_idle: bool,
     },
+    /// Wake the devbox now, from the memory it saved when it went to sleep
+    Wake,
     /// Run every check and print the fix for each failure
     Doctor {
         /// Then fix what devbox can: at once what loses nothing and needs no decision, and the
@@ -297,6 +323,7 @@ impl DevboxCommand {
             DevboxCommand::Update { .. } => "update",
             DevboxCommand::Status { .. } => "status",
             DevboxCommand::Sleep { .. } => "sleep",
+            DevboxCommand::Wake => "wake",
             DevboxCommand::Doctor { .. } => "doctor",
             DevboxCommand::Pair { .. } => "pair",
             DevboxCommand::Ssh(_) => "ssh",
@@ -797,18 +824,6 @@ pub enum SshCommand {
         /// Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)
         #[arg(long)]
         user: Option<String>,
-        /// The sign-in in front of the name opens a terminal in the browser too (the default)
-        #[arg(long, overrides_with = "no_browser")]
-        browser: bool,
-        /// No terminal in the browser: only `ssh` from a computer
-        #[arg(long)]
-        no_browser: bool,
-        /// The terminal in the browser comes back to its session after a refresh or a closed tab (the default)
-        #[arg(long, overrides_with = "no_lasting_session")]
-        lasting_session: bool,
-        /// Each opening of the terminal in the browser is a new session
-        #[arg(long)]
-        no_lasting_session: bool,
         /// Password logins off once a key can log in (the default)
         #[arg(long, overrides_with = "passwords")]
         keys_only: bool,
@@ -842,9 +857,6 @@ pub enum SshCommand {
         #[arg(long, hide = true, value_name = "DIR")]
         rollback: Option<PathBuf>,
     },
-    /// Used by sshd for the terminal in the browser: its lasting session, on this terminal
-    #[command(hide = true)]
-    Session,
 }
 
 /// The completion script for a shell, as packages install it.
@@ -868,7 +880,7 @@ pub fn man_page() -> String {
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Set up only these groups, asking again about what is already set: server, network, domain, r2,
-    /// backup, monitors, adguard, homepage, beszel, login, mcp, cleanup; without any, everything missing
+    /// backup, monitors, adguard, homepage, beszel, login, app, mcp, cleanup; without any, everything missing
     #[arg(value_name = "GROUP")]
     pub groups: Vec<String>,
     /// Print what was found and the configuration; write nothing
@@ -969,6 +981,29 @@ pub enum MonitorsCommand {
     List,
     /// Send a test through every place moi's alerts go
     Test,
+    /// Stop watching an app: its monitor is paused until you resume it, and nothing rings
+    Pause {
+        /// The app, as `moi apps` lists it
+        app: String,
+    },
+    /// Watch an app again
+    Resume {
+        /// The app, as `moi apps` lists it
+        app: String,
+    },
+    /// Keep your phone quiet about an app that is down; it still shows as down
+    Mute {
+        /// The app, as `moi apps` lists it
+        app: String,
+        /// How long: 1h, morning (until 08:00) or up (until it is up again)
+        #[arg(long, value_enum, default_value = "1h")]
+        r#for: app::MuteFor,
+    },
+    /// Let your phone ring for an app again
+    Unmute {
+        /// The app, as `moi apps` lists it
+        app: String,
+    },
     /// Take over a monitor of moi's: moi stops changing it
     Manual {
         /// The monitor's name in Uptime Kuma, or its id
@@ -1115,6 +1150,11 @@ pub enum SecretCommand {
     },
     /// List the secrets and the settings that use them (never their values)
     List,
+    /// Show a secret's value: at the server's terminal only (or in moi's app, after your passkey)
+    Show {
+        /// The name, as `moi secret list` has it
+        name: String,
+    },
     /// Remove a secret
     Unset {
         /// Secret name
@@ -1133,20 +1173,10 @@ pub enum McpCommand {
         /// The grant's id, from `moi mcp grants`
         grant: String,
     },
-    /// A one-time link that makes a passkey for moi's pages, for when every device is lost
+    /// A one-time link that makes a passkey for moi's app, for a new device or when every one is lost
     Passkey,
     /// Set or change the moi PIN, for devices where no passkey works
     Pin,
-    /// moi-mcp: the connector's front door, as moi-mcp.service runs it
-    #[command(hide = true)]
-    Serve {
-        /// Where to listen: only an address of this machine
-        #[arg(long, default_value = "127.0.0.1:8471")]
-        listen: String,
-        /// Answer here rather than through the daemon, served from this origin (a fixture server)
-        #[arg(long, value_name = "ORIGIN")]
-        here: Option<String>,
-    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1177,10 +1207,6 @@ fn mcp_commands(cli: &Cli, out: &mut dyn Write) -> Result<(), Error> {
 fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::mcp::{auth, store};
     let paths = cli.paths();
-    if let McpCommand::Serve { listen, here } = command {
-        return crate::mcp::serve::run(&host, &paths, listen, here.as_deref())
-            .map_err(|e| Error::host(format!("cannot serve on {listen}"), e));
-    }
     let loaded = crate::config::load(host.as_ref(), &paths)?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
@@ -1211,7 +1237,7 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
                     g.app
                 )?;
                 for w in windows.iter().filter(|w| w.grant == g.id) {
-                    writeln!(out, "    a {} window, {} left", w.kind, crate::mcp::pages::left(w.until - now))?;
+                    writeln!(out, "    a {} window, {} left", w.kind, crate::mcp::words::left(w.until - now))?;
                 }
             }
             Ok(())
@@ -1226,7 +1252,7 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
         }
         McpCommand::Passkey => {
             let name = crate::mcp::app::hostname(&loaded)
-                .ok_or_else(|| Error::Usage("moi's connector has no name: `moi init mcp` gives it one".into()))?;
+                .ok_or_else(|| Error::Usage("moi's app has no name: `moi init app` gives it one".into()))?;
             let code = auth::setup_link(host.as_ref(), &db).map_err(Error::Usage)?;
             writeln!(
                 out,
@@ -1251,7 +1277,7 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
             writeln!(out, "The moi PIN is set.")?;
             Ok(())
         }
-        McpCommand::Commands | McpCommand::Serve { .. } => Ok(()),
+        McpCommand::Commands => Ok(()),
     }
 }
 
@@ -1391,6 +1417,10 @@ impl Command {
             ),
             // a list reads what is there: it shows no spinner
             Command::Monitors(MonitorsCommand::List) => return None,
+            Command::Monitors(MonitorsCommand::Mute { .. } | MonitorsCommand::Unmute { .. }) => return None,
+            Command::Monitors(MonitorsCommand::Pause { .. } | MonitorsCommand::Resume { .. }) => {
+                ("Changing the monitor", Some("Talking to Uptime Kuma"))
+            }
             Command::Monitors(MonitorsCommand::Rename { .. }) => {
                 ("Renaming the monitor", Some("Changing its name in Uptime Kuma, in place: its history stays"))
             }
@@ -1412,6 +1442,10 @@ impl Command {
                     "Their registries are asked; an app that has something newer stops for a copy, starts on the new image and is waited for",
                 ),
             ),
+            Command::Apps { action: Some(app::AppsCommand::Stop { .. }) } => ("Stopping the app", None),
+            Command::Apps { action: Some(_) } => {
+                ("Starting the app", Some("Its containers start, and its own health check is waited for"))
+            }
             Command::Updates { action: None } => {
                 ("Looking at the images of your containers", Some("Each one's registry is asked what it has now"))
             }
@@ -1451,7 +1485,6 @@ impl Command {
                 ("Taking moi's reverse proxy away", None)
             }
             Command::Route(RouteCommand::List { .. }) => ("Looking at the names", None),
-            Command::Ssh(SshCommand::Session) => return None,
             Command::Ssh(_) => ("Working on SSH to this server", None),
             // devbox's own titles for its commands (`commands::HOST_COMMANDS`); `ssh` reads keys from
             // stdin, `sleep`, `pair` and `password` ask: those have none
@@ -1468,7 +1501,12 @@ impl Command {
             | Command::Boot { .. }
             | Command::Status
             | Command::Doctor { .. }
-            | Command::Clean
+            | Command::Clean { .. }
+            | Command::Metrics
+            | Command::Adguard(_)
+            | Command::App(_)
+            | Command::Terminal(_)
+            | Command::Apps { action: None }
             | Command::Keep { .. }
             | Command::Data { .. }
             | Command::Daemon
@@ -1490,7 +1528,9 @@ impl Command {
                 | Command::RecoveryCard
                 | Command::Config(_)
                 | Command::Completions { .. }
-                | Command::Mcp(McpCommand::Commands | McpCommand::Grants | McpCommand::Serve { .. })
+                | Command::Mcp(McpCommand::Commands | McpCommand::Grants)
+                | Command::App(_)
+                | Command::Terminal(_)
                 | Command::Screen
                 | Command::Man
                 | Command::Daemon
@@ -1871,6 +1911,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
     }
     match &cli.command {
         Command::Config(cmd) => config(cli, cmd, host, out),
+        Command::Secret(SecretCommand::Show { name }) => app::show(cli, name, &host, out),
         Command::Secret(cmd) => secret(cli, cmd, host, out),
         Command::Boot { action } => boot(cli, action.as_ref(), host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
@@ -1882,7 +1923,13 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Notes => notes(cli, host, out),
         Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
         Command::Audit { forget: None } => audit(cli, host, out),
-        Command::Clean => clean(cli, host, out),
+        Command::Clean { only: Some(what) } => clean_one(cli, what, host, out),
+        Command::Clean { only: None } => clean(cli, host, out),
+        Command::Apps { action } => app::apps(cli, action.as_ref(), &host, out),
+        Command::Metrics => app::metrics(cli, &host, out),
+        Command::Adguard(app::AdguardCommand::Status) => app::adguard(cli, &host, out),
+        Command::App(action) => app::app(cli, action, &host, out),
+        Command::Terminal(app::TerminalCommand::Serve) => app::terminal(&host),
         Command::Keep { name, list } => keep(cli, name.as_deref(), *list, host, out),
         Command::Data { action } => data(cli, action.as_ref(), host, out),
         Command::Context { action: None } => context(cli, host, out),
@@ -1890,6 +1937,10 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             context_share(cli, *ttl, *revoke, *list, host, out)
         }
         Command::Check(args) => check(cli, args, host, out),
+        Command::Monitors(MonitorsCommand::Pause { app }) => app::watch(cli, app, false, &host, out),
+        Command::Monitors(MonitorsCommand::Resume { app }) => app::watch(cli, app, true, &host, out),
+        Command::Monitors(MonitorsCommand::Mute { app, r#for }) => app::mute(cli, app, Some(*r#for), &host, out),
+        Command::Monitors(MonitorsCommand::Unmute { app }) => app::mute(cli, app, None, &host, out),
         Command::Monitors(command) => monitors(cli, command, host, out),
         Command::Daemon => {
             let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
@@ -2000,8 +2051,7 @@ impl Command {
                 SshCommand::Up { dry_run: true, .. }
                 | SshCommand::Up { inner: Some(_), .. }
                 | SshCommand::Down { dry_run: true, .. }
-                | SshCommand::Down { rollback: Some(_), .. }
-                | SshCommand::Session,
+                | SshCommand::Down { rollback: Some(_), .. },
             )
             | Command::Devbox(
                 DevboxCommand::Down { dry_run: true, .. } | DevboxCommand::Update { dry_run: true, .. },
@@ -2222,6 +2272,7 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
             }
             if removed { Ok(()) } else { Err(Error::ProblemsFound) }
         }
+        SecretCommand::Show { .. } => Ok(()),
         SecretCommand::List => {
             let entries = secret::list(host.as_ref(), &paths)?;
             let missing = entries.iter().filter(|e| e.state == secret::State::Missing).count();
@@ -2875,6 +2926,19 @@ fn clean(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
     if done.failed.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
 }
 
+/// `moi clean --only <what>`: one thing that is left over, removed as after a yes to its question.
+fn clean_one(cli: &Cli, what: &str, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let done = crate::clean::remove_one(&host, &loaded.config, &state, &db, what, out)?;
+    if cli.json {
+        print_json(out, &json!({ "ok": done.failed.is_empty(), "removed": done.removed, "failed": done.failed }));
+    }
+    if done.failed.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
+}
+
 fn context(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let log = cli.logger(Arc::clone(&host)).with_masker(loaded.masker.clone());
@@ -3307,16 +3371,24 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             }
             if done.is_some_and(|(report, _)| !report.failed.is_empty()) { Err(Error::ProblemsFound) } else { Ok(()) }
         }
+        // these are about an app, not a monitor (`cli/app.rs`)
+        MonitorsCommand::Pause { .. }
+        | MonitorsCommand::Resume { .. }
+        | MonitorsCommand::Mute { .. }
+        | MonitorsCommand::Unmute { .. } => Ok(()),
         MonitorsCommand::Test => {
             let names = &config.monitors.kuma.notifications;
-            if names.is_empty() {
+            let mut tested = monitors::alerts::test_devices(&host, config, &db);
+            if names.is_empty() && tested.is_empty() {
                 return Err(Error::Usage(format!(
                     "{}: no place for alerts (an email address, a phone) is chosen for moi's monitors. `moi init monitors` on this server asks how it should tell you",
                     monitors::NOBODY
                 )));
             }
-            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
-            let tested = monitors::alerts::test(&mut kuma, names).map_err(Error::Monitors)?;
+            if !names.is_empty() {
+                let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
+                tested.splice(0..0, monitors::alerts::test(&mut kuma, names).map_err(Error::Monitors)?);
+            }
             let failed = tested.iter().filter(|t| !t.ok).count();
             if cli.json {
                 print_json(out, &json!({ "ok": failed == 0, "tested": tested }));
@@ -3332,7 +3404,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 let _ = if failed == 0 {
                     writeln!(
                         out,
-                        "Uptime Kuma sent a test through every place moi's alerts go, titled \"{}\" where the place has a title: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again",
+                        "A test went through every place moi's alerts go, titled \"{}\" where the place has a title: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again",
                         monitors::alerts::TEST_TITLE
                     )
                 } else {
@@ -6345,6 +6417,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Status { why: true, all } => {
             devbox::run(host.as_ref(), |front| commands::status_why(front, json, *all, out))?
         }
+        DevboxCommand::Wake => {
+            let said = devbox::wake(&host, &loaded.config)?;
+            if json {
+                print_json(out, &json!({ "ok": true, "state": "awake" }));
+            } else {
+                let _ = writeln!(out, "{said}");
+            }
+            return Ok(());
+        }
         DevboxCommand::Sleep { yes, if_idle } => devbox::run(host.as_ref(), |front| {
             commands::sleep(front, commands::SleepAsked { yes: *yes, if_idle: *if_idle }, out)
         })?,
@@ -6471,36 +6552,13 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
 
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::ssh;
-    // as the user whose terminal it is: nothing of moi's own is read
-    if matches!(command, SshCommand::Session) {
-        return ssh::session::run(host.as_ref()).map_err(Error::Usage);
-    }
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     // what `up`'s flags chose, for this run and, once it is set up, in moi's [ssh] block
     let mut chose = false;
-    if let SshCommand::Up {
-        user,
-        browser,
-        no_browser,
-        lasting_session,
-        no_lasting_session,
-        keys_only,
-        passwords,
-        inner: None,
-        ..
-    } = command
-    {
+    if let SshCommand::Up { user, keys_only, passwords, inner: None, .. } = command {
         let ssh = &mut loaded.config.ssh;
         if let Some(user) = user.as_ref().filter(|u| ssh.user.as_ref() != Some(*u)) {
             ssh.user = Some(user.clone());
-            chose = true;
-        }
-        if (*browser || *no_browser) && ssh.browser == *no_browser {
-            ssh.browser = !*no_browser;
-            chose = true;
-        }
-        if (*lasting_session || *no_lasting_session) && ssh.lasting_session == *no_lasting_session {
-            ssh.lasting_session = !*no_lasting_session;
             chose = true;
         }
         if (*keys_only || *passwords) && ssh.keys_only == *passwords {
@@ -6586,13 +6644,20 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 say(out, &format!("  {line}"));
             }
             ssh::write_records(&cx, &plan).map_err(Error::Usage)?;
-            let sshd = [ssh::close_passwords(&cx, &plan, &archive), ssh::trust_access(&cx, &plan)];
-            for step in &sshd {
-                match step {
-                    Ok(Some(line)) => say(out, &format!("  {line}")),
-                    Ok(None) => {}
-                    Err(why) => say(out, &format!("  ✗ {why}")),
+            let mut right = true;
+            match ssh::close_passwords(&cx, &plan, &archive) {
+                Ok(Some(line)) => say(out, &format!("  {line}")),
+                Ok(None) => {}
+                Err(why) => {
+                    right = false;
+                    say(out, &format!("  ✗ {why}"));
                 }
+            }
+            let mut said = ssh::Saying { dry_run: false, said: Vec::new() };
+            let why = "you ran `moi ssh up`: a shell in a browser is Terminal in moi's app";
+            if let Err(why) = ssh::terminal_gone(&cx, why, &mut said) {
+                right = false;
+                say(out, &format!("  ✗ {why}"));
             }
             record(out);
             // the proof: the tunnel answers for the public name
@@ -6641,10 +6706,9 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             } else {
                 say(out, "next: `moi ssh connect` prints the command that sets up a computer to reach this server");
             }
-            if verified && sshd.iter().all(Result::is_ok) { Ok(()) } else { Err(Error::ProblemsFound) }
+            if verified && right { Ok(()) } else { Err(Error::ProblemsFound) }
         }
         // done above, before any of moi's own files is read
-        SshCommand::Session => Ok(()),
         SshCommand::Status => {
             let settings = ssh::settings(host.as_ref(), &loaded)?;
             let status = ssh::status(&cx, &settings);

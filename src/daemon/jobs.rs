@@ -478,6 +478,11 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
 fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> (String, bool) {
     let job = [("job", "monitors")];
     let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+    if db.setting(monitors::alerts::NTFY_LEAVES).is_some()
+        && let Err(why) = monitors::alerts::ntfy_leaves(&core.host, &core.paths, &core.config, db)
+    {
+        log.warn(&format!("ntfy stays on moi's monitors for now: {why}"), &job);
+    }
     match monitors::keep_in_sync(&core.host, &core.config, &core.state, db, changed) {
         Ok(kept) => {
             if let Some(report) = &kept.report {

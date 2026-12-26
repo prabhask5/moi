@@ -14,9 +14,7 @@ pub mod cbor;
 pub mod http;
 pub mod jobs;
 pub mod lock;
-pub mod mail;
 pub mod oauth;
-pub mod pages;
 pub mod plan;
 pub mod prints;
 pub mod push;
@@ -26,6 +24,7 @@ pub mod tiers;
 pub mod tools;
 pub mod webauthn;
 pub mod widgets;
+pub mod words;
 
 use serde_json::{Value, json};
 

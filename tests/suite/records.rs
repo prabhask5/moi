@@ -55,6 +55,7 @@ const RECORDED: &[(&str, &str)] = &[
         "tests/suite/monitors.rs::a_push_monitor_with_no_record_of_what_moi_sent_gets_no_foreign_reports",
     ),
     ("src/beszel.rs::sleep_or_wake", "tests/suite/beszel.rs::a_devbox_found_asleep_with_no_record_has_no_since"),
+    ("src/app/alerts.rs::look", "tests/suite/app.rs::what_was_down_before_the_first_look_does_not_ring"),
     (
         "src/backup/run.rs::may_go",
         "tests/suite/records.rs::with_no_record_of_an_upload_no_local_backup_is_held_off_this_server",
@@ -77,7 +78,6 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/beszel/install.rs::port", "the port moi's hub has on this server: without it, the first free one, kept"),
     ("src/snapshot/files.rs::open", "whether the history was looked at once: without it, it is, and counted"),
     ("src/fit.rs::kept", "a no of the user's to replacing an app of theirs: without it, asked"),
-    ("src/init/mcp.rs::look", "the user's answer about the connector: without it, `moi init` asks"),
     (
         "src/fit.rs::replacing",
         "the containers the command that replaces an app marked, each until a time: without it, none is being replaced",
@@ -101,6 +101,12 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/init/homepage.rs::answer", "an answer to init"),
     ("src/init/monitors.rs::decided", "an answer to init"),
     ("src/init/monitors.rs::look", "an answer to init"),
+    ("src/init/monitors.rs::where_alerts_go", "the phone, chosen for alerts: without it, asked"),
+    (
+        "src/monitors/alerts.rs::ntfy_leaves",
+        "that ntfy is still to go: without it, it stays, and the next test push says so",
+    ),
+    ("src/daemon/jobs.rs::keep_monitors", "the same record: without it, nothing is asked of Uptime Kuma"),
     ("src/routes/doubles.rs::kept", "the user's choice between two routes"),
     ("src/routes/doubles.rs::keep_theirs", "the user's choice between two routes"),
     ("src/routes/recheck.rs::kept", "the user's choice about a route"),
@@ -145,6 +151,16 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/beszel.rs::look", "when the hub was last asked"),
     ("src/monitors/apply.rs::export_once", "whether Kuma's monitors were exported once"),
     ("src/ssh.rs::pending", "a change of ssh's waiting for its confirmation"),
+    ("src/app/push.rs::sent", "the last pushes, for Settings"),
+    ("src/app/push.rs::key_pair", "moi's own key for pushes: without it, a new one is made"),
+    ("src/app/apps.rs::ink", "the inks each app has: without them, it is given some"),
+    ("src/app/apps.rs::stopped", "the apps the user stopped: without it, none is"),
+    ("src/backup/progress.rs::stored", "how far the backup is that runs"),
+    ("src/backup/progress.rs::databases", "how many databases the last backup held"),
+    ("src/devbox.rs::newest", "the newest devbox there is, as the daily look found it"),
+    ("src/init/app.rs::keep", "the moi its services were started as: without it, they are started again"),
+    ("src/init/app.rs::look", "the user's no to the app: without it, moi offers it"),
+    ("src/init/app.rs::look_mcp", "the user's no to the connector: without it, moi offers it"),
     // what moi made, to know its own: without it, moi makes nothing of it its own, and names it so
     ("src/boot.rs::policies", "the restart policies moi set, to put them back"),
     (

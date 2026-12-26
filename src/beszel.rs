@@ -190,6 +190,29 @@ pub fn open(host: &Arc<dyn Host>, config: &Config) -> Result<Open, Trouble> {
     Ok(Open { found, hub, info })
 }
 
+/// Whether the hub takes this password for moi's login.
+///
+/// # Errors
+/// What the hub said.
+pub fn takes(host: &Arc<dyn Host>, config: &Config, password: &str) -> Result<(), String> {
+    let mut tried = config.clone();
+    tried.beszel.password = Some(crate::config::Secret::new(password.to_string()));
+    open(host, &tried).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The id this server has in the hub.
+///
+/// # Errors
+/// The hub does not answer, or does not know this server.
+pub fn this_server(hub: &Hub) -> Result<String, String> {
+    let mine = seen_by_hub(agent::SOCKET);
+    hub.systems()?
+        .into_iter()
+        .find(|system| system.host == mine)
+        .map(|system| system.id)
+        .ok_or_else(|| "the hub does not know this server".to_string())
+}
+
 /// The hub's public key, for `moi devbox up`.
 ///
 /// # Errors

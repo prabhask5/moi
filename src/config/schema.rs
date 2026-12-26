@@ -47,6 +47,7 @@ pub struct Config {
     pub beszel: Beszel,
     pub monitors: Monitors,
     pub mcp: Mcp,
+    pub app: App,
 }
 
 impl Config {
@@ -78,6 +79,7 @@ impl Config {
             beszel: Beszel::read(root.table(cx, "beszel"), cx),
             monitors,
             mcp: Mcp::read(root.table(cx, "mcp"), cx),
+            app: App::read(root.table(cx, "app"), cx),
         };
         used.report(cx);
         config
@@ -1546,10 +1548,6 @@ pub struct Ssh {
     pub user: Option<String>,
     /// `moi ssh up` turns sshd's password logins off once a key may log in.
     pub keys_only: bool,
-    /// The Access application in front of the name opens a terminal in the browser.
-    pub browser: bool,
-    /// That terminal comes back to its session: a refresh or a closed tab ends nothing.
-    pub lasting_session: bool,
 }
 
 impl Ssh {
@@ -1562,8 +1560,6 @@ impl Ssh {
             alias: t.string_opt(cx, "alias"),
             user: t.string_opt(cx, "user"),
             keys_only: t.bool_or(cx, "keys_only", true),
-            browser: t.bool_or(cx, "browser", true),
-            lasting_session: t.bool_or(cx, "lasting_session", true),
         };
         t.finish(cx);
         this
@@ -1574,20 +1570,6 @@ impl Ssh {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Mcp {
     pub enabled: bool,
-    /// The public name of moi's own pages and the connector; default `moi.<cloudflare.domain>`.
-    pub hostname: Option<String>,
-    /// Where moi-mcp listens, behind moi's tunnel: only this machine.
-    pub listen: String,
-    /// How an approval reaches the user: any of `devbox`, `ntfy`, `email`.
-    pub approvals: Vec<String>,
-    /// The ntfy topic an approval is pushed to, the one Uptime Kuma pushes to: a reference to a
-    /// secret, since whoever knows the topic reads its pushes.
-    pub ntfy: Option<Secret>,
-    /// Where an approval is e-mailed.
-    pub email: Option<String>,
-    /// How it is sent: the SMTP settings of Uptime Kuma's e-mail notification as `moi init mcp`
-    /// copies them, a reference to a secret (it holds the mail service's password).
-    pub smtp: Option<Secret>,
     /// The lengths a write or root window may be opened for: `1h` to `12h`.
     pub windows: Vec<String>,
     /// How long a plan may be applied, in minutes.
@@ -1598,19 +1580,59 @@ pub struct Mcp {
     pub grant_days: GrantDays,
 }
 
+/// Which pages moi's app has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pages {
+    /// The whole server.
+    All,
+    /// What the connector needs: the sessions, their approvals and Settings.
+    Mcp,
+}
+
+/// moi's app, at `moi.<domain>`: the server on a phone and in a browser.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct App {
+    pub enabled: bool,
+    /// The public name of the app and of the connector; default `moi.<cloudflare.domain>`.
+    pub hostname: Option<String>,
+    /// Where moi-app listens, behind moi's tunnel: only this machine.
+    pub listen: String,
+    pub pages: Pages,
+    /// After how many days without use a device signs in again.
+    pub signed_in: u64,
+    /// After how many minutes away Terminal asks for the passkey again.
+    pub terminal_lock: u64,
+    /// Whether `/demo` can be opened, by anyone who can reach moi's address: every page on an invented
+    /// server, with nothing of this one in it.
+    pub demo: bool,
+}
+
+impl App {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let enabled = t.bool_or(cx, "enabled", false);
+        let hostname = t.checked(cx, "hostname", host_name);
+        let listen = t.string_opt(cx, "listen").unwrap_or_else(|| "127.0.0.1:8471".into());
+        let pages = t.checked(cx, "pages", which_pages);
+        let signed_in = t.int_or(cx, "signed_in", 30, 1, 365);
+        let terminal_lock = t.int_or(cx, "terminal_lock", 15, 1, 24 * 60);
+        let demo = t.bool_or(cx, "demo", false);
+        t.finish(cx);
+        let pages = if pages.as_deref() == Some("mcp") { Pages::Mcp } else { Pages::All };
+        Self { enabled, hostname, listen, pages, signed_in, terminal_lock, demo }
+    }
+}
+
+fn which_pages(text: &str) -> Result<(), String> {
+    if matches!(text, "all" | "mcp") { Ok(()) } else { Err("must be all or mcp".into()) }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GrantDays {
     pub read: u64,
     pub plan: u64,
     pub write: u64,
     pub exec: u64,
-}
-
-fn approval_channel(s: &str) -> Result<(), String> {
-    match s {
-        "devbox" | "ntfy" | "email" => Ok(()),
-        _ => Err("must be devbox, ntfy or email".into()),
-    }
 }
 
 fn window_length(s: &str) -> Result<(), String> {
@@ -1628,12 +1650,6 @@ impl Mcp {
 
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", false);
-        let hostname = t.checked(cx, "hostname", host_name);
-        let listen = t.string_opt(cx, "listen").unwrap_or_else(|| "127.0.0.1:8471".into());
-        let approvals = t.checked_list(cx, "approvals", &["ntfy"], approval_channel);
-        let ntfy = t.secret(cx, "ntfy", true);
-        let email = t.string_opt(cx, "email");
-        let smtp = t.secret(cx, "smtp", true);
         let windows = t.checked_list(cx, "windows", &["1h", "4h", "12h"], window_length);
         let plan_ttl = t.int_or(cx, "plan_ttl", 15, 1, 60);
         let approval_ttl = t.int_or(cx, "approval_ttl", 60, 5, 24 * 60);
@@ -1646,7 +1662,7 @@ impl Mcp {
         };
         days.finish(cx);
         t.finish(cx);
-        Self { enabled, hostname, listen, approvals, ntfy, email, smtp, windows, plan_ttl, approval_ttl, grant_days }
+        Self { enabled, windows, plan_ttl, approval_ttl, grant_days }
     }
 }
 

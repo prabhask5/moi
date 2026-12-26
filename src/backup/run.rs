@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::archive;
 use super::plan::{Dump, Excluder, Plan};
+use super::progress::{self, Step};
 use crate::config::Config;
 use crate::daemon::zone::Zone;
 use crate::docker::{Docker, ExecOptions};
@@ -383,6 +384,12 @@ pub fn run(
             "another backup is running now, and only one runs at a time: nothing was changed. `moi status` shows it; run `moi backup` again once it has finished".to_string(),
         ));
     };
+    let away = backup.offsite.enabled.then(|| {
+        let r2 =
+            backup.offsite.repository.as_ref().is_some_and(|r| r.expose().contains(crate::cloudflare::r2::S3_SUFFIX));
+        if r2 { "Cloudflare" } else { "off this server" }
+    });
+    let _running = progress::begin(db, started, away);
     let mounted = |mount: &String| crate::snapshot::mounts(host.as_ref()).iter().any(|m| m.target == *mount);
     if let Some(mount) = backup.require_mount.as_ref().filter(|m| !mounted(m)) {
         log.line(&format!("ERROR: {mount} not mounted, aborting"));
@@ -427,6 +434,7 @@ pub fn run(
         log.line(&note);
     }
 
+    progress::at(db, Step::Files, &format!("{} dumped", report.dumps.len()));
     // ---- files
     let roots: Vec<String> = plan.roots.iter().map(|r| r.path.clone()).collect();
     log.line(&format!("Archiving configs: {}", roots.join(" ")));
@@ -515,6 +523,7 @@ pub fn run(
     }
     // ---- off-site: only a local backup that is whole goes anywhere
     if !fail && backup.offsite.enabled {
+        progress::at(db, Step::Away, &format!("{} files, {}", report.files, crate::audit::human(report.bytes)));
         let mut paths = vec![out.join("db").to_string_lossy().into_owned()];
         paths.extend(roots.iter().cloned());
         let mut excludes: Vec<String> = backup.exclude.clone();
@@ -599,6 +608,7 @@ fn finish(
     let (status, message) =
         if fail { ("down", report.error.clone().unwrap_or_default()) } else { ("up", "OK".to_string()) };
     let _ = crate::monitors::push(host, config, db, "check:backup", status, &message);
+    progress::end(db, report.dumps.len(), report.error.as_deref());
     let now = host::unix_seconds(host.now());
     db.conn()
         .execute(

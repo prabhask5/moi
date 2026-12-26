@@ -10,6 +10,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
   off       Docker
   off       Names of the apps
   off       AdGuard Home
+  off       Terminal in moi's app
   off       Homepage
   off       Beszel
   off       Firewall
@@ -20,7 +21,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
 moi found on this server: 2 disks, 3 directories with data, Docker, Uptime Kuma at
 http://172.19.0.33:3001.
 
-── 1 of 13 · Passwords and keys moi keeps ──────────────────────────────────────────────────────────
+── 1 of 14 · Passwords and keys moi keeps ──────────────────────────────────────────────────────────
 The Cloudflare API token
   · not stored: asked for when you say yes to what needs it, from step 4 (domain) on
   - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
@@ -61,12 +62,12 @@ The mail service's key
     test]
 · Passwords and keys moi keeps: nothing changed
 
-── 2 of 13 · The server ────────────────────────────────────────────────────────────────────────────
+── 2 of 14 · The server ────────────────────────────────────────────────────────────────────────────
   atlas: moi checks processor, memory and temperature, disks, containers, public sites; 2 mounts
     watched for space and 20 apps asked whether they are well
 · The server: nothing changed
 
-── 3 of 13 · The shared network ────────────────────────────────────────────────────────────────────
+── 3 of 14 · The shared network ────────────────────────────────────────────────────────────────────
   to do: no Docker network is chosen for your proxy and apps to share
 Left alone, because whoever set them up kept them private (they publish no port, and share a network
 only with their own compose project): supabase-studio. `moi route list` shows them, and how to give
@@ -74,33 +75,33 @@ one a name at home.
 ✓ The shared network: homelab: 14 containers with a web page on it, and the reverse proxy
   dokploy-traefik
 
-── 4 of 13 · The names of your apps ────────────────────────────────────────────────────────────────
+── 4 of 14 · The names of your apps ────────────────────────────────────────────────────────────────
   names at home end in .home
   to do: whether you have a domain for names reached from outside your home (none is set)
 · The names of your apps: nothing changed
 
-── 5 of 13 · The copy off this server ──────────────────────────────────────────────────────────────
+── 5 of 14 · The copy off this server ──────────────────────────────────────────────────────────────
 · The copy off this server: nothing changed
 
-── 6 of 13 · Backups ───────────────────────────────────────────────────────────────────────────────
+── 6 of 14 · Backups ───────────────────────────────────────────────────────────────────────────────
   to do: nothing on this server is backed up
 · Backups: nothing changed
 
-── 7 of 13 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────
+── 7 of 14 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────
   Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 
-── 8 of 13 · AdGuard Home ──────────────────────────────────────────────────────────────────────────
+── 8 of 14 · AdGuard Home ──────────────────────────────────────────────────────────────────────────
   to do: AdGuard Home runs here (the container adguard), and moi has not put your apps' names into
     it yet
 ✓ AdGuard Home: AdGuard Home in the container adguard
 
-── 9 of 13 · Homepage ──────────────────────────────────────────────────────────────────────────────
+── 9 of 14 · Homepage ──────────────────────────────────────────────────────────────────────────────
   to do: whether you want Homepage, a page that shows your apps
 · Homepage: nothing changed
 
-── 10 of 13 · Beszel ───────────────────────────────────────────────────────────────────────────────
+── 10 of 14 · Beszel ───────────────────────────────────────────────────────────────────────────────
   to do: whether you want Beszel, graphs of this server's processor, memory, disks and containers
     over time
 ✓ Beszel: no Beszel, as you chose
@@ -110,16 +111,21 @@ well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; re
 answer):
   adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080
 
-── 11 of 13 · The screen at login ──────────────────────────────────────────────────────────────────
+── 11 of 14 · The screen at login ──────────────────────────────────────────────────────────────────
   to do: whether moi's screen greets you when you log in
 · The screen at login: nothing changed
 
-── 12 of 13 · The connector ────────────────────────────────────────────────────────────────────────
+── 12 of 14 · The app ──────────────────────────────────────────────────────────────────────────────
+  to do: moi's app on your phone and in your browser
+moi's app needs your domain at Cloudflare first: `moi init domain`.
+· The app: nothing changed
+
+── 13 of 14 · The connector ────────────────────────────────────────────────────────────────────────
   to do: moi's connector for Claude and ChatGPT
 moi's connector needs your domain at Cloudflare first: `moi init domain`.
 · The connector: nothing changed
 
-── 13 of 13 · The cleanup ──────────────────────────────────────────────────────────────────────────
+── 14 of 14 · The cleanup ──────────────────────────────────────────────────────────────────────────
   what is left over and nobody's is cleaned up every day, after the night's backup
 · The cleanup: nothing changed
 
@@ -138,6 +144,7 @@ left open:
     `--homepage` says yes, `--no-homepage` no
   whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
     terminal
+  moi's app: `moi init domain`, then `moi init app`
   moi's connector: `moi init domain`, then `moi init mcp`
   8 things are left over on this server, nobody's, and still work: `moi doctor` at a terminal asks
     whether each stays
@@ -186,6 +193,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
   off       Docker
   off       Names of the apps
   off       AdGuard Home
+  off       Terminal in moi's app
   off       Homepage
   off       Beszel
   works     Firewall
@@ -203,10 +211,11 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
   • Homepage [homepage]: whether you want Homepage, a page that shows your apps
   ✓ Beszel [beszel]: no Beszel, as you chose
   • The screen at login [login]: whether moi's screen greets you when you log in
+  • The app [app]: moi's app on your phone and in your browser
   • The connector [mcp]: moi's connector for Claude and ChatGPT
   ✓ The cleanup [cleanup]: what is left over and nobody's is cleaned up every day, after the night'…
 
-── 1 of 8 · Passwords and keys moi keeps ───────────────────────────────────────────────────────────
+── 1 of 9 · Passwords and keys moi keeps ───────────────────────────────────────────────────────────
 The Cloudflare API token
   · not stored: asked for when you say yes to what needs it, from step 2 (domain) on
   - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
@@ -247,35 +256,40 @@ The mail service's key
     test]
 · Passwords and keys moi keeps: nothing changed
 
-── 2 of 8 · The names of your apps ─────────────────────────────────────────────────────────────────
+── 2 of 9 · The names of your apps ─────────────────────────────────────────────────────────────────
   names at home end in .home
   to do: whether you have a domain for names reached from outside your home (none is set)
 · The names of your apps: nothing changed
 
-── 3 of 8 · Backups ────────────────────────────────────────────────────────────────────────────────
+── 3 of 9 · Backups ────────────────────────────────────────────────────────────────────────────────
   to do: nothing on this server is backed up
 · Backups: nothing changed
 
-── 4 of 8 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────
+── 4 of 9 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────
   Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 
-── 5 of 8 · AdGuard Home ───────────────────────────────────────────────────────────────────────────
+── 5 of 9 · AdGuard Home ───────────────────────────────────────────────────────────────────────────
   AdGuard Home in the container adguard
   to do: AdGuard Home does not send names that end in .home to this server (its DNS rewrites)
   to do: how the devices at home come to use AdGuard Home
 · AdGuard Home: nothing changed
 
-── 6 of 8 · Homepage ───────────────────────────────────────────────────────────────────────────────
+── 6 of 9 · Homepage ───────────────────────────────────────────────────────────────────────────────
   to do: whether you want Homepage, a page that shows your apps
 · Homepage: nothing changed
 
-── 7 of 8 · The screen at login ────────────────────────────────────────────────────────────────────
+── 7 of 9 · The screen at login ────────────────────────────────────────────────────────────────────
   to do: whether moi's screen greets you when you log in
 · The screen at login: nothing changed
 
-── 8 of 8 · The connector ──────────────────────────────────────────────────────────────────────────
+── 8 of 9 · The app ────────────────────────────────────────────────────────────────────────────────
+  to do: moi's app on your phone and in your browser
+moi's app needs your domain at Cloudflare first: `moi init domain`.
+· The app: nothing changed
+
+── 9 of 9 · The connector ──────────────────────────────────────────────────────────────────────────
   to do: moi's connector for Claude and ChatGPT
 moi's connector needs your domain at Cloudflare first: `moi init domain`.
 · The connector: nothing changed
@@ -295,4 +309,5 @@ left open:
     `--homepage` says yes, `--no-homepage` no
   whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
     terminal
+  moi's app: `moi init domain`, then `moi init app`
   moi's connector: `moi init domain`, then `moi init mcp`

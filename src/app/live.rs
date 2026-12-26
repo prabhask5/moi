@@ -1,0 +1,299 @@
+//! What the pages are sent, and when: the parts of the state, each read again at its own pace while
+//! somebody looks, and the stream that carries them.
+//!
+//! Spec: ARCHITECTURE.md § The app (Live). Nothing is read while no page is open. A part that is asked
+//! for is given as it was read last, and read again behind it when it is older than its pace, so a page
+//! never waits for Docker, Beszel or AdGuard. The stream sends the state when it differs from what it
+//! sent, and the numbers every second.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::metrics::{Counters, Numbers};
+use crate::mcp::app::{Cx, within};
+use crate::mcp::http::Request;
+
+/// The most streams open at once: each device has one while its page is open.
+const STREAMS: usize = 24;
+/// Something is sent at least this often, so that a connection that is gone is noticed.
+const BEAT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone)]
+struct Part {
+    at: Instant,
+    value: Arc<Value>,
+}
+
+/// The state's parts as they were read last.
+#[derive(Debug, Default)]
+pub struct Live {
+    parts: Mutex<BTreeMap<String, Part>>,
+    making: Mutex<BTreeSet<String>>,
+    /// Counts up whenever something may have changed.
+    turn: Mutex<u64>,
+    turned: Condvar,
+    streams: AtomicUsize,
+    counters: Mutex<(Counters, Option<(Instant, Numbers)>)>,
+    /// How many changes Logs shows.
+    earlier: AtomicUsize,
+    /// When everything was back after the boot.
+    back: Mutex<Option<i64>>,
+    /// What went wrong after it was asked for, for the device that asked.
+    troubles: Mutex<Vec<(Instant, String, String)>>,
+    /// The processor time of each container at the last look, for how busy it was since.
+    pub(super) busy: Mutex<BTreeMap<String, (Instant, u64)>>,
+}
+
+/// Every open page of this process, for what has no [`Cx`] at hand.
+static OPEN: Mutex<Vec<std::sync::Weak<Live>>> = Mutex::new(Vec::new());
+
+/// Something changed that only this process knows of: what is being done to an app.
+pub fn stir_all() {
+    lock(&OPEN).retain(|live| {
+        live.upgrade().is_some_and(|live| {
+            live.stir();
+            true
+        })
+    });
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Live {
+    #[must_use]
+    pub fn new() -> Arc<Self> {
+        let live = Arc::new(Self::default());
+        lock(&OPEN).push(Arc::downgrade(&live));
+        live
+    }
+
+    /// How many changes Logs shows now.
+    pub fn earlier(&self) -> usize {
+        30 + self.earlier.load(Ordering::SeqCst)
+    }
+
+    /// Show older changes too.
+    pub fn show_earlier(&self) {
+        self.earlier.fetch_add(50, Ordering::SeqCst);
+        self.stale(&["logs"]);
+    }
+
+    /// Everything is back since `at`, or not yet; since when it is.
+    pub fn booted(&self, at: Option<i64>) -> Option<i64> {
+        let mut back = lock(&self.back);
+        *back = match (at, *back) {
+            (None, _) => None,
+            (Some(_), Some(before)) => Some(before),
+            (Some(now), None) => Some(now),
+        };
+        *back
+    }
+
+    /// Tell the device that asked for something that it did not work after all.
+    pub fn trouble(&self, device: &str, words: &str) {
+        let mut all = lock(&self.troubles);
+        all.retain(|(at, ..)| at.elapsed() < Duration::from_secs(60));
+        all.push((Instant::now(), device.to_string(), words.to_string()));
+        drop(all);
+        self.stir();
+    }
+
+    /// What went wrong for a device since `after`.
+    fn troubles(&self, device: &str, after: Instant) -> Vec<String> {
+        lock(&self.troubles).iter().filter(|(at, d, _)| *at > after && d == device).map(|(.., w)| w.clone()).collect()
+    }
+
+    /// Something changed: every open page is sent how it stands now.
+    pub fn stir(&self) {
+        *lock(&self.turn) += 1;
+        self.turned.notify_all();
+    }
+
+    /// These parts are not as they were: they are read again the next time somebody asks.
+    pub fn stale(&self, names: &[&str]) {
+        let mut parts = lock(&self.parts);
+        for (name, part) in parts.iter_mut() {
+            if names.contains(&name.as_str()) || names.is_empty() {
+                part.at = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or(part.at);
+            }
+        }
+        drop(parts);
+        self.stir();
+    }
+
+    fn turn(&self) -> u64 {
+        *lock(&self.turn)
+    }
+
+    /// Wait until something changed after `seen`, or `most` is over.
+    fn wait(&self, seen: u64, most: Duration) -> u64 {
+        let turn = lock(&self.turn);
+        let (turn, _) =
+            self.turned.wait_timeout_while(turn, most, |t| *t == seen).unwrap_or_else(PoisonError::into_inner);
+        *turn
+    }
+
+    /// The machine now: read at most every half second, however many look.
+    pub fn numbers(&self, host: &dyn crate::host::Host) -> Numbers {
+        let mut kept = lock(&self.counters);
+        if let Some((at, numbers)) = &kept.1
+            && at.elapsed() < Duration::from_millis(500)
+        {
+            return *numbers;
+        }
+        let first = kept.0.is_none();
+        let mut numbers = super::metrics::now(host, &mut kept.0);
+        if first && numbers.cpu.is_none() {
+            // how busy it is takes two looks
+            host.sleep(Duration::from_millis(120));
+            numbers = super::metrics::now(host, &mut kept.0);
+        }
+        kept.1 = Some((Instant::now(), numbers));
+        numbers
+    }
+}
+
+/// How a part is read: [`super::state`] has one for each.
+pub type Make = fn(&Cx) -> Value;
+
+/// The parts asked for, by name. One that was never read is read now, all of them at once; one older
+/// than its pace is given as it is, and read again behind this.
+pub fn parts(cx: &Cx, wanted: &[(&'static str, Duration, Make)]) -> BTreeMap<&'static str, Arc<Value>> {
+    let live = &cx.live;
+    let mut out = BTreeMap::new();
+    let mut missing = Vec::new();
+    for (name, pace, make) in wanted {
+        let part = lock(&live.parts).get(*name).cloned();
+        match part {
+            Some(part) => {
+                if part.at.elapsed() > *pace {
+                    again(cx, name, *make);
+                }
+                out.insert(*name, part.value);
+            }
+            None => missing.push((*name, *make)),
+        }
+    }
+    std::thread::scope(|s| {
+        let reading: Vec<_> = missing.iter().map(|(name, make)| (*name, s.spawn(move || make(cx)))).collect();
+        for (name, thread) in reading {
+            let value = Arc::new(thread.join().unwrap_or(Value::Null));
+            keep(live, name, Arc::clone(&value));
+            out.insert(name, value);
+        }
+    });
+    out
+}
+
+fn keep(live: &Live, name: &str, value: Arc<Value>) -> bool {
+    let mut parts = lock(&live.parts);
+    let differs = parts.get(name).is_none_or(|p| p.value != value);
+    parts.insert(name.to_string(), Part { at: Instant::now(), value });
+    differs
+}
+
+/// Read a part again on a thread of its own, unless one does already.
+fn again(cx: &Cx, name: &'static str, make: Make) {
+    if !lock(&cx.live.making).insert(name.to_string()) {
+        return;
+    }
+    let cx = cx.clone();
+    let spawned = std::thread::Builder::new().name(format!("moi-app-{name}")).spawn({
+        let cx = cx.clone();
+        move || {
+            let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&cx)));
+            if let Ok(value) = value
+                && keep(&cx.live, name, Arc::new(value))
+            {
+                cx.live.stir();
+            }
+            lock(&cx.live.making).remove(name);
+        }
+    });
+    if spawned.is_err() {
+        lock(&cx.live.making).remove(name);
+    }
+}
+
+fn event(out: &mut dyn Write, name: &str, data: &str) -> std::io::Result<()> {
+    // in one piece: each write to the connection is a call to the kernel
+    out.write_all(format!("event: {name}\ndata: {data}\n\n").as_bytes())?;
+    out.flush()
+}
+
+/// Send the state while the page is open: at once, then whenever it differs, with the numbers every
+/// second. Ends when the connection does, or when whoever opened it is signed out.
+pub fn pour(cx: &Cx, req: &Request, out: &mut dyn Write) {
+    if cx.live.streams.fetch_add(1, Ordering::SeqCst) >= STREAMS {
+        cx.live.streams.fetch_sub(1, Ordering::SeqCst);
+        let _ = event(out, "busy", "{}");
+        return;
+    }
+    let _ = poured(cx, req, out);
+    cx.live.streams.fetch_sub(1, Ordering::SeqCst);
+}
+
+fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
+    let mut sent = String::new();
+    let mut numbers = Instant::now();
+    let mut last = Instant::now();
+    let mut seen = cx.live.turn();
+    let mut told = Instant::now();
+    loop {
+        let mut now = None;
+        within(cx, req, |here| {
+            now = super::api::who(here).map(|who| (super::state::whole(here, &who), who.key().to_string()));
+            crate::mcp::http::Response::default()
+        });
+        let Some((state, device)) = now else { return event(out, "signin", "{}") };
+        for words in cx.live.troubles(&device, told) {
+            event(out, "trouble", &json!({ "words": words }).to_string())?;
+        }
+        told = Instant::now();
+        let text = state.to_string();
+        if text != sent {
+            let with =
+                with_numbers(&text, &cx.live.numbers(cx.host.as_ref()), crate::host::unix_seconds(cx.host.now()));
+            event(out, "state", &with)?;
+            sent = text;
+            last = Instant::now();
+        }
+        loop {
+            let turn = cx.live.wait(seen, Duration::from_secs(1).saturating_sub(numbers.elapsed()));
+            if numbers.elapsed() >= Duration::from_secs(1) {
+                numbers = Instant::now();
+                let mut read = json!(cx.live.numbers(cx.host.as_ref()));
+                read["now"] = json!(crate::host::unix_seconds(cx.host.now()));
+                event(out, "numbers", &read.to_string())?;
+                last = Instant::now();
+                seen = turn;
+                break;
+            }
+            if turn != seen {
+                seen = turn;
+                break;
+            }
+            if last.elapsed() >= BEAT {
+                write!(out, ": \n\n")?;
+                out.flush()?;
+                last = Instant::now();
+            }
+        }
+    }
+}
+
+/// The state as it is sent: with the numbers, which are not part of what is compared.
+#[must_use]
+pub fn with_numbers(state: &str, numbers: &Numbers, now: i64) -> String {
+    match state.strip_suffix('}') {
+        Some(start) => format!("{start},\"numbers\":{},\"now\":{now}}}", json!(numbers)),
+        None => state.to_string(),
+    }
+}

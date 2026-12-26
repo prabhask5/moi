@@ -1,0 +1,91 @@
+// The demo: every screen, state and movement of the app plays without a fault, on a phone, on a computer
+// and in Safari's engine, and asks the server for nothing but the demo's own files.
+// ARCHITECTURE.md § The app (The demo).
+import { expect, test } from "@playwright/test";
+import { open, play, scenes, troubles } from "./demo";
+import { Server } from "./helpers";
+
+let s: Server;
+test.beforeAll(async () => {
+  s = await Server.start("demo = true\n");
+});
+test.afterAll(() => s.stop());
+
+test("the demo is turned on and off for one browser, and is nowhere until then", async ({ page }) => {
+  await page.goto(`${s.origin}/demo/apps`);
+  await expect(page).toHaveURL(`${s.origin}/demo/start`);
+  await page.getByRole("button", { name: "Open the demo" }).click();
+  await expect(page).toHaveURL(`${s.origin}/demo/`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("3 things need you");
+  await page.goto(`${s.origin}/demo/apps/photos`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Photos");
+  await page.getByRole("button", { name: "Leave the demo" }).click();
+  await expect(page).toHaveURL(`${s.origin}/demo/start`);
+  await page.goto(`${s.origin}/demo/`);
+  await expect(page).toHaveURL(`${s.origin}/demo/start`);
+});
+
+for (const part of [0, 1, 2, 3]) {
+  test(`every scene plays, ${part + 1} of 4`, async ({ page, context }) => {
+    test.setTimeout(300_000);
+    const wrong = troubles(page), outside: string[] = [];
+    page.on("request", (r) => {
+      const at = new URL(r.url());
+      if (at.protocol.startsWith("http") && (at.origin !== s.origin || !at.pathname.startsWith("/demo"))) outside.push(r.url());
+    });
+    await open(context, page, s);
+    const all = await scenes(page);
+    expect(all.length).toBeGreaterThan(120);
+    for (const [i, scene] of all.entries()) {
+      if (i % 4 !== part) continue;
+      await play(page, scene.id);
+      await page.waitForTimeout(1500);
+      expect(wrong, scene.name).toEqual([]);
+      // it shows something: a headline, the shell, the lock screen, or the opening on its way to one
+      await expect(page.locator("#stage h1, #stage .ht, .opening").first(), scene.name).toBeAttached();
+      // and nothing of it is wider than the screen
+      const wide = await page.evaluate(() => [...document.querySelectorAll("#stage .view:last-of-type *")].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 24 && getComputedStyle(e).position !== "absolute" && !e.closest(".xterm,.series,svg,.over-page")).map((e) => `${e.className} ${e.textContent?.slice(0, 40)}`));
+      expect(wide.slice(0, 3), scene.name).toEqual([]);
+    }
+    expect(outside).toEqual([]);
+  });
+}
+
+test("with Reduce Motion everything is simply there", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const wrong = troubles(page);
+  await open(context, page, s);
+  for (const scene of (await scenes(page)).filter((_, i) => i % 5 === 0)) {
+    await play(page, scene.id);
+    await page.waitForTimeout(500);
+    expect(wrong, scene.name).toEqual([]);
+    const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a.effect as KeyframeEffect).target as Element).filter((e) => document.contains(e)).map((e) => e.outerHTML.slice(0, 200)));
+    expect(moving, scene.name).toEqual([]);
+  }
+});
+
+test("the bar goes through the scenes, slows them down and turns the night on", async ({ page, context }) => {
+  await open(context, page, s, "/");
+  await page.locator('#demo [data-d="list"]').click();
+  await page.getByRole("button", { name: "Restart", exact: true }).click();
+  await expect(page.locator("#demo b")).toHaveText("Restart");
+  await expect(page.getByRole("dialog")).toContainText("Restart Media?");
+  await page.getByRole("button", { name: "The next one" }).click();
+  await expect(page.locator("#demo b")).toHaveText("Update");
+  await page.locator('#demo [data-d="list"]').click();
+  await page.getByRole("button", { name: "Night" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Slow motion" }).click();
+  await expect(page.getByRole("button", { name: "Slow motion" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("an app is restarted by hand, from the card to the note in Logs", async ({ page, context }) => {
+  await open(context, page, s, "/apps");
+  await page.locator('[data-k="app-media"]').getByRole("button", { name: "Restart" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("All 6 are up", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Server", exact: true }).click();
+  await page.locator('[data-k="hub-logs"]').click();
+  await expect(page.locator(".view").last()).toContainText("Media restarted");
+});

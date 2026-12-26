@@ -1,5 +1,5 @@
 //! The connector's front door (ARCHITECTURE.md § The connector): OAuth, passkeys, the PIN, grants,
-//! the six tools, approvals and windows, every request through `mcp::app::handle` as moi-mcp hands
+//! the six tools, approvals and windows, every request through `mcp::app::handle` as moi-app hands
 //! it on. A software passkey signs as a phone's would; every way around it is tried and refused.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -11,8 +11,8 @@ use std::time::Duration;
 use cestmoi::config::Paths;
 use cestmoi::host::{FixtureHost, Host};
 use cestmoi::mcp::app::{self, Cx};
+use cestmoi::mcp::b64;
 use cestmoi::mcp::http::{Request, Response};
-use cestmoi::mcp::{b64, jobs::Jobs};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
@@ -151,14 +151,14 @@ pub(crate) fn server(test: &str, extra: &str) -> Server {
     let config = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/moi.toml")).unwrap();
     std::fs::write(
         overlay.join("etc/moi/moi.toml"),
-        format!("{config}\n[mcp]\nenabled = true\nhostname = \"{RP}\"\n{extra}"),
+        format!("{config}\n[app]\nenabled = true\nhostname = \"{RP}\"\n[mcp]\nenabled = true\n{extra}"),
     )
     .unwrap();
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let host: Arc<dyn Host> = fixture.clone();
     let paths = Paths::new(PathBuf::from("/etc/moi/moi.toml"), None);
-    let jobs = Jobs::new(Arc::clone(&host), PathBuf::from("/var/lib/moi/moi.db"));
-    Server { fixture, cx: Cx { host, paths, jobs, origin: None }, cookie: None }
+    let cx = Cx::new(host, paths, PathBuf::from("/var/lib/moi/moi.db"), None);
+    Server { fixture, cx, cookie: None }
 }
 
 impl Server {
@@ -211,7 +211,7 @@ impl Server {
     pub(crate) fn first_passkey(&mut self, phone: &Phone) {
         let link = self.moi(&["mcp", "passkey"]);
         let code = link.split("/setup/").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
-        assert_eq!(self.get(&format!("/setup/{code}")).status, 200);
+        assert_eq!(self.get(&format!("/api/setup/{code}")).status, 200);
         let begun = self.json(&format!("/api/webauthn?purpose=setup:{code}"));
         let challenge = begun["create"]["challenge"].as_str().unwrap().to_string();
         let (status, done) = self.post("/api/webauthn", &json!({ "purpose": format!("setup:{code}"), "challenge": challenge, "credential": phone.create(&challenge) }));
@@ -221,24 +221,46 @@ impl Server {
     /// Ask for a challenge for `purpose`, and send the phone's signature over it with `form`.
     /// The page of an approval holds what ties the answer to the plan it shows.
     pub(crate) fn shown(&self, id: &str) -> String {
-        let page = String::from_utf8(self.get(&format!("/approve/{id}")).body).unwrap();
-        page.split(r#"name="shown" value=""#).nth(1).map_or("", |v| v.split('"').next().unwrap()).to_string()
+        self.json(&format!("/api/approval/{id}"))["shown"].as_str().unwrap_or_default().to_string()
     }
 
-    /// The passkey's answer for `purpose`; an approval's is given on its page as it is now.
-    pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, mut form: Value) -> (u16, Value) {
-        if let Some(id) = purpose.strip_prefix("approve:")
-            && form["shown"].is_null()
-        {
-            form["shown"] = json!(self.shown(id));
-        }
+    /// The passkey's answer for `purpose`: a challenge moi made for it, signed.
+    pub(crate) fn proof(&mut self, phone: &mut Phone, purpose: &str) -> Result<Value, Value> {
         let begun = self.json(&format!("/api/webauthn?purpose={}", cestmoi::mcp::http::encode(purpose)));
-        let Some(challenge) = begun["get"]["challenge"].as_str().map(str::to_string) else { return (403, begun) };
-        let credential = phone.get(&challenge);
-        self.post(
-            "/api/webauthn",
-            &json!({ "purpose": purpose, "challenge": challenge, "credential": credential, "form": form }),
-        )
+        let Some(challenge) = begun["get"]["challenge"].as_str().map(str::to_string) else { return Err(begun) };
+        Ok(json!({ "purpose": purpose, "challenge": challenge, "credential": phone.get(&challenge) }))
+    }
+
+    /// Sign in, or let a chat in, with the passkey.
+    pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, form: Value) -> (u16, Value) {
+        match self.proof(phone, purpose) {
+            Ok(mut body) => {
+                body["form"] = form;
+                self.post("/api/webauthn", &body)
+            }
+            Err(refused) => (403, refused),
+        }
+    }
+
+    /// A button of the app: with the passkey's answer made for it, where it is sensitive.
+    pub(crate) fn act(&mut self, phone: Option<&mut Phone>, what: &str, about: Value) -> (u16, Value) {
+        let mut body = json!({ "what": what, "about": about });
+        if let (Some(phone), Some(purpose)) = (phone, cestmoi::app::acts::sensitive(what, &body["about"])) {
+            match self.proof(phone, &purpose) {
+                Ok(proof) => body["proof"] = proof,
+                Err(refused) => return (403, refused),
+            }
+        }
+        self.post("/api/act", &body)
+    }
+
+    /// Approve what waits, as its page shows it now.
+    pub(crate) fn approve(&mut self, phone: &mut Phone, id: &str, more: Value) -> (u16, Value) {
+        let mut about = json!({ "id": id, "shown": self.shown(id) });
+        for (k, v) in more.as_object().into_iter().flatten() {
+            about[k] = v.clone();
+        }
+        self.act(Some(phone), "approve", about)
     }
 }
 
@@ -279,7 +301,7 @@ impl App {
 /// An app given a grant of `level` by the user with their passkey, holding its tokens.
 pub(crate) fn granted(s: &mut Server, phone: &mut Phone, level: &str) -> App {
     let mut app = sign_up(s, "Claude");
-    let (status, allowed) = s.sign(phone, "grant", app.fields(level));
+    let (status, allowed) = s.sign(phone, &format!("grant:{}", app.client), app.fields(level));
     assert_eq!(status, 200, "{allowed}");
     let go = allowed["go"].as_str().unwrap();
     assert!(go.starts_with(&app.redirect) && go.contains("state=st8"), "{go}");
@@ -389,9 +411,16 @@ fn apps_find_the_sign_in_and_sign_up() {
 #[test]
 fn every_response_carries_the_safety_headers() {
     let (s, _) = signed_in("connector-headers");
-    for path in
-        ["/", "/grants", "/health", "/assets/moi.css", "/nothing", "/.well-known/oauth-authorization-server", "/signin"]
-    {
+    for path in [
+        "/",
+        "/apps",
+        "/health",
+        "/sw.js",
+        "/nothing",
+        "/.well-known/oauth-authorization-server",
+        "/api/state",
+        "/signin",
+    ] {
         let r = s.get(path);
         for h in [
             "content-security-policy",
@@ -403,35 +432,43 @@ fn every_response_carries_the_safety_headers() {
             assert!(r.get(h).is_some(), "{path} has no {h}");
         }
         let csp = r.get("content-security-policy").unwrap();
-        assert!(csp.contains("script-src 'self'") && !csp.contains("unsafe"), "{csp}");
+        assert!(
+            csp.contains("script-src 'self';") && csp.contains("style-src 'self';") && !csp.contains("unsafe-eval"),
+            "{csp}"
+        );
         assert!(csp.contains("frame-ancestors 'none'"));
     }
-    assert!(s.get("/assets/moi.css").get("cache-control").unwrap().contains("immutable"));
+    let file = format!("/app/{}/style.css", cestmoi::web::version());
+    assert!(s.get(&file).get("cache-control").unwrap().contains("immutable"));
     assert_eq!(s.get("/").get("cache-control"), Some("no-store"));
 }
 
 #[test]
-fn the_pages_need_a_passkey_and_their_forms_their_own_origin() {
+fn everything_of_the_server_needs_a_passkey_and_its_own_origin() {
     let mut s = server("connector-session", "");
-    // no passkey yet: every page is the sign-in, and signing in is refused until setup
-    let r = s.get("/");
-    assert_eq!(r.status, 401);
-    assert!(String::from_utf8_lossy(&r.body).contains("Sign in to moi"));
+    // the pages are files that say nothing; what they ask is refused until somebody is signed in
+    assert_eq!(s.get("/").status, 200);
+    for asked in ["state", "live", "graph?metric=mem&range=24h", "approval/x", "feed/x/root", "pairing", "push"] {
+        let r = s.get(&format!("/api/{asked}"));
+        assert_eq!(r.status, 401, "{asked}");
+        let r = s.get(&format!("/api/v1/{asked}"));
+        assert_eq!(r.status, 401, "v1 {asked}");
+    }
+    for posted in ["act", "push", "rang", "signout"] {
+        assert_eq!(s.post(&format!("/api/{posted}"), &json!({ "what": "backup", "about": {} })).0, 401, "{posted}");
+    }
     assert_eq!(s.json("/api/webauthn?purpose=signin")["ok"], false);
     let phone = Phone::new();
     s.first_passkey(&phone);
-    assert_eq!(s.get("/").status, 200);
-    for page in ["/grants", "/activity", "/passkeys"] {
-        assert_eq!(s.get(page).status, 200, "{page}");
-    }
-    // a form from another site, or with no origin, is refused
+    assert_eq!(s.get("/api/state").status, 200);
+    // a request from another site, or with no origin, is refused, whatever cookie it carries
     let cookie = s.cookie.clone().unwrap();
     for origin in [Some("https://evil.example"), None] {
         let mut h = vec![("cookie", cookie.as_str())];
         if let Some(o) = origin {
             h.push(("origin", o));
         }
-        let r = s.send("POST", "/grants/x/end", &h, b"");
+        let r = s.send("POST", "/api/act", &h, br#"{"what":"backup","about":{}}"#);
         assert_eq!(r.status, 403, "{origin:?}");
     }
     // the setup link works once
@@ -441,7 +478,7 @@ fn the_pages_need_a_passkey_and_their_forms_their_own_origin() {
     let begun = s.json(&format!("/api/webauthn?purpose=setup:{code}"));
     let challenge = begun["create"]["challenge"].as_str().unwrap().to_string();
     assert_eq!(s.post("/api/webauthn", &json!({ "purpose": format!("setup:{code}"), "challenge": challenge, "credential": other.create(&challenge) })).0, 200);
-    assert_eq!(s.get(&format!("/setup/{code}")).status, 410);
+    assert_eq!(s.get(&format!("/api/setup/{code}")).status, 410);
     assert_eq!(s.json(&format!("/api/webauthn?purpose=setup:{code}"))["ok"], false);
 }
 
@@ -455,27 +492,39 @@ fn only_the_users_passkey_approves() {
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let purpose = format!("approve:{id}");
 
-    // the session's own token is not a passkey
+    let answer = |s: &Server, proof: Value| json!({ "what": "approve", "about": { "id": id, "shown": s.shown(&id) }, "proof": proof });
+    // the session's own token is no sign-in and no passkey, on either way in
     let auth = format!("Bearer {}", app.access);
-    let r = s.send(
-        "POST",
-        "/api/webauthn",
-        &[("authorization", &auth), ("origin", ORIGIN)],
-        json!({ "purpose": purpose }).to_string().as_bytes(),
-    );
-    assert_eq!(r.status, 403);
+    let (body, cookie) = (answer(&s, Value::Null).to_string(), s.cookie.take());
+    for path in ["/api/act", "/api/v1/act"] {
+        let h = [("authorization", auth.as_str()), ("origin", ORIGIN)];
+        assert_eq!(s.send("POST", path, &h, body.as_bytes()).status, 401, "{path}");
+    }
+    s.cookie = cookie;
     // no tool answers an approval
     let (_, body) = rpc(&s, &app.access, "tools/call", json!({ "name": "approve", "arguments": { "id": id } }));
     assert_eq!(body["result"]["isError"], true);
+    // signed in is not enough, nor is a word that says it was proven
+    for proof in [Value::Null, json!({ "pin": true }), json!({ "purpose": purpose, "ok": true })] {
+        let body = answer(&s, proof);
+        assert_eq!(s.post("/api/act", &body).0, 403, "{body}");
+    }
 
     // a passkey of another device, a signature made for something else, another origin, another
     // host name, no Face ID, a tampered signature: all refused
     let mut stranger = Phone::new();
-    assert_eq!(s.sign(&mut stranger, &purpose, json!({})).0, 403);
-    let begun = s.json("/api/webauthn?purpose=signin");
-    let signin = begun["get"]["challenge"].as_str().unwrap().to_string();
-    let cred = phone.get(&signin);
-    assert_eq!(s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": signin, "credential": cred })).0, 403);
+    let foreign = s.proof(&mut stranger, &purpose).unwrap();
+    let body = answer(&s, foreign);
+    assert_eq!(s.post("/api/act", &body).0, 403);
+    for other in ["signin", "terminal", "undo:7f3a", "approve"] {
+        // (an approval that does not exist gets no challenge at all)
+        let Ok(mut made) = s.proof(&mut phone, other) else { continue };
+        for says in [other, purpose.as_str()] {
+            made["purpose"] = json!(says);
+            let body = answer(&s, made.clone());
+            assert_eq!(s.post("/api/act", &body).0, 403, "{other} said to be {says}");
+        }
+    }
     for spoil in ["origin", "rp", "verify", "signature"] {
         // the same key as the user's phone, spoiled one way
         let mut p = Phone::new();
@@ -488,39 +537,30 @@ fn only_the_users_passkey_approves() {
             "verify" => p.verifies = false,
             _ => {}
         }
-        let begun = s.json(&format!("/api/webauthn?purpose={purpose}"));
-        let challenge = begun["get"]["challenge"].as_str().unwrap().to_string();
-        let mut cred = p.get(&challenge);
+        let mut proof = s.proof(&mut p, &purpose).unwrap();
         if spoil == "signature" {
-            let mut sig = b64::decode(cred["response"]["signature"].as_str().unwrap()).unwrap();
+            let mut sig = b64::decode(proof["credential"]["response"]["signature"].as_str().unwrap()).unwrap();
             let last = sig.len() - 3;
             sig[last] ^= 0x55;
-            cred["response"]["signature"] = json!(b64::url(&sig));
+            proof["credential"]["response"]["signature"] = json!(b64::url(&sig));
         }
-        let (status, said) =
-            s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred }));
+        let body = answer(&s, proof);
+        let (status, said) = s.post("/api/act", &body);
         assert_eq!(status, 403, "{spoil}: {said}");
         std::mem::swap(&mut p.key, &mut phone.key);
         phone.count = p.count;
     }
-    assert!(String::from_utf8_lossy(&s.get(&format!("/approve/{id}")).body).contains("left to answer"));
+    assert_eq!(s.json(&format!("/api/approval/{id}"))["state"], "waits");
 
     // the user's phone approves, once
-    let begun = s.json(&format!("/api/webauthn?purpose={purpose}"));
-    let challenge = begun["get"]["challenge"].as_str().unwrap().to_string();
-    let cred = phone.get(&challenge);
-    let (status, said) = s.post(
-        "/api/webauthn",
-        &json!({ "purpose": purpose, "challenge": challenge, "credential": cred.clone(), "form": { "shown": s.shown(&id) } }),
-    );
+    let proof = s.proof(&mut phone, &purpose).unwrap();
+    let body = answer(&s, proof);
+    let (status, said) = s.post("/api/act", &body);
     assert_eq!(status, 200, "{said}");
     // the same answer again: the challenge is gone
-    assert_eq!(
-        s.post("/api/webauthn", &json!({ "purpose": purpose, "challenge": challenge, "credential": cred })).0,
-        403
-    );
+    assert_eq!(s.post("/api/act", &body).0, 403);
     // and a new one: it was answered
-    assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 403);
+    assert_eq!(s.approve(&mut phone, &id, json!({})).0, 403);
     let done = until_done(&s, &app, &id);
     assert_eq!(done["structuredContent"]["state"], "done", "{done}");
 }
@@ -540,7 +580,7 @@ fn a_passkey_whose_count_goes_back_is_refused() {
 fn tokens_are_swapped_once_and_refreshed_once() {
     let (mut s, mut phone) = signed_in("connector-tokens");
     let mut app = sign_up(&s, "ChatGPT");
-    let (_, allowed) = s.sign(&mut phone, "grant", app.fields("read"));
+    let (_, allowed) = s.sign(&mut phone, &format!("grant:{}", app.client), app.fields("read"));
     let code = allowed["go"].as_str().unwrap().split("code=").nth(1).unwrap().split('&').next().unwrap().to_string();
     let swap = |verifier: &str, client: &str| {
         let form = format!(
@@ -553,7 +593,7 @@ fn tokens_are_swapped_once_and_refreshed_once() {
     assert_eq!(swap(&b64::url(&[9u8; 48]), &app.client).status, 400);
     assert_eq!(swap(&app.verifier, &app.client).status, 400);
     // a fresh grant, swapped once
-    let (_, allowed) = s.sign(&mut phone, "grant", app.fields("read"));
+    let (_, allowed) = s.sign(&mut phone, &format!("grant:{}", app.client), app.fields("read"));
     let code = allowed["go"].as_str().unwrap().split("code=").nth(1).unwrap().split('&').next().unwrap().to_string();
     let form = format!(
         "grant_type=authorization_code&code={code}&redirect_uri={}&client_id={}&code_verifier={}",
@@ -624,8 +664,8 @@ fn a_grant_never_does_more_than_it_says() {
         }
     }
     // a read grant that tries to plan is written down as refused
-    let activity = String::from_utf8(s.get("/activity").body).unwrap();
-    assert!(activity.contains("refused"), "{activity}");
+    let calls = s.json("/api/state")["mcp"]["calls"].to_string();
+    assert!(calls.contains("refused"), "{calls}");
 }
 
 #[test]
@@ -659,9 +699,9 @@ fn no_answer_holds_a_secret() {
     for line in ["data forget /etc/dokploy", "keep /srv/photos", "backup", "context"] {
         answers.push(call(&s, &app, "moi_plan", json!({ "command": line })).to_string());
     }
-    for page in ["/", "/activity", "/grants"] {
-        answers.push(String::from_utf8(s.get(page).body).unwrap());
-    }
+    let state = s.get("/api/state");
+    assert_eq!(state.status, 200);
+    answers.push(String::from_utf8(state.body).unwrap());
     for (i, a) in answers.iter().enumerate() {
         for secret in &secrets {
             assert!(!a.contains(secret.as_str()), "answer {i} holds a secret: {secret}");
@@ -681,9 +721,9 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     assert_eq!(p["why"], "removal", "{p}");
     let waiting = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
-    let page = String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap();
-    assert!(page.contains("And let Claude, laptop write without asking"), "{page}");
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "4" })).0, 200);
+    let page = s.json(&format!("/api/approval/{id}"));
+    assert_eq!((&page["window"], &page["who"]), (&json!(true), &json!("Claude, laptop")), "{page}");
+    assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 4 })).0, 200);
     // a window of a length moi does not open is refused
     let p2 = plan(&s, "ssh down");
     // inside the window, another removal goes through at once
@@ -694,16 +734,12 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let p3 = plan(&s, "data forget /etc/dokploy");
     let waits = call(&s, &app, "moi_apply", json!({ "plan": p3["id"] }));
     assert!(waits["structuredContent"]["waiting"].is_string(), "{waits}");
-    // the window is on Needs you, with End; ended, the next removal waits again
-    let home = String::from_utf8(s.get("/").body).unwrap();
-    assert!(home.contains("writes without asking") && home.contains("/end"), "{home}");
-    let windows = s.moi(&["mcp", "grants", "--json"]);
-    let wid = serde_json::from_str::<Value>(&windows).unwrap()["windows"][0]["id"].as_str().unwrap().to_string();
-    let cookie = s.cookie.clone().unwrap();
-    assert_eq!(
-        s.send("POST", &format!("/windows/{wid}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"").status,
-        303
-    );
+    // the window is on MCP, with End; ended, the next removal waits again
+    let open = s.json("/api/state")["mcp"]["windows"][0].clone();
+    assert_eq!((&open["kind"], &open["changes"]), (&json!("write"), &json!(2)), "{open}");
+    let (status, said) = s.act(None, "window end", json!({ "grant": open["grant"], "kind": "write" }));
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(s.json("/api/state")["mcp"]["windows"], json!([]));
     let p4 = plan(&s, "ssh down");
     assert!(call(&s, &app, "moi_apply", json!({ "plan": p4["id"] }))["structuredContent"]["waiting"].is_string());
     // a window is opened by the user only, never longer than 12 hours
@@ -712,7 +748,7 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id5}"), json!({ "window": "13" })).0, 409);
+    assert_eq!(s.approve(&mut phone, &id5, json!({ "hours": 13 })).0, 409);
 }
 
 #[test]
@@ -726,12 +762,12 @@ fn root_on_the_real_server_waits_outside_a_window() {
     );
     let waiting = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
-    let page = String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap();
-    assert!(page.contains("Run as root: uptime?"), "{page}");
+    let page = s.json(&format!("/api/approval/{id}"));
+    assert_eq!((&page["root"], &page["command"], &page["window"]), (&json!(true), &json!("uptime"), &json!(false)));
     // the user's yes runs it, here, as root
     let runs = |s: &Server| s.fixture.commands_run().iter().filter(|c| c.starts_with("systemd-run")).count();
     assert_eq!(runs(&s), 0);
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({})).0, 200);
+    assert_eq!(s.approve(&mut phone, &id, json!({})).0, 200);
     until_done(&s, &app, &id);
     let ran = s.fixture.commands_run();
     assert_eq!(runs(&s), 1, "{ran:?}");
@@ -740,19 +776,19 @@ fn root_on_the_real_server_waits_outside_a_window() {
     // the user opens root for an hour on Grants
     let grants = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
     let grant = grants["grants"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(
-        s.sign(&mut phone, &format!("root:{grant}"), json!({ "hours": "5" })).0,
-        409,
-        "a length moi does not open"
-    );
-    assert_eq!(s.sign(&mut phone, &format!("root:{grant}"), json!({ "hours": "1" })).0, 200);
+    let root = |hours: u64| json!({ "grant": grant, "hours": hours });
+    assert_eq!(s.act(Some(&mut phone), "window root", root(5)).0, 409, "a length moi does not open");
+    assert_eq!(s.act(None, "window root", root(1)).0, 403, "without the passkey");
+    // the passkey asked for one hour opens no twelve
+    let proof = s.proof(&mut phone, &format!("window root:{grant}:1")).unwrap();
+    assert_eq!(s.post("/api/act", &json!({ "what": "window root", "about": root(12), "proof": proof })).0, 403);
+    assert_eq!(s.act(Some(&mut phone), "window root", root(1)).0, 200);
     let ran = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     assert!(ran["structuredContent"]["waiting"].is_null(), "{ran}");
-    let page = String::from_utf8(s.get(&format!("/grants/{grant}/root")).body).unwrap();
-    assert!(page.contains("has root") && page.contains("uptime"), "{page}");
+    let feed = s.json(&format!("/api/feed/{grant}/root"));
+    assert_eq!(feed[0]["command"], "uptime", "{feed}");
     // a grant ended: its next call is refused
-    let cookie = s.cookie.clone().unwrap();
-    s.send("POST", &format!("/grants/{grant}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
+    assert_eq!(s.act(None, "mcp revoke", json!({ "grant": grant })).0, 200);
     assert_eq!(rpc(&s, &app.access, "ping", json!({})).0, 401);
 }
 
@@ -765,16 +801,12 @@ fn a_window_that_ended_still_shows_what_it_let_through() {
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
-    let state = serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap();
-    let (grant, window) = (state["grants"][0]["id"].as_str().unwrap(), state["windows"][0]["id"].as_str().unwrap());
-    let page = |s: &Server| String::from_utf8(s.get(&format!("/grants/{grant}/writes")).body).unwrap();
-    assert!(page(&s).contains("writes without asking") && page(&s).contains("End it now"));
-    let cookie = s.cookie.clone().unwrap();
-    s.send("POST", &format!("/windows/{window}/end"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
-    let ended = page(&s);
-    assert!(ended.contains("wrote without asking") && ended.contains("ended at"), "{ended}");
-    assert!(ended.contains("ssh down") && !ended.contains("End it now"), "{ended}");
+    assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 1 })).0, 200);
+    until_done(&s, &app, &id);
+    let grant = s.json("/api/state")["mcp"]["grants"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(s.act(None, "window end", json!({ "grant": grant, "kind": "write" })).0, 200);
+    let feed = s.json(&format!("/api/feed/{grant}/write"));
+    assert_eq!(feed[0]["command"], "ssh down", "{feed}");
 }
 
 #[test]
@@ -795,15 +827,14 @@ fn a_yes_is_to_the_plan_its_page_showed() {
     let (_, mut now, _) = store.plan(&plan).unwrap().unwrap();
     now["limit"] = json!("another plan");
     store.replace_plan(&plan, &now).unwrap();
-    let purpose = format!("approve:{id}");
-    for form in [json!({ "shown": old }), json!({ "shown": "" })] {
-        let (status, said) = s.sign(&mut phone, &purpose, form);
+    for shown in [json!(old), json!("something else")] {
+        let (status, said) = s.act(Some(&mut phone), "approve", json!({ "id": id, "shown": shown }));
         assert_eq!(status, 409, "{said}");
         assert!(said["error"].as_str().unwrap().contains("not the one this page showed"), "{said}");
     }
     // it still waits, and is approved on its page as it is now
     assert_ne!(s.shown(&id), old);
-    assert_eq!(s.sign(&mut phone, &purpose, json!({})).0, 200);
+    assert_eq!(s.approve(&mut phone, &id, json!({})).0, 200);
 }
 
 /// An undo can let in again what the user shut out: every one asks, also of what the session made.
@@ -884,11 +915,11 @@ fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
     let app = granted(&mut s, &mut phone, "write");
     let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
     call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }));
-    assert!(String::from_utf8(s.get("/").body).unwrap().contains("<title>(1) "));
+    assert_eq!(s.json("/api/state")["needs"][0]["title"], "Take down SSH from outside");
     s.cookie = None;
-    for path in ["/", "/grants", "/signin", "/nowhere"] {
+    for path in ["/", "/mcp-sessions", "/signin", "/nowhere", "/api/state", "/api/live"] {
         let page = String::from_utf8(s.get(path).body).unwrap();
-        assert!(!page.contains("<title>(") && !page.contains("Claude, laptop"), "{path}: {page}");
+        assert!(!page.contains("SSH from outside") && !page.contains("Claude, laptop"), "{path}: {page}");
     }
 }
 
@@ -905,15 +936,15 @@ fn an_approval_nobody_answers_runs_out() {
     // the access token lasted an hour too: the app refreshes it, as apps do
     let app = refreshed(&s, app);
     let waited = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
-    let _ = s.get("/");
+    app::tick(&s.cx);
     let waited = if waited["structuredContent"]["state"] == "expired" {
         waited
     } else {
         call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }))
     };
     assert_eq!(waited["structuredContent"]["state"], "expired", "{waited}");
-    assert!(String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap().contains("This one ran out"));
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({})).0, 403);
+    assert_eq!(s.json(&format!("/api/approval/{id}"))["state"], "expired");
+    assert_eq!(s.approve(&mut phone, &id, json!({})).0, 403);
     // a plan older than 15 minutes is refused with plan again
     let p = call(&s, &app, "moi_plan", json!({ "command": "keep /srv/photos" }))["structuredContent"]["plan"].clone();
     s.fixture.advance(Duration::from_secs(16 * 60));
@@ -931,13 +962,13 @@ fn denying_tells_the_session_why() {
         .as_str()
         .unwrap()
         .to_string();
-    let (status, _) = s.sign(&mut phone, &format!("deny:{id}"), json!({ "reason": "Keep the proxy, I still use it." }));
+    let (status, _) = s.act(None, "deny", json!({ "id": id, "reason": "Keep the proxy, I still use it." }));
     assert_eq!(status, 200);
     let w = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
     assert_eq!(w["structuredContent"]["state"], "denied");
     assert_eq!(w["structuredContent"]["reason"], "Keep the proxy, I still use it.");
-    let page = String::from_utf8(s.get(&format!("/approve/{id}")).body).unwrap();
-    assert!(page.contains("DENIED") && page.contains("Keep the proxy, I still use it."));
+    let page = s.json(&format!("/api/approval/{id}"));
+    assert_eq!((&page["state"], &page["reason"]), (&json!("denied"), &json!("Keep the proxy, I still use it.")));
 }
 
 #[test]
@@ -953,21 +984,29 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
         .unwrap()
         .to_string();
     s.cookie = None;
-    // the PIN makes no passkey
-    assert_eq!(s.post("/pin", &json!({ "pin": "246810", "purpose": "add" })).0, 403);
     for left in [4, 3, 2, 1] {
-        let (status, said) = s.post("/pin", &json!({ "pin": "000000", "purpose": format!("approve:{id}") }));
+        let (status, said) = s.post("/api/pin", &json!({ "pin": "000000" }));
         assert_eq!((status, said["left"].as_i64()), (403, Some(left)), "{said}");
     }
-    assert_eq!(s.post("/pin", &json!({ "pin": "000000" })).0, 423);
+    assert_eq!(s.json("/api/pin")["left"], 1);
+    assert_eq!(s.post("/api/pin", &json!({ "pin": "000000" })).0, 423);
     // locked: the right PIN too, for 15 minutes
-    assert_eq!(s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}") })).0, 423);
+    assert_eq!(s.post("/api/pin", &json!({ "pin": "246810" })).0, 423);
     s.fixture.advance(Duration::from_secs(15 * 60 + 1));
-    // a link to the PIN's page that names an approval gets nothing approved: the answer needs its page
-    let (status, said) = s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}") }));
-    assert_eq!(status, 409, "{said}");
-    let form = json!({ "shown": s.shown(&id) });
-    let (status, said) = s.post("/pin", &json!({ "pin": "246810", "purpose": format!("approve:{id}"), "form": form }));
+    assert_eq!(s.post("/api/pin", &json!({ "pin": "246810" })).0, 200);
+    // it makes no passkey
+    let begun = s.json("/api/webauthn?purpose=add");
+    let challenge = begun["create"]["challenge"].as_str().unwrap().to_string();
+    let other = Phone::new();
+    let made = json!({ "purpose": "add", "challenge": challenge, "credential": other.create(&challenge) });
+    assert_eq!(s.post("/api/webauthn", &made).0, 403);
+    // typed a moment ago it answers for what is sensitive; later it is typed again
+    s.fixture.advance(Duration::from_secs(11 * 60));
+    let about = json!({ "id": id, "shown": s.shown(&id) });
+    let (status, said) = s.act(None, "approve", about.clone());
+    assert_eq!((status, &said["pin"]), (403, &json!(true)), "{said}");
+    assert_eq!(s.post("/api/pin", &json!({ "pin": "246810" })).0, 200);
+    let (status, said) = s.act(None, "approve", about);
     assert_eq!(status, 200, "{said}");
     assert!(said["job"].is_string());
 }
@@ -1119,9 +1158,9 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     // moi knows the user's address from a name made before
     assert_eq!(s.add().0, 0);
     for line in [
-        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-mcp",
+        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-app",
         "systemctl daemon-reload",
-        "systemctl enable --now moi-mcp.service",
+        "systemctl enable --now moi-app.service",
         "systemctl restart moi.service",
     ] {
         s.fixture.add_command(line, 0, "");
@@ -1146,19 +1185,19 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     let open = session.open.clone();
     let said = String::from_utf8(out).unwrap();
     assert!(said.contains("https://moi.example.com/setup/"), "{said}");
-    assert!(open.iter().any(|o| o.contains("`moi init monitors`")), "{open:?}");
+    assert!(open.is_empty(), "{open:?}");
     let config = s.read("/etc/moi/moi.toml");
     assert!(config.contains("[mcp]") && config.contains("enabled = true"), "{config}");
-    let unit = s.read("/etc/systemd/system/moi-mcp.service");
+    let unit = s.read("/etc/systemd/system/moi-app.service");
     assert!(
-        unit.contains("User=moi-mcp")
-            && unit.contains("mcp serve --listen 127.0.0.1:8471")
+        unit.contains("User=moi-app")
+            && unit.contains("app serve --listen 127.0.0.1:8471")
             && unit.contains("NoNewPrivileges=yes"),
         "{unit}"
     );
     let ran = s.fixture.commands_run();
     assert!(ran.iter().any(|c| c.starts_with("useradd --system")), "{ran:?}");
-    assert!(ran.iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
+    assert!(ran.iter().any(|c| c == "systemctl enable --now moi-app.service"));
     assert_eq!(s.api.records_of("moi.example.com").len(), 1, "{said}");
     let file = s.file();
     assert!(
@@ -1167,197 +1206,227 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     );
     // the group is set now; named again with a no, it turns off
     let (_, _, db) = (0, 0, s.db());
-    assert_eq!(db.setting(cestmoi::init::mcp::ASKED).as_deref(), Some("yes"));
+    assert_eq!(db.setting(cestmoi::init::app::ASKED_MCP).as_deref(), Some("yes"));
 }
 
-/// A server whose approvals go to an ntfy topic; every push it sends, as ntfy took it.
-fn pushing(test: &str) -> (Server, Phone, Arc<std::sync::Mutex<Vec<String>>>) {
-    let mut s = server(test, "approvals = [\"ntfy\"]\nntfy = \"secret:mcp_ntfy\"\n");
-    let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/secrets.toml")).unwrap();
-    s.fixture
-        .write(
-            std::path::Path::new("/etc/moi/secrets.toml"),
-            format!("{secrets}mcp_ntfy = \"https://ntfy.sh/FAKEtopic\"\n").as_bytes(),
-            0o600,
-        )
-        .unwrap();
+/// A browser's end of Web Push: its keys, and every push its push service was given.
+pub(crate) struct Rings {
+    pub(crate) sent: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
+}
+
+/// The phone rings: its browser asked a push service, which takes everything moi sends.
+pub(crate) fn rings(s: &mut Server, answer: &'static str) -> Rings {
     let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
     let kept = Arc::clone(&sent);
     s.fixture.set_http_at(
-        "ntfy.sh:443",
+        "web.push.apple.com:443",
         Arc::new(move |_, request| {
-            kept.lock().unwrap().push(String::from_utf8_lossy(request).into_owned());
-            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec()
+            kept.lock().unwrap().push(request.to_vec());
+            format!("HTTP/1.1 {answer}\r\nContent-Length: 0\r\n\r\n").into_bytes()
         }),
     );
-    let phone = Phone::new();
-    s.first_passkey(&phone);
-    (s, phone, sent)
+    // a P-256 key moi can seal to; what it seals is opened in tests/suite/app.rs
+    let key =
+        ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::ECDH_P256, &SystemRandom::new()).unwrap();
+    let public = b64::url(key.compute_public_key().unwrap().as_ref());
+    let body = json!({ "endpoint": "https://web.push.apple.com/FAKEdevice", "keys": { "p256dh": public, "auth": b64::url(&[3u8; 16]) } });
+    let _ = s.post("/api/push", &body);
+    Rings { sent }
+}
+
+/// What moi told the devices, newest last, as moi.db's record of what is about to be sent has it.
+fn said(s: &Server) -> Vec<String> {
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
+    cestmoi::app::push::sent(&db).iter().map(|p| format!("{} | {} | {}", p.title, p.words, p.go)).collect()
 }
 
 #[test]
 fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
-    let (mut s, mut phone, sent) = pushing("connector-window-pushes");
+    let (mut s, mut phone) = signed_in("connector-window-pushes");
+    let ring = rings(&mut s, "201 Created");
     let app = granted(&mut s, &mut phone, "write");
     let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
         .to_string();
-    // the approval's own push: who asks, what, the link; never the plan itself
-    let first = sent.lock().unwrap().last().cloned().unwrap();
-    assert!(first.starts_with("POST /FAKEtopic "), "{first}");
-    assert!(
-        first.contains("Title: moi needs you") && first.contains(&format!("Click: {ORIGIN}/approve/{id}")),
-        "{first}"
-    );
-    assert!(first.contains("Claude, laptop wants to take down SSH from outside"), "{first}");
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "1" })).0, 200);
-    let before = sent.lock().unwrap().len();
+    // the approval's own push: who asks, what, the page; never the plan itself, and nothing readable on
+    // its way
+    let first = said(&s).last().cloned().unwrap();
+    assert_eq!(first, format!("Claude, laptop asks | Take down SSH from outside. Tap to see it. | /approve/{id}"));
+    let on_the_way = String::from_utf8_lossy(ring.sent.lock().unwrap().last().unwrap()).into_owned();
+    assert!(on_the_way.starts_with("POST /FAKEdevice ") && !on_the_way.contains("SSH"), "{on_the_way}");
+    assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 1 })).0, 200);
+    let before = said(&s).len();
     // nothing is owed while the window has long to go
     app::tick(&s.cx);
-    assert_eq!(sent.lock().unwrap().len(), before);
+    assert_eq!(said(&s).len(), before);
     // 10 minutes before it ends: one push, never a second
     s.fixture.advance(Duration::from_secs(51 * 60));
     app::tick(&s.cx);
     app::tick(&s.cx);
-    let pushes = sent.lock().unwrap().clone();
+    let pushes = said(&s);
     assert_eq!(pushes.len(), before + 1, "{pushes:#?}");
-    let soon = &pushes[before];
-    assert!(soon.contains("Title: Claude, laptop's write window ends in 10 minutes"), "{soon}");
-    assert!(soon.contains("1 hour more is on its page"), "{soon}");
+    assert!(pushes[before].starts_with("Claude, laptop asks you again in 10 minutes"), "{}", pushes[before]);
+    assert!(pushes[before].contains("1 hour more is on its page"), "{}", pushes[before]);
     // ended by its time: the push that says so, and the next write asks again
     s.fixture.advance(Duration::from_secs(10 * 60));
     app::tick(&s.cx);
     app::tick(&s.cx);
-    let pushes = sent.lock().unwrap().clone();
+    let pushes = said(&s);
     assert_eq!(pushes.len(), before + 2, "{pushes:#?}");
-    assert!(pushes[before + 1].contains("Title: Claude, laptop's write window ended"), "{}", pushes[before + 1]);
+    assert!(pushes[before + 1].starts_with("Claude, laptop's write window ended"), "{}", pushes[before + 1]);
     let app = refreshed(&s, app);
     let again = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
     assert!(call(&s, &app, "moi_apply", json!({ "plan": again["id"] }))["structuredContent"]["waiting"].is_string());
-}
-
-/// A stream that answers with the mail service's lines, one answer per command, and keeps what moi wrote.
-#[derive(Debug)]
-struct MailService {
-    answers: std::io::Cursor<Vec<u8>>,
-    wrote: Vec<u8>,
-}
-
-impl std::io::Read for MailService {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.answers.read(buf)
-    }
-}
-
-impl std::io::Write for MailService {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.wrote.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-#[test]
-fn an_approval_by_e_mail_signs_in_and_keeps_the_message_whole() {
-    use cestmoi::mcp::mail::{self, Mail, Smtp};
-    let kuma = json!({
-        "type": "smtp", "smtpHost": "smtp.example.com", "smtpPort": 465, "smtpSecure": true,
-        "smtpUsername": "alex", "smtpPassword": "FAKEpassword", "smtpFrom": "moi@example.com", "smtpTo": "alex@example.com"
-    });
-    let smtp = Smtp::from_kuma(&kuma).unwrap();
-    assert!(smtp.secure && smtp.port == 465 && smtp.user == "alex");
-    // a port given as text, with no word on TLS, is TLS when it is 465 and STARTTLS otherwise
-    let text = json!({ "smtpHost": "smtp.example.com", "smtpPort": "587", "smtpFrom": "moi@example.com" });
-    assert!(!Smtp::from_kuma(&text).unwrap().secure);
-    assert!(Smtp::from_kuma(&json!({ "smtpPort": 465 })).is_none(), "no host, no settings");
-
-    let replies = "220 smtp.example.com ready\r\n250-smtp.example.com\r\n250 AUTH PLAIN\r\n235 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 queued\r\n221 bye\r\n";
-    let mut service = MailService { answers: std::io::Cursor::new(replies.as_bytes().to_vec()), wrote: Vec::new() };
-    let body = "Claude, laptop wants to ssh down: 1 change.\n.a line that starts with a dot\n\nhttps://moi.example.com/approve/a1";
-    let message = Mail { to: "alex@example.com", subject: "moi needs you\r\nBcc: someone@example.com", body };
-    mail::dialogue(&mut service, &smtp, &message).unwrap();
-    let wrote = String::from_utf8(service.wrote).unwrap();
-    let login = b64::encode(b"\0alex\0FAKEpassword");
-    assert!(
-        wrote.starts_with(&format!(
-            "EHLO moi\r\nAUTH PLAIN {login}\r\nMAIL FROM:<moi@example.com>\r\nRCPT TO:<alex@example.com>\r\nDATA\r\n"
-        )),
-        "{wrote}"
-    );
-    // a header cannot be smuggled in, a dot line is doubled, the end is a dot alone
-    assert!(wrote.contains("Subject: moi needs you  Bcc: someone@example.com\r\n"), "{wrote}");
-    assert!(!wrote.contains("\r\nBcc:"), "{wrote}");
-    assert!(wrote.contains("\r\n..a line that starts with a dot\r\n"), "{wrote}");
-    assert!(wrote.ends_with("https://moi.example.com/approve/a1\r\n.\r\nQUIT\r\n"), "{wrote}");
-
-    // a login the service does not take is said so, and nothing is sent
-    let refused = "220 ready\r\n250 ok\r\n535 bad login\r\n";
-    let mut service = MailService { answers: std::io::Cursor::new(refused.as_bytes().to_vec()), wrote: Vec::new() };
-    let why = mail::dialogue(&mut service, &smtp, &message).unwrap_err();
-    assert!(why.contains("did not take the login of alex"), "{why}");
-    assert!(!String::from_utf8(service.wrote).unwrap().contains("DATA"));
-    // a service that closes is an error, never a hang
-    let mut service = MailService { answers: std::io::Cursor::new(b"220 ready\r\n".to_vec()), wrote: Vec::new() };
-    assert!(mail::dialogue(&mut service, &smtp, &message).unwrap_err().contains("closed"));
 }
 
 #[test]
 fn uninstall_takes_the_connector_s_service_and_user_with_it() {
     let s = server("connector-uninstall", "");
     s.fixture.add_command("systemctl daemon-reload", 0, "");
-    s.fixture.add_command("systemctl disable --now moi-mcp.service", 0, "");
-    s.fixture.add_command("userdel moi-mcp", 0, "");
+    s.fixture.add_command("systemctl disable --now moi-app.service", 0, "");
+    s.fixture.add_command("userdel moi-app", 0, "");
     let passwd = s.fixture.read_to_string(std::path::Path::new("/etc/passwd")).unwrap();
     s.fixture
         .write(
             std::path::Path::new("/etc/passwd"),
-            format!("{passwd}moi-mcp:x:991:991::/nonexistent:/usr/sbin/nologin\n").as_bytes(),
+            format!("{passwd}moi-app:x:991:991::/nonexistent:/usr/sbin/nologin\n").as_bytes(),
             0o644,
         )
         .unwrap();
     s.fixture
         .write(
-            std::path::Path::new(cestmoi::init::mcp::UNIT_FILE),
-            cestmoi::init::mcp::unit("/usr/bin/moi", "127.0.0.1:8471").as_bytes(),
+            std::path::Path::new(cestmoi::init::app::UNIT_FILE),
+            cestmoi::init::app::unit("/usr/bin/moi", "127.0.0.1:8471").as_bytes(),
             0o644,
         )
         .unwrap();
+    s.fixture.add_command("systemctl disable --now moi-terminal.socket", 0, "");
+    s.fixture.add_command("systemctl stop moi-terminal.service", 0, "");
+    for (file, text) in [
+        (cestmoi::init::app::SHELL_SOCKET_FILE, cestmoi::init::app::shell_socket()),
+        (cestmoi::init::app::SHELL_FILE, cestmoi::init::app::shell_unit("/usr/bin/moi", "alex")),
+        (cestmoi::app::terminal::KEYS, "{}".to_string()),
+    ] {
+        s.fixture.create_dir_all(std::path::Path::new(file).parent().unwrap(), 0o755).unwrap();
+        s.fixture.write(std::path::Path::new(file), text.as_bytes(), 0o644).unwrap();
+    }
     let out = s.moi(&["uninstall"]);
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         flat.contains(
-            "the service moi-mcp.service (/etc/systemd/system/moi-mcp.service): enabled at boot and running → gone"
+            "the service moi-app.service (/etc/systemd/system/moi-app.service): enabled at boot and running → gone"
         ),
         "{out}"
     );
-    assert!(flat.contains("the user moi-mcp: moi-mcp's own system user → gone"), "{out}");
-    assert!(!s.fixture.exists(std::path::Path::new(cestmoi::init::mcp::UNIT_FILE)));
+    assert!(flat.contains("the user moi-app: moi-app's own system user → gone"), "{out}");
+    for gone in [
+        cestmoi::init::app::UNIT_FILE,
+        cestmoi::init::app::SHELL_SOCKET_FILE,
+        cestmoi::init::app::SHELL_FILE,
+        cestmoi::app::terminal::KEYS,
+    ] {
+        assert!(!s.fixture.exists(std::path::Path::new(gone)), "{gone}");
+    }
 }
 
+/// What a rebuilt server gets back, and what the daemon keeps as this moi has it: moi-app as its own user,
+/// and the shell as the server's, started by its socket that only moi-app may open.
 #[test]
-fn a_rebuilt_server_gets_the_connector_s_user_and_unit_again() {
+fn the_app_s_services_are_put_back_and_kept_in_step() {
+    use cestmoi::init::app::{self, SHELL_FILE, SHELL_SOCKET_FILE, UNIT_FILE};
     let s = server("connector-restore", "");
+    let read = |file: &str| s.fixture.read_to_string(std::path::Path::new(file)).unwrap_or_default();
     for line in [
-        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-mcp",
+        "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-app",
         "systemctl daemon-reload",
-        "systemctl enable --now moi-mcp.service",
+        "systemctl enable --now moi-app.service",
+        "systemctl enable --now moi-terminal.socket",
+        "systemctl disable --now moi-terminal.socket",
+        "systemctl stop moi-terminal.service",
+        "systemctl try-restart moi-app.service moi-terminal.service",
     ] {
         s.fixture.add_command(line, 0, "");
     }
-    let done = cestmoi::init::mcp::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", "127.0.0.1:8471").unwrap();
-    assert_eq!(done, ["the user moi-mcp", cestmoi::init::mcp::UNIT_FILE], "{done:?}");
-    let unit = s.fixture.read_to_string(std::path::Path::new(cestmoi::init::mcp::UNIT_FILE)).unwrap();
+    let config = |extra: &str| {
+        let path = std::path::Path::new("/etc/moi/moi.toml");
+        let text = s.fixture.read_to_string(path).unwrap();
+        s.fixture
+            .write(
+                path,
+                text.replace("[app]\nenabled = true", &format!("[app]\nenabled = true{extra}")).as_bytes(),
+                0o600,
+            )
+            .unwrap();
+        cestmoi::config::load(s.fixture.as_ref(), &s.cx.paths).unwrap().config
+    };
+    let all = config("");
+    let done = app::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", &all).unwrap();
+    assert_eq!(done, ["the user moi-app", UNIT_FILE, SHELL_SOCKET_FILE, SHELL_FILE], "{done:?}");
+    let front = read(UNIT_FILE);
     assert!(
-        unit.contains("User=moi-mcp")
-            && unit.contains("ExecStart=/usr/local/bin/moi mcp serve --listen 127.0.0.1:8471"),
-        "{unit}"
+        front.contains("User=moi-app")
+            && front.contains("ExecStart=/usr/local/bin/moi app serve --listen 127.0.0.1:8471"),
+        "{front}"
     );
-    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now moi-mcp.service"));
+    assert!(front.contains("NoNewPrivileges=yes") && front.contains("CapabilityBoundingSet=\n"), "{front}");
+    let socket = read(SHELL_SOCKET_FILE);
+    assert!(
+        socket.contains("SocketGroup=moi-app\nSocketMode=0660")
+            && socket.contains("ListenStream=/run/moi-terminal.sock"),
+        "{socket}"
+    );
+    let shell = read(SHELL_FILE);
+    // the server's own person, never root where there is one; its session outlives the service
+    assert!(
+        shell.contains("User=alex\n") && shell.contains("KillMode=process") && shell.contains("StandardInput=socket"),
+        "{shell}"
+    );
+
+    // the same moi changes nothing; another one starts its services again
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    state.ensure(s.fixture.as_ref()).unwrap();
+    let db = state.open_db(s.fixture.as_ref()).unwrap();
+    let restarts = || s.fixture.commands_run().iter().filter(|c| c.starts_with("systemctl try-restart")).count();
+    let before = restarts();
+    app::keep(s.fixture.as_ref(), &all, &db).unwrap();
+    app::keep(s.fixture.as_ref(), &all, &db).unwrap();
+    assert_eq!(restarts(), before + 1);
+    s.fixture.write(std::path::Path::new(SHELL_FILE), b"something else", 0o644).unwrap();
+    app::keep(s.fixture.as_ref(), &all, &db).unwrap();
+    assert_eq!((read(SHELL_FILE), restarts()), (shell, before + 2));
+
+    // only the connector's pages: no shell of any kind is left
+    app::keep(s.fixture.as_ref(), &config("\npages = \"mcp\""), &db).unwrap();
+    assert!(
+        !s.fixture.exists(std::path::Path::new(SHELL_FILE))
+            && !s.fixture.exists(std::path::Path::new(SHELL_SOCKET_FILE))
+    );
+    assert!(s.fixture.exists(std::path::Path::new(UNIT_FILE)));
+}
+
+#[test]
+fn the_shell_is_the_one_person_s_or_root_s() {
+    use cestmoi::init::app::shell_user;
+    let s = server("connector-shell-user", "");
+    let mut config = cestmoi::config::load(s.fixture.as_ref(), &s.cx.paths).unwrap().config;
+    let passwd = |text: &str| s.fixture.write(std::path::Path::new("/etc/passwd"), text.as_bytes(), 0o644).unwrap();
+    let root = "root:x:0:0:root:/root:/bin/bash\n";
+    let web = "www-data:x:33:33::/var/www:/usr/sbin/nologin\nnobody:x:65534:65534::/:/usr/sbin/nologin\n";
+    passwd(&format!("{root}{web}"));
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "root");
+    passwd(&format!("{root}{web}alex:x:1000:1000::/home/alex:/bin/bash\n"));
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "alex");
+    // several: the one who runs moi, or who comes in with ssh
+    passwd(&format!("{root}{web}alex:x:1000:1000::/home/alex:/bin/bash\nsam:x:1001:1001::/home/sam:/bin/zsh\n"));
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "root");
+    s.fixture.set_env("SUDO_USER", "sam");
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "sam");
+    config.ssh.user = Some("alex".into());
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "alex");
+    config.ssh.user = Some("nobody-here".into());
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "sam");
 }
 
 #[test]
@@ -1404,14 +1473,7 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
     assert_eq!(status["structuredContent"]["waits_for_you"], json!(["ssh down"]), "{status}");
     // denied: the widget gets the command and the reason
     let id = sc["waiting"].as_str().unwrap().to_string();
-    let cookie = s.cookie.clone().unwrap();
-    let r = s.send(
-        "POST",
-        &format!("/approve/{id}/deny"),
-        &[("cookie", &cookie), ("origin", ORIGIN), ("content-type", "application/x-www-form-urlencoded")],
-        b"reason=not+now",
-    );
-    assert!(r.status < 400, "{}", r.status);
+    assert_eq!(s.act(None, "deny", json!({ "id": id, "reason": "not now" })).0, 200);
     let denied = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
     assert_eq!(denied["structuredContent"]["state"], "denied", "{denied}");
     assert_eq!(denied["structuredContent"]["command"], "moi ssh down");
@@ -1426,22 +1488,20 @@ fn a_write_window_gets_an_hour_more_up_to_12_hours_with_the_passkey() {
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(s.sign(&mut phone, &format!("approve:{id}"), json!({ "window": "4" })).0, 200);
+    assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 4 })).0, 200);
     let windows =
         |s: &Server| serde_json::from_str::<Value>(&s.moi(&["mcp", "grants", "--json"])).unwrap()["windows"][0].clone();
     let w = windows(&s);
-    let wid = w["id"].as_str().unwrap().to_string();
+    let about = json!({ "grant": w["grant"] });
     let length = |w: &Value| w["until"].as_i64().unwrap() - w["opened"].as_i64().unwrap();
     assert_eq!(length(&w), 4 * 3600, "{w}");
     // each yes adds an hour; past 12 hours in all, it is refused
     for hours in 5..=12 {
-        assert_eq!(s.sign(&mut phone, &format!("more:{wid}"), json!({})).0, 200);
+        assert_eq!(s.act(Some(&mut phone), "window more", about.clone()).0, 200);
         assert_eq!(length(&windows(&s)), hours * 3600);
     }
-    assert_ne!(s.sign(&mut phone, &format!("more:{wid}"), json!({})).0, 200);
+    assert_ne!(s.act(Some(&mut phone), "window more", about.clone()).0, 200);
     assert_eq!(length(&windows(&s)), 12 * 3600);
     // without the passkey's signature, nothing
-    let cookie = s.cookie.clone().unwrap();
-    let r = s.send("POST", &format!("/windows/{wid}/more"), &[("cookie", &cookie), ("origin", ORIGIN)], b"");
-    assert!(r.status >= 400, "{}", r.status);
+    assert_eq!(s.act(None, "window more", about).0, 403);
 }

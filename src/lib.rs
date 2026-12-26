@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adguard;
+pub mod app;
 pub mod apps;
 pub mod archive;
 pub mod audit;
@@ -63,6 +64,7 @@ pub mod undo;
 pub mod uninstall;
 pub mod updates;
 pub mod upnp;
+pub mod web;
 /// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look
 /// the same and there is one copy.
 pub use devbox_core::ui;

@@ -373,6 +373,7 @@ fn doctor_needs_no_configuration_and_says_the_same_for_scripts() {
             ("docker", "off"),
             ("names", "off"),
             ("adguard", "off"),
+            ("terminal", "off"),
             ("homepage", "off"),
             ("beszel", "off"),
             ("firewall", "off"),

@@ -78,11 +78,15 @@ pub struct FixtureHost {
     net: Arc<Net>,
 }
 
+type Conversation = (Box<dyn io::Read + Send>, Box<dyn io::Write + Send>);
+
 struct State {
     now: SystemTime,
     env: BTreeMap<String, String>,
     commands: BTreeMap<String, CmdOutput>,
     ran: Vec<String>,
+    /// Programs that are talked to, the next one first: what each says, and where what it is told goes.
+    conversations: std::collections::VecDeque<Conversation>,
     journal: Vec<Vec<(String, String)>>,
     /// Paths a test removed from the overlay that the fixture below still has: gone until written again.
     removed: BTreeSet<PathBuf>,
@@ -165,6 +169,42 @@ impl Conn for HandlerConn {
     }
 }
 
+/// tmux in a home of its own, that knows of nothing of this machine's user.
+struct OwnTmux {
+    program: String,
+    home: PathBuf,
+    args: Vec<String>,
+}
+
+impl OwnTmux {
+    fn command(&self) -> std::process::Command {
+        let mut c = std::process::Command::new(&self.program);
+        c.args(&self.args).env_clear().current_dir(&self.home);
+        c.env("PATH", "/usr/bin:/bin").env("HOME", &self.home).env("TMUX_TMPDIR", &self.home);
+        c.env("SHELL", self.home.join("sh")).env("PS1", "$ ").stderr(std::process::Stdio::null());
+        c
+    }
+
+    fn run(&self) -> io::Result<CmdOutput> {
+        let out = self.command().stdin(std::process::Stdio::null()).output()?;
+        Ok(CmdOutput {
+            status: out.status.code().unwrap_or(1),
+            stdout: out.stdout,
+            stderr: out.stderr,
+            timed_out: false,
+        })
+    }
+
+    fn converse(&self) -> io::Result<super::Pipes> {
+        let (stdin, stdout) = (std::process::Stdio::piped(), std::process::Stdio::piped());
+        let mut child = self.command().stdin(stdin).stdout(stdout).spawn()?;
+        let (Some(write), Some(read)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(io::Error::other("no pipes"));
+        };
+        Ok(super::Pipes { read: Box::new(read), write: Box::new(write), child: Box::new(()) })
+    }
+}
+
 /// A watch whose events the test sends.
 #[derive(Debug)]
 struct FixtureWatch {
@@ -226,6 +266,7 @@ impl FixtureHost {
                 env: BTreeMap::from([("HOME".to_string(), "/root".to_string())]),
                 commands: BTreeMap::new(),
                 ran: Vec::new(),
+                conversations: std::collections::VecDeque::new(),
                 journal: Vec::new(),
                 removed: BTreeSet::new(),
                 owners: BTreeMap::new(),
@@ -540,6 +581,35 @@ impl FixtureHost {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The next program that is talked to ([`Host::converse`]): what it says, and where what it is told
+    /// goes.
+    pub fn converse_with(&self, says: impl io::Read + Send + 'static, told: impl io::Write + Send + 'static) {
+        self.state().conversations.push_back((Box::new(says), Box::new(told)));
+    }
+
+    /// The one program of the machine itself that a fixture may run, for the pages' tests, and only where
+    /// `MOI_FIXTURE_TMUX` names it: tmux with a socket and a home of its own in the overlay, so that a page
+    /// has a shell to show that is not anybody's.
+    fn own_tmux(&self, cmd: &Cmd) -> io::Result<OwnTmux> {
+        let none = || io::Error::from(io::ErrorKind::Unsupported);
+        let program = self.state().env.get("MOI_FIXTURE_TMUX").cloned().ok_or_else(none)?;
+        let overlay = self.overlay.clone().ok_or_else(none)?;
+        let at = cmd.args.iter().position(|a| a == "tmux").filter(|_| cmd.program == "env").ok_or_else(none)?;
+        let home = overlay.join("shell");
+        std::fs::create_dir_all(&home)?;
+        // a shell without the profile of whoever runs the tests
+        let shell = home.join("sh");
+        if !shell.exists() {
+            std::fs::write(&shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc\n")?;
+            std::fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        }
+        let mut args = cmd.args[at + 1..].to_vec();
+        if let Some(i) = args.iter().position(|a| a == "-c") {
+            args[i + 1] = home.display().to_string();
+        }
+        Ok(OwnTmux { program, home, args })
     }
 
     /// The read-only roots, most specific first: the case's, then the fixture host's.
@@ -861,7 +931,17 @@ impl Host for FixtureHost {
         }
     }
 
+    fn converse(&self, cmd: &Cmd) -> io::Result<super::Pipes> {
+        if let Some((read, write)) = self.state().conversations.pop_front() {
+            return Ok(super::Pipes { read, write, child: Box::new(()) });
+        }
+        self.own_tmux(cmd)?.converse()
+    }
+
     fn run(&self, cmd: &Cmd) -> io::Result<CmdOutput> {
+        if let Ok(tmux) = self.own_tmux(cmd) {
+            return tmux.run();
+        }
         let line = cmd.line();
         let mut state = self.state();
         state.ran.push(line.clone());

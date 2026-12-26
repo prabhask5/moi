@@ -594,6 +594,7 @@ pub fn update(
     if let Err(why) = ran(host, Cmd::new("docker").args(["tag", old.as_str(), name.as_str()])) {
         return Done::Not(why);
     }
+    shows(container, "Loading it", 0.1);
     if let Err(why) = ran(host, Cmd::new("docker").args(["pull", "--quiet", next.reference.as_str()]).timeout(PULL)) {
         return Done::Not(why);
     }
@@ -623,11 +624,13 @@ pub fn update(
         data: Vec::new(),
         logs: logs.into_iter().filter(|log| paths.iter().any(|path| under(log, path))).collect(),
     };
+    shows(container, "Copying its data", 0.45);
     let copied = stop_and_copy(cx, docker, &group, &kept, &paths, &mut back);
     let updated = copied.and_then(|()| {
         if let Some((path, new)) = &file {
             back.file = Some(change_file(host, &kept, path, new)?);
         }
+        shows(container, "Starting it", 0.7);
         start_databases(cx, docker, &group)?;
         recreate(cx, docker, main, &next.reference, false)?;
         judges[0].1.wait(cx.host, docker, container, STEADY)?;
@@ -637,6 +640,9 @@ pub fn update(
         }
         Ok(())
     });
+    if updated.is_err() {
+        shows(container, "Putting it back", 0.8);
+    }
     let done = match updated {
         Ok(()) => Done::Updated { back: Box::new(back), left_out },
         Err(why) => match put_back(cx, docker, &back) {
@@ -653,6 +659,11 @@ pub fn update(
         crate::fit::replaced(host, cx.db, name);
     }
     done
+}
+
+/// What the app's card says while it is updated.
+fn shows(container: &str, step: &str, done: f32) {
+    crate::app::apps::work(container, crate::app::apps::State::Updating, step, done);
 }
 
 fn stop_and_copy(

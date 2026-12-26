@@ -264,6 +264,14 @@ impl Healer {
                 Ok(String::new())
             }
             Action::Restart { restart, wait_healthy, then_restart } => {
+                // an app the user stopped stays off
+                let off = self
+                    .state
+                    .open_db(self.host.as_ref())
+                    .map(|db| crate::app::apps::stopped_containers(&db))
+                    .unwrap_or_default();
+                let restart = restart.iter().filter(|c| !off.contains(*c));
+                let then_restart: Vec<&String> = then_restart.iter().filter(|c| !off.contains(*c)).collect();
                 for container in restart {
                     self.docker.restart(container).map_err(|e| e.to_string())?;
                 }
@@ -275,7 +283,7 @@ impl Healer {
                         waited += HEALTH_POLL;
                     }
                 }
-                for container in then_restart {
+                for container in &then_restart {
                     self.docker.restart(container).map_err(|e| e.to_string())?;
                 }
                 // and in what is left of the time, they get healthy too: what the check finds after the
@@ -314,7 +322,16 @@ impl Healer {
     /// `docker compose up -d` in a project directory. Compose has no API of its own: the `docker compose`
     /// plugin is the interface.
     pub fn compose_up(&self, dir: &str, why: &str, undo: &str) -> Result<(), String> {
-        let cmd = Cmd::new("docker").args(["compose", "--project-directory", dir, "up", "-d"]).timeout(RUN_TIMEOUT);
+        // an app the user stopped stays off
+        let off = self.state.open_db(self.host.as_ref()).ok();
+        let Some(only) = off.map_or(Some(Vec::new()), |db| crate::app::apps::to_bring_up(&self.docker, &db, dir))
+        else {
+            return Ok(());
+        };
+        let cmd = Cmd::new("docker")
+            .args(["compose", "--project-directory", dir, "up", "-d"])
+            .args(only)
+            .timeout(RUN_TIMEOUT);
         let out = self.host.run(&cmd).map_err(|e| format!("cannot run docker compose: {e}"))?;
         if out.timed_out || out.status != 0 {
             let said = out.stderr_str();

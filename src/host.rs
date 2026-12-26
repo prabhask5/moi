@@ -163,6 +163,11 @@ pub trait Conn: io::Read + io::Write + Send + fmt::Debug {
         Ok(())
     }
 
+    /// The same connection once more, for reading and writing at the same time.
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// Fixture connections stand in for the TLS layer as well: `Some(outcome)` is how the handshake went,
     /// and the connection then carries plain HTTP. A real socket returns `None` and gets a real handshake.
     fn fake_tls(&mut self) -> Option<io::Result<()>> {
@@ -178,17 +183,6 @@ pub trait Watch: Send + fmt::Debug {
     /// Wait for the next change and return the path it happened to. A file being created, written,
     /// renamed in or out, deleted or re-attributed counts; reading does not.
     fn next(&mut self) -> io::Result<PathBuf>;
-}
-
-/// A terminal, byte for byte ([`Host::raw_terminal`]).
-#[allow(missing_debug_implementations)] // what it holds is open files, with nothing to print
-pub struct RawTerminal {
-    pub read: Box<dyn io::Read + Send>,
-    pub write: Box<dyn io::Write + Send>,
-    /// Columns and rows.
-    pub size: Box<dyn Fn() -> (u16, u16) + Send>,
-    /// Puts the terminal back as it was when it is dropped.
-    pub restore: Box<dyn std::any::Any + Send>,
 }
 
 /// A program that runs and is talked to ([`Host::converse`]).
@@ -306,12 +300,6 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     /// Run a command attached to the user's terminal (an editor) and return its exit code.
     fn run_interactive(&self, cmd: &Cmd) -> io::Result<i32>;
 
-    /// The terminal this process has, byte for byte: nothing is echoed, edited or turned into a signal
-    /// until `restore` is dropped.
-    fn raw_terminal(&self) -> io::Result<RawTerminal> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
     /// A program that is talked to while it runs, over its input and output.
     fn converse(&self, _cmd: &Cmd) -> io::Result<Pipes> {
         Err(io::ErrorKind::Unsupported.into())
@@ -332,7 +320,13 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     /// previous run left there.
     fn listen_unix(&self, path: &Path, mode: u32) -> io::Result<Box<dyn Listener>>;
 
-    /// Listen on a TCP address of this machine (`127.0.0.1:8471`: moi-mcp, behind moi's tunnel).
+    /// The socket systemd listens on for this service and hands over as its standard input
+    /// (systemd.exec(5), `StandardInput=socket`).
+    fn handed_socket(&self) -> io::Result<Box<dyn Listener>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Listen on a TCP address of this machine (`127.0.0.1:8471`: moi-app, behind moi's tunnel).
     fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn Listener>> {
         let _ = address;
         Err(io::Error::new(io::ErrorKind::Unsupported, "this host listens on no TCP port"))

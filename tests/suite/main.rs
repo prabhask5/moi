@@ -16,6 +16,7 @@ mod fakes;
 
 mod adguard;
 mod alerts;
+mod app;
 mod apps;
 mod archive;
 mod audit;
@@ -77,7 +78,9 @@ mod state_db;
 mod system;
 mod systems;
 mod talk;
+mod terminal;
 mod uninstall;
 mod updates;
 mod upnp;
 mod verify;
+mod web;
