@@ -65,7 +65,7 @@ pub struct App {
     pub address: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
-    /// `you`, `anyone` or `home`.
+    /// `you`, `anyone`, `home`, or `public` for a name moi did not make.
     pub who: &'static str,
     pub state: State,
     /// Since when it is down.
@@ -225,7 +225,8 @@ fn names(host: &Arc<dyn Host>, docker: &Docker, db: &Db, containers: &[Value]) -
             continue;
         };
         let public = !n.host.ends_with(".home") && !n.host.ends_with(".lan") && !n.host.ends_with(".local");
-        let named = Named { host: n.host.clone(), public, who: if public { "anyone" } else { "home" }, by };
+        // whether a sign-in stands in front of a name moi did not make is not known here
+        let named = Named { host: n.host.clone(), public, who: if public { "public" } else { "home" }, by };
         let owner = routes::lan::owner_of(c);
         let image = c["Config"]["Image"].as_str().unwrap_or_default();
         let called = crate::monitors::capital_case(crate::apps::called(image, &owner));
@@ -258,16 +259,13 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
             // its container is gone, and the name goes with it at the next look
             continue;
         }
-        let project = behind.first().and_then(|c| crate::docker::labels(c)["com.docker.compose.project"].as_str());
-        let parts: Vec<&Value> = match project {
-            // its database and its workers are part of it, where no app of their own has a name
-            Some(p) if names_in_project(&containers, p, db) <= 1 => containers.iter().filter(|c| crate::docker::labels(c)["com.docker.compose.project"].as_str() == Some(p)).collect(),
-            _ => behind.clone(),
-        };
+        let parts = belong(&behind, &containers);
         let monitor = kuma.as_ref().and_then(|k| monitor_of(k, &names));
         let id = slug(&called);
+        let id = if out.iter().any(|a: &App| a.id == id) { slug(&format!("{called} {owner}")) } else { id };
+        let muted_until = mutes.get(&id).copied().unwrap_or(1);
         let mut app = App {
-            id: if out.iter().any(|a: &App| a.id == id) { slug(&format!("{called} {owner}")) } else { id },
+            id,
             name: called.clone(),
             order: 0,
             inks: "a",
@@ -288,7 +286,7 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
             up30: None,
             up_since: None,
             monitor: monitor.is_some(),
-            muted_until: mutes.get(&slug(&called)).copied().unwrap_or(1),
+            muted_until,
             memory: None,
             cpu: None,
             backed_up,
@@ -317,15 +315,43 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
     Ok(out)
 }
 
-fn names_in_project(containers: &[Value], project: &str, db: &Db) -> usize {
-    let book = Book::load(db);
-    let mut named = BTreeSet::new();
-    for c in containers.iter().filter(|c| crate::docker::labels(c)["com.docker.compose.project"].as_str() == Some(project)) {
-        if book.names.iter().any(|e| routes::lan::is_container(&e.container, c)) {
-            named.insert(routes::lan::owner_of(c));
+/// The containers of an app: the ones that answer, and what only they need, as their compose file says
+/// (`depends_on`): the app's own database is part of it, one that others use too is not.
+fn belong<'a>(behind: &[&'a Value], containers: &'a [Value]) -> Vec<&'a Value> {
+    let label = |c: &'a Value, key: &str| -> &'a str {
+        crate::docker::labels(c)[&format!("com.docker.compose.{key}")].as_str().unwrap_or_default()
+    };
+    let needs = |c: &'a Value| -> Vec<&'a str> {
+        label(c, "depends_on").split(',').filter_map(|d| d.split(':').next()).filter(|d| !d.is_empty()).collect()
+    };
+    let mut parts: Vec<&Value> = behind.to_vec();
+    let Some(project) = behind.first().map(|c| label(c, "project")).filter(|p| !p.is_empty()) else { return parts };
+    let mine: Vec<&Value> = containers.iter().filter(|c| label(c, "project") == project).collect();
+    let is = |a: &Value, b: &Value| a["Id"] == b["Id"];
+    let mut at = 0;
+    while let Some(part) = parts.get(at).copied() {
+        for name in needs(part) {
+            for c in mine.iter().filter(|c| label(c, "service") == name) {
+                if !parts.iter().any(|p| is(p, c)) {
+                    parts.push(c);
+                }
+            }
         }
+        at += 1;
     }
-    named.len()
+    // what somebody else in the project needs too stays out, and with it what only that needs
+    loop {
+        let shared = |c: &Value| {
+            !behind.iter().any(|b| is(b, c))
+                && mine.iter().any(|m| !parts.iter().any(|p| is(p, m)) && needs(m).contains(&label_of(c)))
+        };
+        let Some(i) = parts.iter().position(|c| shared(c)) else { return parts };
+        parts.remove(i);
+    }
+}
+
+fn label_of(c: &Value) -> &str {
+    crate::docker::labels(c)["com.docker.compose.service"].as_str().unwrap_or_default()
 }
 
 /// The monitor that watches an app: moi's for one of its names, else one that asks one of them.

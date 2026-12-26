@@ -16,6 +16,7 @@ mod fakes;
 
 mod adguard;
 mod alerts;
+mod app;
 mod apps;
 mod archive;
 mod audit;

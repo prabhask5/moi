@@ -739,7 +739,10 @@ pub(super) fn call(c: &crate::mcp::store::Call) -> Value {
         _ => Picture::of_command(words),
     };
     let nothing = c.outcome.starts_with("refused") || c.outcome.contains("denied") || c.outcome.starts_with("ran out");
-    let said = if words.is_empty() { capital(&c.outcome) } else { words.lines().next().unwrap_or_default().to_string() };
+    // what the user did is said as they did it; a call of a session by its command
+    let users = matches!(c.tool.as_str(), "passkey" | "grant" | "window") || words.is_empty();
+    let line = words.lines().next().unwrap_or_default().to_string();
+    let (said, note) = if users { (capital(&c.outcome), line) } else { (line, c.outcome.clone()) };
     json!({
         "id": format!("{}-{}", c.at, &crate::mcp::store::hash(&format!("{}{}{}", c.tool, words, c.outcome))[..6]),
         "icon": picture.name(),
@@ -747,7 +750,7 @@ pub(super) fn call(c: &crate::mcp::store::Call) -> Value {
         "command": said,
         "at": c.at,
         "who": if c.grant.is_empty() { "you".to_string() } else { c.who.clone() },
-        "note": if words.is_empty() { String::new() } else { c.outcome.clone() },
+        "note": note,
     })
 }
 

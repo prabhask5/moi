@@ -223,7 +223,8 @@ fn again(cx: &Cx, name: &'static str, make: Make) {
 }
 
 fn event(out: &mut dyn Write, name: &str, data: &str) -> std::io::Result<()> {
-    write!(out, "event: {name}\ndata: {data}\n\n")?;
+    // in one piece: each write to the connection is a call to the kernel
+    out.write_all(format!("event: {name}\ndata: {data}\n\n").as_bytes())?;
     out.flush()
 }
 
