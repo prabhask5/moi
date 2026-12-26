@@ -1,6 +1,6 @@
 # The connector
 
-moi's connector lets a Claude or ChatGPT session use moi: read the server, plan changes, make them and, when the user allows it, run anything as root. Each session holds a grant that says what it may do, on which server and until when; what is risky waits for the user's approval on their phone. A test server that moi builds itself lets a session run a whole check of moi as if it were on the real server.
+moi's connector lets a Claude or ChatGPT session use moi: read the server, plan changes, make them and, when the user allows it, run anything as root. Each session holds a grant that says what it may do, on which server and until when; what is risky waits for the user's approval on their phone.
 
 **Tiers.** Every command of the command line has a row in one table, `mcp::tiers::TABLE`, keyed by its path (`route remove`): what the command is to a session.
 
