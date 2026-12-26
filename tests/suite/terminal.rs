@@ -213,6 +213,9 @@ fn a_second_device_uses_the_session_at_its_own_width() {
     let (show, _) = hear(&mut mac, &answers(1, "%0 1 2 0 0 0 0 1 0 0 1 0 0 0 0 0 0 39 0", "above", "", "$ "));
     assert!(show.starts_with("\x1b[?1049l") && show.contains("\x1b[3Jabove"), "{show:?}");
     assert_eq!(mac.used((120, 40)), None);
+    // the phone took it again, and tmux's word of that is still on its way
+    mac.is_now((46, 30));
+    assert!(mac.used((120, 40)).unwrap().starts_with("resize-window -t =moi: -x 120 -y 40\n"));
 }
 
 // ------------------------------------------------------------------------------------- who gets in

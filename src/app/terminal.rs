@@ -143,6 +143,8 @@ struct Kept {
 pub struct Shells {
     host: Arc<dyn Host>,
     kept: Mutex<Kept>,
+    /// The session's size, as the page that used it last gave it.
+    size: Mutex<Option<(u16, u16)>>,
 }
 
 fn refuse(status: u16, why: &str) -> Response {
@@ -152,7 +154,7 @@ fn refuse(status: u16, why: &str) -> Response {
 impl Shells {
     #[must_use]
     pub fn new(host: Arc<dyn Host>) -> Self {
-        Self { host, kept: Mutex::new(Kept::default()) }
+        Self { host, kept: Mutex::new(Kept::default()), size: Mutex::new(None) }
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -379,6 +381,8 @@ impl Shells {
         if say.write_all(ask.as_bytes()).and_then(|()| say.flush()).is_err() {
             return Ok(End::Failed("tmux, which keeps the session, went away".into()));
         }
+        let given = |to: (u16, u16)| self.size.lock().unwrap_or_else(PoisonError::into_inner).replace(to);
+        given(*size);
         loop {
             if !client.ready() && began.elapsed() > PATIENCE {
                 return Ok(End::Failed("tmux, which keeps the session, did not answer".into()));
@@ -391,12 +395,18 @@ impl Shells {
                         // typed before the session is there: it gets it once it is
                         Message::Binary(bytes) if !client.ready() => early.extend(bytes),
                         Message::Binary(bytes) => {
+                            if let Some(was) = given(*size) {
+                                client.is_now(was);
+                            }
                             tell.extend(client.used(*size));
                             tell.push_str(&client.typed(&bytes));
                         }
                         Message::Text(text) => {
                             if let Some(new) = size_of(&serde_json::from_str(&text).unwrap_or_default()) {
                                 *size = new;
+                                if let Some(was) = given(new) {
+                                    client.is_now(was);
+                                }
                                 tell.extend(client.used(new));
                             }
                         }

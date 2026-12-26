@@ -72,7 +72,7 @@ export class Server {
     this.halt();
     // the shell of Terminal's tests: tmux with a home of its own in the overlay
     spawnSync("/usr/bin/tmux", ["-L", "moi", "kill-server"], { env: { TMUX_TMPDIR: join(this.overlay, "shell") } });
-    rmSync(this.overlay, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rmSync(this.overlay, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }
 

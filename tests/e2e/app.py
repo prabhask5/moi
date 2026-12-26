@@ -258,6 +258,9 @@ shell.send(1, b'{"new":true}')
 shell.shown = ""
 shell.types("echo [$mark]\r")
 shell.waits(lambda s: "[]" in s.shown.replace("[$mark]", ""))
+# nothing of this stays: a shell that runs is its user's, and moi leaves it, on `moi uninstall` too
+shell.types("exit\r")
+shell.waits(lambda s: s.said.count({"ended": True}) == 2)
 shell.s.close()
 good(ask("POST", "/api/signout", {}))
 assert ask("GET", "/api/state")[0] == 401
