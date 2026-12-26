@@ -796,26 +796,24 @@ fn root_on_the_real_server_waits_outside_a_window() {
 fn an_open_page_hears_at_once_that_what_was_approved_ended() {
     let (mut s, mut phone) = signed_in("connector-hears");
     let app = granted(&mut s, &mut phone, "exec");
-    s.fixture.add_command(
-        "systemd-run --scope --quiet --collect -p MemoryMax=2G --unit moi-exec-x -- sh -c uptime",
-        0,
-        "up 3 days\n",
-    );
-    s.fixture.on_command(
-        "systemd-run --scope --quiet --collect -p MemoryMax=2G --unit moi-exec-x -- sh -c uptime",
-        Arc::new(|| std::thread::sleep(std::time::Duration::from_millis(400))),
-    );
+    let line = "systemd-run --scope...";
+    s.fixture.add_command(line, 0, "up 3 days\n");
+    // the command runs until it is let go
+    let runs = Arc::new(std::sync::Mutex::new(()));
+    let (held, gate) = (runs.lock().unwrap(), Arc::clone(&runs));
+    s.fixture.on_command(line, Arc::new(move || drop(gate.lock().unwrap())));
     let waiting = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     assert_eq!(s.approve(&mut phone, &id, json!({})).0, 200);
     let state = |s: &Server| s.json(&format!("/api/approval/{id}"))["state"].clone();
-    // it runs, and nobody asks anything until it is over
-    let (running, told) = (state(&s), s.cx.live.turns());
-    while state(&s) == running {
+    assert_eq!(state(&s), "applying");
+    let told = s.cx.live.turns();
+    drop(held);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while state(&s) != "done" || s.cx.live.turns() == told {
+        assert!(std::time::Instant::now() < until, "{}: the pages were not told", state(&s));
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    assert!(s.cx.live.turns() > told, "the pages were not told");
 }
 
 #[test]

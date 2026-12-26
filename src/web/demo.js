@@ -40,6 +40,7 @@ const act_ = () => (calls ??= answers({ W: () => W, sends, after: soon, now: sec
 export const state = async () => {
   if (scene?.out && !W.in) throw { signin: true, again: true };
   if (W.stopped) throw { stopped: true };
+  if (W.away) throw { away: true };
   return copy();
 };
 export const act = async (what, about) => {
@@ -66,7 +67,7 @@ export const feed = async (grant, kind) => {
 };
 export const listen = (t) => (tell = t);
 export const again = () => {
-  gone = false;
+  gone = W.away = false;
   sends();
 };
 export const signin = async () => {
@@ -214,7 +215,7 @@ const hands = (t) => {
       if (f) f.value = words;
     },
     types: (words) => dispatchEvent(new CustomEvent("moi:types", { detail: words })),
-    cut: () => dispatchEvent(new CustomEvent("moi:cut")),
+    cut: (why) => dispatchEvent(new CustomEvent("moi:cut", { detail: why })),
     scroll: (y) => $(".view:last-of-type .scroll")?.scrollBy({ top: y, behavior: calm() ? "auto" : "smooth" }),
     change: (how) => {
       if (!here()) return;
@@ -232,7 +233,8 @@ const hands = (t) => {
     },
     lose: () => {
       gone = true;
-      tell.lost(seconds() - 40);
+      // opened while nothing answers, there is no time it was last heard
+      if (!W.away) tell.lost(seconds() - 40);
       let s = 7;
       const t = () => {
         if (!gone) return;

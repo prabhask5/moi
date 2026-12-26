@@ -190,17 +190,22 @@ const cards = (D, now) => {
     m && ["metrics", "Metrics", `${gb(numbers(D).mem)}, ${percent(numbers(D).cpu)}`, "bricks", "a", worst(m.checks)],
     b && ["backups", "Backups", b.running ? "running now" : b.failed ? "last night's failed" : b.last ? dayAndClock(b.last, now) : "none yet", "safe", "h", b.failed || worst(b.checks) === "down" ? "down" : "up"],
     g && ["adguard", "AdGuard", g.state === "works" ? `${percent(g.blocked_share * 100)} blocked` : "set up wrong", "door", g.state === "works" ? "d" : GHOST, g.state === "works" ? worst(g.checks) : "down"],
-    s && ["secrets", "Secrets", refused ? `${refused} ${refused === 1 ? "is" : "are"} refused` : `all ${s.list.length} work`, "envelope", "c", refused ? "down" : "up"],
+    s && ["secrets", "Secrets", refused ? (amiss(s.list).includes("not set") ? amiss(s.list) : `${refused} ${refused === 1 ? "is" : "are"} refused`) : `all ${s.list.length} work`, "envelope", "c", refused ? "down" : "up"],
     ["logs", "Logs", D.logs.today ? `${plural(D.logs.today, "change", "changes")} today` : "nothing today", "pencil", "b", ""],
     d && ["devbox", "devbox", d.state === "awake" ? "awake" : d.state === "waking" ? "waking" : d.state === "down" ? "doesn't answer" : "asleep", "computer", d.state === "awake" ? "e" : GHOST, d.state === "awake" ? "up" : d.state === "down" ? "down" : d.state === "waking" ? "wait" : "off"],
   ].filter(Boolean);
+};
+/** What is wrong with the secrets: "2 refused, 1 not set". */
+const amiss = (list) => {
+  const never = list.filter((s) => s.state === "refused" && s.never).length, refused = list.filter((s) => s.state === "refused").length - never;
+  return [refused && `${refused} refused`, never && `${never} not set`].filter(Boolean).join(", ");
 };
 const TITLES = { secrets: "One secret is refused", backups: "The last backup failed", adguard: "AdGuard is set up wrong", metrics: "A check fails", devbox: "devbox doesn't answer" };
 export const server = ({ D, wide, now }) => {
   const all = cards(D, now), bad = all.filter((c) => c[5] === "down");
   return {
     top: true,
-    title: !bad.length ? "The server is well" : bad.length === 1 ? (bad[0][0] === "secrets" && !/^1 /.test(bad[0][2]) ? "Secrets are refused" : TITLES[bad[0][0]]) : `${bad.length} things are wrong`,
+    title: !bad.length ? "The server is well" : bad.length === 1 ? (/not set/.test(bad[0][2]) ? "A secret is missing" : bad[0][0] === "secrets" && !/^1 /.test(bad[0][2]) ? "Secrets are refused" : TITLES[bad[0][0]]) : `${bad.length} things are wrong`,
     sub: `Up ${roughly(now - D.up_since)}. moi looked ${roughly(now - D.looked)} ago.`,
     body: `<div class="hubs">${all.map(([go, t, s, n, v, k]) => `<div class="card hub r" data-k="hub-${go}" data-go="/server/${go}" role="link" tabindex="0">${one(n, v, wide ? 190 : 96, { cell: 2.5, fit: 1.08 })}<div class="hub-words"><div class="line close"><b class="grow">${t}</b>${k ? dot(k) : ""}</div><span class="quiet small">${esc(s)}</span></div></div>`).join("")}</div>`,
   };
@@ -281,11 +286,11 @@ export const secrets = ({ D, ui, wide, now }) => {
   const one = (s) => {
     if (shown?.id === s.id)
       return card(`<div class="line">${small("envelope", "a")}<div class="grow"><b>${esc(s.name)}</b><span class="quiet small">${esc(s.used_by)}</span></div></div><div class="field mono value" data-own></div><div data-own class="hides">${left(1, "hides in 30 s", "", 38)}</div><div class="two">${button("Copy", { do: "copy:secret" })}${button("Replace", { go: `/server/secrets/${s.id}` })}${button("Hide", { do: "hide" })}</div>`, "pad r shown", { key: `secret-${s.id}` });
-    return s.state === "refused" ? row(small("envelope", "b"), esc(s.name), `${esc(s.used_by)} · ${s.never ? "not set yet" : `refused since ${when(s.since, now)}`}`, button("Replace", { k: 1, go: `/server/secrets/${s.id}` }), { key: `secret-${s.id}` }) : row(small("envelope", "h"), esc(s.name), esc(s.used_by), `${dot(s.state === "works" ? "up" : "off")}${s.never ? "" : button("Show", { do: "show", on: s.id })}`, { key: `secret-${s.id}` });
+    return s.state === "refused" ? row(small("envelope", "b"), esc(s.name), `${esc(s.used_by)} · ${s.never ? "not set yet" : `refused since ${when(s.since, now)}`}`, button(s.never ? "Set" : "Replace", { k: 1, go: `/server/secrets/${s.id}` }), { key: `secret-${s.id}` }) : row(small("envelope", "h"), esc(s.name), esc(s.used_by), `${dot(s.state === "works" ? "up" : "off")}${s.never ? "" : button("Show", { do: "show", on: s.id })}`, { key: `secret-${s.id}` });
   };
   return {
     art: series([["envelope", "a"], ["envelope", "h"], ["envelope", "c"]], 118),
-    title: refused ? `${plural(L.length, "secret", "secrets")}, ${refused} refused` : L.length === 1 ? "The one secret works" : `All ${L.length} secrets work`,
+    title: refused ? `${plural(L.length, "secret", "secrets")}, ${amiss(L)}` : L.length === 1 ? "The one secret works" : `All ${L.length} secrets work`,
     sub: `Showing one asks for ${ui.verifier} every time. The keys to your backups are never here.`,
     body: wide ? grid(2, L.map(one)) : list(L.map(one)),
     back: BACK,

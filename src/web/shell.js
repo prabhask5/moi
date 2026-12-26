@@ -32,9 +32,9 @@ export class Shell {
     to.data(`${BEFORE.map((x) => `${PROMPT}${x}\r\n${SAYS[x](this.W)}\r\n\r\n`).join("")}${PROMPT}`);
   }
   resize() {}
-  cut() {
+  cut(why) {
     this.off = true;
-    this.to.state("The connection was lost. It comes back by itself.");
+    this.to.state(why || "The connection was lost. It comes back by itself.");
     setTimeout(() => {
       this.off = false;
       this.to.state("open");

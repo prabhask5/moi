@@ -59,6 +59,7 @@ export const GROUPS = [
     s("boot-one", "One doesn't come back", "It rings once, 10 minutes after.", "/", { set: (W) => (booting(W), W.apps.forEach((a, i) => (a.state = i ? "up" : "down")), (W.boot.done = START)) }),
     s("lost", "Not answering", "The inks slip. It tries again every 7 seconds.", "/", { play: async (h) => (await h.rest(900), h.lose()) }),
     s("lost-found", "It answers again", "The inks lock into register, and the page is as you left it.", "/apps", { play: async (h) => (await h.rest(700), h.lose(), await h.rest(3600), h.find()) }),
+    s("lost-first", "Opened, and nothing answers", "The page you asked for comes as soon as moi does.", "/apps", { set: (W) => (W.away = true), play: async (h) => (h.lose(), await h.rest(5200), h.find()) }),
     s("stopped", "moi has stopped", "The server runs, moi doesn't. Terminal opens all the same.", "/", { set: (W) => (W.stopped = true) }),
   ]],
   ["Pushes", [
@@ -113,6 +114,7 @@ export const GROUPS = [
     s("term-exit", "exit", "The session ends, a new one opens at once.", "/terminal", { play: async (h) => (await h.rest(1400), h.types("exit\r")) }),
     s("term-typed", "From another page", "Open in Terminal types the command. You press return.", "/", { set: (W) => (W.stopped = true), play: async (h) => (await h.rest(1200), h.tap("Open in Terminal")) }),
     s("term-lost", "The connection is lost", "It comes back by itself; nothing in the shell stops.", "/terminal", { play: async (h) => (await h.rest(1500), h.cut()) }),
+    s("term-wrong", "The shell doesn't open", "It says why, and tries again.", "/terminal", { play: async (h) => (await h.rest(3600), h.cut("Tmux, which keeps the session, did not answer.")) }),
     s("term-away", "After 15 minutes away", "", "/terminal", { asks: "away" }),
   ]],
   ["MCP", [
@@ -153,6 +155,7 @@ export const GROUPS = [
     s("secrets-show", "One is shown", "Dots turn into letters; a line of dots counts 30 seconds.", "/server/secrets", { play: async (h) => (await h.rest(900), h.press('[data-do="show"][data-on="adguard"]')) }),
     s("secrets-hide", "And hidden", "The letters turn back.", "/server/secrets", { play: async (h) => (await h.rest(600), await h.press('[data-do="show"][data-on="adguard"]'), await h.rest(4600), h.tap("Hide")) }),
     s("secrets-bad", "One is refused", "", "/server/secrets", { set: refused }),
+    s("secrets-none", "One was never set", "", "/server/secrets", { set: (W) => (refused(W), (W.secrets.list[0].never = true), (W.secrets.list[0].since = null)) }),
     s("replace", "Replacing one", "", "/server/secrets/github", { set: refused }),
     s("replace-works", "It works", "The typed dots gather into the envelope.", "/server/secrets/github", { set: refused, play: async (h) => (await h.rest(900), h.write("input", "FAKE-new-token"), await h.rest(500), h.tap("Try it and save")) }),
     s("replace-fails", "It is refused", "The envelope shakes; the old one stays.", "/server/secrets/github", { set: refused, play: async (h) => (await h.rest(900), h.write("input", "wrong"), await h.rest(500), h.tap("Try it and save")) }),

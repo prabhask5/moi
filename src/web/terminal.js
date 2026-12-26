@@ -77,7 +77,7 @@ export class Terminal {
     this.touches(signal);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => (this.term.options.theme = theme()), { signal });
     addEventListener("moi:types", (e) => [...e.detail].forEach((c, i) => setTimeout(() => shell.send(c), i * 60)), { signal });
-    addEventListener("moi:cut", () => shell.cut?.(), { signal });
+    addEventListener("moi:cut", (e) => shell.cut?.(e.detail), { signal });
     visualViewport?.addEventListener("resize", () => this.keyboard(), { signal });
     visualViewport?.addEventListener("scroll", () => scrollTo(0, 0), { signal });
     // another device may have used the session meanwhile, at its own width: this one takes it again
