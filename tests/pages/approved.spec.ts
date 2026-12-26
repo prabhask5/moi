@@ -82,7 +82,7 @@ async function both(browser: Browser, wide: boolean, dark: boolean) {
   const a = await make(wide ? { width: 1280, height: 800 } : { width: 860, height: 930 }), b = await make(wide ? { width: 1280, height: 800 } : { width: 390, height: 844 });
   await a.page.goto(DESIGN);
   await b.context.addCookies([{ name: "moi-demo", value: "on", url: s.origin }]);
-  await b.page.goto(`${s.origin}/demo/`);
+  await b.page.goto(`${s.origin}/demo/${wide ? "server" : ""}`);
   await b.page.locator("html.ready").waitFor({ state: "attached" });
   await a.page.waitForTimeout(500);
   await only(b.page, `${alone}${wide ? "" : ":root{--top:44px!important;--bottom:34px!important;--bar:94px!important}"}`);

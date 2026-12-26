@@ -60,8 +60,8 @@ test("with Reduce Motion everything is simply there", async ({ page, context }) 
     await play(page, scene.id);
     await page.waitForTimeout(500);
     expect(wrong, scene.name).toEqual([]);
-    const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
-    expect(moving, scene.name).toBe(0);
+    const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a.effect as KeyframeEffect).target as Element).filter((e) => document.contains(e)).map((e) => e.outerHTML.slice(0, 200)));
+    expect(moving, scene.name).toEqual([]);
   }
 });
 

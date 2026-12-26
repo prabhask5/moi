@@ -163,7 +163,7 @@ export const refresh = () => {
 };
 /** Show a page: its prints come out of the ones that were there, its words slide in after them. */
 const show = (to, how = {}) => {
-  const last = at, old = view, first = !old;
+  const last = at, old = view?.isConnected ? view : null, first = !old;
   timers.forEach((t) => t());
   timers = [];
   closeTerminal();
