@@ -512,6 +512,10 @@ const verbs = {
     }
   },
   "setup:later": () => ((ui.setup.step = 4), (ui.setup.rang = 0), show(at)),
+  "setup:done": () => {
+    keep("set", "1");
+    go("/", { replace: true });
+  },
   signin: async () => {
     try {
       const proof = await prove(capital(ui.verifier), FACEY(), "signin");
@@ -940,11 +944,30 @@ const opened = async (to) => {
     if (D.pages === "mcp" && !["mcp", "root", "writes", "approval", "settings", "pairing"].includes(next.name)) return go("/mcp-sessions", { replace: true });
     source.listen({ take, reads, lost, tries, stopped, trouble });
   } else await source.before?.(next, ui);
+  // a link that was used, on the device it set up: moi itself
+  if (next.name === "setup" && ui.setup?.gone && ui.standalone) return start("/");
   if (next.name === "pairing") ui.pair = await source.pairing();
   return go(to, { replace: true });
 };
+/** What this device remembers, where its browser lets it. */
+const keep = (name, value) => {
+  try {
+    localStorage.setItem(`moi${BASE}:${name}`, value);
+  } catch {
+    /* a private window keeps nothing */
+  }
+};
+const kept = (name) => {
+  try {
+    return localStorage.getItem(`moi${BASE}:${name}`);
+  } catch {
+    return null;
+  }
+};
 /** Whether the television is switched on: when moi is started, not when a link or a tab comes back to it. */
 const starts = () => {
+  // an iPhone's Home Screen goes on opening the link it was set up with
+  if (ui.standalone && find(path()).name === "setup" && kept("set")) history.replaceState(null, "", `${BASE}/`);
   if (path() !== "/" || find(path()).name !== "home") return false;
   try {
     if (sessionStorage.getItem(`moi${BASE}:open`)) return false;

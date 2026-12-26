@@ -25,11 +25,12 @@ pub const UNIT: &str = "moi-app.service";
 pub const UNIT_FILE: &str = "/etc/systemd/system/moi-app.service";
 
 /// What is called with a token of its own, or holds nothing of the server, and so stands in front of
-/// Cloudflare's sign-in: the connector and its tokens, an app that was let in, and moi's own monitor. The
-/// pages, and everything a browser asks, are behind the sign-in and the passkey.
+/// Cloudflare's sign-in: the connector and its tokens, an app that was let in, moi's own monitor, and the
+/// app's files (the same for everybody: a phone fetches the icon for its Home Screen without the sign-in).
+/// The pages, and everything a browser asks, are behind the sign-in and the passkey.
 #[must_use]
 pub fn open_paths(app: &crate::config::App) -> String {
-    let mut paths = String::from("/mcp /oauth/token /oauth/register /.well-known /api/v1 /health");
+    let mut paths = String::from("/mcp /oauth/token /oauth/register /.well-known /api/v1 /health /app /manifest.webmanifest");
     if app.demo {
         paths.push_str(" /demo");
     }

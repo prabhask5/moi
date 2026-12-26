@@ -210,6 +210,7 @@ fn answer(here: &Here<'_>) -> Response {
         (_, [".well-known" | "oauth" | "mcp", ..]) if !connector => {
             refuse(404, "moi's connector is off: `moi init mcp` turns it on")
         }
+        ("GET" | "HEAD", ["setup", code]) => crate::web::setup(code, 200),
         ("GET" | "HEAD", ["oauth", "authorize"]) => crate::web::page("", 200),
         (_, [".well-known", ..] | ["oauth", ..]) => super::oauth::handle(here, &segments),
         (_, ["mcp"]) => super::tools::handle(here),

@@ -103,3 +103,23 @@ fn the_app_is_small() {
         assert!(of(&|n| n == sky || n == "television.json") <= 60_000, "the television that opens moi, {sky}");
     }
 }
+
+/// An iPhone puts moi on its Home Screen by the manifest: on the page that sets a device up, the setup goes
+/// on from there.
+#[test]
+fn the_home_screen_goes_on_with_the_setup() {
+    let page = web::setup("a1B2c3D4e5", 200);
+    let text = String::from_utf8(page.body).unwrap();
+    assert!(text.contains("/manifest.webmanifest?setup=a1B2c3D4e5"), "{text}");
+    let of = |setup: &str| {
+        let mut req = Request { method: "GET".into(), path: "/manifest.webmanifest".into(), ..Request::default() };
+        req.query.insert("setup".into(), setup.into());
+        let r = web::served(&req, "").unwrap();
+        serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["start_url"].clone()
+    };
+    assert_eq!(of("a1B2c3D4e5"), "/setup/a1B2c3D4e5");
+    for bad in ["", "x", "https://example.com/abcdef", "../../abcdefgh", "a\"b<script>c"] {
+        assert_eq!(of(bad), "/", "{bad}");
+        assert!(!String::from_utf8(web::setup(bad, 200).body).unwrap().contains("?setup="), "{bad}");
+    }
+}

@@ -164,13 +164,29 @@ fn file(req: &Request, rest: &str) -> Option<Response> {
     Some(r.header("cache-control", keep))
 }
 
-fn manifest(base: &str) -> Response {
+/// The page a new device starts with. An iPhone keeps moi on its Home Screen by its manifest, and opens
+/// what that says: on this page, this page, so that the setup goes on there.
+pub fn setup(code: &str, status: u16) -> Response {
+    let mut r = page("", status);
+    if is_code(code) {
+        let text = String::from_utf8_lossy(&r.body).replace("/manifest.webmanifest", &format!("/manifest.webmanifest?setup={code}"));
+        r.body = text.into_bytes();
+    }
+    r
+}
+
+fn is_code(code: &str) -> bool {
+    (8..=64).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn manifest(base: &str, setup: Option<&str>) -> Response {
+    let start = setup.filter(|c| is_code(c)).map_or_else(|| "/".to_string(), |c| format!("/setup/{c}"));
     let at = |name: &str| format!("{base}/app/{}/{name}", version());
     Response::json(
         200,
         &json!({
             "id": format!("{base}/"), "name": if base.is_empty() { "moi" } else { "moi demo" }, "short_name": "moi",
-            "start_url": format!("{base}/"), "scope": format!("{base}/"), "display": "standalone",
+            "start_url": format!("{base}{start}"), "scope": format!("{base}/"), "display": "standalone",
             "background_color": "#F5F0E6", "theme_color": "#F5F0E6",
             "icons": [
                 { "src": at("icon-180.png"), "sizes": "180x180", "type": "image/png" },
@@ -198,7 +214,7 @@ fn worker(base: &str) -> Response {
 pub fn served(req: &Request, base: &str) -> Option<Response> {
     let rest = req.path.strip_prefix(base)?;
     match rest {
-        "/manifest.webmanifest" => Some(manifest(base)),
+        "/manifest.webmanifest" => Some(manifest(base, req.query.get("setup").map(String::as_str))),
         "/sw.js" => Some(worker(base)),
         _ => file(req, rest.strip_prefix("/app/")?),
     }

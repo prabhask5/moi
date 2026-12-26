@@ -175,7 +175,7 @@ export const setup = ({ ui, now }) => {
     logo: true,
     title: s.rang ? "It rang" : "You are in",
     sub: s.rang ? `This ${esc(ui.device)} is set up. E-mails go on as before.` : `This ${esc(ui.device)} is set up, and stays quiet.`,
-    body: `${list(ui.standalone && row(step("on"), "On your Home Screen", "moi"), row(step("on"), "Your passkey", ui.verifier === "your passkey" ? "kept on this device" : ui.verifier), row(step(s.rang ? "on" : ""), "Pushes", s.rang ? `arrived in ${s.rang.toFixed(1)} s` : "off on this device"))}<div class="over wideish">${button("Open moi", { b: 1, k: 1, go: "/" })}</div>`,
+    body: `${list(ui.standalone && row(step("on"), "On your Home Screen", "moi"), row(step("on"), "Your passkey", ui.verifier === "your passkey" ? "kept on this device" : ui.verifier), row(step(s.rang ? "on" : ""), "Pushes", s.rang ? `arrived in ${s.rang.toFixed(1)} s` : "off on this device"))}<div class="over wideish">${button("Open moi", { b: 1, k: 1, do: "setup:done" })}</div>`,
   };
 };
 export const signin = ({ ui, wide }) => ({
