@@ -89,6 +89,33 @@ test("in large text every scene keeps its words on the screen and in their butto
   }
 });
 
+test("the work of a frame fits in the frame, where the most moves", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  test.skip(test.info().project.name !== "phone");
+  await open(context, page, s);
+  await page.evaluate(() => {
+    const w = window as unknown as { per: Map<number, number> }, real = requestAnimationFrame.bind(window);
+    w.per = new Map();
+    window.requestAnimationFrame = (f) => real((n) => {
+      const began = performance.now();
+      f(n);
+      w.per.set(n, (w.per.get(n) || 0) + performance.now() - began);
+    });
+  });
+  for (const id of ["home", "apps-restart", "app", "ask-yes"]) {
+    // the best of three: other tests run on the same machine
+    let best = Infinity;
+    for (let i = 0; i < 3 && best > 16.7; i++) {
+      await page.evaluate(() => (window as unknown as { per: Map<number, number> }).per.clear());
+      await play(page, id);
+      await page.waitForTimeout(2500);
+      const took = await page.evaluate(() => [...(window as unknown as { per: Map<number, number> }).per.values()].sort((a, b) => b - a));
+      best = Math.min(best, took[Math.floor(took.length / 20)]);
+    }
+    expect.soft(best, `${id}: 19 of 20 frames, in ms`).toBeLessThan(16.7);
+  }
+});
+
 test("a screen reader finds a name and a role for everything, in every scene", async ({ page, context }) => {
   test.setTimeout(300_000);
   test.skip(test.info().project.name === "safari");

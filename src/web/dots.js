@@ -98,18 +98,27 @@ export const grid = (w, h, pitch) => {
 
 // The dots are set pixel by pixel and laid over the colours in one go: as a path, thousands of circles
 // are slow, and differently so in every browser.
-let sheet = null, bits = null, ink32 = null;
+// A sheet has the size of what is drawn on it: the browser copies all of one that was just laid down.
+const sheets = new Map();
+const sheetOf = (w, h) => {
+  const key = `${w},${h}`;
+  let s = sheets.get(key);
+  if (s) s.ink32.fill(0);
+  else {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true }), bits = x.createImageData(w, h);
+    s = { x, bits, ink32: new Uint32Array(bits.data.buffer) };
+    if (sheets.size > 11) sheets.delete(sheets.keys().next().value);
+    sheets.set(key, s);
+  }
+  return s;
+};
 /** A pane of dots in one ink: call it with the middle and the radius in pixels, then `over(context)`. */
 export const pane = (w, h, hex) => {
-  sheet ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  if (!bits || bits.width < w || bits.height < h) {
-    const W = Math.max(w, bits?.width || 0), H = Math.max(h, bits?.height || 0);
-    sheet.canvas.width = W;
-    sheet.canvas.height = H;
-    bits = sheet.createImageData(W, H);
-    ink32 = new Uint32Array(bits.data.buffer);
-  } else for (let y = 0; y < h; y++) ink32.fill(0, y * bits.width, y * bits.width + w);
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), bgr = (b << 16) | (g << 8) | r, line = bits.width;
+  const { x: sheet, bits, ink32 } = sheetOf(w, h);
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), bgr = (b << 16) | (g << 8) | r, line = w;
   const dot = (cx, cy, R) => {
     const far = R + 0.5, near = R > 0.5 ? (R - 0.5) * (R - 0.5) : 0;
     const x0 = Math.max(0, Math.floor(cx - far)), x1 = Math.min(w - 1, Math.floor(cx + far)), y1 = Math.min(h - 1, Math.floor(cy + far));
@@ -124,13 +133,33 @@ export const pane = (w, h, hex) => {
     }
   };
   dot.over = (x) => {
-    sheet.putImageData(bits, 0, 0, 0, 0, w, h);
-    x.save();
-    x.resetTransform();
-    x.drawImage(sheet.canvas, 0, 0, w, h, 0, 0, w, h);
-    x.restore();
+    sheet.putImageData(bits, 0, 0);
+    laid(x, sheet.canvas);
   };
   return dot;
+};
+const laid = (x, canvas) => {
+  x.save();
+  x.resetTransform();
+  x.drawImage(canvas, 0, 0);
+  x.restore();
+};
+const grounds = new Map();
+/** The dots of a ground, which stand still: drawn once for each size and ink. */
+const groundDots = (w, h, dpr, W, H, pitch, hex) => {
+  const key = `${W},${H},${dpr},${pitch},${hex}`;
+  let c = grounds.get(key);
+  if (!c) {
+    const g = grid(w, h, pitch * 1.5), dot = pane(W, H, hex);
+    for (let i = 0; i < g.length; i += 2) dot(g[i] * dpr, g[i + 1] * dpr, pitch * 0.4 * dpr);
+    c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    dot.over(c.getContext("2d"));
+    if (grounds.size > 23) grounds.delete(grounds.keys().next().value);
+    grounds.set(key, c);
+  }
+  return c;
 };
 
 // ------------------------------------------------------------------ one print
@@ -201,10 +230,8 @@ export const draw = (cv, o) => {
     x.fillStyle = base;
     x.fillRect(0, 0, w, h);
     if (set[4] && dots) {
-      const g = grid(w, h, pitch * 1.5), dot = pane(cv.width, cv.height, P[set[4]]);
       x.globalAlpha = alpha * (isNight ? 0.55 : 0.8);
-      for (let i = 0; i < g.length; i += 2) dot(g[i] * dpr, g[i + 1] * dpr, pitch * 0.4 * dpr);
-      dot.over(x);
+      laid(x, groundDots(w, h, dpr, cv.width, cv.height, pitch, P[set[4]]));
     }
     x.globalAlpha = 1;
   };
@@ -233,11 +260,13 @@ export const draw = (cv, o) => {
     if (o.n2) cut(o.n2, o.v2, both(m * 1.6 - 0.6));
   });
   inside(pull[2], () => {
-    const g = grid(w, h, pitch), from = o.from || [0, 0], reach = Math.hypot(w, h);
+    const g = grid(w, h, pitch), from = o.from || [0, 0], reach = Math.hypot(w, h), fx = from[0] * w, fy = from[1] * h;
+    // a wave: how far a dot is from where it starts
+    const wave = o.n2 || dev < 1 || o.puff != null || o.gone;
     const dot = pane(cv.width, cv.height, o.inked ? P.blue : mix(P.soft, P.blue, part(dev, 0.25, 0.7)));
     for (let i = 0; i < g.length; i += 2) {
       const gx = g[i], gy = g[i + 1], u = (gx - X) / S, v = (gy - Y) / S;
-      const far = Math.hypot(gx - from[0] * w, gy - from[1] * h) / reach;
+      const far = wave ? Math.sqrt((gx - fx) * (gx - fx) + (gy - fy) * (gy - fy)) / reach : 0;
       let r = radius(dark(o.n, u, v), pitch);
       if (o.n2) {
         const e = both(m * 1.55 - far * 0.55);
