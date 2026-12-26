@@ -250,12 +250,6 @@ impl Client {
         out
     }
 
-    /// The session has this size now, as the last page that used it gave it: known here at once, while
-    /// tmux's own word of it can still be on its way behind what is printed.
-    pub fn is_now(&mut self, size: (u16, u16)) {
-        self.now = size;
-    }
-
     /// The page has this size and is used now. Where another device used the session meanwhile, it gets
     /// this one's size again and is drawn anew: what the page shows was wrapped for the other.
     pub fn used(&mut self, size: (u16, u16)) -> Option<String> {

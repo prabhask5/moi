@@ -83,9 +83,9 @@ test("two devices share one session, each at its own width", async ({ page, cont
     return Number((await shows(p)).match(/^n\d+ \d+ (\d+)/)![1]);
   };
   const second = await columns(other);
-  const first = await columns(page);
-  expect(first).not.toBe(second);
-  expect(await columns(other)).toBe(second);
+  // tmux gives a program its new size at most every 250 ms, and a test types faster than that
+  await expect.poll(() => columns(page), { timeout: 15_000 }).not.toBe(second);
+  await expect.poll(() => columns(other), { timeout: 15_000 }).toBe(second);
   // what one types the other shows
   await type(page, "echo seen by both\n");
   await expect(screen(other)).toContainText("seen by both");
