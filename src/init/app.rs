@@ -14,6 +14,7 @@ use super::groups::{Session, Standing};
 use crate::config::Pages;
 use crate::error::Error;
 use crate::host::{Cmd, Host};
+use crate::system::names::Tool;
 use crate::talk::{Change, Place, Question};
 
 /// The settings of `moi.db` that say the questions were answered.
@@ -23,6 +24,14 @@ pub const ASKED_MCP: &str = "mcp.asked";
 pub const UNIT: &str = "moi-app.service";
 /// Where its unit file is.
 pub const UNIT_FILE: &str = "/etc/systemd/system/moi-app.service";
+
+/// The shell's: the socket moi-app reaches it at, and the service systemd starts when somebody does.
+pub const SHELL_SOCKET: &str = "moi-terminal.socket";
+pub const SHELL_SOCKET_FILE: &str = "/etc/systemd/system/moi-terminal.socket";
+pub const SHELL: &str = "moi-terminal.service";
+pub const SHELL_FILE: &str = "/etc/systemd/system/moi-terminal.service";
+/// The version of moi that moi-app and moi-terminal were started as last (`moi.db`).
+const RUNS: &str = "app.runs";
 
 /// What is called with a token of its own, or holds nothing of the server, and so stands in front of
 /// Cloudflare's sign-in: the connector and its tokens, an app that was let in, moi's own monitor, and the
@@ -72,6 +81,162 @@ WantedBy=multi-user.target
 ",
         user = crate::mcp::serve::USER
     )
+}
+
+/// The socket of the shell: only moi-app may open it.
+#[must_use]
+pub fn shell_socket() -> String {
+    format!(
+        "[Unit]
+Description=The shell of moi's app: the socket moi-app reaches it at
+
+[Socket]
+ListenStream={}
+SocketUser=root
+SocketGroup={}
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+",
+        crate::app::terminal::SOCKET,
+        crate::mcp::serve::USER
+    )
+}
+
+/// The shell's service, as the server's user. systemd starts it for the first page and hands it the
+/// socket. `KillMode=process`: the session in tmux is the user's, and goes on when the service starts again.
+#[must_use]
+pub fn shell_unit(binary: &str, user: &str) -> String {
+    format!(
+        "[Unit]
+Description=The shell of moi's app, as {user} (moi-terminal)
+Requires={SHELL_SOCKET}
+After={SHELL_SOCKET}
+
+[Service]
+User={user}
+WorkingDirectory=~
+ExecStart={binary} terminal serve
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+KillMode=process
+Restart=on-failure
+RestartSec=2
+"
+    )
+}
+
+/// Whose shell it is: the user who comes in with `ssh`, else the one who runs moi, else the server's only
+/// person; root where there is nobody else.
+#[must_use]
+pub fn shell_user(host: &dyn Host, config: &crate::config::Config) -> String {
+    let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
+    let people: Vec<&str> = passwd
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            let id = f.get(2)?.parse::<u32>().ok()?;
+            let shell = f.get(6)?;
+            // a second name of somebody's account is not another person
+            let person = (1000..60_000).contains(&id) && !shell.ends_with("nologin") && !shell.ends_with("false");
+            (person && !f[4].contains(crate::ssh::ALIAS_MARK)).then_some(f[0])
+        })
+        .collect();
+    let known = |name: &String| name == "root" || people.contains(&name.as_str());
+    let kept = || {
+        let unit = host.read_to_string(Path::new(SHELL_FILE)).ok()?;
+        unit.lines().find_map(|l| l.strip_prefix("User=")).map(str::to_string)
+    };
+    config
+        .ssh
+        .user
+        .clone()
+        .filter(known)
+        .or_else(|| host.env("SUDO_USER").filter(known))
+        .or_else(|| kept().filter(known))
+        .or_else(|| people.first().filter(|_| people.len() == 1).map(ToString::to_string))
+        .unwrap_or_else(|| "root".into())
+}
+
+/// The units this configuration needs, each with its text.
+fn units(host: &dyn Host, config: &crate::config::Config, binary: &str) -> Vec<(&'static str, String)> {
+    let mut all = vec![(UNIT_FILE, unit(binary, &config.app.listen))];
+    if config.app.pages == Pages::All {
+        all.push((SHELL_SOCKET_FILE, shell_socket()));
+        all.push((SHELL_FILE, shell_unit(binary, &shell_user(host, config))));
+    }
+    all
+}
+
+/// Write the units that are not as they should be, take away the shell's where it is off, and start what
+/// is not running. What was done, file by file.
+fn settle(host: &dyn Host, config: &crate::config::Config, binary: &str) -> Result<Vec<&'static str>, String> {
+    let wanted = units(host, config, binary);
+    let mut done = Vec::new();
+    for (path, text) in &wanted {
+        if host.read_to_string(Path::new(path)).ok().as_deref() != Some(text.as_str()) {
+            host.write(Path::new(path), text.as_bytes(), 0o644).map_err(|e| format!("cannot write {path}: {e}"))?;
+            done.push(*path);
+        }
+    }
+    if config.app.pages != Pages::All {
+        remove_shell(host);
+    }
+    let ctl = |args: &[&str]| {
+        let out = host.run(&Cmd::new("systemctl").args(args.iter().copied())).map_err(|e| format!("cannot run systemctl: {e}"))?;
+        if out.success() { Ok(()) } else { Err(format!("systemctl {} did not work: {}", args.join(" "), out.stderr_str().trim())) }
+    };
+    if !done.is_empty() {
+        ctl(&["daemon-reload"])?;
+    }
+    ctl(&["enable", "--now", UNIT])?;
+    if config.app.pages == Pages::All {
+        ctl(&["enable", "--now", SHELL_SOCKET])?;
+    }
+    if !done.is_empty() {
+        // what runs was started from the unit as it was; the session in the shell goes on
+        ctl(&["try-restart", UNIT, SHELL])?;
+    }
+    Ok(done)
+}
+
+/// Stop the shell's service and take its units away; a session that runs stays its user's. What was there.
+pub fn remove_shell(host: &dyn Host) -> Vec<&'static str> {
+    let there: Vec<&'static str> =
+        [SHELL_SOCKET_FILE, SHELL_FILE].into_iter().filter(|f| host.exists(Path::new(f))).collect();
+    if !there.is_empty() {
+        let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", SHELL_SOCKET]));
+        let _ = host.run(&Cmd::new("systemctl").args(["stop", SHELL]));
+        for file in &there {
+            let _ = host.remove_file(Path::new(file));
+        }
+        let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
+    }
+    for left in [crate::app::terminal::KEYS, "/var/lib/moi-terminal", "/run/moi-terminal"] {
+        let _ = crate::init::remove_tree(host, Path::new(left));
+    }
+    there
+}
+
+/// moi starts, perhaps as another version than before: its services are as this one has them, and run
+/// this one. The daemon calls it.
+///
+/// # Errors
+/// What systemd said, or why a unit could not be written.
+pub fn keep(host: &dyn Host, config: &crate::config::Config, db: &crate::state::db::Db) -> Result<(), String> {
+    if !config.app.enabled || !host.exists(Path::new(UNIT_FILE)) {
+        return Ok(());
+    }
+    let binary = crate::init::binary(host).unwrap_or("/usr/local/bin/moi").to_string();
+    let now = env!("CARGO_PKG_VERSION");
+    if settle(host, config, &binary)?.is_empty() && db.setting(RUNS).as_deref() != Some(now) {
+        let _ = host.run(&Cmd::new("systemctl").args(["try-restart", UNIT, SHELL]));
+    }
+    db.set_setting(RUNS, now);
+    Ok(())
 }
 
 pub fn look(s: &Session<'_>) -> Standing {
@@ -167,20 +332,6 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
     }
     let listen = app.listen.clone();
     user(s)?;
-    let binary = s.host.env("MOI_BINARY").unwrap_or_else(|| "/usr/local/bin/moi".into());
-    let wanted = unit(&binary, &listen);
-    let had = s.host.read_to_string(Path::new(UNIT_FILE)).ok();
-    if had.as_deref() != Some(wanted.as_str()) {
-        s.host
-            .write(Path::new(UNIT_FILE), wanted.as_bytes(), 0o644)
-            .map_err(|e| Error::host(format!("cannot write {UNIT_FILE}"), e))?;
-        s.changed(
-            Change::new(Place::Server, UNIT_FILE.to_string(), "the app's front door, as its own user with no root")
-                .before(if had.is_some() { "another moi-app.service" } else { "none" })
-                .after(format!("moi app serve, as {}, on {listen} only", crate::mcp::serve::USER))
-                .undo(format!("`moi init {word}` and a no stops it")),
-        );
-    }
     let pages = if !mcp || (app.enabled && app.pages == Pages::All) { "all" } else { "mcp" };
     s.set("app", "enabled", "true")?;
     s.set("app", "pages", &crate::secret::quote(pages))?;
@@ -197,15 +348,7 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
         .after(if mcp { format!("on: https://{name}/mcp") } else { format!("on: https://{name}") })
         .undo(format!("`moi init {word}` and a no turns it off")),
     );
-    for args in [vec!["daemon-reload"], vec!["enable", "--now", UNIT], vec!["restart", "moi.service"]] {
-        let done = s
-            .host
-            .run(&Cmd::new("systemctl").args(args.iter().copied()))
-            .map_err(|e| Error::host("cannot run systemctl", e))?;
-        if !done.success() {
-            s.say(&format!("systemctl {} did not work: {}", args.join(" "), done.stderr_str().trim()));
-        }
-    }
+    services(s, word)?;
     route(s, &name, &listen)?;
     let keys = crate::mcp::store::Store::new(&db).passkeys().map_or(0, |k| k.len());
     if keys == 0 || s.change {
@@ -224,6 +367,45 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
     Ok(())
 }
 
+/// moi-app's service, and with the whole app the shell's too; then moi itself, which opens the socket.
+fn services(s: &mut Session<'_>, word: &str) -> Result<(), Error> {
+    let (loaded, ..) = s.state()?;
+    let all = loaded.config.app.pages == Pages::All;
+    if all && !crate::system::has(s.host.as_ref(), Tool::Tmux.program()) {
+        let why = "you said yes to moi's app: tmux keeps the session of its Terminal";
+        if let Err(why) = crate::system::parts::install_for(s.host.as_ref(), &[Tool::Tmux], why) {
+            s.say(&format!("Terminal has no shell to show yet: tmux could not be installed: {why}. `moi init app` tries again"));
+        }
+    }
+    let had: Vec<&str> =
+        [UNIT_FILE, SHELL_SOCKET_FILE, SHELL_FILE].into_iter().filter(|f| s.host.exists(Path::new(f))).collect();
+    let binary = s.host.env("MOI_BINARY").unwrap_or_else(|| "/usr/local/bin/moi".into());
+    match settle(s.host.as_ref(), &loaded.config, &binary) {
+        Ok(done) => {
+            let user = shell_user(s.host.as_ref(), &loaded.config);
+            for file in done {
+                let (why, after) = match file {
+                    UNIT_FILE => (
+                        "the app's front door, as its own user with no root",
+                        format!("moi app serve, as {}, on {} only", crate::mcp::serve::USER, loaded.config.app.listen),
+                    ),
+                    SHELL_FILE => ("Terminal in the app is this server's own shell", format!("moi terminal serve, as {user}")),
+                    _ => ("Terminal in the app is this server's own shell", "only moi-app may open it".to_string()),
+                };
+                s.changed(
+                    Change::new(Place::Server, file.to_string(), why)
+                        .before(if had.contains(&file) { "there, with other settings" } else { "none" })
+                        .after(after)
+                        .undo(format!("`moi init {word}` and a no takes it away")),
+                );
+            }
+        }
+        Err(why) => s.say(&why),
+    }
+    let _ = s.host.run(&Cmd::new("systemctl").args(["restart", "moi.service"]));
+    Ok(())
+}
+
 /// Turn the app or the connector off. The other one stays as it is; with neither, moi-app stops and
 /// the public name goes.
 fn turn_off(s: &mut Session<'_>, mcp: bool, app: &crate::config::App, connector: bool) -> Result<(), Error> {
@@ -233,10 +415,12 @@ fn turn_off(s: &mut Session<'_>, mcp: bool, app: &crate::config::App, connector:
         s.set("mcp", "enabled", "false")?;
     } else if connector {
         s.set("app", "pages", &crate::secret::quote("mcp"))?;
+        remove_shell(s.host.as_ref());
     }
     if !other {
         s.set("app", "enabled", "false")?;
         let _ = s.host.run(&Cmd::new("systemctl").args(["disable", "--now", UNIT]));
+        remove_shell(s.host.as_ref());
         let (loaded, state, db) = s.state()?;
         if let Some(name) = crate::mcp::app::hostname(&loaded)
             && crate::routes::Book::load(&db).entry(&name).is_some()
@@ -316,20 +500,12 @@ fn make_user(host: &dyn Host) -> Result<bool, String> {
 ///
 /// # Errors
 /// When the user or the unit cannot be made.
-pub fn put_back(host: &dyn Host, binary: &str, listen: &str) -> Result<Vec<String>, String> {
+pub fn put_back(host: &dyn Host, binary: &str, config: &crate::config::Config) -> Result<Vec<String>, String> {
     let mut done = Vec::new();
     if make_user(host)? {
         done.push(format!("the user {}", crate::mcp::serve::USER));
     }
-    let wanted = unit(binary, listen);
-    if host.read_to_string(Path::new(UNIT_FILE)).ok().as_deref() != Some(wanted.as_str()) {
-        host.write(Path::new(UNIT_FILE), wanted.as_bytes(), 0o644)
-            .map_err(|e| format!("cannot write {UNIT_FILE}: {e}"))?;
-        done.push(UNIT_FILE.to_string());
-    }
-    for args in [vec!["daemon-reload"], vec!["enable", "--now", UNIT]] {
-        let _ = host.run(&Cmd::new("systemctl").args(args.iter().copied()));
-    }
+    done.extend(settle(host, config, binary)?.into_iter().map(str::to_string));
     Ok(done)
 }
 

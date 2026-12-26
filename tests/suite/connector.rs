@@ -1293,6 +1293,16 @@ fn uninstall_takes_the_connector_s_service_and_user_with_it() {
             0o644,
         )
         .unwrap();
+    s.fixture.add_command("systemctl disable --now moi-terminal.socket", 0, "");
+    s.fixture.add_command("systemctl stop moi-terminal.service", 0, "");
+    for (file, text) in [
+        (cestmoi::init::app::SHELL_SOCKET_FILE, cestmoi::init::app::shell_socket()),
+        (cestmoi::init::app::SHELL_FILE, cestmoi::init::app::shell_unit("/usr/bin/moi", "alex")),
+        (cestmoi::app::terminal::KEYS, "{}".to_string()),
+    ] {
+        s.fixture.create_dir_all(std::path::Path::new(file).parent().unwrap(), 0o755).unwrap();
+        s.fixture.write(std::path::Path::new(file), text.as_bytes(), 0o644).unwrap();
+    }
     let out = s.moi(&["uninstall"]);
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
@@ -1302,28 +1312,90 @@ fn uninstall_takes_the_connector_s_service_and_user_with_it() {
         "{out}"
     );
     assert!(flat.contains("the user moi-app: moi-app's own system user → gone"), "{out}");
-    assert!(!s.fixture.exists(std::path::Path::new(cestmoi::init::app::UNIT_FILE)));
+    for gone in [
+        cestmoi::init::app::UNIT_FILE,
+        cestmoi::init::app::SHELL_SOCKET_FILE,
+        cestmoi::init::app::SHELL_FILE,
+        cestmoi::app::terminal::KEYS,
+    ] {
+        assert!(!s.fixture.exists(std::path::Path::new(gone)), "{gone}");
+    }
 }
 
+/// What a rebuilt server gets back, and what the daemon keeps as this moi has it: moi-app as its own user,
+/// and the shell as the server's, started by its socket that only moi-app may open.
 #[test]
-fn a_rebuilt_server_gets_the_connector_s_user_and_unit_again() {
+fn the_app_s_services_are_put_back_and_kept_in_step() {
+    use cestmoi::init::app::{self, SHELL_FILE, SHELL_SOCKET_FILE, UNIT_FILE};
     let s = server("connector-restore", "");
+    let read = |file: &str| s.fixture.read_to_string(std::path::Path::new(file)).unwrap_or_default();
     for line in [
         "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-app",
         "systemctl daemon-reload",
         "systemctl enable --now moi-app.service",
+        "systemctl enable --now moi-terminal.socket",
+        "systemctl disable --now moi-terminal.socket",
+        "systemctl stop moi-terminal.service",
+        "systemctl try-restart moi-app.service moi-terminal.service",
     ] {
         s.fixture.add_command(line, 0, "");
     }
-    let done = cestmoi::init::app::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", "127.0.0.1:8471").unwrap();
-    assert_eq!(done, ["the user moi-app", cestmoi::init::app::UNIT_FILE], "{done:?}");
-    let unit = s.fixture.read_to_string(std::path::Path::new(cestmoi::init::app::UNIT_FILE)).unwrap();
-    assert!(
-        unit.contains("User=moi-app")
-            && unit.contains("ExecStart=/usr/local/bin/moi app serve --listen 127.0.0.1:8471"),
-        "{unit}"
-    );
-    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now moi-app.service"));
+    let config = |extra: &str| {
+        let path = std::path::Path::new("/etc/moi/moi.toml");
+        let text = s.fixture.read_to_string(path).unwrap();
+        s.fixture.write(path, text.replace("[app]\nenabled = true", &format!("[app]\nenabled = true{extra}")).as_bytes(), 0o600).unwrap();
+        cestmoi::config::load(s.fixture.as_ref(), &s.cx.paths).unwrap().config
+    };
+    let all = config("");
+    let done = app::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", &all).unwrap();
+    assert_eq!(done, ["the user moi-app", UNIT_FILE, SHELL_SOCKET_FILE, SHELL_FILE], "{done:?}");
+    let front = read(UNIT_FILE);
+    assert!(front.contains("User=moi-app") && front.contains("ExecStart=/usr/local/bin/moi app serve --listen 127.0.0.1:8471"), "{front}");
+    assert!(front.contains("NoNewPrivileges=yes") && front.contains("CapabilityBoundingSet=\n"), "{front}");
+    let socket = read(SHELL_SOCKET_FILE);
+    assert!(socket.contains("SocketGroup=moi-app\nSocketMode=0660") && socket.contains("ListenStream=/run/moi-terminal.sock"), "{socket}");
+    let shell = read(SHELL_FILE);
+    // the server's own person, never root where there is one; its session outlives the service
+    assert!(shell.contains("User=alex\n") && shell.contains("KillMode=process") && shell.contains("StandardInput=socket"), "{shell}");
+
+    // the same moi changes nothing; another one starts its services again
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.fixture.as_ref()).unwrap();
+    let restarts = || s.fixture.commands_run().iter().filter(|c| c.starts_with("systemctl try-restart")).count();
+    let before = restarts();
+    app::keep(s.fixture.as_ref(), &all, &db).unwrap();
+    app::keep(s.fixture.as_ref(), &all, &db).unwrap();
+    assert_eq!(restarts(), before + 1);
+    s.fixture.write(std::path::Path::new(SHELL_FILE), b"something else", 0o644).unwrap();
+    app::keep(s.fixture.as_ref(), &all, &db).unwrap();
+    assert_eq!((read(SHELL_FILE), restarts()), (shell, before + 2));
+
+    // only the connector's pages: no shell of any kind is left
+    app::keep(s.fixture.as_ref(), &config("\npages = \"mcp\""), &db).unwrap();
+    assert!(!s.fixture.exists(std::path::Path::new(SHELL_FILE)) && !s.fixture.exists(std::path::Path::new(SHELL_SOCKET_FILE)));
+    assert!(s.fixture.exists(std::path::Path::new(UNIT_FILE)));
+}
+
+#[test]
+fn the_shell_is_the_one_person_s_or_root_s() {
+    use cestmoi::init::app::shell_user;
+    let s = server("connector-shell-user", "");
+    let mut config = cestmoi::config::load(s.fixture.as_ref(), &s.cx.paths).unwrap().config;
+    let passwd = |text: &str| s.fixture.write(std::path::Path::new("/etc/passwd"), text.as_bytes(), 0o644).unwrap();
+    let root = "root:x:0:0:root:/root:/bin/bash\n";
+    let web = "www-data:x:33:33::/var/www:/usr/sbin/nologin\nnobody:x:65534:65534::/:/usr/sbin/nologin\n";
+    passwd(&format!("{root}{web}"));
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "root");
+    passwd(&format!("{root}{web}alex:x:1000:1000::/home/alex:/bin/bash\n"));
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "alex");
+    // several: the one who runs moi, or who comes in with ssh
+    passwd(&format!("{root}{web}alex:x:1000:1000::/home/alex:/bin/bash\nsam:x:1001:1001::/home/sam:/bin/zsh\n"));
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "root");
+    s.fixture.set_env("SUDO_USER", "sam");
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "sam");
+    config.ssh.user = Some("alex".into());
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "alex");
+    config.ssh.user = Some("nobody-here".into());
+    assert_eq!(shell_user(s.fixture.as_ref(), &config), "sam");
 }
 
 #[test]

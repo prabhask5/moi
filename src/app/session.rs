@@ -43,8 +43,6 @@ pub fn tmux(size: (u16, u16), home: &str, language: &str) -> Cmd {
         ("status", "off"),
         ("remain-on-exit", "off"),
         ("allow-passthrough", "off"),
-        // the session is as wide as the device it is used on, which moi says itself
-        ("window-size", "manual"),
     ] {
         args.extend([";", "set-option", "-gq", option, value]);
     }
@@ -101,7 +99,9 @@ impl State {
 /// drawn again: a page that reads nothing neither fills the memory nor makes Ctrl-C wait.
 const BEHIND: u8 = 1;
 
-/// The session gets the size of the device that uses it.
+/// The session gets the size of the device that uses it, and keeps it until it is given another
+/// (tmux(1), resize-window: the window's `window-size` becomes `manual`. Set for all windows beforehand
+/// it makes tmux 3.4 end when it starts).
 fn resize(size: (u16, u16)) -> String {
     format!("resize-window -t ={NAME}: -x {} -y {}\n", size.0, size.1)
 }

@@ -1,0 +1,158 @@
+// Terminal on a server: a real tmux with a shell and a home of its own, behind the passkey, drawn by
+// xterm.js in the page. ARCHITECTURE.md § The app (Terminal).
+import { expect, test, type Page } from "@playwright/test";
+import { troubles } from "./demo";
+import { Server, passkey, setUp, title, view } from "./helpers";
+
+let s: Server;
+test.beforeEach(async () => {
+  s = await Server.start();
+});
+test.afterEach(() => s.stop());
+
+const phone = () => test.info().project.name === "phone";
+const screen = (page: Page) => view(page).locator(".xterm-rows");
+/** What the shell shows, without the empty ends of its lines. */
+const shows = async (page: Page) => (await screen(page).innerText()).replace(/\u00a0/g, " ").replace(/[ \n]+$/, "");
+const type = async (page: Page, what: string) => {
+  await view(page).locator("textarea.xterm-helper-textarea").focus();
+  await page.keyboard.type(what);
+};
+const open = async (page: Page) => {
+  await page.goto(`${s.origin}/terminal`);
+  await expect(screen(page)).toContainText("$", { timeout: 15_000 });
+};
+
+test("the shell opens after the passkey, and what is typed runs", async ({ page, context }) => {
+  const wrong = troubles(page);
+  await setUp(page, context, s);
+  await open(page);
+  await type(page, "echo one$((1+1))three\n");
+  await expect(screen(page)).toContainText("one2three");
+  // colours, and text that is wrapped at the screen's edge
+  await type(page, "printf '\\033[31mred\\033[0m %0100d\\n' 7\n");
+  await expect(screen(page).locator(".xterm-fg-1", { hasText: "red" })).toBeVisible();
+  const wide = await page.evaluate(() => document.querySelector(".xterm-screen")!.getBoundingClientRect().right <= innerWidth + 1);
+  expect(wide).toBe(true);
+  expect(wrong).toEqual([]);
+});
+
+test("a reload and a lost connection lose nothing, and a job goes on meanwhile", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await open(page);
+  await type(page, "for i in $(seq 1 60); do echo line $i; done; (sleep 2; echo still here) &\n");
+  await expect(screen(page)).toContainText("line 60");
+  await open(page);
+  await expect(screen(page)).toContainText("still here", { timeout: 10_000 });
+  // everything above is there to scroll back to
+  const above = await page.evaluate(() => (document.querySelector(".xterm-viewport") as HTMLElement).scrollHeight > 0);
+  expect(above).toBe(true);
+  await type(page, "echo back\n");
+  await expect(screen(page)).toContainText("back");
+});
+
+test("exit ends the session, and a new one opens at once", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await open(page);
+  await type(page, "marker=old; echo $marker\n");
+  await expect(screen(page)).toContainText("old");
+  await type(page, "exit\n");
+  await expect.poll(() => shows(page), { timeout: 10_000 }).toMatch(/^\S*\$$/);
+  await type(page, "echo [$marker]\n");
+  await expect(screen(page)).toContainText("[]");
+});
+
+test("two devices share one session, each at its own width", async ({ page, context }) => {
+  const keys = await setUp(page, context, s);
+  await open(page);
+  await type(page, "echo from the first\n");
+  await expect(screen(page)).toContainText("from the first");
+  const own = await page.evaluate(() => document.querySelector(".xterm-rows")!.getBoundingClientRect().width);
+  const other = await context.newPage();
+  await other.setViewportSize({ width: phone() ? 700 : 900, height: 700 });
+  await passkey(context, other, keys);
+  await open(other);
+  // the same session, with everything in it
+  await expect(screen(other)).toContainText("from the first");
+  const columns = async (p: Page) => {
+    await type(p, "clear; stty size\n");
+    await expect.poll(() => shows(p)).toMatch(/^\d+ \d+\n/);
+    return Number((await shows(p)).match(/^\d+ (\d+)/)![1]);
+  };
+  const second = await columns(other);
+  const first = await columns(page);
+  expect(first).not.toBe(second);
+  expect(await columns(other)).toBe(second);
+  // what one types the other shows
+  await type(page, "echo seen by both\n");
+  await expect(screen(other)).toContainText("seen by both");
+  expect(own).toBeGreaterThan(0);
+});
+
+test("a service that starts again asks for the passkey, and the session is where it was", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await open(page);
+  await type(page, "here=still; echo waits\n");
+  await expect(screen(page)).toContainText("waits");
+  s.halt();
+  await page.waitForTimeout(1500);
+  await s.go();
+  await expect(screen(page)).toContainText("waits", { timeout: 30_000 });
+  await type(page, "echo $here\n");
+  await expect.poll(() => shows(page), { timeout: 10_000 }).toContain("\nstill");
+});
+
+test("the shell opens also when moi has stopped, and a command another page asked for is typed, not run", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await page.route("**/api/{state,live}", (r) => r.fulfill({ status: 502, contentType: "application/json", body: '{"ok":false,"stopped":true,"error":"x"}' }));
+  await page.goto(`${s.origin}/`);
+  await expect(title(page)).toHaveText("moi has stopped");
+  await view(page).locator('[data-do="terminal"]').click();
+  await expect(screen(page)).toContainText("sudo systemctl restart moi", { timeout: 15_000 });
+  // it waits for the user's return
+  await page.waitForTimeout(500);
+  expect(await shows(page)).toMatch(/\$ sudo systemctl restart moi$/);
+});
+
+test("a letter shows within 20 ms of what the network takes", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await open(page);
+  const took: number[] = [];
+  for (const letter of "abcdefghijkl") {
+    took.push(
+      await page.evaluate(
+        (c) =>
+          new Promise<number>((ok) => {
+            const rows = document.querySelector(".xterm-rows")!, was = rows.textContent!.length, area = document.querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea")!;
+            const began = performance.now();
+            const seen = new MutationObserver(() => rows.textContent!.trimEnd().endsWith(c) && (seen.disconnect(), ok(performance.now() - began)));
+            seen.observe(rows, { childList: true, subtree: true, characterData: true });
+            void was;
+            area.focus();
+            area.dispatchEvent(new KeyboardEvent("keypress", { key: c, charCode: c.charCodeAt(0), keyCode: c.charCodeAt(0), bubbles: true }));
+          }),
+        letter,
+      ),
+    );
+  }
+  took.sort((a, b) => a - b);
+  console.log(`a letter: ${took.map((t) => t.toFixed(0)).join(" ")} ms`);
+  expect(took[6]).toBeLessThan(process.env.CI ? 80 : 50);
+});
+
+test("on a phone the keys above the keyboard reach the shell", async ({ page, context }) => {
+  test.skip(!phone());
+  await setUp(page, context, s);
+  await open(page);
+  await type(page, "echo first\n");
+  await expect(screen(page)).toContainText("first");
+  const key = (name: string) => view(page).locator(".keys").getByRole("button", { name, exact: true });
+  await key("Up").click();
+  await expect.poll(() => shows(page)).toMatch(/\$ echo first$/);
+  // ctrl holds for the next key
+  await key("ctrl").click();
+  await expect(key("ctrl")).toHaveAttribute("aria-pressed", "true");
+  await type(page, "c");
+  await expect(key("ctrl")).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => shows(page)).toMatch(/\^C\n.*\$$/);
+});

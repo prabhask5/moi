@@ -205,7 +205,7 @@ const show = (to, how = {}) => {
     P.slice(1).forEach((c, i) => develop(c, 200 + i * 90));
   } else if (!how.still) arrive(v, P, was, last, first, backward);
   $$("canvas[data-p]", view).forEach((c) => shows(c).wait && !isMoving(c) && wait(c));
-  if (v.terminal) openTerminal(how);
+  if (v.terminal && !how.locked) openTerminal();
   if (how.scroll && s) s.scrollTop = how.scroll;
   document.title = v.title && at.name !== "home" ? `${text(v.title)} · moi` : "moi";
   lives();
@@ -250,7 +250,12 @@ export const go = async (to, how = {}) => {
   if (!to.startsWith("/")) return;
   const [bare, query = ""] = to.split("?"), next = find(bare);
   if (!how.stay) history[how.replace ? "replaceState" : "pushState"]({ n: (history.state?.n || 0) + 1 }, "", BASE + bare + (query ? `?${query}` : ""));
-  if (next.name === "terminal" && !(await unlock())) return history.back();
+  if (next.name === "terminal") {
+    // opened by its address, there is no page yet for the passkey's question to stand over: its own, empty
+    if (!view) show(next, { ...how, locked: true });
+    if (!(await unlock())) return at === next ? go("/", { replace: true }) : history.back();
+    if (at === next) return openTerminal();
+  }
   if (next.name === "approval") ask(next.arg);
   if (next.name === "pin") ui.pin = { typed: "", left: ui.pin.left ?? 5, setting: bare === "/settings/pin" ? 1 : 0, locked: ui.pin.locked };
   if (next.name === "replace") ui.saved = null;

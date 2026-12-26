@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, CDPSession, Page } from "@playwright/test";
 
 export const ROOT = resolve(__dirname, "../..");
 const FIXTURE = join(ROOT, "tests/fixtures/hosts/atlas");
@@ -38,7 +38,7 @@ export class Server {
     writeFileSync(join(s.overlay, "etc/moi/moi.toml"), `${config}\n[app]\nenabled = true\nhostname = "moi.example.com"\n${app}[mcp]\nenabled = true\n`);
     s.port = await port();
     s.origin = `http://localhost:${s.port}`;
-    s.env = { ...process.env, MOI_ROOT: FIXTURE, MOI_ROOT_OVERLAY: s.overlay };
+    s.env = { ...process.env, MOI_ROOT: FIXTURE, MOI_ROOT_OVERLAY: s.overlay, MOI_FIXTURE_TMUX: "/usr/bin/tmux" };
     await s.go();
     return s;
   }
@@ -70,7 +70,9 @@ export class Server {
 
   stop() {
     this.halt();
-    rmSync(this.overlay, { recursive: true, force: true });
+    // the shell of Terminal's tests: tmux with a home of its own in the overlay
+    spawnSync("/usr/bin/tmux", ["-L", "moi", "kill-server"], { env: { TMUX_TMPDIR: join(this.overlay, "shell") } });
+    rmSync(this.overlay, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
@@ -122,22 +124,30 @@ export const view = (page: Page) => page.locator("#stage > .view:not([inert])").
 /** Its title. */
 export const title = (page: Page) => view(page).getByRole("heading", { level: 1 });
 
-/** A virtual passkey that verifies who holds it, as Face ID does. */
-export async function passkey(context: BrowserContext, page: Page) {
+/** A virtual passkey that verifies who holds it, as Face ID does; with those of `from`, another page, as a
+    second device of the same user has them. */
+export async function passkey(context: BrowserContext, page: Page, from?: Keys): Promise<Keys> {
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  if (from) {
+    const { credentials } = await from.cdp.send("WebAuthn.getCredentials", { authenticatorId: from.authenticatorId });
+    for (const credential of credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
+  }
+  return { cdp, authenticatorId };
 }
+export type Keys = { cdp: CDPSession; authenticatorId: string };
 
 /** The user's first passkey, made with the one-time link, and the app open. */
 export async function setUp(page: Page, context: BrowserContext, s: Server) {
-  await passkey(context, page);
+  const keys = await passkey(context, page);
   await page.goto(`${s.origin}/setup/${s.setupLink()}`);
   // an iPhone starts with the Home Screen, where no test can go: its second step is the same page
   await title(page).waitFor();
   if ((await title(page).innerText()) === "Put moi on your Home Screen") await page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => { m.ui.setup.step = 2; m.refresh(); })`);
   await page.locator('[data-do="setup:key"]').click();
   await page.getByRole("heading", { name: "Let it ring" }).waitFor();
+  return keys;
 }
 
 /** Signed in with the first passkey, and an app given a grant of `level`. */

@@ -181,7 +181,7 @@ impl OwnTmux {
         let mut c = std::process::Command::new(&self.program);
         c.args(&self.args).env_clear().current_dir(&self.home);
         c.env("PATH", "/usr/bin:/bin").env("HOME", &self.home).env("TMUX_TMPDIR", &self.home);
-        c.env("SHELL", "/bin/bash").env("PS1", "$ ").stderr(std::process::Stdio::null());
+        c.env("SHELL", self.home.join("sh")).env("PS1", "$ ").stderr(std::process::Stdio::null());
         c
     }
 
@@ -594,7 +594,17 @@ impl FixtureHost {
         let at = cmd.args.iter().position(|a| a == "tmux").filter(|_| cmd.program == "env").ok_or_else(none)?;
         let home = overlay.join("shell");
         std::fs::create_dir_all(&home)?;
-        Ok(OwnTmux { program, home, args: cmd.args[at + 1..].to_vec() })
+        // a shell without the profile of whoever runs the tests
+        let shell = home.join("sh");
+        if !shell.exists() {
+            std::fs::write(&shell, "#!/bin/sh\nexec /bin/bash --noprofile --norc\n")?;
+            std::fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        }
+        let mut args = cmd.args[at + 1..].to_vec();
+        if let Some(i) = args.iter().position(|a| a == "-c") {
+            args[i + 1] = home.display().to_string();
+        }
+        Ok(OwnTmux { program, home, args })
     }
 
     /// The read-only roots, most specific first: the case's, then the fixture host's.

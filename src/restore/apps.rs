@@ -1262,15 +1262,15 @@ pub(super) fn moi(run: &mut Run<'_>) {
     login(run);
 }
 
-/// The connector, where the old server had it on: moi-app's user and unit (its grants and passkeys
-/// came with moi.db, its name comes back with the `routes` job).
+/// moi's app and connector, where the old server had them on: moi-app's user and unit, and the shell's
+/// (the grants and passkeys came with moi.db, the name comes back with the `routes` job).
 fn connector(run: &mut Run<'_>) {
     let Ok(loaded) =
         crate::config::load(run.host.as_ref(), &crate::config::Paths::new(PathBuf::from("/etc/moi/moi.toml"), None))
     else {
         return;
     };
-    if !loaded.config.mcp.enabled {
+    if !loaded.config.app.enabled {
         return;
     }
     if run.dry() {
@@ -1287,10 +1287,10 @@ fn connector(run: &mut Run<'_>) {
         return;
     }
     let binary = crate::init::binary(run.host.as_ref()).unwrap_or("/usr/local/bin/moi").to_string();
-    match crate::init::app::put_back(run.host.as_ref(), &binary, &loaded.config.app.listen) {
+    match crate::init::app::put_back(run.host.as_ref(), &binary, &loaded.config) {
         Ok(done) if done.is_empty() => {}
-        Ok(done) => run.ok(&format!("the connector: {}", done.join(", "))),
-        Err(e) => run.warn(&format!("the connector was not set up again: {e}. `moi init mcp` does it")),
+        Ok(done) => run.ok(&format!("moi's app: {}", done.join(", "))),
+        Err(e) => run.warn(&format!("moi's app was not set up again: {e}. `moi init app` does it")),
     }
 }
 

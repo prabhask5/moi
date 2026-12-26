@@ -39,7 +39,7 @@ pub const SSHD_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-keys-only.conf";
 pub const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
 pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
 /// The comment of a second name moi gives the user's account, by which `down` knows it again.
-const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
+pub const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
 
 /// Whether an account's comment (`/etc/passwd`'s fifth field) marks it as moi's second name for the
 /// user's account, for Cloudflare Access's sign-in: it is moi's, made again by `moi ssh up`, and no

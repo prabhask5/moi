@@ -67,7 +67,8 @@ export class Terminal {
     this.lines();
     this.size();
     this.term.onData((d) => this.sends(d));
-    shell.on({ data: (d) => this.term.write(d), anew: () => this.term.reset(), state: (s) => this.says(s), ended: (next) => this.ended(next) });
+    this.last = 0;
+    shell.on({ data: (d) => ((this.last = performance.now()), this.term.write(d)), anew: () => this.term.reset(), state: (s) => this.says(s), ended: (next) => this.ended(next) });
     shell.resize(this.term.cols, this.term.rows);
     this.seen = new ResizeObserver(() => this.size());
     this.seen.observe(place);
@@ -135,8 +136,11 @@ export class Terminal {
     });
   }
   /** Type a command that another page asked for; the user presses return. */
-  types(command) {
-    this.shell.ready.then(() => this.shell.send(command));
+  async types(command) {
+    await this.shell.ready;
+    // a shell that is still starting would show it twice: once its prompt stands there, nothing comes any more
+    for (let i = 0; i < 40 && !(this.last && performance.now() - this.last > 180); i++) await new Promise((ok) => setTimeout(ok, 50));
+    this.shell.send(command);
   }
   says(state) {
     this.note?.remove();

@@ -837,7 +837,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
         );
         done.removed.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
-    // the connector's front door and its user
+    // the app's front door, its shell and its user
     let connector = Path::new(app::UNIT_FILE);
     if host.exists(connector) {
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", app::UNIT]));
@@ -850,6 +850,9 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
             );
         }
         let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
+    }
+    for file in app::remove_shell(host) {
+        removed(&mut done, format!("the shell of moi's app ({file})"), "started when Terminal is opened", format!("stopped and removed {file}"));
     }
     let user = crate::mcp::serve::USER;
     if host.read_to_string(Path::new("/etc/passwd")).is_ok_and(|p| p.lines().any(|l| l.split(':').next() == Some(user)))

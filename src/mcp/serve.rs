@@ -311,6 +311,17 @@ pub fn in_daemon(
         host.set_owner(Path::new(SOCKET), 0, gid)?;
     }
     let cx = super::app::Cx::new(Arc::clone(host), paths.clone(), state.db(), None);
+    // the services of the app run this moi, and are as it has them
+    let (keeps, log) = (cx.clone(), crate::log::Logger::new(Arc::clone(host), "moi"));
+    std::thread::Builder::new().name("moi-app-units".into()).spawn(move || {
+        let Ok(loaded) = crate::config::load(keeps.host.as_ref(), &keeps.paths) else { return };
+        let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
+        if let Ok(db) = state.open_db(keeps.host.as_ref())
+            && let Err(why) = crate::init::app::keep(keeps.host.as_ref(), &loaded.config, &db)
+        {
+            log.warn(&format!("moi's app is not in order: {why}"), &[]);
+        }
+    })?;
     let ticking = cx.clone();
     // real time between ticks, as the daemon's own loop waits: what is due is decided by the host's clock
     std::thread::Builder::new().name("moi-app-tick".into()).spawn(move || {
