@@ -65,6 +65,11 @@ impl Here<'_> {
     pub fn host(&self) -> &dyn Host {
         self.cx.host.as_ref()
     }
+
+    /// The passkeys may be others now: moi-terminal, which checks them itself, is told.
+    pub fn keys_changed(&self) {
+        crate::app::terminal::keep_keys(self.host(), &self.loaded, &self.db, self.cx.origin.as_deref());
+    }
 }
 
 /// The session cookie of moi's pages.
@@ -129,6 +134,7 @@ pub fn tick(cx: &Cx) {
     let req = Request { method: "GET".into(), path: "/".into(), ..Request::default() };
     let _ = within(cx, &req, |here| {
         super::approvals::tidy(here);
+        here.keys_changed();
         Response::default()
     });
 }

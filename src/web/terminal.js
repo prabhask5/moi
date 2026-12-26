@@ -67,7 +67,7 @@ export class Terminal {
     this.lines();
     this.size();
     this.term.onData((d) => this.sends(d));
-    shell.on({ data: (d) => this.term.write(d), state: (s) => this.says(s), ended: (next) => this.ended(next) });
+    shell.on({ data: (d) => this.term.write(d), anew: () => this.term.reset(), state: (s) => this.says(s), ended: (next) => this.ended(next) });
     shell.resize(this.term.cols, this.term.rows);
     this.seen = new ResizeObserver(() => this.size());
     this.seen.observe(place);
@@ -78,6 +78,10 @@ export class Terminal {
     addEventListener("moi:cut", () => shell.cut?.(), { signal });
     visualViewport?.addEventListener("resize", () => this.keyboard(), { signal });
     visualViewport?.addEventListener("scroll", () => scrollTo(0, 0), { signal });
+    // another device may have used the session meanwhile, at its own width: this one takes it again
+    const back = () => !document.hidden && shell.resize(this.term.cols, this.term.rows);
+    document.addEventListener("visibilitychange", back, { signal });
+    this.term.textarea?.addEventListener("focus", back, { signal });
     if (wide) this.term.focus();
   }
   /** A line is one and a half times as high as its letters, whatever the font measures. */

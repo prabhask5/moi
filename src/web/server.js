@@ -233,7 +233,7 @@ export const graph = (metric, range, of, then) => {
 /** A pass opens the shell for as long as Terminal stays unlocked; what comes and goes is the shell's own. */
 let pass = null;
 export const shell = async (proof) => {
-  if (proof) pass = (await ask("/open", proof, "/terminal")).pass;
+  if (proof) pass = (proof.pin ? await act("terminal", {}, proof) : await ask("/open", proof, "/terminal")).pass;
   return new Shell(pass);
 };
 class Shell {
@@ -253,43 +253,53 @@ class Shell {
     else (this.kept ??= []).push(d);
   }
   open() {
-    const s = new WebSocket(`${location.origin.replace(/^http/, "ws")}/terminal/live?pass=${encodeURIComponent(this.pass)}`);
+    // it says who it is once its size is known, so that the session is drawn once
+    if (!this.size) return;
+    const s = new WebSocket(`${location.origin.replace(/^http/, "ws")}/terminal/live`);
     s.binaryType = "arraybuffer";
     this.s = s;
     s.onopen = () => {
+      this.says({ pass: this.pass, size: this.size });
+      this.fresh = !!this.tries;
       this.tries = 0;
-      if (this.size) this.says({ size: this.size });
       this.to?.state("open");
       this.waits.splice(0).forEach((d) => this.send(d));
       this.is();
     };
     s.onmessage = (e) => {
-      if (typeof e.data !== "string") return this.data(new Uint8Array(e.data));
+      if (typeof e.data !== "string") {
+        // coming back, the session is drawn whole: what was there before goes
+        if (this.fresh) this.to?.anew();
+        this.fresh = false;
+        return this.data(new Uint8Array(e.data));
+      }
       const said = JSON.parse(e.data);
-      if (said.clear) this.data("\x1b[2J\x1b[3J\x1b[H");
       if (said.ended) this.to?.ended(() => this.says({ new: true }));
+      if (said.error) this.failed = said.error;
     };
     s.onclose = (e) => {
       if (this.closed) return;
       if (e.code === 4001) return location.reload();
-      this.to?.state("The connection was lost. It comes back by itself.");
+      this.to?.state(this.failed ? `${this.failed[0].toUpperCase()}${this.failed.slice(1)}.` : "The connection was lost. It comes back by itself.");
       this.timer = setTimeout(() => this.open(), Math.min(8000, 400 * 2 ** (this.tries = (this.tries || 0) + 1)));
+      this.failed = null;
     };
   }
   says(x) {
-    if (this.s.readyState === 1) this.s.send(JSON.stringify(x));
+    if (this.s?.readyState === 1) this.s.send(JSON.stringify(x));
   }
   send(d) {
-    if (this.s.readyState === 1) this.s.send(new TextEncoder().encode(d));
+    if (this.s?.readyState === 1) this.s.send(new TextEncoder().encode(d));
     else if (!this.closed && this.waits.length < 200) this.waits.push(d);
   }
   resize(cols, rows) {
     this.size = [cols, rows];
+    if (!this.s) return this.open();
     this.says({ size: this.size });
   }
   close() {
     this.closed = true;
     clearTimeout(this.timer);
-    this.s.close();
+    this.s?.close();
   }
 }

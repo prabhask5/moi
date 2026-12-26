@@ -49,9 +49,9 @@ fn allowed(here: &Here<'_>, purpose: &str) -> Result<(), String> {
             None => Err("no approval has this id".into()),
         };
     }
-    // the purposes of the buttons, as `acts::sensitive` names them, a new device, and the shell
-    const KINDS: [&str; 11] = [
-        "add", "terminal", "answer", "window more", "window root", "secret show", "secret set", "passkey remove", "undo",
+    // the purposes of the buttons, as `acts::sensitive` names them, and a new device
+    const KINDS: [&str; 10] = [
+        "add", "answer", "window more", "window root", "secret show", "secret set", "passkey remove", "undo",
         "pin set", "pair",
     ];
     if KINDS.contains(&kind) { Ok(()) } else { Err("moi does not know what this is for".into()) }
@@ -224,6 +224,7 @@ fn made(here: &Here<'_>, purpose: &str, body: &Value) -> Response {
         let _ = s.remove_secret("setup");
     }
     let _ = s.call(here.now, "", "passkey", Some(name), "you added a passkey", None);
+    here.keys_changed();
     here.cx.live.stir();
     signed_in(here, Some(&new.id), &json!({ "ok": true }))
 }

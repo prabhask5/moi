@@ -38,6 +38,7 @@ pub fn needs_root(command: &Command) -> bool {
             | Command::Config(ConfigCommand::Path)
             | Command::Mcp(McpCommand::Commands)
             | Command::App(crate::cli::AppCommand::Serve { .. })
+            | Command::Terminal(_)
             | Command::Ssh(SshCommand::Session)
     )
 }

@@ -13,4 +13,7 @@ pub mod devices;
 pub mod live;
 pub mod metrics;
 pub mod push;
+pub mod session;
 pub mod state;
+pub mod terminal;
+pub mod ws;

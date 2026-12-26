@@ -239,6 +239,7 @@ pub const TABLE: &[Row] = &[
     row("app devices test", Write, ""),
     row("app devices remove", Waits(Access), "a device goes out"),
     row("app serve", NotATool("run by systemd as moi-app"), ""),
+    row("terminal serve", NotATool("run by systemd as the server's user"), ""),
     row("apps", Read, "every app: state, last day, version"),
     row("apps restart", Write, ""),
     row("apps start", Write, ""),

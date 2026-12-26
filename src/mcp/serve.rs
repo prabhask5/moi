@@ -34,6 +34,11 @@ pub trait Answers: Send + Sync {
 
     /// Send the rest of an answer that goes on ([`crate::app::api::STREAM`]) until it ends.
     fn pour(&self, req: &Request, out: &mut dyn Write);
+
+    /// A page asked for Terminal's shell, which goes both ways on this connection.
+    fn shell(&self, req: &Request, mut conn: Box<dyn Conn>) {
+        let _ = (req, http::write_response(&mut conn, &Response::with(404, "text/plain", "no Terminal here"), false));
+    }
 }
 
 type Answer = Arc<dyn Answers>;
@@ -61,7 +66,17 @@ impl Answers for Forward {
         if let Some(r) = super::app::served_alone(req) {
             return r;
         }
-        match ask(self.0.as_ref(), req) {
+        if req.path.starts_with("/terminal/") {
+            // moi-terminal's own, which answers also when the daemon does not
+            return super::app::handed(match ask(self.0.as_ref(), crate::app::terminal::SOCKET, req) {
+                Ok((response, _)) => response,
+                Err(_) => Response::json(
+                    503,
+                    &serde_json::json!({ "ok": false, "error": "Terminal does not answer: `systemctl status moi-terminal` on the server says why" }),
+                ),
+            });
+        }
+        match ask(self.0.as_ref(), SOCKET, req) {
             Ok((response, _)) => response,
             // the pages say that moi has stopped; the files, which are here, still open
             Err(_) if matches!(req.method.as_str(), "GET" | "HEAD") && !req.path.starts_with("/api/") => {
@@ -76,7 +91,7 @@ impl Answers for Forward {
 
     fn pour(&self, req: &Request, out: &mut dyn Write) {
         // asked again as the stream itself: the daemon checks who asks each time it sends
-        let Ok((_, mut rest)) = ask(self.0.as_ref(), req) else { return };
+        let Ok((_, mut rest)) = ask(self.0.as_ref(), SOCKET, req) else { return };
         let _ = rest.get_mut().set_timeout(Some(QUIET));
         let mut buffer = [0u8; 8192];
         while let Ok(n) = std::io::Read::read(&mut rest, &mut buffer) {
@@ -84,6 +99,28 @@ impl Answers for Forward {
                 return;
             }
         }
+    }
+
+    fn shell(&self, req: &Request, mut conn: Box<dyn Conn>) {
+        let Ok(mut there) = self.0.connect_unix(Path::new(crate::app::terminal::SOCKET)) else {
+            let _ = http::write_response(&mut conn, &Response::with(503, "text/plain", "Terminal does not answer"), false);
+            return;
+        };
+        let Ok(mut line) = serde_json::to_vec(req) else { return };
+        line.push(b'\n');
+        // from here on what comes on one side goes to the other as it is, until either is done
+        let (Ok(mut from_page), Ok(mut to_shell)) = (conn.split(), there.split()) else { return };
+        let _ = conn.set_timeout(None);
+        let _ = there.set_timeout(None);
+        if there.write_all(&line).and_then(|()| there.flush()).is_err() {
+            return;
+        }
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut from_page, &mut to_shell);
+            let _ = to_shell.close_write();
+        });
+        let _ = std::io::copy(&mut there, &mut conn);
+        let _ = conn.close_write();
     }
 }
 
@@ -144,6 +181,11 @@ fn serve_one(conn: Box<dyn Conn>, answer: &Answer, open: &AtomicUsize, streams: 
     };
     open.fetch_sub(1, Ordering::SeqCst);
     if streams.fetch_add(1, Ordering::SeqCst) < STREAMS {
+        if crate::app::ws::asked(&req) {
+            answer.shell(&req, conn);
+            streams.fetch_sub(1, Ordering::SeqCst);
+            return;
+        }
         let mut chunked = Chunked(&mut conn, Vec::new());
         answer.pour(&req, &mut chunked);
         let _ = chunked.flush();
@@ -167,6 +209,9 @@ fn requests(mut conn: Box<dyn Conn>, answer: &Answer) -> Option<(Request, Box<dy
                 return None;
             }
         };
+        if crate::app::ws::asked(&request) && request.path.starts_with("/terminal/") {
+            return Some((request, reader.into_inner()));
+        }
         let keep = !request.header("connection").is_some_and(|c| c.eq_ignore_ascii_case("close"));
         let mut response = answer.answer(&request);
         if goes_on(&response) && request.method == "GET" {
@@ -182,10 +227,10 @@ fn requests(mut conn: Box<dyn Conn>, answer: &Answer) -> Option<(Request, Box<dy
     None
 }
 
-/// One request over the daemon's socket, as a line of JSON each way; what comes after the answer's line
+/// One request over the socket of the daemon or of moi-terminal, as a line of JSON each way; what comes after the answer's line
 /// is the rest of one that goes on.
-fn ask(host: &dyn Host, req: &Request) -> std::io::Result<(Response, BufReader<Box<dyn Conn>>)> {
-    let mut conn = host.connect_unix(Path::new(SOCKET))?;
+fn ask(host: &dyn Host, socket: &str, req: &Request) -> std::io::Result<(Response, BufReader<Box<dyn Conn>>)> {
+    let mut conn = host.connect_unix(Path::new(socket))?;
     conn.set_timeout(Some(ANSWER))?;
     let mut line = serde_json::to_vec(req).map_err(std::io::Error::other)?;
     line.push(b'\n');
@@ -287,6 +332,24 @@ pub fn in_daemon(
     Ok(())
 }
 
+/// Everything in one process, with the shell too: a fixture machine's app, for the pages' tests.
+#[derive(Debug)]
+struct Alone(Here, crate::app::terminal::Shells);
+
+impl Answers for Alone {
+    fn answer(&self, req: &Request) -> Response {
+        if req.path.starts_with("/terminal/") { super::app::handed(self.1.answer(req)) } else { self.0.answer(req) }
+    }
+
+    fn pour(&self, req: &Request, out: &mut dyn Write) {
+        self.0.pour(req, out);
+    }
+
+    fn shell(&self, req: &Request, conn: Box<dyn Conn>) {
+        self.1.talk(req, conn);
+    }
+}
+
 /// `moi app serve`: moi-app's loop, forwarding to the daemon; or, with `here`, answering in this
 /// process (moi run against a fixture, and the pages' own tests), served from `origin`.
 ///
@@ -305,7 +368,13 @@ pub fn run(
             let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
             state.ensure(host.as_ref()).map_err(|e| std::io::Error::other(e.to_string()))?;
             let origin = Some(origin.to_string());
-            Arc::new(Here(super::app::Cx::new(Arc::clone(host), paths.clone(), state.db(), origin)))
+            let here = Here(super::app::Cx::new(Arc::clone(host), paths.clone(), state.db(), origin));
+            // the shell of a machine that is not a fixture is moi-terminal's alone, which is not root
+            if host.env("MOI_ROOT").is_some() {
+                Arc::new(Alone(here, crate::app::terminal::Shells::new(Arc::clone(host))))
+            } else {
+                Arc::new(here)
+            }
         }
         None => Arc::new(Forward(Arc::clone(host))),
     };

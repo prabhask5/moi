@@ -318,6 +318,18 @@ impl Host for RealHost {
         bind_unix(path, mode)
     }
 
+    fn handed_socket(&self) -> io::Result<Box<dyn super::Listener>> {
+        use std::os::fd::AsFd;
+        if !self.is_system() {
+            return Err(self.refuse("take the service manager's socket"));
+        }
+        let socket = io::stdin().as_fd().try_clone_to_owned()?;
+        if rustix::net::sockopt::socket_acceptconn(&socket).ok() != Some(true) {
+            return Err(io::Error::other("systemd starts this with its socket (moi-terminal.socket)"));
+        }
+        Ok(Box::new(std::os::unix::net::UnixListener::from(socket)))
+    }
+
     fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn super::Listener>> {
         if !self.is_system() {
             return Err(self.refuse(&format!("listen on {address}")));
@@ -601,6 +613,10 @@ impl super::Listener for std::os::unix::net::UnixListener {
 }
 
 impl Conn for TcpStream {
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+
     fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.set_read_timeout(timeout)?;
         self.set_write_timeout(timeout)
@@ -612,6 +628,10 @@ impl Conn for TcpStream {
 }
 
 impl Conn for UnixStream {
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+
     fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.set_read_timeout(timeout)?;
         self.set_write_timeout(timeout)

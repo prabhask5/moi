@@ -6,7 +6,7 @@
 //! an `ok` field), diagnostics and log lines on stderr, exit codes as in `error`.
 
 mod app;
-pub use app::AppCommand;
+pub use app::{AppCommand, TerminalCommand};
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -131,6 +131,9 @@ pub enum Command {
     /// moi's app on your phone and in your browser: who is signed in and what rings (`moi init app`)
     #[command(subcommand)]
     App(app::AppCommand),
+    /// The shell of moi's app (run by systemd as the server's user)
+    #[command(subcommand, hide = true)]
+    Terminal(app::TerminalCommand),
     /// Run health checks
     Check(CheckArgs),
     /// Uptime Kuma monitors
@@ -1518,6 +1521,7 @@ impl Command {
             | Command::Metrics
             | Command::Adguard(_)
             | Command::App(_)
+            | Command::Terminal(_)
             | Command::Apps { action: None }
             | Command::Keep { .. }
             | Command::Data { .. }
@@ -1542,6 +1546,7 @@ impl Command {
                 | Command::Completions { .. }
                 | Command::Mcp(McpCommand::Commands | McpCommand::Grants)
                 | Command::App(_)
+                | Command::Terminal(_)
                 | Command::Screen
                 | Command::Man
                 | Command::Daemon
@@ -1940,6 +1945,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Metrics => app::metrics(cli, &host, out),
         Command::Adguard(app::AdguardCommand::Status) => app::adguard(cli, &host, out),
         Command::App(action) => app::app(cli, action, &host, out),
+        Command::Terminal(app::TerminalCommand::Serve) => app::terminal(&host),
         Command::Keep { name, list } => keep(cli, name.as_deref(), *list, host, out),
         Command::Data { action } => data(cli, action.as_ref(), host, out),
         Command::Context { action: None } => context(cli, host, out),

@@ -78,6 +78,7 @@ mod state_db;
 mod system;
 mod systems;
 mod talk;
+mod terminal;
 mod uninstall;
 mod updates;
 mod upnp;

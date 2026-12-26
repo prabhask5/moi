@@ -205,6 +205,19 @@ pub(super) fn adguard(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> R
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
+pub enum TerminalCommand {
+    /// Answer moi-app over the socket systemd hands over (run by systemd)
+    Serve,
+}
+
+/// `moi terminal serve`: moi-terminal's loop.
+pub(super) fn terminal(host: &Arc<dyn Host>) -> Result<(), Error> {
+    let listener = host.handed_socket().map_err(|e| Error::host("cannot take moi-terminal's socket", e))?;
+    crate::app::terminal::serve(listener.as_ref(), &Arc::new(crate::app::terminal::Shells::new(Arc::clone(host))));
+    Ok(())
+}
+
 pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let action = match action {
         AppCommand::Serve { listen, here } => {

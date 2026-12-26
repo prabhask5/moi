@@ -163,6 +163,11 @@ pub trait Conn: io::Read + io::Write + Send + fmt::Debug {
         Ok(())
     }
 
+    /// The same connection once more, for reading and writing at the same time.
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// Fixture connections stand in for the TLS layer as well: `Some(outcome)` is how the handshake went,
     /// and the connection then carries plain HTTP. A real socket returns `None` and gets a real handshake.
     fn fake_tls(&mut self) -> Option<io::Result<()>> {
@@ -331,6 +336,12 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     /// Listen on a unix stream socket at `path` with these permission bits, replacing a socket file a
     /// previous run left there.
     fn listen_unix(&self, path: &Path, mode: u32) -> io::Result<Box<dyn Listener>>;
+
+    /// The socket systemd listens on for this service and hands over as its standard input
+    /// (systemd.exec(5), `StandardInput=socket`).
+    fn handed_socket(&self) -> io::Result<Box<dyn Listener>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 
     /// Listen on a TCP address of this machine (`127.0.0.1:8471`: moi-app, behind moi's tunnel).
     fn listen_tcp(&self, address: &str) -> io::Result<Box<dyn Listener>> {

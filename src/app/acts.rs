@@ -41,7 +41,7 @@ pub fn sensitive(what: &str, about: &Value) -> Option<String> {
         "window root" => format!("{}:{}", of("grant"), about["hours"].as_u64().unwrap_or(0)),
         "secret show" | "secret set" | "passkey remove" | "approve" => of("id"),
         "undo" => of("code"),
-        "pin set" => String::new(),
+        "pin set" | "terminal" => String::new(),
         "pair" if about["yes"] == true => of("id"),
         _ => return None,
     };
@@ -176,6 +176,7 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
             }
             devices::passkey_gone(&here.db, id);
             let _ = s.call(here.now, "", "passkey", None, "you removed a passkey", None);
+            here.keys_changed();
             live.stir();
             ok
         }
@@ -183,6 +184,13 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
             crate::mcp::auth::set_pin(here.host(), &here.db, about["pin"].as_str().unwrap_or_default())?;
             live.stir();
             ok
+        }
+        // where no passkey works: moi checks the PIN, and moi-terminal takes its word
+        "terminal" => {
+            if !matches!(who, Who::Browser(s) if s.passkey.is_none()) {
+                return Err("Terminal asks for the passkey itself".into());
+            }
+            Ok(json!({ "pass": super::terminal::pass_for_pin(here.host())? }))
         }
         "pair" => {
             devices::answer(&here.db, text("id")?, about["yes"] == true, here.now)?;
