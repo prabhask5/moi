@@ -39,7 +39,8 @@ const RUNS: &str = "app.runs";
 /// The pages, and everything a browser asks, are behind the sign-in and the passkey.
 #[must_use]
 pub fn open_paths(app: &crate::config::App) -> String {
-    let mut paths = String::from("/mcp /oauth/token /oauth/register /.well-known /api/v1 /health /app /manifest.webmanifest");
+    let mut paths =
+        String::from("/mcp /oauth/token /oauth/register /.well-known /api/v1 /health /app /manifest.webmanifest");
     if app.demo {
         paths.push_str(" /demo");
     }
@@ -186,8 +187,14 @@ fn settle(host: &dyn Host, config: &crate::config::Config, binary: &str) -> Resu
         remove_shell(host);
     }
     let ctl = |args: &[&str]| {
-        let out = host.run(&Cmd::new("systemctl").args(args.iter().copied())).map_err(|e| format!("cannot run systemctl: {e}"))?;
-        if out.success() { Ok(()) } else { Err(format!("systemctl {} did not work: {}", args.join(" "), out.stderr_str().trim())) }
+        let out = host
+            .run(&Cmd::new("systemctl").args(args.iter().copied()))
+            .map_err(|e| format!("cannot run systemctl: {e}"))?;
+        if out.success() {
+            Ok(())
+        } else {
+            Err(format!("systemctl {} did not work: {}", args.join(" "), out.stderr_str().trim()))
+        }
     };
     if !done.is_empty() {
         ctl(&["daemon-reload"])?;
@@ -374,7 +381,9 @@ fn services(s: &mut Session<'_>, word: &str) -> Result<(), Error> {
     if all && !crate::system::has(s.host.as_ref(), Tool::Tmux.program()) {
         let why = "you said yes to moi's app: tmux keeps the session of its Terminal";
         if let Err(why) = crate::system::parts::install_for(s.host.as_ref(), &[Tool::Tmux], why) {
-            s.say(&format!("Terminal has no shell to show yet: tmux could not be installed: {why}. `moi init app` tries again"));
+            s.say(&format!(
+                "Terminal has no shell to show yet: tmux could not be installed: {why}. `moi init app` tries again"
+            ));
         }
     }
     let had: Vec<&str> =
@@ -389,7 +398,9 @@ fn services(s: &mut Session<'_>, word: &str) -> Result<(), Error> {
                         "the app's front door, as its own user with no root",
                         format!("moi app serve, as {}, on {} only", crate::mcp::serve::USER, loaded.config.app.listen),
                     ),
-                    SHELL_FILE => ("Terminal in the app is this server's own shell", format!("moi terminal serve, as {user}")),
+                    SHELL_FILE => {
+                        ("Terminal in the app is this server's own shell", format!("moi terminal serve, as {user}"))
+                    }
                     _ => ("Terminal in the app is this server's own shell", "only moi-app may open it".to_string()),
                 };
                 s.changed(
@@ -427,10 +438,14 @@ fn turn_off(s: &mut Session<'_>, mcp: bool, app: &crate::config::App, connector:
         {
             let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
             let docker = crate::docker::Docker::new(Arc::clone(s.host));
-            let removed = crate::routes::open(&cx, &docker, false)
-                .and_then(|opened| crate::routes::public::remove(&cx, &opened, &name, false).map_err(|e| e.to_string()));
+            let removed = crate::routes::open(&cx, &docker, false).and_then(|opened| {
+                crate::routes::public::remove(&cx, &opened, &name, false).map_err(|e| e.to_string())
+            });
             if let Err(why) = removed {
-                s.say(&format!("{name} still leads here: {}. `moi route remove {name}` tries again.", loaded.masker.mask(&why)));
+                s.say(&format!(
+                    "{name} still leads here: {}. `moi route remove {name}` tries again.",
+                    loaded.masker.mask(&why)
+                ));
             }
         }
     }

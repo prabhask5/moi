@@ -640,12 +640,12 @@ pub fn update(
         }
         Ok(())
     });
+    if updated.is_err() {
+        shows(container, "Putting it back", 0.8);
+    }
     let done = match updated {
         Ok(()) => Done::Updated { back: Box::new(back), left_out },
-        Err(why) => match {
-            shows(container, "Putting it back", 0.8);
-            put_back(cx, docker, &back)
-        } {
+        Err(why) => match put_back(cx, docker, &back) {
             Ok(()) => {
                 let _ = crate::init::remove_tree(host, &kept);
                 // nothing runs it, and nothing will

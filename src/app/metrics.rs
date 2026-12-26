@@ -39,9 +39,8 @@ pub type Counters = Option<(u64, u64)>;
 /// Read the machine; `before` is what the last reading left, and is left for the next.
 pub fn now(host: &dyn Host, before: &mut Counters) -> Numbers {
     let meminfo = host.read_to_string(Path::new("/proc/meminfo")).unwrap_or_default();
-    let kb = |key: &str| {
-        meminfo.lines().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse::<f64>().ok())
-    };
+    let kb =
+        |key: &str| meminfo.lines().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse::<f64>().ok());
     let gb = 1_048_576.0;
     let (total, free) = (kb("MemTotal:"), kb("MemAvailable:"));
     let counters = resources::cpu_counters(host);
@@ -257,8 +256,14 @@ fn server_value(metric: &str, s: &Value) -> Option<f64> {
         "cpu" => s["cpu"].as_f64(),
         _ => {
             let all = s["t"].as_object()?;
-            let of = |name: &str| all.iter().filter(|(k, _)| k.contains(name)).filter_map(|(_, v)| v.as_f64()).reduce(f64::max);
-            of("package").or_else(|| of("tctl")).or_else(|| of("coretemp")).or_else(|| of("k10temp")).or_else(|| of("cpu"))
+            let of = |name: &str| {
+                all.iter().filter(|(k, _)| k.contains(name)).filter_map(|(_, v)| v.as_f64()).reduce(f64::max)
+            };
+            of("package")
+                .or_else(|| of("tctl"))
+                .or_else(|| of("coretemp"))
+                .or_else(|| of("k10temp"))
+                .or_else(|| of("cpu"))
         }
     }
 }
@@ -269,9 +274,8 @@ pub fn container(host: &dyn Host, id: &str) -> Option<(f64, u64)> {
     let dirs = [format!("/sys/fs/cgroup/system.slice/docker-{id}.scope"), format!("/sys/fs/cgroup/docker/{id}")];
     let dir = dirs.iter().find(|d| host.exists(Path::new(&format!("{d}/memory.current"))))?;
     let read = |file: &str| host.read_to_string(Path::new(&format!("{dir}/{file}"))).unwrap_or_default();
-    let field = |text: &str, key: &str| {
-        text.lines().find_map(|l| l.strip_prefix(key)?.trim().parse::<u64>().ok()).unwrap_or(0)
-    };
+    let field =
+        |text: &str, key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim().parse::<u64>().ok()).unwrap_or(0);
     let used: u64 = read("memory.current").trim().parse().ok()?;
     // as Docker counts it: without the files the kernel only keeps in case they are read again
     let cached = field(&read("memory.stat"), "inactive_file ");

@@ -824,18 +824,6 @@ pub enum SshCommand {
         /// Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)
         #[arg(long)]
         user: Option<String>,
-        /// The sign-in in front of the name opens a terminal in the browser too (the default)
-        #[arg(long, overrides_with = "no_browser")]
-        browser: bool,
-        /// No terminal in the browser: only `ssh` from a computer
-        #[arg(long)]
-        no_browser: bool,
-        /// The terminal in the browser comes back to its session after a refresh or a closed tab (the default)
-        #[arg(long, overrides_with = "no_lasting_session")]
-        lasting_session: bool,
-        /// Each opening of the terminal in the browser is a new session
-        #[arg(long)]
-        no_lasting_session: bool,
         /// Password logins off once a key can log in (the default)
         #[arg(long, overrides_with = "passwords")]
         keys_only: bool,
@@ -869,9 +857,6 @@ pub enum SshCommand {
         #[arg(long, hide = true, value_name = "DIR")]
         rollback: Option<PathBuf>,
     },
-    /// Used by sshd for the terminal in the browser: its lasting session, on this terminal
-    #[command(hide = true)]
-    Session,
 }
 
 /// The completion script for a shell, as packages install it.
@@ -895,7 +880,7 @@ pub fn man_page() -> String {
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Set up only these groups, asking again about what is already set: server, network, domain, r2,
-    /// backup, monitors, adguard, homepage, beszel, login, mcp, cleanup; without any, everything missing
+    /// backup, monitors, adguard, homepage, beszel, login, app, mcp, cleanup; without any, everything missing
     #[arg(value_name = "GROUP")]
     pub groups: Vec<String>,
     /// Print what was found and the configuration; write nothing
@@ -1500,7 +1485,6 @@ impl Command {
                 ("Taking moi's reverse proxy away", None)
             }
             Command::Route(RouteCommand::List { .. }) => ("Looking at the names", None),
-            Command::Ssh(SshCommand::Session) => return None,
             Command::Ssh(_) => ("Working on SSH to this server", None),
             // devbox's own titles for its commands (`commands::HOST_COMMANDS`); `ssh` reads keys from
             // stdin, `sleep`, `pair` and `password` ask: those have none
@@ -2067,8 +2051,7 @@ impl Command {
                 SshCommand::Up { dry_run: true, .. }
                 | SshCommand::Up { inner: Some(_), .. }
                 | SshCommand::Down { dry_run: true, .. }
-                | SshCommand::Down { rollback: Some(_), .. }
-                | SshCommand::Session,
+                | SshCommand::Down { rollback: Some(_), .. },
             )
             | Command::Devbox(
                 DevboxCommand::Down { dry_run: true, .. } | DevboxCommand::Update { dry_run: true, .. },
@@ -3395,14 +3378,17 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
         | MonitorsCommand::Unmute { .. } => Ok(()),
         MonitorsCommand::Test => {
             let names = &config.monitors.kuma.notifications;
-            if names.is_empty() {
+            let mut tested = monitors::alerts::test_devices(&host, config, &db);
+            if names.is_empty() && tested.is_empty() {
                 return Err(Error::Usage(format!(
                     "{}: no place for alerts (an email address, a phone) is chosen for moi's monitors. `moi init monitors` on this server asks how it should tell you",
                     monitors::NOBODY
                 )));
             }
-            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
-            let tested = monitors::alerts::test(&mut kuma, names).map_err(Error::Monitors)?;
+            if !names.is_empty() {
+                let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
+                tested.splice(0..0, monitors::alerts::test(&mut kuma, names).map_err(Error::Monitors)?);
+            }
             let failed = tested.iter().filter(|t| !t.ok).count();
             if cli.json {
                 print_json(out, &json!({ "ok": failed == 0, "tested": tested }));
@@ -3418,7 +3404,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 let _ = if failed == 0 {
                     writeln!(
                         out,
-                        "Uptime Kuma sent a test through every place moi's alerts go, titled \"{}\" where the place has a title: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again",
+                        "A test went through every place moi's alerts go, titled \"{}\" where the place has a title: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again",
                         monitors::alerts::TEST_TITLE
                     )
                 } else {
@@ -6566,36 +6552,13 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
 
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::ssh;
-    // as the user whose terminal it is: nothing of moi's own is read
-    if matches!(command, SshCommand::Session) {
-        return ssh::session::run(host.as_ref()).map_err(Error::Usage);
-    }
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     // what `up`'s flags chose, for this run and, once it is set up, in moi's [ssh] block
     let mut chose = false;
-    if let SshCommand::Up {
-        user,
-        browser,
-        no_browser,
-        lasting_session,
-        no_lasting_session,
-        keys_only,
-        passwords,
-        inner: None,
-        ..
-    } = command
-    {
+    if let SshCommand::Up { user, keys_only, passwords, inner: None, .. } = command {
         let ssh = &mut loaded.config.ssh;
         if let Some(user) = user.as_ref().filter(|u| ssh.user.as_ref() != Some(*u)) {
             ssh.user = Some(user.clone());
-            chose = true;
-        }
-        if (*browser || *no_browser) && ssh.browser == *no_browser {
-            ssh.browser = !*no_browser;
-            chose = true;
-        }
-        if (*lasting_session || *no_lasting_session) && ssh.lasting_session == *no_lasting_session {
-            ssh.lasting_session = !*no_lasting_session;
             chose = true;
         }
         if (*keys_only || *passwords) && ssh.keys_only == *passwords {
@@ -6681,13 +6644,20 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 say(out, &format!("  {line}"));
             }
             ssh::write_records(&cx, &plan).map_err(Error::Usage)?;
-            let sshd = [ssh::close_passwords(&cx, &plan, &archive), ssh::trust_access(&cx, &plan)];
-            for step in &sshd {
-                match step {
-                    Ok(Some(line)) => say(out, &format!("  {line}")),
-                    Ok(None) => {}
-                    Err(why) => say(out, &format!("  ✗ {why}")),
+            let mut right = true;
+            match ssh::close_passwords(&cx, &plan, &archive) {
+                Ok(Some(line)) => say(out, &format!("  {line}")),
+                Ok(None) => {}
+                Err(why) => {
+                    right = false;
+                    say(out, &format!("  ✗ {why}"));
                 }
+            }
+            let mut said = ssh::Saying { dry_run: false, said: Vec::new() };
+            let why = "you ran `moi ssh up`: a shell in a browser is Terminal in moi's app";
+            if let Err(why) = ssh::terminal_gone(&cx, why, &mut said) {
+                right = false;
+                say(out, &format!("  ✗ {why}"));
             }
             record(out);
             // the proof: the tunnel answers for the public name
@@ -6736,10 +6706,9 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             } else {
                 say(out, "next: `moi ssh connect` prints the command that sets up a computer to reach this server");
             }
-            if verified && sshd.iter().all(Result::is_ok) { Ok(()) } else { Err(Error::ProblemsFound) }
+            if verified && right { Ok(()) } else { Err(Error::ProblemsFound) }
         }
         // done above, before any of moi's own files is read
-        SshCommand::Session => Ok(()),
         SshCommand::Status => {
             let settings = ssh::settings(host.as_ref(), &loaded)?;
             let status = ssh::status(&cx, &settings);

@@ -183,7 +183,6 @@ pub const TABLE: &[Row] = &[
     row("ssh authorize", Waits(Root), "the key it adds can log in"),
     row("ssh confirm", Write, ""),
     row("ssh down", Waits(Removal), ""),
-    row("ssh session", NotATool("run by sshd"), ""),
     row("cloudflare", Read, ""),
     row("cloudflare status", Read, ""),
     row("cloudflare r2", Write, ""),
@@ -239,6 +238,7 @@ pub const TABLE: &[Row] = &[
     row("app devices test", Write, ""),
     row("app devices remove", Waits(Access), "a device goes out"),
     row("app serve", NotATool("run by systemd as moi-app"), ""),
+    row("terminal", NotATool("run by systemd as the server's user"), ""),
     row("terminal serve", NotATool("run by systemd as the server's user"), ""),
     row("apps", Read, "every app: state, last day, version"),
     row("apps restart", Write, ""),
@@ -275,7 +275,7 @@ fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
         "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release" | "--image" => Some(Root),
         // a yes to history gone for good, which its question asks with no as its default
         "--beszel-remove" => Some(Data),
-        "--ntfy-url" | "--ntfy-topic" | "--ntfy-server" | "--kuma-updates-url" => Some(SendsOut),
+        "--ntfy-url" | "--ntfy-topic" | "--kuma-updates-url" => Some(SendsOut),
         // where what moi sends goes, the approvals' links with it
         "--email-provider" | "--email-user" | "--email-from" | "--email-to" | "--smtp-host" | "--smtp-port" => {
             Some(SendsOut)

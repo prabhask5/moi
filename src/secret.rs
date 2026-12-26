@@ -471,12 +471,7 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
 ///
 /// # Errors
 /// What the service said.
-pub fn trial(
-    host: &Arc<dyn Host>,
-    loaded: &crate::config::Loaded,
-    keys: &[String],
-    value: &str,
-) -> Result<(), String> {
+pub fn trial(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, keys: &[String], value: &str) -> Result<(), String> {
     for key in keys {
         match key.as_str() {
             "cloudflare.api_token" => {
@@ -502,12 +497,7 @@ pub fn trial(
 }
 
 /// A secret was replaced: what the daemon's last looks said of the old one is looked at anew.
-pub fn looked_again(
-    host: &Arc<dyn Host>,
-    loaded: &crate::config::Loaded,
-    db: &crate::state::db::Db,
-    keys: &[String],
-) {
+pub fn looked_again(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db, keys: &[String]) {
     let Ok(loaded) = crate::config::load(host.as_ref(), &loaded.paths) else { return };
     if keys.iter().any(|k| k.starts_with("beszel.")) {
         crate::beszel::keep(host, &loaded.config, db);

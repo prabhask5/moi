@@ -130,6 +130,9 @@ _moi() {
             moi,status)
                 cmd="moi__subcmd__status"
                 ;;
+            moi,terminal)
+                cmd="moi__subcmd__terminal"
+                ;;
             moi,undo)
                 cmd="moi__subcmd__undo"
                 ;;
@@ -391,14 +394,14 @@ _moi() {
             moi__subcmd__ssh,down)
                 cmd="moi__subcmd__ssh__subcmd__down"
                 ;;
-            moi__subcmd__ssh,session)
-                cmd="moi__subcmd__ssh__subcmd__session"
-                ;;
             moi__subcmd__ssh,status)
                 cmd="moi__subcmd__ssh__subcmd__status"
                 ;;
             moi__subcmd__ssh,up)
                 cmd="moi__subcmd__ssh__subcmd__up"
+                ;;
+            moi__subcmd__terminal,serve)
+                cmd="moi__subcmd__terminal__subcmd__serve"
                 ;;
             moi__subcmd__updates,bump)
                 cmd="moi__subcmd__updates__subcmd__bump"
@@ -419,7 +422,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data apps metrics adguard app check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data apps metrics adguard app terminal check monitors backup updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2233,7 +2236,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --dry-run --yes --verbose --network --proxy --no-proxy --backup-dir --login-screen --no-start --ending --domain --ask-catch-all --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --kuma-own --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --homepage-own --beszel --no-beszel --beszel-email --beszel-password-file --beszel-own-hub --beszel-name --beszel-remove --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --adguard-own --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --verbose --network --proxy --no-proxy --backup-dir --login-screen --no-start --ending --domain --ask-catch-all --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --kuma-own --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --homepage-own --beszel --no-beszel --beszel-email --beszel-password-file --beszel-own-hub --beszel-name --beszel-remove --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --adguard-own --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2292,14 +2295,6 @@ _moi() {
                     return 0
                     ;;
                 --smtp-port)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --ntfy-server)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --ntfy-token-file)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3447,7 +3442,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down session"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3564,28 +3559,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__ssh__subcmd__session)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__ssh__subcmd__status)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -3609,7 +3582,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__ssh__subcmd__up)
-            opts="-q -h -V --hostname --dry-run --yes --user --browser --no-browser --lasting-session --no-lasting-session --keys-only --passwords --inner --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --hostname --dry-run --yes --user --keys-only --passwords --inner --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3645,6 +3618,50 @@ _moi() {
         moi__subcmd__status)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__terminal)
+            opts="-q -h -V --config --secrets --json --quiet --help --version serve"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__terminal__subcmd__serve)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi

@@ -164,8 +164,8 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `server` | `name` | found on the machine (server) | the host name |
 | `server` | `timezone` | default | the machine's own |
 | `ssh` | `alias`, `hostname`, `user` | `moi ssh up` |  |
-| `ssh` | `browser`, `keys_only`, `lasting_session` | default |  |
 | `ssh` | `enabled` | `moi ssh up` | on with the section |
+| `ssh` | `keys_only` | default |  |
 | `state` | `dir` | default |  |
 | `state` | `history_keep` | default | everything is kept |
 <!-- keys:end -->

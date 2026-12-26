@@ -141,7 +141,11 @@ pub fn overlay(list: &mut Value) {
     let mut all = working();
     all.retain(|_, w| w.over.is_none_or(|at| at.elapsed() < LINGERS));
     for app in list.as_array_mut().into_iter().flatten() {
-        let mine = |key: &str| app["id"] == key || app["parts"].as_array().is_some_and(|p| p.iter().any(|n| n == key)) || app["service"] == key;
+        let mine = |key: &str| {
+            app["id"] == key
+                || app["parts"].as_array().is_some_and(|p| p.iter().any(|n| n == key))
+                || app["service"] == key
+        };
         let work = all.iter().find(|(key, _)| mine(key)).map(|(_, w)| w);
         let Some(fields) = app.as_object_mut() else { continue };
         fields.remove("parts");
@@ -187,7 +191,12 @@ struct Named {
 
 /// The names of every app: moi's from its book, the others' from the proxy. By whose they are: the
 /// container or the service, or the name itself for what runs on the server without a container.
-fn names(host: &Arc<dyn Host>, docker: &Docker, db: &Db, containers: &[Value]) -> BTreeMap<String, (String, Vec<Named>)> {
+fn names(
+    host: &Arc<dyn Host>,
+    docker: &Docker,
+    db: &Db,
+    containers: &[Value],
+) -> BTreeMap<String, (String, Vec<Named>)> {
     let mut all: BTreeMap<String, (String, Vec<Named>)> = BTreeMap::new();
     let book = Book::load(db);
     for e in &book.names {
@@ -240,9 +249,20 @@ fn names(host: &Arc<dyn Host>, docker: &Docker, db: &Db, containers: &[Value]) -
 pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, String> {
     let docker = Docker::new(Arc::clone(host)).with_timeout(std::time::Duration::from_secs(10));
     let containers = docker.containers_inspect().map_err(|e| format!("Docker does not answer: {e}"))?;
-    let kuma = loaded.config.monitors.kuma.enabled.then(|| crate::monitors::local_inventory(host.as_ref(), &loaded.config, &docker).ok()).flatten();
+    let kuma = loaded
+        .config
+        .monitors
+        .kuma
+        .enabled
+        .then(|| crate::monitors::local_inventory(host.as_ref(), &loaded.config, &docker).ok())
+        .flatten();
     let now = crate::host::unix_seconds(host.now());
-    let paused: BTreeSet<String> = crate::monitors::bindings(db).unwrap_or_default().into_iter().filter(|b| b.paused_by_moi).map(|b| b.owner).collect();
+    let paused: BTreeSet<String> = crate::monitors::bindings(db)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|b| b.paused_by_moi)
+        .map(|b| b.owner)
+        .collect();
     let updates = crate::updates::Kept::load(db);
     let stopped = still_stopped(db, &containers);
     let mutes = mutes(db);
@@ -357,7 +377,8 @@ fn label_of(c: &Value) -> &str {
 fn monitor_of<'a>(kuma: &'a Inventory, names: &[Named]) -> Option<&'a KumaMonitor> {
     let owner = |n: &Named| format!("route:{}", n.host);
     let asks = |m: &KumaMonitor, n: &Named| {
-        m.url.as_deref().and_then(|u| u.split("://").nth(1)).and_then(|u| u.split(['/', ':']).next()) == Some(n.host.as_str())
+        m.url.as_deref().and_then(|u| u.split("://").nth(1)).and_then(|u| u.split(['/', ':']).next())
+            == Some(n.host.as_str())
     };
     names
         .iter()
@@ -366,8 +387,17 @@ fn monitor_of<'a>(kuma: &'a Inventory, names: &[Named]) -> Option<&'a KumaMonito
 }
 
 /// Whether it is up: its monitor's word, else whether its container runs.
-fn stand(app: &mut App, behind: &[&Value], monitor: Option<&KumaMonitor>, paused: &BTreeSet<String>, stopped: bool, now: i64) {
-    let time = |c: &Value, key: &str| c["State"][key].as_str().and_then(crate::host::parse_rfc3339).map(crate::host::unix_seconds);
+fn stand(
+    app: &mut App,
+    behind: &[&Value],
+    monitor: Option<&KumaMonitor>,
+    paused: &BTreeSet<String>,
+    stopped: bool,
+    now: i64,
+) {
+    let time = |c: &Value, key: &str| {
+        c["State"][key].as_str().and_then(crate::host::parse_rfc3339).map(crate::host::unix_seconds)
+    };
     let running: Vec<&&Value> = behind.iter().filter(|c| c["State"]["Running"] == true).collect();
     app.up_since = running.iter().filter_map(|c| time(c, "StartedAt")).max();
     if stopped {
@@ -385,7 +415,11 @@ fn stand(app: &mut App, behind: &[&Value], monitor: Option<&KumaMonitor>, paused
         }
         app.state = State::Down;
         let code = c["State"]["ExitCode"].as_i64().unwrap_or(0);
-        app.why = Some(if c["State"]["OOMKilled"] == true { "It ran out of memory.".into() } else { "Its container does not run.".into() });
+        app.why = Some(if c["State"]["OOMKilled"] == true {
+            "It ran out of memory.".into()
+        } else {
+            "Its container does not run.".into()
+        });
         app.down_note = Some(match app.since {
             Some(_) if code != 0 => format!("Its container stopped by itself, with the code {code}."),
             _ => "Its container is stopped.".into(),
@@ -399,7 +433,10 @@ fn stand(app: &mut App, behind: &[&Value], monitor: Option<&KumaMonitor>, paused
     match monitor {
         Some(m) if !m.active => app.state = State::Unwatched,
         // a report older than its container's last start says nothing of it
-        Some(m) if m.last_status.as_deref() == Some("down") && app.up_since.is_none_or(|s| m.last_beat.unwrap_or(now) > s) => {
+        Some(m)
+            if m.last_status.as_deref() == Some("down")
+                && app.up_since.is_none_or(|s| m.last_beat.unwrap_or(now) > s) =>
+        {
             app.state = State::Down;
             app.since = m.last_beat;
         }
@@ -429,7 +466,8 @@ fn version(app: &mut App, behind: &[&Value], updates: &crate::updates::Kept) {
     if let Some(kept) = updates.apps.get(&key) {
         app.updates = kept.problem.is_none();
         let newer = kept.newer.as_ref().or(kept.release.as_ref());
-        app.next = newer.map(|n| n.version.clone().unwrap_or_else(|| "a new build".into()).trim_start_matches('v').to_string());
+        app.next = newer
+            .map(|n| n.version.clone().unwrap_or_else(|| "a new build".into()).trim_start_matches('v').to_string());
         if app.next.as_deref() == Some(app.version.as_str()) {
             app.next = Some("a new build".into());
         }
@@ -438,7 +476,8 @@ fn version(app: &mut App, behind: &[&Value], updates: &crate::updates::Kept) {
 
 /// Every app keeps its inks: a new one gets the set the fewest have.
 fn ink(apps: &mut [App], db: &Db) {
-    let mut kept: BTreeMap<String, String> = db.setting(INKED).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut kept: BTreeMap<String, String> =
+        db.setting(INKED).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let before = kept.len();
     for (order, app) in apps.iter_mut().enumerate() {
         app.order = order;
@@ -456,7 +495,10 @@ fn ink(apps: &mut [App], db: &Db) {
 
 /// The last day and month of each app, from what Uptime Kuma recorded.
 fn history(host: &dyn Host, db: &str, apps: &mut [App], now: i64) {
-    let Some(conn) = host.real_path(Path::new(db)).ok().and_then(|p| crate::monitors::inventory::open_read_only(&p)) else { return };
+    let Some(conn) = host.real_path(Path::new(db)).ok().and_then(|p| crate::monitors::inventory::open_read_only(&p))
+    else {
+        return;
+    };
     let hour = |back: i64| (now / 3600 - back) * 3600;
     for app in apps {
         let Some(id) = app.monitor_id else { continue };
@@ -466,7 +508,8 @@ fn history(host: &dyn Host, db: &str, apps: &mut [App], now: i64) {
             .unwrap_or_default();
         for (i, slot) in app.day.iter_mut().enumerate() {
             let from = hour(23 - i64::try_from(i).unwrap_or(0));
-            let mut of = beats.iter().filter(|(at, status, _)| (from..from + 3600).contains(at) && *status != 3).peekable();
+            let mut of =
+                beats.iter().filter(|(at, status, _)| (from..from + 3600).contains(at) && *status != 3).peekable();
             *slot = of.peek().is_some().then(|| u8::from(of.all(|(_, status, _)| *status != 0)));
         }
         let watched = beats.iter().filter(|(_, s, _)| *s == 0 || *s == 1).count();
@@ -500,7 +543,11 @@ fn history(host: &dyn Host, db: &str, apps: &mut [App], now: i64) {
 fn month(conn: &rusqlite::Connection, id: i64, now: i64) -> Option<f64> {
     let from = now - 30 * 86_400;
     let daily: Option<(i64, i64)> = conn
-        .query_row("SELECT SUM(up), SUM(down) FROM stat_daily WHERE monitor_id = ?1 AND timestamp >= ?2", (id, from), |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<i64>>(1)?.unwrap_or(0))))
+        .query_row(
+            "SELECT SUM(up), SUM(down) FROM stat_daily WHERE monitor_id = ?1 AND timestamp >= ?2",
+            (id, from),
+            |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<i64>>(1)?.unwrap_or(0))),
+        )
         .ok()
         .filter(|(up, down)| up + down > 0);
     let (up, down) = daily.or_else(|| {
@@ -531,7 +578,10 @@ pub fn plain(message: &str) -> String {
     if let Some((_, words)) = known.iter().find(|(k, _)| m.contains(k)) {
         return (*words).to_string();
     }
-    if let Some(code) = m.strip_prefix("Request failed with status code ").or_else(|| m.split(" - ").next().filter(|c| c.len() == 3 && c.parse::<u16>().is_ok())) {
+    if let Some(code) = m
+        .strip_prefix("Request failed with status code ")
+        .or_else(|| m.split(" - ").next().filter(|c| c.len() == 3 && c.parse::<u16>().is_ok()))
+    {
         return format!("It answers {code}.");
     }
     let short: String = m.lines().next().unwrap_or_default().chars().take(90).collect();
@@ -539,7 +589,9 @@ pub fn plain(message: &str) -> String {
 }
 
 fn last_backup(db: &Db) -> Option<i64> {
-    db.conn().query_row("SELECT at FROM backup_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).ok()
+    db.conn()
+        .query_row("SELECT at FROM backup_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+        .ok()
 }
 
 // ------------------------------------------------------------------------- restart, stop, start
@@ -566,10 +618,15 @@ fn still_stopped(db: &Db, containers: &[Value]) -> BTreeMap<String, Was> {
         containers.iter().any(|c| {
             name_of(c) == name
                 && c["State"]["Running"] == true
-                && c["State"]["StartedAt"].as_str().and_then(crate::host::parse_rfc3339).map(crate::host::unix_seconds).is_some_and(|t| t > since)
+                && c["State"]["StartedAt"]
+                    .as_str()
+                    .and_then(crate::host::parse_rfc3339)
+                    .map(crate::host::unix_seconds)
+                    .is_some_and(|t| t > since)
         })
     };
-    let back: Vec<String> = all.iter().filter(|(owner, was)| runs(owner, was.at)).map(|(owner, _)| owner.clone()).collect();
+    let back: Vec<String> =
+        all.iter().filter(|(owner, was)| runs(owner, was.at)).map(|(owner, _)| owner.clone()).collect();
     if !back.is_empty() {
         db.change_json::<BTreeMap<String, Was>>(STOPPED, |kept| kept.retain(|owner, _| !back.contains(owner)));
         all.retain(|owner, _| !back.contains(owner));
@@ -613,7 +670,12 @@ pub fn to_bring_up(docker: &Docker, db: &Db, dir: &str) -> Option<Vec<String>> {
 /// When there is none, with the names there are.
 pub fn named(apps: &[App], name: &str) -> Result<App, String> {
     apps.iter()
-        .find(|a| a.id == slug(name) || a.name.eq_ignore_ascii_case(name) || a.address == name || a.parts.first().is_some_and(|p| p == name))
+        .find(|a| {
+            a.id == slug(name)
+                || a.name.eq_ignore_ascii_case(name)
+                || a.address == name
+                || a.parts.first().is_some_and(|p| p == name)
+        })
         .cloned()
         .ok_or_else(|| format!("no app here is called {name}, so nothing was changed: `moi apps` lists them"))
 }
@@ -629,7 +691,11 @@ fn wait_well(host: &dyn Host, docker: &Docker, app: &App) -> Result<(), String> 
     loop {
         let all = docker.containers_inspect().unwrap_or_default();
         let c = all.iter().find(|c| {
-            if app.service.is_empty() { name_of(c) == container } else { service_of(c) == app.service && c["State"]["Running"] == true }
+            if app.service.is_empty() {
+                name_of(c) == container
+            } else {
+                service_of(c) == app.service && c["State"]["Running"] == true
+            }
         });
         if let Some(c) = c {
             let health = c["State"]["Health"]["Status"].as_str();
@@ -697,7 +763,10 @@ pub fn stop(host: &Arc<dyn Host>, db: &Db, app: &App) -> Result<Change, String> 
     if app.service.is_empty() {
         let all = docker.containers_inspect().map_err(|e| e.to_string())?;
         for part in &app.parts {
-            let policy = all.iter().find(|c| name_of(c) == *part).and_then(|c| c["HostConfig"]["RestartPolicy"]["Name"].as_str().map(str::to_string));
+            let policy = all
+                .iter()
+                .find(|c| name_of(c) == *part)
+                .and_then(|c| c["HostConfig"]["RestartPolicy"]["Name"].as_str().map(str::to_string));
             was.policies.insert(part.clone(), policy.filter(|p| !p.is_empty()).unwrap_or_else(|| "no".into()));
         }
     } else {
@@ -772,7 +841,8 @@ pub fn start(host: &Arc<dyn Host>, db: &Db, app: &App) -> Result<Change, String>
     done?;
     Ok(Change::new(Place::Server, format!("app {}", app.name), "you asked for it")
         .before("stopped")
-        .after("running").undo(format!("`moi apps stop {}`", app.id)))
+        .after("running")
+        .undo(format!("`moi apps stop {}`", app.id)))
 }
 
 // ------------------------------------------------------------------------------------ mutes

@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Metadata, Pipes, RawTerminal};
+use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Metadata, Pipes};
 use super::{label, rooted};
 
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
@@ -241,29 +241,6 @@ impl Host for RealHost {
             let status =
                 Command::new(&cmd.program).args(&cmd.args).envs(cmd.env.iter().map(|(k, v)| (k, v))).status()?;
             Ok(status.code().or_else(|| status.signal().map(|s| 128 + s)).unwrap_or(-1))
-        })
-    }
-
-    fn raw_terminal(&self) -> io::Result<RawTerminal> {
-        use rustix::termios::{OptionalActions, tcgetattr, tcgetwinsize, tcsetattr};
-        struct Restore(rustix::termios::Termios);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                let _ = tcsetattr(io::stdin(), OptionalActions::Drain, &self.0);
-            }
-        }
-        let before = tcgetattr(io::stdin())?;
-        let mut raw = before.clone();
-        raw.make_raw();
-        tcsetattr(io::stdin(), OptionalActions::Now, &raw)?;
-        Ok(RawTerminal {
-            read: Box::new(io::stdin()),
-            // past the line buffer of `io::stdout`: what is shown is not lines
-            write: Box::new(fs::File::from(rustix::io::dup(io::stdout())?)),
-            size: Box::new(|| {
-                tcgetwinsize(io::stdin()).map_or((80, 24), |size| (size.ws_col.max(1), size.ws_row.max(1)))
-            }),
-            restore: Box::new(Restore(before)),
         })
     }
 

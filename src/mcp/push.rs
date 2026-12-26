@@ -61,8 +61,16 @@ pub fn windows(here: &Here<'_>) {
         }
         let (name, root) = (name(here, &w), w.kind == "root");
         let push = Push {
-            title: if root { format!("{name}'s root ends in 10 minutes") } else { format!("{name} asks you again in 10 minutes") },
-            words: if root { "It runs as root on this server until then.".into() } else { "Its writes go through without asking until then. 1 hour more is on its page.".into() },
+            title: if root {
+                format!("{name}'s root ends in 10 minutes")
+            } else {
+                format!("{name} asks you again in 10 minutes")
+            },
+            words: if root {
+                "It runs as root on this server until then.".into()
+            } else {
+                "Its writes go through without asking until then. 1 hour more is on its page.".into()
+            },
             go: format!("/mcp-sessions/{}/{}", w.grant, if root { "root" } else { "writes" }),
             about: format!("window {}", w.id),
             lasts: 600,

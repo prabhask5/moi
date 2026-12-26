@@ -1126,7 +1126,6 @@ pub(super) fn ssh(run: &mut Run<'_>) {
     let archive = crate::ssh::new_archive(run.host.as_ref(), &state);
     let done = crate::ssh::apply_path(&cx, &plan, &archive).and_then(|mut lines| {
         lines.extend(crate::ssh::close_passwords(&cx, &plan, &archive)?);
-        lines.extend(crate::ssh::trust_access(&cx, &plan)?);
         Ok(lines)
     });
     match done {

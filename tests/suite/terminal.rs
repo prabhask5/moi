@@ -60,7 +60,10 @@ fn asks(path: &str, origin: &str) -> Request {
 fn a_websocket_is_spoken_as_a_browser_speaks_it() {
     // the example of RFC 6455, 1.3
     let head = ws::accepted(&asks("/x", ORIGIN)).unwrap();
-    assert!(head.starts_with("HTTP/1.1 101 ") && head.contains("sec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"), "{head}");
+    assert!(
+        head.starts_with("HTTP/1.1 101 ") && head.contains("sec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"),
+        "{head}"
+    );
     let mut old = asks("/x", ORIGIN);
     old.headers.retain(|(n, _)| n != "sec-websocket-version");
     assert!(ws::accepted(&old).is_none());
@@ -76,7 +79,15 @@ fn a_websocket_is_spoken_as_a_browser_speaks_it() {
     // what a browser never sends ends it
     let unmasked = vec![0x81, 2, b'h', b'i'];
     let huge = [vec![0x82, 0xff], u64::MAX.to_be_bytes().to_vec(), vec![0; 8]].concat();
-    for wrong in [unmasked, huge, frame(true, 0, b"x"), frame(true, 3, b""), frame(false, 9, b""), vec![0xc1, 0x80, 0, 0, 0, 0], frame(true, 1, &[0xff])] {
+    for wrong in [
+        unmasked,
+        huge,
+        frame(true, 0, b"x"),
+        frame(true, 3, b""),
+        frame(false, 9, b""),
+        vec![0xc1, 0x80, 0, 0, 0, 0],
+        frame(true, 1, &[0xff]),
+    ] {
         assert!(read(wrong.clone()).is_err(), "{wrong:?}");
     }
     let whole = std::io::Cursor::new([frame(false, 1, b"on"), frame(true, 0, b"e")].concat());
@@ -154,7 +165,8 @@ fn what_the_session_prints_and_what_is_typed_pass_byte_for_byte() {
 fn on_coming_back_the_session_is_drawn_as_it_was() {
     // a shell: the lines above go where the page scrolls back to
     let (mut client, _) = Client::new((80, 4));
-    let (show, _) = hear(&mut client, &answers(0, "%0 2 2 1 0 0 0 1 0 0 1 0 0 0 0 0 0 3 1", "one\ntwo", "", "three\n$ "));
+    let (show, _) =
+        hear(&mut client, &answers(0, "%0 2 2 1 0 0 0 1 0 0 1 0 0 0 0 0 0 3 1", "one\ntwo", "", "three\n$ "));
     assert_eq!(
         show,
         "one\x1b[0m\r\ntwo\x1b[0m\r\n\r\n\r\n\r\n\x1b[H\x1b[J\x1b[1;1Hthree\x1b[0m\x1b[2;1H$ \x1b[0m\x1b[2;3H\x1b[?2004h"
@@ -194,7 +206,10 @@ fn a_second_device_uses_the_session_at_its_own_width() {
     // the phone took it
     mac.heard(b"%layout-change @0 9f21,46x30,0,0,0 9f21,46x30,0,0,0 *");
     let tell = mac.used((120, 40)).unwrap();
-    assert!(tell.starts_with("resize-window -t =moi: -x 120 -y 40\ndisplay-message -p -t =moi: 'moi-state 1 "), "{tell}");
+    assert!(
+        tell.starts_with("resize-window -t =moi: -x 120 -y 40\ndisplay-message -p -t =moi: 'moi-state 1 "),
+        "{tell}"
+    );
     let (show, _) = hear(&mut mac, &answers(1, "%0 1 2 0 0 0 0 1 0 0 1 0 0 0 0 0 0 39 0", "above", "", "$ "));
     assert!(show.starts_with("\x1b[?1049l") && show.contains("\x1b[3Jabove"), "{show:?}");
     assert_eq!(mac.used((120, 40)), None);
@@ -229,15 +244,19 @@ fn challenge(shells: &Shells) -> String {
 
 fn pass(shells: &Shells, phone: &mut Phone) -> String {
     let c = challenge(shells);
-    let (status, said) = send(shells, "POST", "/terminal/open", ORIGIN, &json!({ "challenge": c, "credential": phone.get(&c) }));
+    let (status, said) =
+        send(shells, "POST", "/terminal/open", ORIGIN, &json!({ "challenge": c, "credential": phone.get(&c) }));
     assert_eq!(status, 200, "{said}");
     said["pass"].as_str().unwrap().to_string()
 }
 
+/// What a page was sent: the kind of each frame, and what was in it.
+type Heard = Vec<(u8, Vec<u8>)>;
+
 /// A page on the shell, over a real socket: what it is sent, and a way to send.
 struct Page {
     to: UnixStream,
-    heard: Arc<Mutex<Vec<(u8, Vec<u8>)>>>,
+    heard: Arc<Mutex<Heard>>,
     done: Arc<Mutex<bool>>,
 }
 
@@ -362,7 +381,7 @@ fn the_shell_opens_for_the_passkey_and_exit_opens_the_next_one() {
     page.waits("a new one", |_| told(&second).contains("-x 46 -y 18"));
     say(&mut second, &answers(0, EMPTY, "", "", ""));
     say(&mut second, &[r"%extended-output %0 0 : $ ".to_string()]);
-    page.waits("its prompt, on a screen with nothing else on it", |p| p.all(2).ends_with("\x1b[H\x1b[J\x1b[3J$ "));
+    page.waits("its prompt, on a screen with nothing else on it", |p| p.all(2).ends_with("\x1b[H\x1b[J\x1b[3J$ ")); // words-ok: a terminal's own codes
     assert_eq!(page.closed_with(), None);
 }
 
@@ -393,7 +412,12 @@ fn a_pass_is_good_for_a_quarter_of_an_hour_after_the_page_is_gone() {
 #[test]
 fn only_the_user_s_passkey_opens_the_shell() {
     let (mut s, mut phone, shells) = app("terminal-refused", "");
-    for first in [json!({}), json!({ "pass": "", "size": [80, 24] }), json!({ "pass": "FAKEpass" }), json!({ "pass": "../../../etc/passwd" })] {
+    for first in [
+        json!({}),
+        json!({ "pass": "", "size": [80, 24] }),
+        json!({ "pass": "FAKEpass" }),
+        json!({ "pass": "../../../etc/passwd" }),
+    ] {
         let page = Page::open(&shells, ORIGIN, &first);
         page.waits("no", |p| p.closed_with() == Some(4001));
     }
@@ -447,7 +471,8 @@ fn the_daemon_gives_no_shell() {
     let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
     cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "246810").unwrap();
     s.cookie = None;
-    let r = s.send("POST", "/api/pin", &[("origin", ORIGIN), ("sec-fetch-site", "same-origin")], br#"{"pin":"246810"}"#);
+    let r =
+        s.send("POST", "/api/pin", &[("origin", ORIGIN), ("sec-fetch-site", "same-origin")], br#"{"pin":"246810"}"#);
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     s.cookie = r.get("set-cookie").map(|c| c.split(';').next().unwrap().to_string());
     let ask = json!({ "what": "terminal", "about": {}, "proof": { "pin": true } });
@@ -471,7 +496,10 @@ fn a_passkey_that_is_removed_and_an_app_turned_off_close_the_shell() {
     let file = Path::new(terminal::KEYS);
     let text = s.fixture.read_to_string(file).unwrap();
     let keys: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!((&keys["host"], &keys["origin"], &keys["lock"]), (&json!("moi.example.com"), &json!(ORIGIN), &json!(900)));
+    assert_eq!(
+        (&keys["host"], &keys["origin"], &keys["lock"]),
+        (&json!("moi.example.com"), &json!(ORIGIN), &json!(900))
+    );
     assert_eq!(keys["keys"].as_array().unwrap().len(), 1);
     assert_eq!(s.fixture.metadata(file).unwrap().mode & 0o777, 0o644);
     assert!(!text.contains("iPhone"));
@@ -486,7 +514,11 @@ fn a_passkey_that_is_removed_and_an_app_turned_off_close_the_shell() {
     page.waits("closed by itself", |p| p.closed_with() == Some(4001));
 
     // turned off, or for the connector only: the file goes with the next look
-    for (from, to) in [("[app]\nenabled = true", "[app]\nenabled = true\npages = \"mcp\""), ("pages = \"mcp\"", "pages = \"all\""), ("[app]\nenabled = true", "[app]\nenabled = false")] {
+    for (from, to) in [
+        ("[app]\nenabled = true", "[app]\nenabled = true\npages = \"mcp\""),
+        ("pages = \"mcp\"", "pages = \"all\""),
+        ("[app]\nenabled = true", "[app]\nenabled = false"),
+    ] {
         let config = s.fixture.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
         s.fixture.write(Path::new("/etc/moi/moi.toml"), config.replace(from, to).as_bytes(), 0o600).unwrap();
         let loaded = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap();

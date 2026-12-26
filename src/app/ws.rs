@@ -72,7 +72,10 @@ pub fn read(from: &mut dyn Read) -> io::Result<Message> {
             n => usize::from(n),
         };
         let control = op >= 8;
-        if length > MOST || whole.as_ref().is_some_and(|(_, w)| w.len() + length > MOST) || (control && (length > 125 || !last)) {
+        if length > MOST
+            || whole.as_ref().is_some_and(|(_, w)| w.len() + length > MOST)
+            || (control && (length > 125 || !last))
+        {
             return Err(bad("too large"));
         }
         let mut mask = [0u8; 4];

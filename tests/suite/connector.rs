@@ -11,8 +11,8 @@ use std::time::Duration;
 use cestmoi::config::Paths;
 use cestmoi::host::{FixtureHost, Host};
 use cestmoi::mcp::app::{self, Cx};
-use cestmoi::mcp::http::{Request, Response};
 use cestmoi::mcp::b64;
+use cestmoi::mcp::http::{Request, Response};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
@@ -411,9 +411,16 @@ fn apps_find_the_sign_in_and_sign_up() {
 #[test]
 fn every_response_carries_the_safety_headers() {
     let (s, _) = signed_in("connector-headers");
-    for path in
-        ["/", "/apps", "/health", "/sw.js", "/nothing", "/.well-known/oauth-authorization-server", "/api/state", "/signin"]
-    {
+    for path in [
+        "/",
+        "/apps",
+        "/health",
+        "/sw.js",
+        "/nothing",
+        "/.well-known/oauth-authorization-server",
+        "/api/state",
+        "/signin",
+    ] {
         let r = s.get(path);
         for h in [
             "content-security-policy",
@@ -425,7 +432,10 @@ fn every_response_carries_the_safety_headers() {
             assert!(r.get(h).is_some(), "{path} has no {h}");
         }
         let csp = r.get("content-security-policy").unwrap();
-        assert!(csp.contains("script-src 'self';") && csp.contains("style-src 'self';") && !csp.contains("unsafe-eval"), "{csp}");
+        assert!(
+            csp.contains("script-src 'self';") && csp.contains("style-src 'self';") && !csp.contains("unsafe-eval"),
+            "{csp}"
+        );
         assert!(csp.contains("frame-ancestors 'none'"));
     }
     let file = format!("/app/{}/style.css", cestmoi::web::version());
@@ -482,9 +492,7 @@ fn only_the_users_passkey_approves() {
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let purpose = format!("approve:{id}");
 
-    let answer = |s: &Server, proof: Value| {
-        json!({ "what": "approve", "about": { "id": id, "shown": s.shown(&id) }, "proof": proof })
-    };
+    let answer = |s: &Server, proof: Value| json!({ "what": "approve", "about": { "id": id, "shown": s.shown(&id) }, "proof": proof });
     // the session's own token is no sign-in and no passkey, on either way in
     let auth = format!("Bearer {}", app.access);
     let (body, cookie) = (answer(&s, Value::Null).to_string(), s.cookie.take());
@@ -1218,7 +1226,8 @@ pub(crate) fn rings(s: &mut Server, answer: &'static str) -> Rings {
         }),
     );
     // a P-256 key moi can seal to; what it seals is opened in tests/suite/app.rs
-    let key = ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::ECDH_P256, &SystemRandom::new()).unwrap();
+    let key =
+        ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::ECDH_P256, &SystemRandom::new()).unwrap();
     let public = b64::url(key.compute_public_key().unwrap().as_ref());
     let body = json!({ "endpoint": "https://web.push.apple.com/FAKEdevice", "keys": { "p256dh": public, "auth": b64::url(&[3u8; 16]) } });
     let _ = s.post("/api/push", &body);
@@ -1343,23 +1352,42 @@ fn the_app_s_services_are_put_back_and_kept_in_step() {
     let config = |extra: &str| {
         let path = std::path::Path::new("/etc/moi/moi.toml");
         let text = s.fixture.read_to_string(path).unwrap();
-        s.fixture.write(path, text.replace("[app]\nenabled = true", &format!("[app]\nenabled = true{extra}")).as_bytes(), 0o600).unwrap();
+        s.fixture
+            .write(
+                path,
+                text.replace("[app]\nenabled = true", &format!("[app]\nenabled = true{extra}")).as_bytes(),
+                0o600,
+            )
+            .unwrap();
         cestmoi::config::load(s.fixture.as_ref(), &s.cx.paths).unwrap().config
     };
     let all = config("");
     let done = app::put_back(s.fixture.as_ref(), "/usr/local/bin/moi", &all).unwrap();
     assert_eq!(done, ["the user moi-app", UNIT_FILE, SHELL_SOCKET_FILE, SHELL_FILE], "{done:?}");
     let front = read(UNIT_FILE);
-    assert!(front.contains("User=moi-app") && front.contains("ExecStart=/usr/local/bin/moi app serve --listen 127.0.0.1:8471"), "{front}");
+    assert!(
+        front.contains("User=moi-app")
+            && front.contains("ExecStart=/usr/local/bin/moi app serve --listen 127.0.0.1:8471"),
+        "{front}"
+    );
     assert!(front.contains("NoNewPrivileges=yes") && front.contains("CapabilityBoundingSet=\n"), "{front}");
     let socket = read(SHELL_SOCKET_FILE);
-    assert!(socket.contains("SocketGroup=moi-app\nSocketMode=0660") && socket.contains("ListenStream=/run/moi-terminal.sock"), "{socket}");
+    assert!(
+        socket.contains("SocketGroup=moi-app\nSocketMode=0660")
+            && socket.contains("ListenStream=/run/moi-terminal.sock"),
+        "{socket}"
+    );
     let shell = read(SHELL_FILE);
     // the server's own person, never root where there is one; its session outlives the service
-    assert!(shell.contains("User=alex\n") && shell.contains("KillMode=process") && shell.contains("StandardInput=socket"), "{shell}");
+    assert!(
+        shell.contains("User=alex\n") && shell.contains("KillMode=process") && shell.contains("StandardInput=socket"),
+        "{shell}"
+    );
 
     // the same moi changes nothing; another one starts its services again
-    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.fixture.as_ref()).unwrap();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    state.ensure(s.fixture.as_ref()).unwrap();
+    let db = state.open_db(s.fixture.as_ref()).unwrap();
     let restarts = || s.fixture.commands_run().iter().filter(|c| c.starts_with("systemctl try-restart")).count();
     let before = restarts();
     app::keep(s.fixture.as_ref(), &all, &db).unwrap();
@@ -1371,7 +1399,10 @@ fn the_app_s_services_are_put_back_and_kept_in_step() {
 
     // only the connector's pages: no shell of any kind is left
     app::keep(s.fixture.as_ref(), &config("\npages = \"mcp\""), &db).unwrap();
-    assert!(!s.fixture.exists(std::path::Path::new(SHELL_FILE)) && !s.fixture.exists(std::path::Path::new(SHELL_SOCKET_FILE)));
+    assert!(
+        !s.fixture.exists(std::path::Path::new(SHELL_FILE))
+            && !s.fixture.exists(std::path::Path::new(SHELL_SOCKET_FILE))
+    );
     assert!(s.fixture.exists(std::path::Path::new(UNIT_FILE)));
 }
 

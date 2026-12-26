@@ -182,7 +182,10 @@ impl Shells {
 
     fn challenge(&self, keys: &Keys) -> Response {
         if keys.keys.is_empty() {
-            return refuse(409, "moi has no passkey yet: run `moi mcp passkey` on the server for a link that makes one");
+            return refuse(
+                409,
+                "moi has no passkey yet: run `moi mcp passkey` on the server for a link that makes one",
+            );
         }
         let Ok(challenge) = random(self.host.as_ref(), 32) else { return refuse(503, "no random bytes") };
         let now = self.now();
@@ -215,7 +218,9 @@ impl Shells {
         let known: Vec<Credential> = keys
             .keys
             .iter()
-            .filter_map(|k| Some(Credential { id: k.id.clone(), key: b64::from_url(&k.key)?, alg: k.alg, sign_count: k.count }))
+            .filter_map(|k| {
+                Some(Credential { id: k.id.clone(), key: b64::from_url(&k.key)?, alg: k.alg, sign_count: k.count })
+            })
             .collect();
         let proved = match verify(&proof["credential"], challenge, &party, &known) {
             Ok(proved) => proved,

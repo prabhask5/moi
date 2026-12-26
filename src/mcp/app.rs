@@ -107,7 +107,12 @@ pub fn refuse(status: u16, words: &str) -> Response {
 
 /// The hostname moi's pages and the connector answer on.
 pub fn hostname(loaded: &Loaded) -> Option<String> {
-    loaded.config.app.hostname.clone().or_else(|| loaded.config.cloudflare.domain.as_ref().map(|d| format!("moi.{d}")))
+    name_of(&loaded.config)
+}
+
+/// The same, of a configuration alone.
+pub fn name_of(config: &crate::config::Config) -> Option<String> {
+    config.app.hostname.clone().or_else(|| config.cloudflare.domain.as_ref().map(|d| format!("moi.{d}")))
 }
 
 /// Handle one request.
@@ -205,7 +210,9 @@ fn answer(here: &Here<'_>) -> Response {
     let first = segments.first().copied().unwrap_or_default();
     // what a browser of the user's asks comes from moi's own page
     let ours = first == "api" && segments.get(1) != Some(&"v1");
-    if method == "POST" && (ours || segments.as_slice() == ["oauth", "authorize"]) && !same_origin(req, &here.party.origin)
+    if method == "POST"
+        && (ours || segments.as_slice() == ["oauth", "authorize"])
+        && !same_origin(req, &here.party.origin)
     {
         return refuse(403, "a request from another site: moi takes its own pages' only");
     }

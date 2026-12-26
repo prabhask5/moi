@@ -40,11 +40,22 @@ pub enum Standing {
     Changed,
     /// This many of its changes are made.
     Applying(usize),
-    Done { at: i64, seconds: i64 },
-    Denied { at: i64, reason: Option<String> },
-    Expired { at: i64 },
+    Done {
+        at: i64,
+        seconds: i64,
+    },
+    Denied {
+        at: i64,
+        reason: Option<String>,
+    },
+    Expired {
+        at: i64,
+    },
     /// Why, and whether some of it was made.
-    Failed { why: String, made: bool },
+    Failed {
+        why: String,
+        made: bool,
+    },
 }
 
 /// Where an approval stands now.

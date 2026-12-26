@@ -134,15 +134,31 @@ fn an_app_that_shows_only_the_connector_has_no_other_page_or_button() {
         assert!(d[part].is_null(), "{part} is told: {}", d[part]);
     }
     for (path, status) in [
-        ("/", 200), ("/mcp-sessions", 200), ("/approve/x", 200), ("/settings", 200), ("/apps", 404), ("/server", 404),
-        ("/server/secrets", 404), ("/terminal", 404),
+        ("/", 200),
+        ("/mcp-sessions", 200),
+        ("/approve/x", 200),
+        ("/settings", 200),
+        ("/apps", 404),
+        ("/server", 404),
+        ("/server/secrets", 404),
+        ("/terminal", 404),
     ] {
         assert_eq!(s.get(path).status, status, "{path}");
     }
     assert_eq!(s.json("/api/graph?metric=mem&range=24h")["ok"], false);
     for what in [
-        "apps restart", "apps stop", "updates now", "backup", "undo", "secret show", "secret set", "devbox wake",
-        "context share", "monitors mute", "answer", "log earlier",
+        "apps restart",
+        "apps stop",
+        "updates now",
+        "backup",
+        "undo",
+        "secret show",
+        "secret set",
+        "devbox wake",
+        "context share",
+        "monitors mute",
+        "answer",
+        "log earlier",
     ] {
         let about = json!({ "app": "x", "id": "kuma_password", "code": "x", "yes": true });
         let (status, said) = s.act(Some(&mut phone), what, about);
@@ -256,7 +272,8 @@ fn a_secret_is_shown_after_the_passkey_and_that_is_written_down() {
 #[test]
 fn an_app_is_restarted_stopped_and_started_as_it_was() {
     let (mut s, _) = signed_in("app-restart", "");
-    let docker = |s: &Server| s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect::<Vec<_>>();
+    let docker =
+        |s: &Server| s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect::<Vec<_>>();
     let id = "bookorbit";
     assert_eq!(app_of(&s, id)["state"], "up");
     let (status, said) = s.act(None, "apps restart", json!({ "app": id }));
@@ -265,7 +282,14 @@ fn an_app_is_restarted_stopped_and_started_as_it_was() {
     soon("its line in the log", || s.moi(&["log"]).contains("restarted"));
     assert!(s.moi(&["log"]).contains("you, iPhone: moi apps"), "{}", s.moi(&["log"]));
 
-    let policy = |s: &Server| s.fixture.docker_sent().into_iter().filter(|(p, _)| p.contains("/bookorbit/update")).map(|(_, b)| String::from_utf8(b).unwrap()).collect::<Vec<_>>();
+    let policy = |s: &Server| {
+        s.fixture
+            .docker_sent()
+            .into_iter()
+            .filter(|(p, _)| p.contains("/bookorbit/update"))
+            .map(|(_, b)| String::from_utf8(b).unwrap())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(s.act(None, "apps stop", json!({ "app": id })).0, 200);
     soon("the stop", || docker(&s).iter().any(|r| r == "POST /containers/bookorbit/stop"));
     soon("stopped on its card", || app_of(&s, id)["state"] == "stopped");
@@ -314,7 +338,8 @@ fn only_what_belongs_to_an_app_is_part_of_it() {
         c
     })
     .collect();
-    let short = |c: &Value| json!({ "Id": c["Id"], "Names": [c["Name"]], "State": "running", "Labels": c["Config"]["Labels"] });
+    let short =
+        |c: &Value| json!({ "Id": c["Id"], "Names": [c["Name"]], "State": "running", "Labels": c["Config"]["Labels"] });
     let mut all: Vec<Value> = serde_json::from_str(
         &std::fs::read_to_string(crate::common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
@@ -580,7 +605,10 @@ fn an_app_is_let_in_once_by_its_signs_and_its_token_opens_nothing_else() {
     let auth = format!("Bearer {token}");
     let cookie = s.cookie.take();
     assert_eq!(s.send("GET", "/api/state", &[("authorization", &auth)], b"").status, 401);
-    assert_eq!(s.send("POST", "/mcp", &[("authorization", &auth)], br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).status, 401);
+    assert_eq!(
+        s.send("POST", "/mcp", &[("authorization", &auth)], br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).status,
+        401
+    );
     // and the cookie is no token
     s.cookie = cookie;
     assert_eq!(s.get("/api/v1/state").status, 401);
@@ -740,7 +768,11 @@ fn what_was_down_before_the_first_look_does_not_ring() {
     let bytes = s.fixture.read(Path::new(KUMA)).unwrap();
     s.fixture.write(Path::new(KUMA), &bytes, 0o644).unwrap();
     let kuma = rusqlite::Connection::open(s.fixture.real_path(Path::new(KUMA)).unwrap()).unwrap();
-    let monitor: i64 = kuma.query_row("SELECT id FROM monitor WHERE type <> 'group' AND type <> 'push' AND active = 1 LIMIT 1", [], |r| r.get(0)).unwrap();
+    let monitor: i64 = kuma
+        .query_row("SELECT id FROM monitor WHERE type <> 'group' AND type <> 'push' AND active = 1 LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     let turn = |up: bool| {
         kuma.execute(
             "INSERT INTO heartbeat (important, monitor_id, status, msg, time, ping, duration, down_count) VALUES (1, ?1, ?2, 'connect ECONNREFUSED 172.18.0.4:80', '2026-11-26 17:00:00', 1, 0, 0)",
@@ -783,13 +815,22 @@ fn what_is_muted_or_stopped_does_not_ring() {
     let name = list[0].name.clone();
     list[0].monitor_id = Some(1);
     let turn = |up: bool| alerts::Turn {
-        id: 9, monitor: 1, name: "photos".into(), up, message: "connect ECONNREFUSED 172.18.0.4:80".into(), at: now, down_since: up.then_some(now - 180),
+        id: 9,
+        monitor: 1,
+        name: "photos".into(),
+        up,
+        message: "connect ECONNREFUSED 172.18.0.4:80".into(),
+        at: now,
+        down_since: up.then_some(now - 180),
     };
     let told = alerts::tells(&turn(false), &list, &db, now).unwrap();
     assert_eq!((told.title.as_str(), told.words.as_str()), (format!("{name} is down").as_str(), "Connection refused."));
     assert_eq!(told.go, format!("/apps/{id}"));
     let told = alerts::tells(&turn(true), &list, &db, now).unwrap();
-    assert_eq!((told.title.as_str(), told.words.as_str()), (format!("{name} is up again").as_str(), "It was down for 3 minutes."));
+    assert_eq!(
+        (told.title.as_str(), told.words.as_str()),
+        (format!("{name} is up again").as_str(), "It was down for 3 minutes.")
+    );
     // muted until it is up: silent while it is down, and the mute is over when it is up
     apps::mute(&db, &id, Some(0));
     assert!(alerts::tells(&turn(false), &list, &db, now).is_none());

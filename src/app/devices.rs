@@ -52,14 +52,19 @@ pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> Option<Session> {
         .query_row(
             "SELECT hash, device, passkey, made, used FROM app_sessions WHERE hash = ?1 AND used > ?2",
             (hash(cookie), oldest),
-            |r| Ok(Session { hash: r.get(0)?, device: r.get(1)?, passkey: r.get(2)?, made: r.get(3)?, used: r.get(4)? }),
+            |r| {
+                Ok(Session { hash: r.get(0)?, device: r.get(1)?, passkey: r.get(2)?, made: r.get(3)?, used: r.get(4)? })
+            },
         )
         .ok()?;
     if now - found.used > 300 {
         let c = db.conn();
         let _ = c.execute("UPDATE app_sessions SET used = ?2 WHERE hash = ?1", (&found.hash, now));
         // those that were not used for so long are gone, with what rang on them
-        let _ = c.execute("DELETE FROM app_devices WHERE session IN (SELECT hash FROM app_sessions WHERE used <= ?1)", [oldest]);
+        let _ = c.execute(
+            "DELETE FROM app_devices WHERE session IN (SELECT hash FROM app_sessions WHERE used <= ?1)",
+            [oldest],
+        );
         let _ = c.execute("DELETE FROM app_sessions WHERE used <= ?1", [oldest]);
     }
     Some(found)
@@ -130,6 +135,14 @@ pub struct Device {
     pub down: bool,
     pub pushed: Option<i64>,
     pub failed: Option<i64>,
+}
+
+impl Device {
+    /// A push reached it, the last one too, and it wants to hear when something is down.
+    #[must_use]
+    pub fn rings(&self) -> bool {
+        self.down && self.pushed.is_some() && self.failed.is_none()
+    }
 }
 
 /// Every device that asked for pushes, the first one first.
@@ -237,7 +250,9 @@ pub fn asks(db: &Db, name: &str, challenge: &str, now: i64) -> Result<Value, Str
     )
     .map_err(|e| e.to_string())?;
     let (name, answer): (String, Option<String>) = c
-        .query_row("SELECT name, answer FROM app_pairs WHERE challenge = ?1", [challenge], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row("SELECT name, answer FROM app_pairs WHERE challenge = ?1", [challenge], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .map_err(|e| e.to_string())?;
     let state = match answer.as_deref() {
         Some("yes") => "in",
@@ -282,7 +297,8 @@ pub fn fetch(host: &dyn Host, db: &Db, verifier: &str, now: i64) -> Result<Optio
     match answer.as_deref() {
         None => Ok(None),
         Some("yes") => {
-            let (id, token) = (random(host, 9).map_err(|e| e.to_string())?, random(host, 32).map_err(|e| e.to_string())?);
+            let (id, token) =
+                (random(host, 9).map_err(|e| e.to_string())?, random(host, 32).map_err(|e| e.to_string())?);
             // the pair is gone before the token exists, so it is given once
             if c.execute("DELETE FROM app_pairs WHERE challenge = ?1", [&challenge]).unwrap_or(0) != 1 {
                 return Err("not let in".into());

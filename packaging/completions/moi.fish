@@ -46,6 +46,7 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "apps" -d 'Your apps, everyt
 complete -c moi -n "__fish_moi_needs_command" -f -a "metrics" -d 'The server\'s memory, processor and heat, now and over the last day'
 complete -c moi -n "__fish_moi_needs_command" -f -a "adguard" -d 'AdGuard Home, as moi reads it'
 complete -c moi -n "__fish_moi_needs_command" -f -a "app" -d 'moi\'s app on your phone and in your browser: who is signed in and what rings (`moi init app`)'
+complete -c moi -n "__fish_moi_needs_command" -f -a "terminal" -d 'The shell of moi\'s app (run by systemd as the server\'s user)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "check" -d 'Run health checks'
 complete -c moi -n "__fish_moi_needs_command" -f -a "monitors" -d 'Uptime Kuma monitors'
 complete -c moi -n "__fish_moi_needs_command" -f -a "backup" -d 'Back up databases and identity data locally and off-site'
@@ -94,8 +95,6 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l email-from -d 'The addr
 complete -c moi -n "__fish_moi_using_subcommand init" -l email-to -d 'The address alerts are sent to' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l smtp-host -d 'Another mail server\'s name' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l smtp-port -d 'Another mail server\'s port [default: 465]' -r
-complete -c moi -n "__fish_moi_using_subcommand init" -l ntfy-server -d 'Your own ntfy server, in place of https://ntfy.sh' -r
-complete -c moi -n "__fish_moi_using_subcommand init" -l ntfy-token-file -d 'A file that holds the access token of your own ntfy server and nothing else' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l watchdog-url-file -d 'A file that holds the ping address of a Healthchecks.io check and nothing else: the watchdog' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-title -d 'The status page\'s title [default: the server\'s name and "status"]' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-description -d 'The line under the status page\'s title' -r
@@ -330,6 +329,19 @@ complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from serve" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from serve" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from serve" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and not __fish_seen_subcommand_from serve" -f -a "serve" -d 'Answer moi-app over the socket systemd hands over (run by systemd)'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and __fish_seen_subcommand_from serve" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand terminal; and __fish_seen_subcommand_from serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand terminal; and __fish_seen_subcommand_from serve" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and __fish_seen_subcommand_from serve" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and __fish_seen_subcommand_from serve" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand terminal; and __fish_seen_subcommand_from serve" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand check" -l ack -d 'storage only: make the disks\' current SMART counters their new baseline and acknowledge a failed self-test (every disk, or the one named by device or serial number)' -r
 complete -c moi -n "__fish_moi_using_subcommand check" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand check" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -655,19 +667,18 @@ complete -c moi -n "__fish_moi_using_subcommand uninstall" -l json -d 'Machine-r
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "connect" -d 'Print the one command to run on a computer'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "authorize" -d 'Allow a computer\'s key to log in'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down session" -f -a "session" -d 'Used by sshd for the terminal in the browser: its lasting session, on this terminal'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "connect" -d 'Print the one command to run on a computer'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "authorize" -d 'Allow a computer\'s key to log in'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "confirm" -d 'Keep a change made over the tunnel'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l hostname -d 'The public host name that answers SSH (default: `[ssh] hostname`, else `ssh.<your domain>`)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l user -d 'Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l inner -d 'Used by moi itself: apply the way in into this record (the unit behind the rollback timer)' -r -F
@@ -675,10 +686,6 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l dry-run -d 'Print the plan without changing anything'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l yes -d 'Don\'t ask before applying the plan'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l browser -d 'The sign-in in front of the name opens a terminal in the browser too (the default)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l no-browser -d 'No terminal in the browser: only `ssh` from a computer'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l lasting-session -d 'The terminal in the browser comes back to its session after a refresh or a closed tab (the default)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l no-lasting-session -d 'Each opening of the terminal in the browser is a new session'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l keys-only -d 'Password logins off once a key can log in (the default)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l passwords -d 'Password logins stay as they are'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l json -d 'Machine-readable JSON output where supported'
@@ -718,12 +725,6 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from session" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l json -d 'Machine-readable JSON output where supported'

@@ -1,6 +1,6 @@
 //! Where alerts go, for real (ARCHITECTURE.md § Alerts): the group of `moi init` against Uptime Kuma
 //! 1.23 and 2 of `tests/it/services.sh`, whose test notifications go to a mail server that keeps
-//! what it gets and to a local ntfy; the status page, made once; and moi's own Kuma, installed from
+//! what it gets; the status page, made once; and moi's own Kuma, installed from
 //! moi's compose file and given its first user. Ignored without `MOI_IT=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -76,9 +76,9 @@ fn run(server: &server::Server, answers: Answers) -> (String, Vec<String>) {
     (String::from_utf8(out).unwrap(), open)
 }
 
-/// The group on a server whose Kuma is the real one at `url`: email and phone are made, tested where
-/// they really arrive, and carried by moi's monitors; what was in Kuma before is as it was; the
-/// status page is made once.
+/// The group on a server whose Kuma is the real one at `url`: email is made, tested where it really
+/// arrives, and carried by moi's monitors; a push through ntfy that moi keeps comes off them
+/// once a phone rings through the app; what was in Kuma before is as it was; the status page is made once.
 fn against_a_real_kuma(test: &str, url: &str) {
     let real: Arc<dyn Host> = Arc::new(RealHost::new());
     let server = server::named("shared").open(test);
@@ -89,10 +89,8 @@ fn against_a_real_kuma(test: &str, url: &str) {
         "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[monitors.kuma]\nurl = \"{url}\"\nusername = \"{USER}\"\npassword = \"secret:kuma_password\"\n"
     );
     common::write_config(&server.fixture, &text, Some(&format!("[secrets]\nkuma_password = \"{PASSWORD}\"\n")));
-    for (file, value) in [("key", "FAKE-smtp-password"), ("token", "")] {
-        host.create_dir_all(Path::new("/root"), 0o700).unwrap();
-        host.write(&Path::new("/root").join(file), value.as_bytes(), 0o600).unwrap();
-    }
+    host.create_dir_all(Path::new("/root"), 0o700).unwrap();
+    host.write(Path::new("/root/key"), b"FAKE-smtp-password", 0o600).unwrap();
 
     // a fresh Kuma has no user yet
     let mut kuma = Kuma::connect(&host, url).unwrap();
@@ -118,19 +116,18 @@ fn against_a_real_kuma(test: &str, url: &str) {
     let before = theirs(&mut kuma);
     let others = kuma.notifications().unwrap().len();
 
-    // ---- email and phone, through the mail server and the ntfy the job started
+    // ---- email, through the mail server the job started
     let (smtp_host, smtp_port) =
         var("MOI_IT_MAIL_SMTP").split_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap())).unwrap();
     let recipient = format!("{test}@example.com");
     let flags = Answers {
-        alerts: Some("both".to_string()),
+        alerts: Some("email".to_string()),
         smtp_host: Some(smtp_host.clone()),
         smtp_port: Some(smtp_port),
         email_user: Some("moi".to_string()),
         email_key_file: Some("/root/key".into()),
         email_from: Some("alerts@example.com".to_string()),
         email_to: Some(recipient.clone()),
-        ntfy_server: Some(var("MOI_IT_NTFY_SERVER")),
         no_watchdog: true,
         status_page: true,
         status_title: Some("Myserver, for real".to_string()),
@@ -142,26 +139,19 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let loaded = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let chosen = loaded.config.monitors.kuma.notifications.clone();
-    assert_eq!(chosen, [alerts::EMAIL, alerts::PHONE], "{out}");
+    assert_eq!(chosen, [alerts::EMAIL], "{out}");
 
     // the test email is in the mail server, from and to whom moi said
     let mail = read(&real, &format!("{}/api/v1/search?query=to:{recipient}", var("MOI_IT_MAIL_URL")));
     let message = &mail["messages"][0];
     assert_eq!(message["From"]["Address"], "alerts@example.com", "{mail}");
     assert_eq!(message["To"][0]["Address"], recipient.as_str(), "{mail}");
-    // … and the test push is on moi's topic at the ntfy
     let state = StateDir::new("/var/lib/moi");
     let db = state.open_db(host.as_ref()).unwrap();
     let made = alerts::made(&db);
     let mut kuma = login();
-    let all = kuma.notifications().unwrap();
-    let phone = all.iter().find(|n| Some(n.id) == made.phone).unwrap_or_else(|| panic!("{all:?}"));
-    let topic = phone.config["ntfytopic"].as_str().unwrap();
-    assert!(topic.starts_with("moi-"), "{topic}");
-    let pushes = fetch(&real, &format!("{}/{topic}/json?poll=1", var("MOI_IT_NTFY_URL")));
-    assert!(pushes.contains("\"event\":\"message\""), "nothing arrived on the topic: {pushes}");
 
-    // every monitor of moi's carries both; Kuma itself says so
+    // every monitor of moi's carries it; Kuma itself says so
     let inventory = kuma.refresh().unwrap();
     let bindings = monitors::bindings(&db).unwrap();
     assert!(!bindings.is_empty(), "{out}");
@@ -173,7 +163,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     }
     // the screen's line comes from what the sync stored
     let told = monitors::who_is_told(&loaded.config, &db);
-    assert_eq!(told.places, ["email", "phone"]);
+    assert_eq!(told.places, ["email"]);
 
     // `moi monitors test`'s work: through each place again
     let tested = alerts::test(&mut kuma, &loaded.config.monitors.kuma.notifications).unwrap();
@@ -202,20 +192,52 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(after["config"], public["config"]);
     let mut kuma = login();
     let names: Vec<String> = kuma.notifications().unwrap().into_iter().map(|n| n.name).collect();
-    assert_eq!(names.len(), others + 2, "{names:?}");
+    assert_eq!(names.len(), others + 1, "{names:?}");
     assert_eq!(alerts::made(&db), made);
     // what was there before moi is exactly as it was
     assert_eq!(theirs(&mut kuma), before);
+
+    // ---- a push through ntfy on moi's monitors, once a phone rings through moi's app
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    let ntfy = json!({ "name": "Phone (moi)", "type": "ntfy", "ntfyserverurl": "https://ntfy.example.com", "ntfytopic": "moi-FAKEtopic", "ntfyPriority": 5, "ntfyAuthenticationMethod": "none", "isDefault": false, "applyExisting": false });
+    let phone = kuma.save_notification(&ntfy, None).unwrap();
+    db.set_setting(alerts::MADE, &json!({ "email": made.email, "phone": phone }).to_string());
+    cestmoi::init::edit::apply(host.as_ref(), &paths, |text| {
+        cestmoi::init::edit::set(text, "monitors.kuma", "notifications", "[\"Email (moi)\", \"Phone (moi)\"]")
+    })
+    .unwrap();
+    for id in &mine {
+        let mut monitor = kuma.monitor(*id).unwrap();
+        monitor["notificationIDList"][phone.to_string()] = json!(true);
+        kuma.edit_monitor(&monitor).unwrap();
+    }
+    db.conn()
+        .execute(
+            "INSERT INTO app_devices (id, name, endpoint, p256dh, auth, session, made, pushed) VALUES ('d1', 'iPhone', 'https://web.push.apple.com/FAKEdevice', '', '', 'FAKEsession', 1, 1)",
+            [],
+        )
+        .unwrap();
+    db.set_setting(alerts::NTFY_LEAVES, "yes");
+    let loaded = config::load(host.as_ref(), &paths).unwrap();
+    assert_eq!(alerts::ntfy_leaves(&host, &paths, &loaded.config, &db), Ok(vec!["Phone (moi)".to_string()]));
+    let inventory = login().inventory().unwrap();
+    for monitor in inventory.monitors.iter().filter(|m| mine.contains(&m.id)) {
+        assert_eq!(monitor.notifications, [alerts::EMAIL], "{}", monitor.name);
+    }
+    assert!(!login().notifications().unwrap().iter().any(|n| n.id == phone));
+    let loaded = config::load(host.as_ref(), &paths).unwrap();
+    assert_eq!(loaded.config.monitors.kuma.notifications, [alerts::EMAIL]);
+    assert_eq!(alerts::made(&db), made);
 }
 
 #[test]
-#[ignore = "needs MOI_IT services (Uptime Kuma 1.23.17 at MOI_IT_ALERTS_KUMA_URL, a mail server and an ntfy on its network)"]
+#[ignore = "needs MOI_IT services (Uptime Kuma 1.23.17 at MOI_IT_ALERTS_KUMA_URL, a mail server on its network)"]
 fn alerts_and_the_status_page_on_a_real_kuma_1() {
     against_a_real_kuma("alerts-real-kuma1", &var("MOI_IT_ALERTS_KUMA_URL"));
 }
 
 #[test]
-#[ignore = "needs MOI_IT services (Uptime Kuma 2 at MOI_IT_ALERTS_KUMA2_URL, a mail server and an ntfy on its network)"]
+#[ignore = "needs MOI_IT services (Uptime Kuma 2 at MOI_IT_ALERTS_KUMA2_URL, a mail server on its network)"]
 fn alerts_and_the_status_page_on_a_real_kuma_2() {
     against_a_real_kuma("alerts-real-kuma2", &var("MOI_IT_ALERTS_KUMA2_URL"));
 }

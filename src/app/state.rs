@@ -91,7 +91,9 @@ pub fn whole(here: &Here<'_>, who: &Who) -> Value {
     if all {
         out["metrics"] = metrics(here, &out["apps"], &server, &checks);
         out["backups"] = part("backups");
-        for (name, monitors) in [("backups", &checks["backups"]), ("adguard", &checks["adguard"]), ("devbox", &checks["devbox"])] {
+        for (name, monitors) in
+            [("backups", &checks["backups"]), ("adguard", &checks["adguard"]), ("devbox", &checks["devbox"])]
+        {
             if out[name].is_null() && !matches!(name, "backups") {
                 out[name] = part(name);
             }
@@ -225,15 +227,19 @@ fn part_checks(cx: &Cx) -> Value {
     let Some(w) = with(cx) else { return Value::Null };
     let docker = Docker::new(Arc::clone(&w.host)).with_timeout(seconds(5));
     let kuma = w.loaded.config.monitors.kuma.enabled;
-    let kuma = kuma.then(|| crate::monitors::local_inventory(w.host.as_ref(), &w.loaded.config, &docker).ok()).flatten();
+    let kuma =
+        kuma.then(|| crate::monitors::local_inventory(w.host.as_ref(), &w.loaded.config, &docker).ok()).flatten();
     let mut out = json!({ "metrics": [], "backups": [], "adguard": [], "devbox": [] });
     for (owner, page, name, says) in CHECKS {
-        let monitor = kuma.as_ref().and_then(|k| k.monitors.iter().find(|m| m.owner_key() == Some(owner)).map(|m| (k, m)));
+        let monitor =
+            kuma.as_ref().and_then(|k| k.monitors.iter().find(|m| m.owner_key() == Some(owner)).map(|m| (k, m)));
         let row = match monitor {
             Some((k, m)) => {
-                let share = w.host.real_path(Path::new(&k.db)).ok().and_then(|p| {
-                    crate::monitors::inventory::share_up(&p, m.id, w.now - 86_400)
-                });
+                let share = w
+                    .host
+                    .real_path(Path::new(&k.db))
+                    .ok()
+                    .and_then(|p| crate::monitors::inventory::share_up(&p, m.id, w.now - 86_400));
                 let down = m.last_status.as_deref() == Some("down");
                 json!({ "name": name, "says": says, "state": if !m.active { "off" } else if down { "down" } else { "up" }, "up": share, "why": said(&w.db, owner) })
             }
@@ -255,7 +261,9 @@ fn part_checks(cx: &Cx) -> Value {
 fn runs(db: &Db, check: &str, from: i64) -> Vec<(bool, String)> {
     db.conn()
         .prepare("SELECT status = 'up', message FROM check_results WHERE check_name = ?1 AND at > ?2 ORDER BY at, id")
-        .and_then(|mut s| s.query_map((check, from), |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()))
+        .and_then(|mut s| {
+            s.query_map((check, from), |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect())
+        })
         .unwrap_or_default()
 }
 
@@ -277,12 +285,13 @@ fn part_backups(cx: &Cx) -> Value {
     if !b.enabled {
         return Value::Null;
     }
-    let all: Vec<(i64, bool, i64, i64)> = w
-        .db
-        .conn()
-        .prepare("SELECT at, status = 'ok', bytes, duration_s FROM backup_runs ORDER BY id DESC LIMIT 5")
-        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect()))
-        .unwrap_or_default();
+    let all: Vec<(i64, bool, i64, i64)> =
+        w.db.conn()
+            .prepare("SELECT at, status = 'ok', bytes, duration_s FROM backup_runs ORDER BY id DESC LIMIT 5")
+            .and_then(|mut s| {
+                s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect())
+            })
+            .unwrap_or_default();
     let progress = crate::backup::progress::read(w.host.as_ref(), &w.db);
     let good = all.iter().find(|r| r.1);
     let runs: Vec<Value> = all
@@ -333,9 +342,7 @@ fn part_adguard(cx: &Cx) -> Value {
     }
     let docker = Docker::new(Arc::clone(&w.host)).with_timeout(seconds(10));
     let rcx = crate::routes::Cx { host: &w.host, loaded: &w.loaded, state: &w.state, db: &w.db };
-    let wrong = |title: &str, note: &str| {
-        json!({ "state": "wrong", "wrong": { "says": "It can't say how it is.", "title": title, "note": short(note), "command": "moi init adguard" } })
-    };
+    let wrong = |title: &str, note: &str| json!({ "state": "wrong", "wrong": { "says": "It can't say how it is.", "title": title, "note": short(note), "command": "moi init adguard" } });
     let (_, client) = match crate::house::session(&rcx, &docker) {
         Ok(session) => session,
         Err(why) => return wrong("moi can't ask it", &why),
@@ -411,7 +418,10 @@ fn part_secrets(cx: &Cx) -> Value {
 fn refused(w: &With) -> Vec<(&'static str, i64)> {
     let mut out = Vec::new();
     if let Some(s) = crate::cloudflare::standing(&w.db)
-        && s.problems.iter().any(|p| p.contains("token") && (p.contains("refuse") || p.contains("no longer") || p.contains("not valid") || p.contains("may not")))
+        && s.problems.iter().any(|p| {
+            p.contains("token")
+                && (p.contains("refuse") || p.contains("no longer") || p.contains("not valid") || p.contains("may not"))
+        })
     {
         out.push(("cloudflare.", s.since.unwrap_or(s.at)));
     }
@@ -430,7 +440,9 @@ fn words_of(name: &str, used: &[String]) -> (String, String) {
     match key {
         "cloudflare.api_token" => of("Cloudflare", "token"),
         "beszel.password" => of("Beszel", "password"),
-        k if k.starts_with("monitors.kuma.") => of("Uptime Kuma", if k.ends_with("username") { "user" } else { "password" }),
+        k if k.starts_with("monitors.kuma.") => {
+            of("Uptime Kuma", if k.ends_with("username") { "user" } else { "password" })
+        }
         k if k.starts_with("adguard.") => of("AdGuard", "password"),
         k if k.starts_with("routes.npm") => of("Nginx Proxy Manager", "password"),
         k if k.starts_with("monitors.healthchecks") => of("Healthchecks.io", "ping address"),
@@ -445,8 +457,15 @@ fn words_of(name: &str, used: &[String]) -> (String, String) {
             },
         ),
         _ => {
-            let kinds = [("_api_key", "key"), ("_key", "key"), ("_token", "token"), ("_password", "password"), ("_secret", "secret")];
-            let (bare, kind) = kinds.iter().find_map(|(end, k)| Some((name.strip_suffix(end)?, *k))).unwrap_or((name, "secret"));
+            let kinds = [
+                ("_api_key", "key"),
+                ("_key", "key"),
+                ("_token", "token"),
+                ("_password", "password"),
+                ("_secret", "secret"),
+            ];
+            let (bare, kind) =
+                kinds.iter().find_map(|(end, k)| Some((name.strip_suffix(end)?, *k))).unwrap_or((name, "secret"));
             of(&crate::monitors::capital_case(bare), kind)
         }
     }
@@ -549,7 +568,11 @@ fn part_logs(cx: &Cx) -> Value {
     // what ran as root in a session's window is part of the log too
     let mut changes = changes;
     for j in crate::mcp::store::Store::new(&w.db).commands(more).unwrap_or_default() {
-        let who = crate::mcp::store::Store::new(&w.db).grant(&j.grant).ok().flatten().map_or_else(|| "a session".into(), |g| g.name);
+        let who = crate::mcp::store::Store::new(&w.db)
+            .grant(&j.grant)
+            .ok()
+            .flatten()
+            .map_or_else(|| "a session".into(), |g| g.name);
         let line = j.words.lines().next().unwrap_or_default().to_string();
         changes.push(json!({ "id": j.id, "icon": "match", "inks": "g", "what": line, "at": j.started, "who": format!("{who}, as root"), "undo": null, "undone": null }));
     }
@@ -629,7 +652,11 @@ fn starting(here: &Here<'_>, list: &Value) -> Value {
         return Value::Null;
     }
     let at = here.now - up;
-    let back = list.as_array().into_iter().flatten().all(|a| matches!(a["state"].as_str(), Some("up" | "stopped" | "unwatched")));
+    let back = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .all(|a| matches!(a["state"].as_str(), Some("up" | "stopped" | "unwatched")));
     let done = here.cx.live.booted(back.then_some(here.now));
     if done.is_some_and(|d| here.now - d > 60) {
         return Value::Null;
@@ -666,7 +693,9 @@ fn wrongs(here: &Here<'_>, list: &Value, server: &Value, settled: bool) -> Vec<V
             // an app that is down has its own line: a check that fails only for it says nothing more
             let same = |a: &&Value| {
                 a["address"].as_str().is_some_and(|n| what.contains(n))
-                    || (what.starts_with("services") && down.len() == 1 && a["id"].as_str().is_some_and(|id| what.contains(id)))
+                    || (what.starts_with("services")
+                        && down.len() == 1
+                        && a["id"].as_str().is_some_and(|id| what.contains(id)))
             };
             if down.iter().any(same) {
                 continue;

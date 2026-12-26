@@ -1649,12 +1649,19 @@ pub fn who_is_told(config: &Config, db: &Db) -> Told {
     if !config.monitors.kuma.enabled {
         return Told::default();
     }
-    match standing(db) {
+    let mut told = match standing(db) {
         Some(Standing { alerts: Some(places), watchdog, .. }) => Told { places, watchdog, unknown: false },
         // monitors that are not made yet tell nobody
         _ if bindings(db).unwrap_or_default().is_empty() => Told::default(),
         _ => Told { unknown: true, ..Told::default() },
+    };
+    // moi's app rings a phone by itself: Uptime Kuma has no notification for it
+    if alerts::rings(db) && !told.places.iter().any(|place| place == "phone") {
+        let after_mail = told.places.iter().take_while(|place| *place == "email").count();
+        told.places.insert(after_mail, "phone".into());
+        told.unknown = false;
     }
+    told
 }
 
 const STANDING: &str = "monitors.standing";

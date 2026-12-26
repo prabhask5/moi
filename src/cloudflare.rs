@@ -357,19 +357,6 @@ impl Api {
     pub fn delete_access(&self, account: &str, kind: &str, id: &str) -> Result<(), ApiError> {
         self.call("DELETE", &format!("/accounts/{account}/access/{kind}/{id}"), None).map(|_| ())
     }
-
-    /// The public key of an application's short-lived certificate authority; with `make`, generated
-    /// when it has none.
-    pub fn access_ca(&self, account: &str, app: &str, make: bool) -> Result<Option<String>, ApiError> {
-        let path = format!("/accounts/{account}/access/apps/{app}/ca");
-        let key = |ca: Value| Some(text(&ca["public_key"]).trim().to_string()).filter(|key| !key.is_empty());
-        match self.call("GET", &path, None).map(key) {
-            Ok(Some(found)) => Ok(Some(found)),
-            Ok(None) | Err(ApiError::NotFound) if make => self.call("POST", &path, None).map(key),
-            Ok(None) | Err(ApiError::NotFound) => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
 }
 
 // ------------------------------------------------------------------------------------------------ looking after it
@@ -597,8 +584,8 @@ fn tunnel_pieces(
             }
         }
         if !route.app_kind.is_empty() {
-            let kind = route.app_kind.clone();
-            let app = account.ensure_app(&name, &kind, &mut route.app, &only_me, &pin, act);
+            let ssh = route.service.starts_with("ssh://");
+            let app = account.ensure_app(&name, ssh, &mut route.app, &only_me, &pin, act);
             note(report, "application", pieces::app_name(&name), app);
         }
         if !route.open.is_empty() {

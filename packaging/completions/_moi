@@ -49,8 +49,6 @@ _arguments "${_arguments_options[@]}" : \
 '--email-to=[The address alerts are sent to]:ADDRESS:_default' \
 '--smtp-host=[Another mail server'\''s name]:HOST:_default' \
 '--smtp-port=[Another mail server'\''s port \[default\: 465\]]:PORT:_default' \
-'--ntfy-server=[Your own ntfy server, in place of https\://ntfy.sh]:URL:_default' \
-'--ntfy-token-file=[A file that holds the access token of your own ntfy server and nothing else]:FILE:_files' \
 '(--no-watchdog)--watchdog-url-file=[A file that holds the ping address of a Healthchecks.io check and nothing else\: the watchdog]:FILE:_files' \
 '--status-title=[The status page'\''s title \[default\: the server'\''s name and "status"\]]:TEXT:_default' \
 '--status-description=[The line under the status page'\''s title]:TEXT:_default' \
@@ -98,7 +96,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
-'*::groups -- Set up only these groups, asking again about what is already set\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, mcp, cleanup; without any, everything missing:_default' \
+'*::groups -- Set up only these groups, asking again about what is already set\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, app, mcp, cleanup; without any, everything missing:_default' \
 && ret=0
 ;;
 (snapshot)
@@ -562,6 +560,44 @@ esac
 _arguments "${_arguments_options[@]}" : \
 '--listen=[Where to listen\: only an address of this machine]:LISTEN:_default' \
 '--here=[Answer here rather than through the daemon, served from this origin (a fixture server)]:ORIGIN:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(terminal)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__terminal_commands" \
+"*::: :->terminal" \
+&& ret=0
+
+    case $state in
+    (terminal)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-terminal-command-$line[1]:"
+        case $line[1] in
+            (serve)
+_arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \
@@ -1312,10 +1348,6 @@ _arguments "${_arguments_options[@]}" : \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print the plan without changing anything]' \
 '--yes[Don'\''t ask before applying the plan]' \
-'--browser[The sign-in in front of the name opens a terminal in the browser too (the default)]' \
-'--no-browser[No terminal in the browser\: only \`ssh\` from a computer]' \
-'--lasting-session[The terminal in the browser comes back to its session after a refresh or a closed tab (the default)]' \
-'--no-lasting-session[Each opening of the terminal in the browser is a new session]' \
 '--keys-only[Password logins off once a key can log in (the default)]' \
 '--passwords[Password logins stay as they are]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -1387,19 +1419,6 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what would be removed without changing anything]' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(session)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2325,6 +2344,7 @@ _moi_commands() {
 'metrics:The server'\''s memory, processor and heat, now and over the last day' \
 'adguard:AdGuard Home, as moi reads it' \
 'app:moi'\''s app on your phone and in your browser\: who is signed in and what rings (\`moi init app\`)' \
+'terminal:The shell of moi'\''s app (run by systemd as the server'\''s user)' \
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
@@ -3039,7 +3059,6 @@ _moi__subcmd__ssh_commands() {
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
 'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
-'session:Used by sshd for the terminal in the browser\: its lasting session, on this terminal' \
     )
     _describe -t commands 'moi ssh commands' commands "$@"
 }
@@ -3063,11 +3082,6 @@ _moi__subcmd__ssh__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi ssh down commands' commands "$@"
 }
-(( $+functions[_moi__subcmd__ssh__subcmd__session_commands] )) ||
-_moi__subcmd__ssh__subcmd__session_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh session commands' commands "$@"
-}
 (( $+functions[_moi__subcmd__ssh__subcmd__status_commands] )) ||
 _moi__subcmd__ssh__subcmd__status_commands() {
     local commands; commands=()
@@ -3082,6 +3096,18 @@ _moi__subcmd__ssh__subcmd__up_commands() {
 _moi__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__terminal_commands] )) ||
+_moi__subcmd__terminal_commands() {
+    local commands; commands=(
+'serve:Answer moi-app over the socket systemd hands over (run by systemd)' \
+    )
+    _describe -t commands 'moi terminal commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__terminal__subcmd__serve_commands] )) ||
+_moi__subcmd__terminal__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi terminal serve commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__undo_commands] )) ||
 _moi__subcmd__undo_commands() {

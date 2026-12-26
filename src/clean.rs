@@ -1338,7 +1338,11 @@ pub fn keep_standing(host: &dyn Host, db: &Db, found: &Survey) -> Standing {
             .map(|i| Asks {
                 id: i.id.clone(),
                 what: i.what.clone(),
-                note: if i.note.is_empty() { "nobody on this server owns it, and it still works".into() } else { i.note.clone() },
+                note: if i.note.is_empty() {
+                    "nobody on this server owns it, and it still works".into()
+                } else {
+                    i.note.clone()
+                },
             })
             .collect(),
     };

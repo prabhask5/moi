@@ -1,12 +1,13 @@
 # The whole of moi on a fresh server, on two virtual machines (the suite `whole`; ARCHITECTURE.md
 # § Testing, which also says what this run cannot reach). The first gets the outside services faked on it
-# (Cloudflare, a mail server, ntfy), an app of the user's behind Traefik, and `moi init` with every group
-# answered yes; every piece is looked at, and the server is backed up. The second has only its system,
+# (Cloudflare, a mail server), an app of the user's behind Traefik, and `moi init` with every group
+# answered yes; every piece is looked at, moi's app is used as a phone uses it (app.py), and the server is
+# backed up. The second has only its system,
 # the binary, the repository and the same Cloudflare account: `moi restore` rebuilds it, it is rebooted
 # and verified, and then `moi uninstall` is run with every question answered "remove", which must leave
 # nothing of moi's and change nothing else.
 install = "moi"
-files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "whole-uninstall.py"]
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "whole-uninstall.py", "app.py"]
 
 [[step]]
 on = "old"

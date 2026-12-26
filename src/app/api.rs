@@ -15,8 +15,8 @@ use super::devices::{self, Session};
 use super::{acts, metrics, state};
 use crate::config::Pages;
 use crate::mcp::app::{COOKIE, Here, refuse};
-use crate::mcp::http::Response;
 use crate::mcp::approvals::{self, Standing};
+use crate::mcp::http::Response;
 use crate::mcp::{auth, words};
 
 /// Who asks.
@@ -177,8 +177,18 @@ fn act(here: &Here<'_>, who: &Who) -> Response {
 
 /// The buttons of an app that shows only the connector's pages.
 const FOR_MCP: &[&str] = &[
-    "approve", "deny", "mcp revoke", "window end", "window more", "window root", "app devices test", "push down",
-    "passkey remove", "pin set", "pair", "app remove",
+    "approve",
+    "deny",
+    "mcp revoke",
+    "window end",
+    "window more",
+    "window root",
+    "app devices test",
+    "push down",
+    "passkey remove",
+    "pin set",
+    "pair",
+    "app remove",
 ];
 
 fn graph(here: &Here<'_>) -> Result<Value, String> {
@@ -220,7 +230,8 @@ pub fn approval(here: &Here<'_>, id: &str) -> Value {
     let Ok(Some(a)) = s.approval(id) else { return json!({ "id": id, "state": "missing" }) };
     let (standing, plan) = approvals::standing(here, &a);
     let grant = s.grant(&a.grant).ok().flatten();
-    let planned: Vec<&Value> = plan["planned"].as_array().or(plan["changes"].as_array()).into_iter().flatten().collect();
+    let planned: Vec<&Value> =
+        plan["planned"].as_array().or(plan["changes"].as_array()).into_iter().flatten().collect();
     let made: Vec<&Value> = plan["made"].as_array().into_iter().flatten().collect();
     let mut changes: Vec<Value> = planned.iter().enumerate().map(|(i, c)| words::change(i, c)).collect();
     // what is made is known by its name: a change made has its undo, a planned one has none yet
@@ -299,7 +310,9 @@ pub fn approval(here: &Here<'_>, id: &str) -> Value {
         "reason": a.reason,
     });
     match standing {
-        Standing::Changed => out["moved"] = json!("The server is not as it was when this was planned, so nothing was done."),
+        Standing::Changed => {
+            out["moved"] = json!("The server is not as it was when this was planned, so nothing was done.")
+        }
         Standing::Done { seconds, .. } => out["took"] = json!(seconds.max(0) as f64),
         Standing::Failed { why, .. } => out["why_failed"] = json!(first_big(&why)),
         _ => {}
@@ -322,7 +335,9 @@ fn first_big(text: &str) -> String {
 fn feed(here: &Here<'_>, grant: &str, kind: &str) -> Value {
     let s = here.store();
     let root = kind == "root";
-    let Some(window) = s.last_window(grant, if root { "root" } else { "writes" }).ok().flatten() else { return json!([]) };
+    let Some(window) = s.last_window(grant, if root { "root" } else { "writes" }).ok().flatten() else {
+        return json!([]);
+    };
     let jobs = s.jobs_of_window(&window.id).unwrap_or_default();
     json!(
         jobs.iter()

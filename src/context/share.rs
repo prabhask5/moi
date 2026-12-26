@@ -390,7 +390,9 @@ pub struct Active {
 /// The shares whose time is not up, as `moi.db` has them: the bucket is not asked.
 pub fn open_links(db: &Db, now: i64) -> Vec<Active> {
     db.conn()
-        .prepare("SELECT key, created_at, expires_at FROM context_shares WHERE expires_at > ?1 ORDER BY created_at DESC")
+        .prepare(
+            "SELECT key, created_at, expires_at FROM context_shares WHERE expires_at > ?1 ORDER BY created_at DESC",
+        )
         .and_then(|mut s| {
             s.query_map([now], |r| {
                 Ok(Active { key: r.get(0)?, created: rfc3339(r.get(1)?), expires: rfc3339(r.get(2)?) })

@@ -6,13 +6,13 @@
 //! written as commented examples.
 
 pub mod adguard;
+pub mod app;
 pub mod beszel;
 pub mod credentials;
 pub mod edit;
 pub mod groups;
 pub mod homepage;
 pub mod keys;
-pub mod app;
 pub mod monitors;
 pub mod observed;
 
@@ -852,7 +852,12 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
         let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
     }
     for file in app::remove_shell(host) {
-        removed(&mut done, format!("the shell of moi's app ({file})"), "started when Terminal is opened", format!("stopped and removed {file}"));
+        removed(
+            &mut done,
+            format!("the shell of moi's app ({file})"),
+            "started when Terminal is opened",
+            format!("stopped and removed {file}"),
+        );
     }
     let user = crate::mcp::serve::USER;
     if host.read_to_string(Path::new("/etc/passwd")).is_ok_and(|p| p.lines().any(|l| l.split(':').next() == Some(user)))

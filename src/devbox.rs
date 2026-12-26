@@ -232,7 +232,11 @@ pub fn for_app(host: &Arc<dyn Host>, config: &Config, db: &Db) -> serde_json::Va
     let used = (state == "awake")
         .then(|| {
             let out = host
-                .run(&Cmd::new("incus").args(["query", &format!("/1.0/instances/{name}/state")]).timeout(Duration::from_secs(5)))
+                .run(
+                    &Cmd::new("incus")
+                        .args(["query", &format!("/1.0/instances/{name}/state")])
+                        .timeout(Duration::from_secs(5)),
+                )
                 .ok()
                 .filter(host::CmdOutput::success)?;
             serde_json::from_slice::<serde_json::Value>(&out.stdout).ok()?["memory"]["usage"].as_u64()
@@ -247,10 +251,16 @@ pub fn for_app(host: &Arc<dyn Host>, config: &Config, db: &Db) -> serde_json::Va
         })
     });
     let book = crate::routes::Book::load(db);
-    let hosts = |key: &str| found.get("hosts").and_then(|h| h.get(key)).and_then(toml::Value::as_str).map(str::to_string);
+    let hosts =
+        |key: &str| found.get("hosts").and_then(|h| h.get(key)).and_then(toml::Value::as_str).map(str::to_string);
     let names: Vec<String> = [hosts("code"), hosts("ports").or_else(|| hosts("dev"))].into_iter().flatten().collect();
-    let home: Vec<String> =
-        book.names.iter().filter(|e| !e.public && e.name.starts_with("code.") || e.name.starts_with("dev.")).filter(|e| !e.public).map(|e| e.name.clone()).collect();
+    let home: Vec<String> = book
+        .names
+        .iter()
+        .filter(|e| !e.public && e.name.starts_with("code.") || e.name.starts_with("dev."))
+        .filter(|e| !e.public)
+        .map(|e| e.name.clone())
+        .collect();
     let why = match &vm {
         Some(Vm::Other(words)) => Some(words.clone()),
         _ => None,

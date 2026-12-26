@@ -101,6 +101,12 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/init/homepage.rs::answer", "an answer to init"),
     ("src/init/monitors.rs::decided", "an answer to init"),
     ("src/init/monitors.rs::look", "an answer to init"),
+    ("src/init/monitors.rs::where_alerts_go", "the phone, chosen for alerts: without it, asked"),
+    (
+        "src/monitors/alerts.rs::ntfy_leaves",
+        "that ntfy is still to go: without it, it stays, and the next test push says so",
+    ),
+    ("src/daemon/jobs.rs::keep_monitors", "the same record: without it, nothing is asked of Uptime Kuma"),
     ("src/routes/doubles.rs::kept", "the user's choice between two routes"),
     ("src/routes/doubles.rs::keep_theirs", "the user's choice between two routes"),
     ("src/routes/recheck.rs::kept", "the user's choice about a route"),
@@ -152,6 +158,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/backup/progress.rs::stored", "how far the backup is that runs"),
     ("src/backup/progress.rs::databases", "how many databases the last backup held"),
     ("src/devbox.rs::newest", "the newest devbox there is, as the daily look found it"),
+    ("src/init/app.rs::keep", "the moi its services were started as: without it, they are started again"),
     ("src/init/app.rs::look", "the user's no to the app: without it, moi offers it"),
     ("src/init/app.rs::look_mcp", "the user's no to the connector: without it, moi offers it"),
     // what moi made, to know its own: without it, moi makes nothing of it its own, and names it so

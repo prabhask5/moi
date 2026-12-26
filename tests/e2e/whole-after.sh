@@ -25,6 +25,8 @@ done
 systemctl is-active moi-metrics-agent.service
 test -e /etc/profile.d/moi.sh
 address=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+# the app came back with its services, at the same name, and lets a new passkey in
+use_the_app
 # the names at home lead to this machine's address, not to the old one's
 for _ in $(seq 60); do
   [ "$(ask_dns notes.home "$address" 2> /dev/null)" = "$address" ] && break
@@ -66,9 +68,11 @@ for container in uptime-kuma moi-adguard homepage beszel; do
 done
 for path in /opt/services/uptime-kuma /opt/services/adguard /opt/services/homepage /opt/services/beszel \
   /etc/systemd/system/moi.service /etc/systemd/system/moi-metrics-agent.service /etc/profile.d/moi.sh \
+  /etc/systemd/system/moi-app.service /etc/systemd/system/moi-terminal.socket /etc/systemd/system/moi-terminal.service /var/lib/moi-terminal /run/moi-terminal \
   /etc/systemd/resolved.conf.d/moi.conf /var/lib/moi /run/moi; do
   if [ -e "$path" ]; then echo "$path is still there" >&2; exit 1; fi
 done
+if getent passwd moi-app; then echo "the user moi-app is still there" >&2; exit 1; fi
 for file in /opt/services/owner/dynamic/*moi*; do
   if [ -e "$file" ]; then echo "moi's routes are still in Traefik: $file" >&2; exit 1; fi
 done

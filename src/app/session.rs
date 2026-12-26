@@ -17,7 +17,9 @@ const HISTORY: u32 = 5000;
 
 /// tmux's server of the session, asked one thing.
 fn asked(args: &[&str]) -> Cmd {
-    Cmd::new("env").args(["-u", "TMUX", "-u", "TMUX_PANE", "-u", "TMUX_TMPDIR", "tmux", "-L", SOCKET]).args(args.iter().copied())
+    Cmd::new("env")
+        .args(["-u", "TMUX", "-u", "TMUX_PANE", "-u", "TMUX_TMPDIR", "tmux", "-L", SOCKET])
+        .args(args.iter().copied())
 }
 
 /// Whether there is a session.

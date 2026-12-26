@@ -385,7 +385,8 @@ pub fn run(
         ));
     };
     let away = backup.offsite.enabled.then(|| {
-        let r2 = backup.offsite.repository.as_ref().is_some_and(|r| r.expose().contains(crate::cloudflare::r2::S3_SUFFIX));
+        let r2 =
+            backup.offsite.repository.as_ref().is_some_and(|r| r.expose().contains(crate::cloudflare::r2::S3_SUFFIX));
         if r2 { "Cloudflare" } else { "off this server" }
     });
     let _running = progress::begin(db, started, away);

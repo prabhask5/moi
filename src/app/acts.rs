@@ -103,7 +103,8 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
         "context share revoke" => {
             let id = text("id")?;
             let links = crate::context::share::open_links(&here.db, here.now);
-            let link = links.iter().find(|l| crate::mcp::store::hash(&l.key)[..12] == *id).ok_or("that link is over")?;
+            let link =
+                links.iter().find(|l| crate::mcp::store::hash(&l.key)[..12] == *id).ok_or("that link is over")?;
             crate::context::share::revoke_one(&here.cx.host, &here.loaded.config, &here.db, &link.key)
                 .map_err(|e| here.loaded.masker.mask(&e.to_string()))?;
             live.stale(&["links"]);
@@ -136,13 +137,19 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
         }
         "window end" => {
             let kind = if about["kind"] == "root" { "root" } else { "writes" };
-            let window = here.store().window(text("grant")?, kind, here.now).ok().flatten().ok_or("that window is closed")?;
+            let window =
+                here.store().window(text("grant")?, kind, here.now).ok().flatten().ok_or("that window is closed")?;
             approvals::end_window(here, &window.id);
             live.stir();
             ok
         }
         "window more" => {
-            let window = here.store().window(text("grant")?, "writes", here.now).ok().flatten().ok_or("that window is closed")?;
+            let window = here
+                .store()
+                .window(text("grant")?, "writes", here.now)
+                .ok()
+                .flatten()
+                .ok_or("that window is closed")?;
             approvals::more(here, &window.id)?;
             live.stir();
             ok
@@ -323,13 +330,29 @@ fn show(here: &Here<'_>, who: &Who, id: &str) -> Result<Value, String> {
         return Err("the keys to your backups are shown by `moi recovery-card`, at the terminal".into());
     }
     let value = crate::config::secret_named(here.host(), &here.loaded.paths, id).ok_or("moi can't read it")?;
-    record(here, who, &format!("the secret {id}"), "kept in moi's secrets", "shown on this device", "none: it was only looked at", "moi secret show")?;
+    record(
+        here,
+        who,
+        &format!("the secret {id}"),
+        "kept in moi's secrets",
+        "shown on this device",
+        "none: it was only looked at",
+        "moi secret show",
+    )?;
     here.cx.live.stale(&["logs"]);
     Ok(json!({ "value": value.expose() }))
 }
 
 /// Write down something the app did itself, as a command does.
-fn record(here: &Here<'_>, who: &Who, what: &str, before: &str, after: &str, undo: &str, command: &str) -> Result<(), String> {
+fn record(
+    here: &Here<'_>,
+    who: &Who,
+    what: &str,
+    before: &str,
+    after: &str,
+    undo: &str,
+    command: &str,
+) -> Result<(), String> {
     let mut change = crate::talk::Change::new(crate::talk::Place::Server, what, "you asked for it in the app")
         .before(before)
         .after(after)
@@ -348,8 +371,9 @@ fn set(here: &Here<'_>, who: &Who, id: &str, value: &str) -> Result<Value, Strin
     let (host, paths) = (&here.cx.host, &here.loaded.paths);
     let entries = crate::secret::list(here.host(), paths).map_err(|e| e.to_string())?;
     let entry = entries.iter().find(|e| e.name == id).ok_or("moi has no such secret")?;
-    crate::secret::trial(host, &here.loaded, &entry.used_by, value)
-        .map_err(|e| format!("It was refused: {}. The old one stays.", here.loaded.masker.mask(&e).replace(value, "…")))?;
+    crate::secret::trial(host, &here.loaded, &entry.used_by, value).map_err(|e| {
+        format!("It was refused: {}. The old one stays.", here.loaded.masker.mask(&e).replace(value, "…"))
+    })?;
     let by = format!("{}: moi secret set", who.words());
     let _by = crate::talk::by(by.clone());
     crate::secret::set(here.host(), paths, id, value, "you typed it in the app").map_err(|e| e.to_string())?;

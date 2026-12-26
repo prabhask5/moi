@@ -167,7 +167,8 @@ pub(super) fn metrics(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> R
         print_json(out, &doc);
         return Ok(());
     }
-    let say = |n: Option<f64>, unit: &str, digits: usize| n.map_or_else(|| "–".into(), |n| format!("{n:.digits$} {unit}"));
+    let say =
+        |n: Option<f64>, unit: &str, digits: usize| n.map_or_else(|| "–".into(), |n| format!("{n:.digits$} {unit}"));
     let day = |metric: &str| {
         let values = graphs.iter().find(|(m, _)| *m == metric).map(|(_, g)| g.values.iter().flatten().copied());
         let all: Vec<f64> = values.into_iter().flatten().collect();
@@ -245,7 +246,9 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
                 print_json(out, &json!({ "ok": true, "devices": ring, "signed_in": signed, "apps": apps }));
                 return Ok(());
             }
-            let ago = |at: Option<i64>| at.map_or_else(|| "never".into(), |at| format!("{} ago", crate::mcp::words::left(now - at)));
+            let ago = |at: Option<i64>| {
+                at.map_or_else(|| "never".into(), |at| format!("{} ago", crate::mcp::words::left(now - at)))
+            };
             if ring.is_empty() {
                 writeln!(out, "No device rings: open moi's app on your phone and turn its pushes on in Settings.")?;
             }
@@ -269,16 +272,16 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
             Ok(())
         }
         Some(DevicesCommand::Remove { id }) => {
-            let session = devices::sessions(&w.db).into_iter().find(|s| s.hash.starts_with(id.as_str()) && id.len() >= 12);
+            let session =
+                devices::sessions(&w.db).into_iter().find(|s| s.hash.starts_with(id.as_str()) && id.len() >= 12);
             let what = if let Some(s) = session {
                 devices::sign_out(&w.db, &s.hash);
                 s.device
             } else {
                 let name = devices::tokens(&w.db).into_iter().find(|t| t.id == *id).map(|t| t.name);
                 let gone = devices::remove_token(&w.db, id);
-                name.filter(|_| gone).ok_or_else(|| {
-                    Error::Usage(format!("nobody has the id {id}: `moi app devices` lists them"))
-                })?
+                name.filter(|_| gone)
+                    .ok_or_else(|| Error::Usage(format!("nobody has the id {id}: `moi app devices` lists them")))?
             };
             talk::changed(
                 host.as_ref(),
@@ -293,13 +296,7 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
 }
 
 /// `moi monitors pause|resume <app>`: whether Uptime Kuma asks an app.
-pub(super) fn watch(
-    cli: &Cli,
-    app: &str,
-    on: bool,
-    host: &Arc<dyn Host>,
-    out: &mut dyn Write,
-) -> Result<(), Error> {
+pub(super) fn watch(cli: &Cli, app: &str, on: bool, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let w = with(cli, host.as_ref())?;
     let list = apps::list(host, &w.loaded, &w.db).map_err(Error::Usage)?;
     let app = apps::named(&list, app).map_err(Error::Usage)?;
@@ -316,7 +313,8 @@ pub(super) fn watch(
     done.map_err(Error::Monitors)?;
     let (before, after) = ("paused: nothing rings for it", "watching");
     let (before, after) = if on { (before, after) } else { (after, before) };
-    let undo = if on { format!("`moi monitors pause {}`", app.id) } else { format!("`moi monitors resume {}`", app.id) };
+    let undo =
+        if on { format!("`moi monitors pause {}`", app.id) } else { format!("`moi monitors resume {}`", app.id) };
     talk::changed(
         host.as_ref(),
         Change::new(Place::Kuma, format!("monitor of {}", app.name), "you asked for it")
@@ -377,7 +375,10 @@ pub(super) fn mute(
                 .after(format!("muted {words}: it still shows as down"))
                 .undo(format!("`moi monitors unmute {}`", app.id))
         } else {
-            change.before("muted").after("your phone rings when it is down").undo(format!("`moi monitors mute {}`", app.id))
+            change
+                .before("muted")
+                .after("your phone rings when it is down")
+                .undo(format!("`moi monitors mute {}`", app.id))
         },
     );
     Ok(())
@@ -386,7 +387,9 @@ pub(super) fn mute(
 /// `moi secret show <name>`: at a terminal, or in the app after the passkey; never to a session.
 pub(super) fn show(cli: &Cli, name: &str, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     if host.session() || !host.at_terminal() {
-        return Err(Error::Usage("a secret is shown at the server's terminal only, or in moi's app after your passkey".into()));
+        return Err(Error::Usage(
+            "a secret is shown at the server's terminal only, or in moi's app after your passkey".into(),
+        ));
     }
     let paths = cli.paths();
     let value = crate::config::secret_named(host.as_ref(), &paths, name)

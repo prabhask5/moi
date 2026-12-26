@@ -169,7 +169,8 @@ fn file(req: &Request, rest: &str) -> Option<Response> {
 pub fn setup(code: &str, status: u16) -> Response {
     let mut r = page("", status);
     if is_code(code) {
-        let text = String::from_utf8_lossy(&r.body).replace("/manifest.webmanifest", &format!("/manifest.webmanifest?setup={code}"));
+        let text = String::from_utf8_lossy(&r.body)
+            .replace("/manifest.webmanifest", &format!("/manifest.webmanifest?setup={code}"));
         r.body = text.into_bytes();
     }
     r

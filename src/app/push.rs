@@ -72,7 +72,10 @@ pub fn key(here: &Here<'_>) -> Result<Value, String> {
 pub fn is_service(endpoint: &str) -> bool {
     let Some(rest) = endpoint.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    !host.contains(['@', ':']) && SERVICES.iter().any(|s| host == s.trim_start_matches('.') && !s.starts_with('.') || (s.starts_with('.') && host.ends_with(s)))
+    !host.contains(['@', ':'])
+        && SERVICES.iter().any(|s| {
+            host == s.trim_start_matches('.') && !s.starts_with('.') || (s.starts_with('.') && host.ends_with(s))
+        })
 }
 
 /// `POST /api/push`: this browser wants to ring. It is sent the test at once.
@@ -104,8 +107,22 @@ pub fn subscribe(here: &Here<'_>, who: &Who) -> Result<Value, String> {
 /// `POST /api/rang`: the test arrived on this device.
 pub fn rang(here: &Here<'_>, who: &Who) -> Result<Value, String> {
     let session = who.session().ok_or("only a browser that is signed in rings")?;
-    let _ = here.db.conn().execute("UPDATE app_devices SET pushed = ?2, failed = NULL WHERE session = ?1", (session, here.now));
+    let _ = here
+        .db
+        .conn()
+        .execute("UPDATE app_devices SET pushed = ?2, failed = NULL WHERE session = ?1", (session, here.now));
     here.cx.live.stir();
+    // what rang the phone before has nothing left to do; asking Uptime Kuma takes longer than the page waits
+    let (cx, config) = (here.cx.clone(), here.loaded.config.clone());
+    here.db.set_setting(crate::monitors::alerts::NTFY_LEAVES, "yes");
+    std::thread::spawn(move || {
+        let state = crate::state::StateDir::new(std::path::PathBuf::from(&config.state.dir));
+        let Ok(db) = state.open_db(cx.host.as_ref()) else { return };
+        // where Uptime Kuma did not answer, the next look at the monitors does it
+        if crate::monitors::alerts::ntfy_leaves(&cx.host, &cx.paths, &config, &db).is_ok_and(|left| !left.is_empty()) {
+            cx.live.stale(&[]);
+        }
+    });
     Ok(json!({ "ok": true }))
 }
 
@@ -116,7 +133,13 @@ pub fn rang(here: &Here<'_>, who: &Who) -> Result<Value, String> {
 pub fn test(host: &Arc<dyn Host>, db: &Db, origin: &str, device: &str) -> Result<(), String> {
     let all = devices::all(db);
     let one = all.iter().find(|d| d.id == device).ok_or("that device doesn't ring any more")?;
-    let push = Push { title: "moi".into(), words: "This is the test. It works.".into(), go: "/settings".into(), about: "test".into(), lasts: 300 };
+    let push = Push {
+        title: "moi".into(),
+        words: "This is the test. It works.".into(),
+        go: "/settings".into(),
+        about: "test".into(),
+        lasts: 300,
+    };
     deliver(host, db, origin, one, &push, 0)
 }
 

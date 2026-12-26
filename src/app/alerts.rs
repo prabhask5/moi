@@ -165,7 +165,15 @@ fn still_down(conn: &Connection) -> Vec<Turn> {
                WHERE m.active = 1 AND m.type <> 'group' AND h.status = 0 ORDER BY m.name";
     let Ok(mut statement) = conn.prepare(sql) else { return Vec::new() };
     let rows = statement.query_map([], |r| {
-        Ok(Turn { id: r.get(0)?, monitor: r.get(1)?, name: r.get(2)?, up: false, message: r.get(3)?, at: r.get(4)?, down_since: None })
+        Ok(Turn {
+            id: r.get(0)?,
+            monitor: r.get(1)?,
+            name: r.get(2)?,
+            up: false,
+            message: r.get(3)?,
+            at: r.get(4)?,
+            down_since: None,
+        })
     });
     rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
 }

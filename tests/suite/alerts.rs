@@ -188,9 +188,9 @@ fn kuma_is_installed_where_none_runs_and_gets_its_first_user() {
     assert_eq!(out.matches(&password).count(), 1, "{out}");
     let secrets = server.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
     assert!(secrets.contains(&format!("kuma_password = \"{password}\"")), "{secrets}");
-    // moi's monitors are made at once, and the status page with them
+    // moi's monitors are made at once; a status page only where it was asked for
     assert!(kuma.monitor_named("Server Resources").is_some(), "{out}");
-    assert!(kuma.state().pages.contains_key("moi"), "{out}");
+    assert!(kuma.state().pages.is_empty(), "{out}");
     // who is told has no default: it stays open, and is said
     assert!(
         open.iter().any(|line| line.starts_with("nobody is told when something breaks: `moi init monitors --alerts")),
@@ -754,7 +754,7 @@ fn the_question_names_the_ways_and_not_now_says_that_nobody_is_told() {
     let flat = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         flat.contains("1. Email moi sets up sending through a mail service you have")
-            && flat.contains("2. Phone a push to the free ntfy app")
+            && flat.contains("2. Phone moi's own app rings it (`moi init app` sets it up), tested too")
             && flat.contains("3. Both email and the phone (Enter) 4. Not now nobody is told for now")
             && flat.ends_with("Number or name [3]"),
         "{asked:?}"
@@ -776,25 +776,63 @@ fn the_question_names_the_ways_and_not_now_says_that_nobody_is_told() {
     );
 }
 
+/// A phone that rings through moi's app, and what its push service got.
+fn a_phone_rings(server: &Server, answer: &'static str) -> Arc<Mutex<usize>> {
+    let key =
+        ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::ECDH_P256, &ring::rand::SystemRandom::new())
+            .unwrap();
+    let public = cestmoi::mcp::b64::url(key.compute_public_key().unwrap().as_ref());
+    db(server)
+        .conn()
+        .execute(
+            "INSERT INTO app_devices (id, name, endpoint, p256dh, auth, session, made, pushed) VALUES ('d1', 'iPhone', 'https://web.push.apple.com/FAKEdevice', ?1, ?2, 'FAKEsession', 1, 1)",
+            (public, cestmoi::mcp::b64::url(&[3u8; 16])),
+        )
+        .unwrap();
+    let got = Arc::new(Mutex::new(0));
+    let counts = Arc::clone(&got);
+    server.fixture.set_http_at(
+        "web.push.apple.com:443",
+        Arc::new(move |_, _| {
+            *counts.lock().unwrap() += 1;
+            format!("HTTP/1.1 {answer}\r\nContent-Length: 0\r\n\r\n").into_bytes()
+        }),
+    );
+    got
+}
+
+/// The push through ntfy as an earlier `moi init monitors` made it, on every monitor of moi's.
+fn ntfy_as_before(server: &Server, kuma: &FakeKuma, also: &[&str]) {
+    seeded(kuma, 21, "Phone (moi)", &json!({ "type": "ntfy", "ntfytopic": "moi-FAKEtopic" }));
+    let names: Vec<String> =
+        std::iter::once("Phone (moi)").chain(also.iter().copied()).map(|n| format!("\"{n}\"")).collect();
+    let text = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let text = cestmoi::init::edit::set(&text, "monitors.kuma", "notifications", &format!("[{}]", names.join(", ")));
+    server.host.write(Path::new("/etc/moi/moi.toml"), text.as_bytes(), 0o600).unwrap();
+    db(server).set_setting(alerts::MADE, "{\"phone\":21}");
+    assert_eq!(moi(server, &["monitors", "sync"]).0, 0);
+}
+
 #[test]
-fn the_phone_gets_a_topic_of_its_own_with_its_address_and_a_qr_code() {
+fn the_phone_is_rung_by_mois_app_and_where_none_rings_yet_the_way_to_it_is_said() {
     let (server, kuma) = with_kuma("alerts-phone");
-    // phone; ntfy's own server; subscribed; it arrived; not the default for new monitors
-    answers(&server, &["2", "", "", "y", "n", "n"]);
-    let flags = Answers { no_watchdog: true, ..Answers::default() };
-    let (out, _) = run(&server, flags.clone(), false, false);
-    let saved = settings_of(&kuma, "Phone (moi)").unwrap();
-    let topic = saved["ntfytopic"].as_str().unwrap().to_string();
-    assert!(topic.starts_with("moi-") && topic.len() == 28, "{topic}");
-    assert_eq!(saved["ntfyserverurl"], "https://ntfy.sh");
-    assert_eq!(saved["ntfyAuthenticationMethod"], "none");
-    assert_eq!(saved["type"], "ntfy");
-    // the address to subscribe to, and the same as a QR code
-    let link = format!("ntfy://ntfy.sh/{topic}");
-    assert!(out.lines().any(|line| line.trim() == link), "{out}");
-    assert!(out.contains(&format!("https://ntfy.sh/{topic} shows the topic's pushes too")), "{out}");
-    let code = cestmoi::qr::terminal(&cestmoi::qr::encode(&link).unwrap());
-    assert!(out.contains(&code), "{out}");
+    let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
+    answers(&server, &["2"]);
+    let (out, open) = run(&server, flags.clone(), false, false);
+    assert!(out.contains("Your phone rings through moi's app: `moi init app` sets it up"), "{out}");
+    assert!(open.iter().any(|line| line.contains("a push to your phone: `moi init app`")), "{open:?}");
+    assert_eq!(events(&kuma, "addNotification"), 0, "nothing of it is in Uptime Kuma");
+    assert!(config(&server).monitors.kuma.notifications.is_empty());
+    assert_eq!(monitors::who_is_told(&config(&server), &db(&server)).nobody(), Some(monitors::NOBODY));
+    // chosen is chosen: another run does not ask again
+    let asked = server.fixture.asked().len();
+    run(&server, flags.clone(), false, false);
+    assert_eq!(server.fixture.asked().len(), asked);
+    // a phone rings: tested, seen to arrive, and told from then on
+    let got = a_phone_rings(&server, "201 Created");
+    answers(&server, &["2", "y"]);
+    let (out, open) = run(&server, flags, false, true);
+    assert_eq!(*got.lock().unwrap(), 1, "{out}");
     assert!(
         server
             .fixture
@@ -804,53 +842,65 @@ fn the_phone_gets_a_topic_of_its_own_with_its_address_and_a_qr_code() {
         "{:?}",
         server.fixture.asked()
     );
-    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    assert!(!open.iter().any(|line| line.contains("phone")), "{open:?}");
     assert_eq!(monitors::who_is_told(&config(&server), &db(&server)).places, ["phone"]);
-    // changed later, the topic stays: the phone that subscribed goes on hearing (the alerts that work
-    // come first, as the default: the phone is the third way now)
-    answers(&server, &["3", "", "", "y", "n", "n"]);
-    run(&server, flags, false, true);
-    assert_eq!(settings_of(&kuma, "Phone (moi)").unwrap()["ntfytopic"], topic.as_str());
-    assert_eq!(kuma.state().notifications.len(), 1, "changed in place, not made a second time");
+    let (code, out) = moi(&server, &["monitors", "test"]);
+    assert!(code == 0 && out.starts_with("sent    moi's app on iPhone (phone)\n"), "{out}");
 }
 
 #[test]
-fn the_owners_own_ntfy_server_is_used_with_its_token() {
-    let (server, kuma) = with_kuma("alerts-own-ntfy");
-    server.host.create_dir_all(Path::new("/root"), 0o700).unwrap();
-    server.host.write(Path::new("/root/token"), b"tk_FAKEtoken\n", 0o600).unwrap();
-    let flags = Answers {
-        alerts: Some("phone".to_string()),
-        ntfy_server: Some("https://ntfy.example.com/".to_string()),
-        ntfy_token_file: Some("/root/token".into()),
-        no_watchdog: true,
-        no_status_page: true,
-        ..Answers::default()
-    };
-    let (out, _) = run(&server, flags, true, false);
-    let saved = settings_of(&kuma, "Phone (moi)").unwrap();
-    assert_eq!(saved["ntfyserverurl"], "https://ntfy.example.com");
+fn once_a_phone_rings_mois_ntfy_goes_and_everything_else_stays() {
+    let (server, kuma) = with_kuma("alerts-ntfy-leaves");
+    seeded(&kuma, 7, "Team chat", &json!({ "type": "slack" }));
+    ntfy_as_before(&server, &kuma, &["Team chat"]);
+    let on = |kuma: &FakeKuma| kuma.monitor_named("Server Resources").unwrap()["notificationIDList"].clone();
+    assert_eq!(on(&kuma), json!({ "7": true, "21": true }));
+    let leaves = || alerts::ntfy_leaves(&server.host, &paths(), &config(&server), &db(&server));
+    // not before a phone rang, and not before it is asked to
+    assert_eq!(leaves(), Ok(Vec::new()));
+    db(&server).set_setting(alerts::NTFY_LEAVES, "yes");
+    assert_eq!(leaves(), Ok(Vec::new()));
+    a_phone_rings(&server, "201 Created");
+    assert_eq!(leaves(), Ok(vec!["Phone (moi)".to_string()]));
+    assert!(settings_of(&kuma, "Phone (moi)").is_none() && settings_of(&kuma, "Team chat").is_some());
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Team chat"]);
+    assert_eq!(alerts::made(&db(&server)).phone, None);
+    // once: nothing is left to do, and the monitors are as moi.toml says
+    assert_eq!((db(&server).setting(alerts::NTFY_LEAVES), leaves()), (None, Ok(Vec::new())));
+    assert_eq!(on(&kuma), json!({ "7": true }));
+}
+
+#[test]
+fn an_ntfy_of_the_owners_comes_off_mois_monitors_and_stays_in_kuma() {
+    let (server, kuma) = with_kuma("alerts-ntfy-theirs");
+    ntfy_as_before(&server, &kuma, &[]);
+    // moi has no record of making it: it is somebody's
+    db(&server).unset_setting(alerts::MADE);
+    let before = kuma.state().notifications.clone();
+    a_phone_rings(&server, "201 Created");
+    db(&server).set_setting(alerts::NTFY_LEAVES, "yes");
+    // Uptime Kuma does not answer: said, and tried again at the next look
+    let config_now = config(&server);
+    kuma.state().down = true;
+    assert!(alerts::ntfy_leaves(&server.host, &paths(), &config_now, &db(&server)).is_err());
+    assert!(db(&server).setting(alerts::NTFY_LEAVES).is_some());
+    kuma.state().down = false;
     assert_eq!(
-        (&saved["ntfyAuthenticationMethod"], &saved["ntfyaccesstoken"]),
-        (&json!("accessToken"), &json!("tk_FAKEtoken"))
+        alerts::ntfy_leaves(&server.host, &paths(), &config_now, &db(&server)),
+        Ok(vec!["Phone (moi)".to_string()])
     );
-    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        words.contains("Turn on \"Use another server\" (a tick on Android, a switch on iPhone) and type this server:"),
-        "{out}"
-    );
-    assert!(out.lines().any(|line| line.trim() == "https://ntfy.example.com"), "{out}");
-    assert!(!out.contains("tk_FAKEtoken"), "{out}");
+    assert_eq!(kuma.state().notifications, before);
+    assert_eq!(kuma.monitor_named("Server Resources").unwrap()["notificationIDList"], json!({}));
+    assert!(config(&server).monitors.kuma.notifications.is_empty());
 }
 
 #[test]
 fn alerts_that_work_are_kept_by_default_and_an_empty_answer_is_not_now_for_that_way() {
     let (server, kuma) = with_kuma("alerts-keep");
     let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
-    // the phone, set up and seen to arrive
-    answers(&server, &["2", "", "", "y", "n"]);
-    run(&server, flags.clone(), false, false);
-    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    // email, set up and sent
+    run(&server, mail_flags(&server), true, false);
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Email (moi)"]);
     let made = events(&kuma, "addNotification");
     // asked again: Enter keeps what works, and nothing new is made
     answers(&server, &[""]);
@@ -859,26 +909,27 @@ fn alerts_that_work_are_kept_by_default_and_an_empty_answer_is_not_now_for_that_
     let menu = asked.iter().rev().find(|q| q.contains("Where this server's alerts go")).unwrap();
     let flat = menu.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        flat.contains("1. Keep them they keep going through Phone (moi), which work: nothing new is made (Enter)"),
+        flat.contains("1. Keep them they keep going through Email (moi), which work: nothing new is made (Enter)"),
         "{menu}"
     );
-    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Email (moi)"]);
     assert_eq!(events(&kuma, "addNotification"), made, "{out}");
     assert!(!open.iter().any(|line| line.contains("alert")), "{open:?}");
-    // both, then an empty answer for the email: not now for it, said in one line, and the phone that
-    // works goes on alerting; that is no failure, and the question is not asked again
-    answers(&server, &["4", "", "", "", "", "y", "n"]);
+    // email again, then an empty answer: not now for it, said in one line, and the email that works goes
+    // on; that is no failure, and the question is not asked again
+    answers(&server, &["2", ""]);
     let (out, open) = run(&server, flags, false, true);
-    assert!(out.contains("Not now for email.\n"), "{out}");
-    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    assert!(out.contains("Not now for email: \"Email (moi)\" stays as it is and goes on alerting.\n"), "{out}");
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Email (moi)"]);
     assert!(!open.iter().any(|line| line.contains("could not be set up")), "{open:?}");
 }
 
 #[test]
 fn a_test_that_did_not_arrive_or_could_not_be_sent_goes_back_to_the_question() {
     let (server, kuma) = with_kuma("alerts-back");
-    // phone, default server, subscribed, it did NOT arrive; asked again: not now
-    answers(&server, &["2", "", "", "n", "4"]);
+    a_phone_rings(&server, "201 Created");
+    // phone, it did NOT arrive; asked again: not now
+    answers(&server, &["2", "n", "4"]);
     let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
     let (out, _) = run(&server, flags.clone(), false, false);
     let menus =
@@ -1072,43 +1123,6 @@ fn the_watchdog_is_offered_with_its_reason_tried_and_made_as_a_monitor_of_mois()
     // a plan never shows the address either
     let (_, plan) = moi(&server, &["monitors", "sync", "--dry-run"]);
     assert!(!plan.contains("FAKE0000"), "{plan}");
-}
-
-#[test]
-fn the_watchdog_offers_the_phones_ntfy_topic_as_its_integration_at_healthchecks_io() {
-    let (server, kuma) = with_kuma("alerts-watchdog-ntfy");
-    healthchecks(&server, "200 OK");
-    // phone; ntfy's own server; subscribed; it arrived; not the default; the ping address; no status page
-    answers(&server, &["2", "", "", "y", "n", PING, "n"]);
-    let (out, _) = run(&server, Answers::default(), false, false);
-    let topic = settings_of(&kuma, "Phone (moi)").unwrap()["ntfytopic"].as_str().unwrap().to_string();
-    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        words.contains(&format!(
-            "Open Integrations (at the top), find ntfy and click Add Integration. Topic: {topic}. Server URL: https://ntfy.sh. Priority for \"down\" events: 5 (max); for \"up\" events: 3. Click Save Integration"
-        )),
-        "{out}"
-    );
-    assert!(!words.contains("check that the email or phone you want to be told on is there"), "{out}");
-    // a phone notification moi has no record of making (one made by hand) is found all the same: the
-    // steps name its topic
-    db(&server).unset_setting("alerts.made");
-    db(&server).unset_setting("init.watchdog");
-    let text = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    let text: String = text
-        .lines()
-        .filter(|l| !l.starts_with("ping_url") && !l.starts_with("expect_watchdog") && *l != "[monitors.healthchecks]")
-        .map(|l| format!("{l}\n"))
-        .collect();
-    server.host.write(Path::new("/etc/moi/moi.toml"), text.as_bytes(), 0o600).unwrap();
-    answers(&server, &[PING, "n"]);
-    let (out, _) = run(&server, Answers::default(), false, false);
-    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        words.contains(&format!("find ntfy and click Add Integration. Topic: {topic}.")),
-        "{out}\n{}",
-        server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap()
-    );
 }
 
 #[test]
@@ -1347,7 +1361,7 @@ fn the_pages_public_name_is_asked_with_no_as_the_default_and_is_a_route_of_mois(
     run(&server, flags, true, false);
     assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!(["up.example.com"]));
     let (server, kuma) = with_domain("alerts-page-name-yes-flag");
-    run(&server, Answers { no_watchdog: true, ..Answers::default() }, true, false);
+    run(&server, Answers { no_watchdog: true, status_page: true, ..Answers::default() }, true, false);
     assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!([]));
 }
 

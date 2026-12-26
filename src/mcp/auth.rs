@@ -51,8 +51,16 @@ fn allowed(here: &Here<'_>, purpose: &str) -> Result<(), String> {
     }
     // the purposes of the buttons, as `acts::sensitive` names them, and a new device
     const KINDS: [&str; 10] = [
-        "add", "answer", "window more", "window root", "secret show", "secret set", "passkey remove", "undo",
-        "pin set", "pair",
+        "add",
+        "answer",
+        "window more",
+        "window root",
+        "secret show",
+        "secret set",
+        "passkey remove",
+        "undo",
+        "pin set",
+        "pair",
     ];
     if KINDS.contains(&kind) { Ok(()) } else { Err("moi does not know what this is for".into()) }
 }
@@ -167,8 +175,7 @@ fn signature(here: &Here<'_>, purpose: &str, proof: &Value) -> Result<String, Re
         return Err(refuse(403, "this passkey's answer was made for something else"));
     }
     allowed(here, purpose).map_err(|e| refuse(403, &e))?;
-    let keys: Vec<webauthn::Credential> =
-        s.passkeys().unwrap_or_default().into_iter().map(|k| k.credential).collect();
+    let keys: Vec<webauthn::Credential> = s.passkeys().unwrap_or_default().into_iter().map(|k| k.credential).collect();
     let proved = webauthn::verify(&proof["credential"], challenge, &here.party, &keys)
         .map_err(|e| refuse(403, &format!("the passkey's answer does not hold: {e}")))?;
     let _ = s.used_passkey(&proved.id, proved.sign_count, here.now);

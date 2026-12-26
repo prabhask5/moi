@@ -187,7 +187,12 @@ impl OwnTmux {
 
     fn run(&self) -> io::Result<CmdOutput> {
         let out = self.command().stdin(std::process::Stdio::null()).output()?;
-        Ok(CmdOutput { status: out.status.code().unwrap_or(1), stdout: out.stdout, stderr: out.stderr, timed_out: false })
+        Ok(CmdOutput {
+            status: out.status.code().unwrap_or(1),
+            stdout: out.stdout,
+            stderr: out.stderr,
+            timed_out: false,
+        })
     }
 
     fn converse(&self) -> io::Result<super::Pipes> {

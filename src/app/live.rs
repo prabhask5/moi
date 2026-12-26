@@ -54,10 +54,12 @@ static OPEN: Mutex<Vec<std::sync::Weak<Live>>> = Mutex::new(Vec::new());
 
 /// Something changed that only this process knows of: what is being done to an app.
 pub fn stir_all() {
-    lock(&OPEN).retain(|live| live.upgrade().is_some_and(|live| {
-        live.stir();
-        true
-    }));
+    lock(&OPEN).retain(|live| {
+        live.upgrade().is_some_and(|live| {
+            live.stir();
+            true
+        })
+    });
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -133,10 +135,8 @@ impl Live {
     /// Wait until something changed after `seen`, or `most` is over.
     fn wait(&self, seen: u64, most: Duration) -> u64 {
         let turn = lock(&self.turn);
-        let (turn, _) = self
-            .turned
-            .wait_timeout_while(turn, most, |t| *t == seen)
-            .unwrap_or_else(PoisonError::into_inner);
+        let (turn, _) =
+            self.turned.wait_timeout_while(turn, most, |t| *t == seen).unwrap_or_else(PoisonError::into_inner);
         *turn
     }
 
@@ -259,7 +259,8 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
         told = Instant::now();
         let text = state.to_string();
         if text != sent {
-            let with = with_numbers(&text, &cx.live.numbers(cx.host.as_ref()), crate::host::unix_seconds(cx.host.now()));
+            let with =
+                with_numbers(&text, &cx.live.numbers(cx.host.as_ref()), crate::host::unix_seconds(cx.host.now()));
             event(out, "state", &with)?;
             sent = text;
             last = Instant::now();

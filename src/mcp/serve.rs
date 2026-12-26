@@ -68,7 +68,7 @@ impl Answers for Forward {
         }
         if req.path.starts_with("/terminal/") {
             // moi-terminal's own, which answers also when the daemon does not
-            return super::app::handed(match ask(self.0.as_ref(), crate::app::terminal::SOCKET, req) {
+            return super::app::handed(match relayed(self.0.as_ref(), crate::app::terminal::SOCKET, req) {
                 Ok((response, _)) => response,
                 Err(_) => Response::json(
                     503,
@@ -76,7 +76,7 @@ impl Answers for Forward {
                 ),
             });
         }
-        match ask(self.0.as_ref(), SOCKET, req) {
+        match relayed(self.0.as_ref(), SOCKET, req) {
             Ok((response, _)) => response,
             // the pages say that moi has stopped; the files, which are here, still open
             Err(_) if matches!(req.method.as_str(), "GET" | "HEAD") && !req.path.starts_with("/api/") => {
@@ -91,7 +91,7 @@ impl Answers for Forward {
 
     fn pour(&self, req: &Request, out: &mut dyn Write) {
         // asked again as the stream itself: the daemon checks who asks each time it sends
-        let Ok((_, mut rest)) = ask(self.0.as_ref(), SOCKET, req) else { return };
+        let Ok((_, mut rest)) = relayed(self.0.as_ref(), SOCKET, req) else { return };
         let _ = rest.get_mut().set_timeout(Some(QUIET));
         let mut buffer = [0u8; 8192];
         while let Ok(n) = std::io::Read::read(&mut rest, &mut buffer) {
@@ -103,7 +103,8 @@ impl Answers for Forward {
 
     fn shell(&self, req: &Request, mut conn: Box<dyn Conn>) {
         let Ok(mut there) = self.0.connect_unix(Path::new(crate::app::terminal::SOCKET)) else {
-            let _ = http::write_response(&mut conn, &Response::with(503, "text/plain", "Terminal does not answer"), false);
+            let _ =
+                http::write_response(&mut conn, &Response::with(503, "text/plain", "Terminal does not answer"), false);
             return;
         };
         let Ok(mut line) = serde_json::to_vec(req) else { return };
@@ -229,7 +230,7 @@ fn requests(mut conn: Box<dyn Conn>, answer: &Answer) -> Option<(Request, Box<dy
 
 /// One request over the socket of the daemon or of moi-terminal, as a line of JSON each way; what comes after the answer's line
 /// is the rest of one that goes on.
-fn ask(host: &dyn Host, socket: &str, req: &Request) -> std::io::Result<(Response, BufReader<Box<dyn Conn>>)> {
+fn relayed(host: &dyn Host, socket: &str, req: &Request) -> std::io::Result<(Response, BufReader<Box<dyn Conn>>)> {
     let mut conn = host.connect_unix(Path::new(socket))?;
     conn.set_timeout(Some(ANSWER))?;
     let mut line = serde_json::to_vec(req).map_err(std::io::Error::other)?;
