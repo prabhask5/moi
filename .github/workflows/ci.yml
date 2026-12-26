@@ -1,41 +1,8 @@
-# Managed by prabhask5/standards, which finds and runs this repository's tests. What it cannot see
-# for itself is in tests/ci.toml. Edit that file, not this one.
 name: CI
-run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || inputs.suite && format('One suite, {0}', inputs.suite) || inputs.mode == 'release' && format('Release ({0})', inputs.release) || inputs.mode == 'nightly' && 'Nightly' || '' }}
-
+run-name: Standards tries a new version
 on:
-  pull_request:
   push:
-    branches: [main]
-    tags: ["*"]
-  schedule:
-    - cron: "23 7 * * *" # everything, on every system
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: What to run
-        type: choice
-        options: [main, nightly, release]
-        default: main
-      release:
-        description: "In mode release: what to release"
-        type: choice
-        options: [minor, patch, major, pre]
-        default: minor
-      suite:
-        description: "Only this suite (name, or name@system)"
-        type: string
-      tests:
-        description: "With a suite: only these of its tests, one a line"
-        type: string
-
-# A release and a nightly have a line of their own: GitHub keeps one run waiting in each, and drops it when a
-# newer one comes.
-concurrency:
-  group: ci-${{ github.ref }}-${{ inputs.suite || inputs.mode == 'release' && 'release' || (inputs.mode == 'nightly' || github.event_name == 'schedule') && 'nightly' || 'run' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-# The most a job of standards may ask for; each asks for its own.
+    branches: ["standards/run-canary-e071ad18a2"]
 permissions:
   contents: write
   packages: write
@@ -45,13 +12,11 @@ permissions:
   issues: write
   statuses: write
   actions: read
-
 jobs:
   ci:
-    uses: prabhask5/standards/.github/workflows/standards.yml@v2
+    uses: prabhask5/standards/.github/workflows/standards.yml@e071ad18a295203f38c87fd55121b6447abc3d27
     secrets: inherit
     with:
-      mode: ${{ inputs.mode || 'auto' }}
-      release: ${{ inputs.mode == 'release' && inputs.release || '' }}
-      suite: ${{ inputs.suite || '' }}
-      tests: ${{ inputs.tests || '' }}
+      mode: canary
+      suite: ""
+      standards-ref: e071ad18a295203f38c87fd55121b6447abc3d27
