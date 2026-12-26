@@ -116,6 +116,8 @@ const page = () => {
   if (at.name === "terminal") return { terminal: true };
   if (ui.stopped && !OPEN.includes(at.name)) return stoppedPage();
   if (at.name === "home" && D.settings.none_rings && D.pages !== "mcp" && !D.boot) return pages.noPhone(cx);
+  // a page of something this server does not have
+  if (["metrics", "backups", "adguard", "secrets", "logs", "devbox"].includes(at.name) && !D[at.name]) return missing();
   return (VIEWS[at.name] || missing)(cx);
 };
 const stoppedPage = () => ({ art: one("computer", GHOST, 200, { cell: 4.6, fit: 1.02 }), title: "moi has stopped", sub: "The server runs, and so do your apps. moi itself doesn't: nothing is watched, backed up or approved.", body: `<div class="card pad"><b>Terminal still works</b><div class="field mono command">systemctl restart moi</div>${button("Open in Terminal", { b: 1, k: 1, do: "terminal", on: "sudo systemctl restart moi" })}</div>` });
@@ -831,6 +833,13 @@ export const take = (state) => {
   const before = D;
   D = state;
   skew = 0;
+  if (ui.lost?.to) {
+    // it did not answer when it was opened: now the page that was asked for
+    const { to, view: w } = ui.lost;
+    ui.lost = null;
+    w.remove();
+    return void start(to);
+  }
   if (ui.lost) return found();
   if (ui.stopped) {
     ui.stopped = false;
@@ -899,6 +908,21 @@ export const stopped = () => {
 // ------------------------------------------------------------------ moi opens
 /** Who is here and what the server is like, then the page that was asked for. */
 const start = async (to) => {
+  try {
+    return await opened(to);
+  } catch (e) {
+    if (!e.away) throw e;
+    at = find(to.split("?")[0]);
+    view = document.createElement("section");
+    view.className = "view";
+    stage.append(view);
+    lost(null);
+    ui.lost.to = to;
+    source.listen({ take, reads, lost, tries, stopped, trouble });
+    return view;
+  }
+};
+const opened = async (to) => {
   const next = find(to.split("?")[0]);
   if (!OPEN.includes(next.name)) {
     try {

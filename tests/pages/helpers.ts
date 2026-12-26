@@ -1,5 +1,5 @@
-// A fixture server with the connector on, answered by `moi mcp serve --here`, a virtual passkey in
-// Chrome, and an MCP client: what the pages' tests drive. ARCHITECTURE.md § The connector (Testing).
+// A fixture server with the app and the connector on, answered by `moi app serve --here`, a virtual passkey
+// in Chrome, and an MCP client: what the pages' tests drive. ARCHITECTURE.md § Testing.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,25 +27,37 @@ export class Server {
   overlay = "";
   env: NodeJS.ProcessEnv = {};
   private proc?: ChildProcess;
+  private port = 0;
 
-  static async start(extra = ""): Promise<Server> {
+  /** A server whose `[app]` holds `app` too. */
+  static async start(app = ""): Promise<Server> {
     const s = new Server();
     s.overlay = mkdtempSync(join(tmpdir(), "moi-pages-"));
     mkdirSync(join(s.overlay, "etc/moi"), { recursive: true });
     const config = readFileSync(join(FIXTURE, "root/etc/moi/moi.toml"), "utf8");
-    writeFileSync(join(s.overlay, "etc/moi/moi.toml"), `${config}\n[app]\nenabled = true\nhostname = "moi.example.com"\n[mcp]\nenabled = true\n${extra}`);
-    const p = await port();
-    s.origin = `http://localhost:${p}`;
+    writeFileSync(join(s.overlay, "etc/moi/moi.toml"), `${config}\n[app]\nenabled = true\nhostname = "moi.example.com"\n${app}[mcp]\nenabled = true\n`);
+    s.port = await port();
+    s.origin = `http://localhost:${s.port}`;
     s.env = { ...process.env, MOI_ROOT: FIXTURE, MOI_ROOT_OVERLAY: s.overlay };
-    s.proc = spawn(BINARY, ["mcp", "serve", "--listen", `127.0.0.1:${p}`, "--here", s.origin], { env: s.env, stdio: "ignore" });
+    await s.go();
+    return s;
+  }
+
+  /** Start moi, or start it again after `halt`: what it knows is in the overlay. */
+  async go() {
+    this.proc = spawn(BINARY, ["app", "serve", "--listen", `127.0.0.1:${this.port}`, "--here", this.origin], { env: this.env, stdio: "ignore" });
     for (let i = 0; i < 200; i++) {
       try {
-        if ((await fetch(`${s.origin}/health`)).ok) break;
+        if ((await fetch(`${this.origin}/health`)).ok) break;
       } catch {
         await new Promise((r) => setTimeout(r, 25));
       }
     }
-    return s;
+  }
+
+  /** moi is gone: nothing answers at its address. */
+  halt() {
+    this.proc?.kill();
   }
 
   moi(...args: string[]): string {
@@ -57,7 +69,7 @@ export class Server {
   }
 
   stop() {
-    this.proc?.kill();
+    this.halt();
     rmSync(this.overlay, { recursive: true, force: true });
   }
 }
@@ -105,11 +117,10 @@ export class App {
   }
 }
 
-/** The title of the page that is there, not of one on its way out. */
-export const title = (page: Page) => page.locator("#main .body:not(.leave) h1");
-
-/** What the page's prints show: `picture inks` for each that can be seen. */
-export const prints = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#main>.series>canvas")].filter((c) => c.clientWidth).map((c) => `${c.dataset.n} ${c.dataset.v}`));
+/** The page that is there, not one on its way out. */
+export const view = (page: Page) => page.locator("#stage > .view:not([inert])").last();
+/** Its title. */
+export const title = (page: Page) => view(page).getByRole("heading", { level: 1 });
 
 /** A virtual passkey that verifies who holds it, as Face ID does. */
 export async function passkey(context: BrowserContext, page: Page) {
@@ -118,39 +129,20 @@ export async function passkey(context: BrowserContext, page: Page) {
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
 }
 
-/** The board's look-alike fonts in place of Apple's, so pictures are the same on any machine. */
-export async function boardFonts(page: Page) {
-  const font = (pkg: string, file: string) => join(__dirname, "node_modules/@fontsource", pkg, "files", file);
-  const faces = [
-    ["NY", "newsreader", "newsreader-latin-600-normal.woff2", 600, "normal"],
-    ["NY", "newsreader", "newsreader-latin-400-normal.woff2", 400, "normal"],
-    ["NY", "newsreader", "newsreader-latin-600-italic.woff2", 600, "italic"],
-    ["NY", "newsreader", "newsreader-latin-400-italic.woff2", 400, "italic"],
-    ["NY", "newsreader", "newsreader-latin-700-normal.woff2", 800, "normal"],
-    ["SF", "inter", "inter-latin-400-normal.woff2", 400, "normal"],
-    ["SF", "inter", "inter-latin-500-normal.woff2", 500, "normal"],
-    ["SF", "inter", "inter-latin-600-normal.woff2", 600, "normal"],
-    ["SF", "inter", "inter-latin-700-normal.woff2", 700, "normal"],
-    ["MO", "jetbrains-mono", "jetbrains-mono-latin-400-normal.woff2", 400, "normal"],
-  ] as const;
-  await page.route("**/__fonts/**", (route) => {
-    const name = route.request().url().split("/__fonts/")[1];
-    const f = faces.find((x) => x[2] === name)!;
-    route.fulfill({ body: readFileSync(font(f[1], f[2])), contentType: "font/woff2" });
-  });
-  await page.route("**/assets/moi.css*", async (route) => {
-    const r = await route.fetch();
-    const css = faces.map(([fam, , file, w, st]) => `@font-face{font-family:'${fam}';src:url(/__fonts/${file});font-weight:${w};font-style:${st}}`).join("") + (await r.text()).replace(/--serif:[^;]+;/, "--serif:NY,serif;").replace(/--sans:[^;]+;/, "--sans:SF,sans-serif;").replace(/--mono:[^;]+;/, "--mono:MO,monospace;");
-    route.fulfill({ response: r, body: css, headers: { ...r.headers(), "content-type": "text/css" } });
-  });
-}
-
-/** The user's first passkey, from the one-time link, then an app given a grant of `level`. */
-export async function signedIn(page: Page, context: BrowserContext, s: Server, level = "write") {
+/** The user's first passkey, made with the one-time link, and the app open. */
+export async function setUp(page: Page, context: BrowserContext, s: Server) {
   await passkey(context, page);
   await page.goto(`${s.origin}/setup/${s.setupLink()}`);
-  await page.click("[data-register]");
-  await page.waitForURL(`${s.origin}/`);
+  // an iPhone starts with the Home Screen, where no test can go: its second step is the same page
+  await title(page).waitFor();
+  if ((await title(page).innerText()) === "Put moi on your Home Screen") await page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => { m.ui.setup.step = 2; m.refresh(); })`);
+  await page.locator('[data-do="setup:key"]').click();
+  await page.getByRole("heading", { name: "Let it ring" }).waitFor();
+}
+
+/** Signed in with the first passkey, and an app given a grant of `level`. */
+export async function signedIn(page: Page, context: BrowserContext, s: Server, level = "write") {
+  await setUp(page, context, s);
   const app = await new App(s).signUp();
   let redirected = "";
   await page.route("https://claude.example/**", (route) => {
@@ -158,21 +150,20 @@ export async function signedIn(page: Page, context: BrowserContext, s: Server, l
     route.fulfill({ body: "ok" });
   });
   await page.goto(app.authorizeUrl());
-  await page.check(`input[name=level][value=${level}]`, { force: true });
-  await page.click("button[value=allow]");
+  await page.locator(`.level[data-on="${["read", "plan", "write", "exec"].indexOf(level)}"]`).click();
+  await page.locator('[data-do="grant:yes"]').click();
   await page.waitForURL((u) => u.hostname === "claude.example");
   await app.swap(redirected || page.url());
   return app;
 }
 
-/** Deny on the approval page: a phone asks why on a step of its own, a computer beside the question. */
+/** Deny on the approval's page: a phone asks why on a step of its own, a computer beside the question. */
 export async function deny(page: Page, reason: string) {
-  if (await page.locator("#why2").isVisible()) await page.fill("#why2", reason);
-  else {
-    await page.click(".answers button[value=deny]");
-    await page.fill("#why", reason);
-  }
-  await page.locator("button[value=deny]").filter({ visible: true }).click();
+  const step = view(page).locator('[data-do="denying"]');
+  await step.or(view(page).locator('[data-do="deny"]')).first().waitFor();
+  if (await step.isVisible()) await step.click();
+  await view(page).locator("textarea[name=reason]").fill(reason);
+  await view(page).locator('[data-do="deny"]').click();
 }
 
 /** A plan that waits for the user, applied: the approval's id. */

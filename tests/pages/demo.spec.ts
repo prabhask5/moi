@@ -7,7 +7,7 @@ import { Server } from "./helpers";
 
 let s: Server;
 test.beforeAll(async () => {
-  s = await Server.start("[app]\ndemo = true\n");
+  s = await Server.start("demo = true\n");
 });
 test.afterAll(() => s.stop());
 

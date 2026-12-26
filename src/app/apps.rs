@@ -63,21 +63,16 @@ pub struct App {
     pub order: usize,
     pub inks: &'static str,
     pub address: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
     /// `you`, `anyone`, `home`, or `public` for a name moi did not make.
     pub who: &'static str,
     pub state: State,
     /// Since when it is down.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// What happened to its container, where that says more.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub down_note: Option<String>,
     pub version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
     /// Whether moi can update it.
     pub updates: bool,
@@ -88,7 +83,6 @@ pub struct App {
     pub day: Vec<Option<u8>>,
     pub up24: Option<f64>,
     pub up30: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub up_since: Option<i64>,
     /// Whether Uptime Kuma has a monitor for it.
     pub monitor: bool,
@@ -97,13 +91,16 @@ pub struct App {
     /// Gigabytes, and percent of all cores.
     pub memory: Option<f64>,
     pub cpu: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub backed_up: Option<i64>,
     /// The graphs nothing can draw here (`ping`, `amem`, `acpu`).
     pub no: Vec<&'static str>,
+    /// What a restart does to whoever uses it, where moi knows.
+    pub busy_words: Option<&'static str>,
     /// Its containers, by name; the first is the one that answers.
+    #[serde(skip)]
     pub parts: Vec<String>,
     /// The Swarm service it is, if one.
+    #[serde(skip)]
     pub service: String,
     #[serde(skip)]
     pub monitor_id: Option<i64>,
@@ -291,6 +288,7 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
             cpu: None,
             backed_up,
             no: Vec::new(),
+            busy_words: None,
             parts: behind.iter().chain(&parts).map(|c| name_of(c)).fold(Vec::new(), |mut all, n| {
                 if !all.contains(&n) {
                     all.push(n);
@@ -420,6 +418,10 @@ fn version(app: &mut App, behind: &[&Value], updates: &crate::updates::Kept) {
     let bare = image.split('@').next().unwrap_or_default();
     let tag = bare.rsplit_once(':').map(|(_, t)| t).filter(|t| !t.contains('/')).unwrap_or("latest");
     let label = labels["org.opencontainers.image.version"].as_str().filter(|v| !v.is_empty() && v.len() < 24);
+    let plays = |name: &str| bare.rsplit('/').next().is_some_and(|i| i.starts_with(name));
+    app.busy_words = ["jellyfin", "plex", "pms-docker", "emby", "navidrome"].into_iter().any(plays).then_some(
+        if plays("navidrome") { "Whoever is listening is cut off." } else { "Whoever is watching is cut off." },
+    );
     app.version = label.unwrap_or(tag).trim_start_matches('v').to_string();
     let service = service_of(c);
     let key = if service.is_empty() { crate::updates::key_of(c) } else { service.to_string() };

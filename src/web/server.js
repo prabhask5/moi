@@ -178,9 +178,12 @@ export const rings = async () => {
 const query = () => new URLSearchParams(location.search);
 export const before = async (to, ui) => {
   if (to.name === "setup") {
-    const { until } = await ask(`/setup/${encodeURIComponent(to.arg)}`).catch(() => ({ until: 0 }));
+    const { until } = await ask(`/setup/${encodeURIComponent(to.arg)}`).catch((e) => {
+      if (e.away || e.stopped) throw e;
+      return { until: 0 };
+    });
     // only an app on the Home Screen of an iPhone can ring, so that comes first there
-    ui.setup = { step: /iPhone|iPad/.test(navigator.userAgent) && !ui.standalone ? 1 : 2, until };
+    ui.setup = { gone: !until, step: /iPhone|iPad/.test(navigator.userAgent) && !ui.standalone ? 1 : 2, until };
   }
   if (to.name === "adding") {
     const g = await ask(`/adding${location.search}`), days = [1, 7, 30], at = (n) => Math.max(0, days.findLastIndex((d) => d <= n));

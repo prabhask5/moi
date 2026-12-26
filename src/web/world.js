@@ -46,7 +46,7 @@ export const readings = (metric, range, app, T, W) => {
 const last = (m) => value(SHAPE[m], "24h", 1, 3.2);
 
 // ------------------------------------------------------------------ how it stands
-const app = (order, id, name, inks, address, who, memory, cpu, version, day, up24, up30, more = {}) => ({ id, name, order, inks, address, who, memory, cpu, version, day: HOURS(day), up24, up30, containers: 2, backed_up: when(3, 30), up_since: START - 3 * 86400, state: "up", updates: true, muted_until: 1, ...more });
+const app = (order, id, name, inks, address, who, memory, cpu, version, day, up24, up30, more = {}) => ({ id, name, order, inks, address, who, memory, cpu, version, day: HOURS(day), up24, up30, containers: 2, backed_up: when(3, 30), up_since: START - 3 * 86400, state: "up", updates: true, muted_until: 1, by: "moi", home: null, next: null, since: null, why: null, down_note: null, busy_words: null, monitor: true, no: [], ...more });
 const CHECK = (name, says, up = 1) => ({ name, says, state: "up", up });
 const PLAN = [
   { id: "tunnel", icon: "tunnel", what: "Tunnel rule", note: "photos → none", undo: "7f3a" },
@@ -93,7 +93,7 @@ export const fresh = () => ({
     calls: [
       ["tag", "a", "route remove albums", when(9, 22), "Claude, laptop", "you said yes"], ["tag", "c", "route add notes", when(9, 12), "Claude, laptop", "4 changes"], ["loupe", "h", "status", when(8, 55), "ChatGPT, phone", "read"], ["match", "g", "incus list", when(8, 31), "Claude, checks", "root, test server 1"],
       ["computer", "d", "testbed reset", when(8, 30), "Claude, checks", "write"], ["bell", "e", "monitors sync", when(8, 12), "Claude, laptop", ""], ["safe", "a", "backup", when(8, 2), "Claude, laptop", ""], ["door", "g", "route edit notes", when(7, 58), "Claude, laptop", "1 change"], ["loupe", "f", "audit", when(7, 40), "ChatGPT, phone", "read"], ["box", "c", "updates now", when(7, 31), "Claude, laptop", "1 change"],
-    ].map(([icon, inks, command, at, who, note], i) => ({ id: i, icon, inks, command, at, who, note })),
+    ].map(([icon, inks, command, at, who, note], i) => ({ id: `c${i}`, icon, inks, command, at, who, note })),
   },
   metrics: {
     source: "beszel", warm: 75, speed: "Media disk", disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
@@ -107,7 +107,7 @@ export const fresh = () => ({
   },
   adguard: { state: "works", blocked_share: last("dns") / 100, blocked: 4310, questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
   secrets: {
-    list: [["github", "GitHub", "devbox"], ["cloudflare", "Cloudflare", "names, tunnel, backups"], ["adguard", "AdGuard", "names at home"], ["kuma", "Uptime Kuma", "monitors"], ["beszel", "Beszel", "metrics"], ["email", "E-mail", "alerts"]].map(([id, name, used_by]) => ({ id, name, used_by, state: "works", replace: { title: `A new ${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, why: `Used for ${used_by}.`, label: `${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, permissions: id === "github" ? "Contents and pull requests, read and write" : id === "cloudflare" ? "Zone read, DNS edit, Tunnel edit" : "", link: id === "github" ? "https://github.com/settings/personal-access-tokens/new" : null } })),
+    list: [["github", "GitHub", "devbox"], ["cloudflare", "Cloudflare", "names, tunnel, backups"], ["adguard", "AdGuard", "names at home"], ["kuma", "Uptime Kuma", "monitors"], ["beszel", "Beszel", "metrics"], ["email", "E-mail", "alerts"]].map(([id, name, used_by]) => ({ id, name, used_by, state: "works", since: null, never: false, replace: { title: `A new ${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, why: `Used for ${used_by}.`, label: `${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, permissions: id === "github" ? "Contents and pull requests, read and write" : id === "cloudflare" ? "Zone read, DNS edit, Tunnel edit" : "", link: id === "github" ? "https://github.com/settings/personal-access-tokens/new" : null } })),
   },
   logs: {
     today: 9, more: true,

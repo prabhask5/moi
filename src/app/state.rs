@@ -396,6 +396,13 @@ fn part_secrets(cx: &Cx) -> Value {
             })
         })
         .collect();
+    // two of one service are told apart by what they are
+    let names: Vec<Value> = list.iter().map(|s| s["name"].clone()).collect();
+    for s in &mut list {
+        if names.iter().filter(|n| **n == s["name"]).count() > 1 {
+            s["name"] = s["replace"]["label"].clone();
+        }
+    }
     list.sort_by_key(|s| s["state"] != "refused");
     json!({ "list": list })
 }
@@ -429,8 +436,9 @@ fn words_of(name: &str, used: &[String]) -> (String, String) {
         k if k.starts_with("monitors.healthchecks") => of("Healthchecks.io", "ping address"),
         k if k.starts_with("context.share") => of("Context links", if k.ends_with("endpoint") { "address" } else { "key" }),
         _ => {
-            let name = crate::monitors::capital_case(name);
-            (name.clone(), format!("secret for {name}"))
+            let kinds = [("_api_key", "key"), ("_key", "key"), ("_token", "token"), ("_password", "password"), ("_secret", "secret")];
+            let (bare, kind) = kinds.iter().find_map(|(end, k)| Some((name.strip_suffix(end)?, *k))).unwrap_or((name, "secret"));
+            of(&crate::monitors::capital_case(bare), kind)
         }
     }
 }

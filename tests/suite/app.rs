@@ -101,6 +101,14 @@ fn the_state_never_holds_a_secret() {
         }
     }
     assert!(!text.contains("restic") && text.contains("kuma_password"));
+    // each is called what it is, once
+    let list = s.json("/api/state")["secrets"]["list"].clone();
+    let mut names: Vec<&str> = list.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"Sonarr") && names.contains(&"Uptime Kuma password"), "{names:?}");
+    let all = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), all);
 }
 
 /// What the PRESENCE of a part says: without Beszel, AdGuard, a devbox or a backup there is no card.
@@ -314,7 +322,10 @@ fn only_what_belongs_to_an_app_is_part_of_it() {
     for c in &list {
         s.fixture.set_docker(&format!("/containers/{}/json", c["Id"].as_str().unwrap()), &c.to_string());
     }
-    assert_eq!(app_of(&s, "bookorbit")["parts"], json!(["bookorbit", "books-db"]));
+    let loaded = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap();
+    let list = apps::list(&s.cx.host, &loaded, &db(&s)).unwrap();
+    assert_eq!(list.iter().find(|a| a.id == "bookorbit").unwrap().parts, ["bookorbit", "books-db"]);
+    assert_eq!(app_of(&s, "bookorbit")["containers"], 2);
 }
 
 #[test]
