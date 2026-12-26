@@ -19,6 +19,11 @@ unset RESTIC_PASSWORD
 started=$SECONDS
 echo yes | moi restore --bundle "$bundle" --yes 2>&1 | tee /root/restore.txt
 echo "moi restore took $((SECONDS - started)) s"
+# every stack is back before the reboot; one that is not says why here, where the log still has it
+if grep -E 'stack .* did not start' /root/restore.txt; then
+  grep -A 3 'docker compose .* exited' /var/lib/moi/restore/restore.log >&2 || true
+  exit 1
+fi
 # the outside services of this machine; they ran on the old one too
 start_fakes
 # what only the user can do is said again (AdGuard Home's devices were left as they are: none)

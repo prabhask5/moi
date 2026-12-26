@@ -720,11 +720,18 @@ pub(super) fn docker(run: &mut Run<'_>) {
         for file in list("env_files") {
             base.extend(["--env-file".to_string(), file]);
         }
+        // Compose's own flags for this project, without the word `compose`
+        let project: Vec<&str> = base[1..].iter().map(String::as_str).collect();
         let compose = |run: &mut Run<'_>, rest: &[&str]| {
             let mut command: Vec<&str> = vec!["docker"];
             command.extend(base.iter().map(String::as_str));
             command.extend(rest.iter().copied());
-            run.act(&command)
+            if rest.first() != Some(&"up") {
+                return run.act(&command);
+            }
+            // a registry has bad moments, and a stack whose image it did not serve would stay away for good
+            let host = std::sync::Arc::clone(run.host);
+            crate::compose::tried(host.as_ref(), &project, || if run.act(&command) { Ok(()) } else { Err(()) }).is_ok()
         };
         run.say(&format!("  stack {name}"));
         compose(run, &["pull", "-q", "--ignore-pull-failures"]);
@@ -757,7 +764,13 @@ pub(super) fn docker(run: &mut Run<'_>) {
             }
         }
         if !compose(run, &["up", "-d"]) {
-            run.warn(&format!("stack {name} did not start: docker {} logs", base.join(" ")));
+            if crate::compose::lacks_an_image(run.host.as_ref(), &project) {
+                run.warn(&format!(
+                    "stack {name} did not start: an image of it could not be downloaded. `moi restore --only docker` tries again"
+                ));
+            } else {
+                run.warn(&format!("stack {name} did not start: docker {} logs", base.join(" ")));
+            }
         }
     }
 
