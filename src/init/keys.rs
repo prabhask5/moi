@@ -224,6 +224,7 @@ pub const KEYS: &[Key] = &[
     key("heal[].when.network_hang", Found("server"), RULE),
     key("heal[].when.path_changed", Extra, OWN_RULE),
     key("homepage.enabled", Asked("homepage"), "whether moi keeps a card in Homepage for every name at home"),
+    key("app.demo", Default, "off: every page on an invented server, at `/demo`, for whoever can reach moi's address"),
     key("mcp.approval_ttl", Default, "an hour: then an approval nobody answered runs out"),
     key("mcp.approvals", Asked("mcp"), "the channels that bring an approval to the phone"),
     key("mcp.email", Asked("mcp"), "the address of Uptime Kuma's e-mail notification"),

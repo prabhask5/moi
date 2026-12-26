@@ -1,6 +1,9 @@
 {
   "config": {
     "adguard": {},
+    "app": {
+      "demo": false
+    },
     "archive": {
       "keep": "14d",
       "max_size": "5GB"

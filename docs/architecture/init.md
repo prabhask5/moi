@@ -131,6 +131,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `heal[].when` | `docker_event`, `path_changed` | nothing by default; no question yet | a rule of another kind |
 | `heal[].when` | `failing`, `network_hang` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
 | `homepage` | `enabled` | asked (homepage) | whether moi keeps a card in Homepage for every name at home |
+| `app` | `demo` | default | off: every page on an invented server, at `/demo`, for whoever can reach moi's address |
 | `mcp` | `approval_ttl` | default | an hour: then an approval nobody answered runs out |
 | `mcp` | `approvals` | asked (mcp) | the channels that bring an approval to the phone |
 | `mcp` | `email` | asked (mcp) | the address of Uptime Kuma's e-mail notification |

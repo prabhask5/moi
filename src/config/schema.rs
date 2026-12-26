@@ -47,6 +47,7 @@ pub struct Config {
     pub beszel: Beszel,
     pub monitors: Monitors,
     pub mcp: Mcp,
+    pub app: App,
 }
 
 impl Config {
@@ -78,6 +79,7 @@ impl Config {
             beszel: Beszel::read(root.table(cx, "beszel"), cx),
             monitors,
             mcp: Mcp::read(root.table(cx, "mcp"), cx),
+            app: App::read(root.table(cx, "app"), cx),
         };
         used.report(cx);
         config
@@ -1596,6 +1598,22 @@ pub struct Mcp {
     pub approval_ttl: u64,
     /// How long a grant lasts unless the user says otherwise, in days, by its level.
     pub grant_days: GrantDays,
+}
+
+/// moi's app.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct App {
+    /// Whether `/demo` can be opened, by anyone who can reach moi's address: every page on an invented
+    /// server, with nothing of this one in it.
+    pub demo: bool,
+}
+
+impl App {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let demo = t.bool_or(cx, "demo", false);
+        t.finish(cx);
+        Self { demo }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

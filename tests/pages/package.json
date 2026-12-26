@@ -11,6 +11,8 @@
     "@fontsource/newsreader": "5.2.10",
     "@playwright/test": "1.63.0",
     "@types/node": "24.10.1",
+    "@types/pngjs": "6.0.5",
+    "pngjs": "7.0.0",
     "typescript": "5.9.3"
   }
 }

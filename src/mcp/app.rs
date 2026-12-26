@@ -253,6 +253,9 @@ fn within(cx: &Cx, req: &Request, then: impl FnOnce(&Here<'_>) -> Response) -> R
     if req.path == "/health" {
         return Response::json(200, &json!({ "ok": loaded.config.mcp.enabled }));
     }
+    if (req.path == "/demo" || req.path.starts_with("/demo/")) && loaded.config.app.demo {
+        return crate::web::demo(req);
+    }
     if !loaded.config.mcp.enabled {
         return refuse(404, "moi's connector is off: `moi init mcp` turns it on");
     }

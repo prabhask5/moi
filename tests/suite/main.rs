@@ -81,3 +81,4 @@ mod uninstall;
 mod updates;
 mod upnp;
 mod verify;
+mod web;

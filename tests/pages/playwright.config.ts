@@ -19,8 +19,11 @@ export default defineConfig({
   // the service worker is a target of its own, which has no emulated device: it is tested on its own
   use: { trace: "retain-on-failure", launchOptions: chrome, serviceWorkers: "block", timezoneId: "UTC" },
   projects: [
+    // the demo is the whole app with nothing behind it, so Safari's engine plays it too
+    { name: "safari", testMatch: /demo\.spec\.ts/, use: { browserName: "webkit", viewport: { width: 393, height: 760 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true, launchOptions: {}, serviceWorkers: "allow" } },
     {
       name: "phone",
+      testIgnore: /approved\.spec\.ts/,
       use: {
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 2,
