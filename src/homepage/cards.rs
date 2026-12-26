@@ -3,7 +3,7 @@
 //!
 //! Spec: ARCHITECTURE.md § Homepage cards. Whose card it is: one with a `container:` line for a
 //! container that has a name on the LAN is moi's, wherever it stands; for what is not a container
-//! (devbox's editor, a swarm service's task) one whose address is the name moi made. Every other
+//! (DevRex, devbox's editor, a swarm service's task) one whose address is the name moi made. Every other
 //! card is the user's and is never added, changed or brought back.
 
 use std::collections::BTreeMap;
@@ -185,7 +185,7 @@ pub struct Wrong {
     pub want: String,
     /// Where a swarm task is asked instead: the card's `siteMonitor`.
     pub monitor: Option<String>,
-    /// The name is a container's, which the card can name; not a swarm task's or the editor's.
+    /// The name is a container's, which the card can name; not a swarm task's, DevRex's or the editor's.
     pub container: bool,
 }
 
@@ -399,20 +399,23 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
     if record.reached != tried {
         record.save(cx.db);
     }
-    if let Some(want) = editor(cx, book, at_server) {
-        wants.push(want);
-    }
+    wants.extend(gateway(cx, book, at_server));
     wants
 }
 
-/// The card of devbox's editor: it opens `code.<ending>` while `moi devbox up` keeps that name
-/// (ARCHITECTURE.md § The house), and asks the gateway's own health address, on the network where
-/// the proxy reaches this server: not through Cloudflare, and it never wakes the VM.
-fn editor(cx: &Cx<'_>, book: &Book, at_server: impl FnOnce() -> Option<String>) -> Option<Want> {
-    let app = crate::devbox::APP;
-    let name = crate::house::kept(cx.db).code?;
-    if book.no_card.iter().any(|subject| subject == app) {
-        return None;
+/// The cards of DevRex and devbox's editor: each opens its name at home while `moi devbox up` keeps
+/// that name (ARCHITECTURE.md § The house), and asks the gateway's own health address, on the network
+/// where the proxy reaches this server: not through Cloudflare, and it never wakes the VM.
+fn gateway(cx: &Cx<'_>, book: &Book, at_server: impl FnOnce() -> Option<String>) -> Vec<Want> {
+    use crate::house::Gateway;
+    let kept = crate::house::kept(cx.db);
+    let names: Vec<(Gateway, String)> = Gateway::BOTH
+        .into_iter()
+        .filter(|which| !book.no_card.iter().any(|subject| subject == crate::devbox::app(*which)))
+        .filter_map(|which| Some((which, kept.gateway(which)?.clone())))
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
     }
     let port = crate::devbox::host_config(cx.host.as_ref(), &cx.loaded.config).and_then(|found| {
         let port_of = |url: &str| url.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok();
@@ -423,14 +426,17 @@ fn editor(cx: &Cx<'_>, book: &Book, at_server: impl FnOnce() -> Option<String>) 
             .or_else(|| text("routing", "service_url").as_deref().and_then(port_of))
     });
     let monitor = port.and_then(|port| at_server().map(|address| format!("http://{address}:{port}/__devbox/health")));
-    Some(Want {
-        container: String::new(),
-        name,
-        title: app.to_string(),
-        icon: Some("vscode.png".to_string()),
-        monitor,
-        siblings: Vec::new(),
-    })
+    names
+        .into_iter()
+        .map(|(which, name)| Want {
+            container: String::new(),
+            name,
+            title: crate::devbox::app(which).to_string(),
+            icon: Some(if which == Gateway::Dev { "mdi-robot" } else { "vscode.png" }.to_string()),
+            monitor: monitor.clone(),
+            siblings: Vec::new(),
+        })
+        .collect()
 }
 
 /// The server's address on the network where the proxy reaches it.

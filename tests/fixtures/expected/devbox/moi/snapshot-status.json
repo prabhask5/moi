@@ -7,19 +7,15 @@
   "gateway_version": "3f9c2d1",
   "hosts": {
     "code": "code.example.com",
+    "dev": "dev.example.com",
     "ssh": "devbox.example.com"
   },
   "instance": "devbox",
-  "release": "v1.2.0",
+  "release": "v2.0.0",
   "routing": {
     "file": null,
     "network": "homelab",
     "provider": "none"
-  },
-  "secrets": {
-    "gid": 997,
-    "mode": "0600",
-    "uid": 998
   },
   "sleep": {
     "idle": "5m",

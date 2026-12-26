@@ -38,8 +38,42 @@ pub const RESOLVED_FILE: &str = "/etc/systemd/resolved.conf.d/moi.conf";
 pub const OWN_DNS: [&str; 2] = ["9.9.9.9", "1.1.1.1"];
 const RESOLV_CONF: &str = "/etc/resolv.conf";
 const RESOLVED_UPSTREAM: &str = "/run/systemd/resolve/resolv.conf";
-/// The owner key of the route that leads from the editor's name in the house to its public one.
-const CODE_KEY: &str = "home:code";
+/// The two names of devbox's gateway in the house: DevRex and the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gateway {
+    /// `dev.<ending>`.
+    Dev,
+    /// `code.<ending>`.
+    Code,
+}
+
+impl Gateway {
+    pub const BOTH: [Gateway; 2] = [Gateway::Dev, Gateway::Code];
+
+    /// The first part of its name.
+    pub fn first(self) -> &'static str {
+        match self {
+            Gateway::Dev => "dev",
+            Gateway::Code => "code",
+        }
+    }
+
+    /// What answers there, for a person.
+    pub fn what(self) -> &'static str {
+        match self {
+            Gateway::Dev => "DevRex",
+            Gateway::Code => "the devbox's editor",
+        }
+    }
+
+    /// The owner key of the route that leads from its name in the house to its public one.
+    fn key(self) -> &'static str {
+        match self {
+            Gateway::Dev => "home:dev",
+            Gateway::Code => "home:code",
+        }
+    }
+}
 
 /// What moi wrote down about the house.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +97,8 @@ pub struct Kept {
     pub devices: Option<String>,
     /// What moi changed of systemd-resolved, for `moi uninstall`.
     pub resolved: Option<Resolved>,
+    /// The name in the house that leads to DevRex.
+    pub dev: Option<String>,
     /// The name in the house that leads to the editor.
     pub code: Option<String>,
     /// When the rewrites were last looked at in AdGuard Home (unix seconds; 0: not known).
@@ -184,7 +220,7 @@ pub fn session(cx: &Cx<'_>, docker: &Docker) -> Result<(Found, Client), String> 
 }
 
 /// The public names AdGuard Home answers with the server's own address: those the user said stay
-/// in the house on the way (`moi route … --at-home direct`; the editor's, made by `moi devbox up`).
+/// in the house on the way (`moi route … --at-home direct`; DevRex's and the editor's, made by `moi devbox up`).
 pub fn home_names(db: &Db) -> Vec<String> {
     let mut names: Vec<String> =
         Book::load(db).names.iter().filter(|e| e.public && e.home == Some(true)).map(|e| e.name.clone()).collect();
@@ -534,42 +570,58 @@ fn answers(host: &dyn Host) -> (bool, String) {
     }
 }
 
-// ------------------------------------------------------------------------------- the editor at home
+// --------------------------------------------------------------------- DevRex and the editor at home
 
-/// The editor's name in the house (`code.<ending>`), which sends the browser on to its public name.
-/// Made by `moi devbox up`; the route is moi's by its record in the proxy. What it changed is
-/// recorded (`crate::talk`), so there is nothing left to say: `None`.
+impl Kept {
+    /// The name in the house that leads to `which`, while there is one.
+    pub fn gateway(&self, which: Gateway) -> Option<&String> {
+        match which {
+            Gateway::Dev => self.dev.as_ref(),
+            Gateway::Code => self.code.as_ref(),
+        }
+    }
+
+    fn set_gateway(&mut self, which: Gateway, name: Option<String>) {
+        match which {
+            Gateway::Dev => self.dev = name,
+            Gateway::Code => self.code = name,
+        }
+    }
+}
+
+/// A name of devbox's gateway in the house (`dev.<ending>`, `code.<ending>`), which sends the browser
+/// on to its public name. Made by `moi devbox up`; the route is moi's by its record in the proxy. What
+/// it changed is recorded (`crate::talk`).
 ///
 /// # Errors
 /// The proxy cannot be written to, or somebody else answers for the name.
-pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<String>, String> {
-    let ending = crate::routes::ending(&cx.loaded.config);
-    let name = format!("code.{ending}");
+pub fn gateway_put(cx: &Cx<'_>, docker: &Docker, which: Gateway, public: &str) -> Result<(), String> {
+    let name = format!("{}.{}", which.first(), crate::routes::ending(&cx.loaded.config));
     let opened = crate::routes::open(cx, docker, false)?;
     let route = Route {
         host: name.clone(),
         to: To::Redirect(format!("https://{public}")),
         scheme: Scheme::Http,
         paths: RoutePaths::All,
-        key: CODE_KEY.to_string(),
+        key: which.key().to_string(),
     };
     let was = crate::proxy::before(opened.proxy.as_ref(), &name);
     let applied = opened.proxy.put(&route).map_err(|e| e.to_string())?;
-    keep_with(cx.db, |kept| kept.code = Some(name.clone()));
+    keep_with(cx.db, |kept| kept.set_gateway(which, Some(name.clone())));
     if applied.changed {
         crate::talk::changed(
             cx.host.as_ref(),
             Change::new(
                 Place::Proxy,
                 format!("route {name}"),
-                format!("the editor of this server's devbox is at https://{public}, and {name} is the short way to it at home"),
+                format!("{} is at https://{public}, and {name} is the short way to it at home", which.what()),
             )
             .before(was)
             .after(format!("a browser at home that opens {name} is sent on to https://{public}"))
             .undo("`moi devbox down` removes it"),
         );
     }
-    Ok(None)
+    Ok(())
 }
 
 /// `moi uninstall`: the rewrites moi made go from the AdGuard Home that runs, and nothing else of it.
@@ -597,14 +649,14 @@ pub fn rewrites_remove(cx: &Cx<'_>, docker: &Docker) -> Result<Vec<String>, Stri
     Ok(done)
 }
 
-/// `moi devbox down`: the editor's name in the house goes.
-pub fn code_remove(cx: &Cx<'_>, docker: &Docker) -> Vec<String> {
-    let Some(name) = kept(cx.db).code else { return Vec::new() };
+/// `moi devbox down`: one of the names of devbox's gateway in the house goes.
+pub fn gateway_remove(cx: &Cx<'_>, docker: &Docker, which: Gateway) -> Vec<String> {
+    let Some(name) = kept(cx.db).gateway(which).cloned() else { return Vec::new() };
     let removed =
         crate::routes::open(cx, docker, false).and_then(|opened| opened.proxy.remove(&name).map_err(|e| e.to_string()));
     match removed {
         Ok(_) => {
-            keep_with(cx.db, |kept| kept.code = None);
+            keep_with(cx.db, |kept| kept.set_gateway(which, None));
             vec![format!("{name} taken out of the proxy")]
         }
         Err(why) => vec![format!("NOT removed: {name} ({why})")],

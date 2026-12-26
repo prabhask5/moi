@@ -133,7 +133,6 @@ fn no_plan_of_any_command_changes_the_machine() {
         "devbox down",
         "devbox sleep",
         "devbox update",
-        "devbox ntfy rotate",
         "context share CONTEXT.md",
     ];
     let mut planned = 0;

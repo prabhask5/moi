@@ -296,7 +296,7 @@ pub struct Book {
     pub missing: BTreeMap<String, Missing>,
     #[serde(default)]
     pub lately: Vec<Event>,
-    /// The containers (and `devbox`, for its editor) the user wants no card in Homepage for
+    /// The containers (and `DevRex` and `devbox`, for the devbox's app and its editor) the user wants no card in Homepage for
     /// (ARCHITECTURE.md § Homepage cards).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_card: Vec<String>,

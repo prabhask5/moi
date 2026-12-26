@@ -1328,25 +1328,31 @@ fn todays_public_names_are_made_again_by_route_add() {
         let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(flat.contains(", over HTTPS only"), "{container}: {out}");
     }
-    // the editor runs on the server itself, behind devbox's gateway: what `moi devbox up` adds
+    // DevRex and the editor run on the server itself, behind devbox's gateway: what `moi devbox up` adds
     let loaded = s.loaded();
     let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
     let db = s.db();
     let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
     let docker = Docker::new(s.host.clone());
-    let code = routes::public::Asked {
-        name: Some("code.example.com".to_string()),
-        on_host: Some((8080, "devbox".to_string())),
-        who: Some(routes::Who::Me),
-        health: Some("/__devbox/health".to_string()),
-        open: Some(cestmoi::devbox::PAIR_PATHS.to_string()),
-        yes: true,
-        ..routes::public::Asked::default()
-    };
-    let routes::public::Planned::Go(plan) = routes::public::plan(&cx, &docker, &code).unwrap() else {
-        panic!("the editor's name was not planned")
-    };
-    routes::public::apply(&cx, &routes::open(&cx, &docker, false).unwrap(), &plan).unwrap();
+    for (name, app, health, open) in [
+        ("dev.example.com", "DevRex", "/api/v1/health", cestmoi::devbox::OPEN),
+        ("code.example.com", "devbox", "/__devbox/health", "none"),
+    ] {
+        let asked = routes::public::Asked {
+            name: Some(name.to_string()),
+            on_host: Some((8080, app.to_string())),
+            who: Some(routes::Who::Me),
+            health: Some(health.to_string()),
+            open: Some(open.to_string()),
+            yes: true,
+            ..routes::public::Asked::default()
+        };
+        let plan = match routes::public::plan(&cx, &docker, &asked).unwrap() {
+            routes::public::Planned::Go(plan) => plan,
+            routes::public::Planned::Stop(why, _) => panic!("{name}: {why}"),
+        };
+        routes::public::apply(&cx, &routes::open(&cx, &docker, false).unwrap(), &plan).unwrap();
+    }
     assert_eq!(seen.lock().unwrap().open, Vec::<String>::new());
     // what `moi devbox up` changed is its own run's to show
     assert!(!s.host.changes().take().is_empty());
@@ -1723,7 +1729,7 @@ fn card_changed(out: &str, name: &str, holds: &str) -> bool {
 }
 
 #[test]
-fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_the_name() {
+fn devrex_and_the_editor_have_a_card_each_that_asks_the_gateway_and_goes_with_the_name() {
     let s = Server::open("routes-homepage-devbox");
     s.with_homepage();
     s.keep();
@@ -1738,12 +1744,18 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
         let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
         f(&cx, &Docker::new(s.host.clone()));
     };
-    // what `moi devbox up` does: the house's name for the editor, then the look at the cards
+    // what `moi devbox up` does: the house's names for the two, then the look at the cards
+    use cestmoi::house::Gateway;
     with(&s, &|cx, docker| {
-        cestmoi::house::code_put(cx, docker, "code.example.com").unwrap();
+        cestmoi::house::gateway_put(cx, docker, Gateway::Dev, "dev.example.com").unwrap();
+        cestmoi::house::gateway_put(cx, docker, Gateway::Code, "code.example.com").unwrap();
     });
-    assert_eq!(s.cards().added, ["code.home"]);
+    assert_eq!(s.cards().added, ["dev.home", "code.home"]);
     let text = s.read(SERVICES);
+    let card = text.split("    - DevRex:\n").nth(1).expect("DevRex's card");
+    let lines: Vec<&str> = card.lines().map(str::trim).collect();
+    assert_eq!(lines[..2], ["icon: mdi-robot", "href: http://dev.home"], "{card}");
+    assert!(lines[2].ends_with(":8080/__devbox/health"), "{card}");
     let card = text.split("    - devbox:\n").nth(1).expect("the editor's card");
     let lines: Vec<&str> = card.lines().map(str::trim).collect();
     assert_eq!(lines[..2], ["icon: vscode.png", "href: http://code.home"], "{card}");
@@ -1765,9 +1777,13 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
 
     // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
     with(&s, &|cx, docker| {
-        cestmoi::house::code_remove(cx, docker);
+        for which in Gateway::BOTH {
+            cestmoi::house::gateway_remove(cx, docker, which);
+        }
     });
-    assert_eq!(s.cards().removed, ["code.home"]);
+    let mut removed = s.cards().removed;
+    removed.sort();
+    assert_eq!(removed, ["code.home", "dev.home"]);
     assert_eq!(s.read(SERVICES), before);
 }
 

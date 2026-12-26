@@ -563,30 +563,41 @@ fn the_screen_has_a_line_for_the_houses_dns_from_what_the_daemon_found() {
     assert_eq!(s.adguard.state().requests.len(), before);
 }
 
-// ---------------------------------------------------------------------------------- the editor at home
+// ------------------------------------------------------------------------ DevRex and the editor at home
 
 #[test]
-fn the_editors_name_at_home_sends_the_browser_to_its_public_name_and_goes_again() {
+fn devboxs_two_names_at_home_send_the_browser_to_their_public_names_and_go_again() {
+    use house::Gateway;
     let s = Server::open("house-code");
-    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
-    let changes = s.host.changes().take();
-    assert_eq!(changes.len(), 1, "{changes:?}");
-    assert_eq!(changes[0].what, "route code.home");
-    assert_eq!(
-        changes[0].after.as_deref(),
-        Some("a browser at home that opens code.home is sent on to https://code.example.com")
-    );
-    let file = s.read(&format!("{DYNAMIC}/moi.yml"));
-    assert!(file.contains("Host(`code.home`)") && file.contains("https://code.example.com"), "{file}");
-    // again: nothing changes
-    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
-    assert!(s.host.changes().take().is_empty());
-    assert_eq!(house::kept(&s.db()).code.as_deref(), Some("code.home"));
-    let gone = s.with(house::code_remove);
-    assert_eq!(gone, ["code.home taken out of the proxy"]);
-    let left = s.host.read_to_string(Path::new(&format!("{DYNAMIC}/moi.yml"))).unwrap_or_default();
-    assert!(!left.contains("code.home"), "{left}");
-    assert_eq!(s.with(house::code_remove), Vec::<String>::new());
+    for (which, name, what) in [(Gateway::Dev, "dev", "DevRex"), (Gateway::Code, "code", "the devbox's editor")] {
+        let public = format!("{name}.example.com");
+        let put = || s.with(|cx, docker| house::gateway_put(cx, docker, which, &public)).unwrap();
+        put();
+        let changes = s.host.changes().take();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0].what, format!("route {name}.home"));
+        assert!(changes[0].why.starts_with(&format!("{what} is at https://{public}")), "{changes:?}");
+        assert_eq!(
+            changes[0].after,
+            Some(format!("a browser at home that opens {name}.home is sent on to https://{public}"))
+        );
+        let file = s.read(&format!("{DYNAMIC}/moi.yml"));
+        assert!(
+            file.contains(&format!("Host(`{name}.home`)")) && file.contains(&format!("https://{public}")),
+            "{file}"
+        );
+        // again: nothing changes
+        put();
+        assert!(s.host.changes().take().is_empty());
+        assert_eq!(house::kept(&s.db()).gateway(which), Some(&format!("{name}.home")));
+    }
+    // one goes and the other stays
+    let remove = |which| s.with(|cx, docker| house::gateway_remove(cx, docker, which));
+    assert_eq!(remove(Gateway::Code), ["code.home taken out of the proxy"]);
+    let left = s.read(&format!("{DYNAMIC}/moi.yml"));
+    assert!(!left.contains("code.home") && left.contains("dev.home"), "{left}");
+    assert_eq!(remove(Gateway::Code), Vec::<String>::new());
+    assert_eq!(remove(Gateway::Dev), ["dev.home taken out of the proxy"]);
 }
 
 /// A `devbox.yml` made by hand in Traefik's folder leads the editor's names to its gateway beside moi's
@@ -600,7 +611,7 @@ fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_a
     let offer = |ask: bool| {
         s.with(|cx, docker| {
             let opened = routes::open(cx, docker, false).unwrap();
-            cestmoi::devbox::hand_made(cx, &opened, "code.home", 8080, ask)
+            cestmoi::devbox::hand_made(cx, &opened, &["dev.home".to_string(), "code.home".to_string()], 8080, ask)
         })
     };
     // without a terminal: said, with the command that asks, and nothing moved
@@ -653,7 +664,7 @@ fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_a
 #[test]
 fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about() {
     let s = Server::open("house-code-double");
-    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
+    s.with(|cx, docker| house::gateway_put(cx, docker, house::Gateway::Code, "code.example.com")).unwrap();
     s.host.changes().take();
     let file = format!("{DYNAMIC}/devbox.yml");
     let text = "http:\n  routers:\n    devbox:\n      rule: Host(`code.home`)\n      service: devbox\n  services:\n    devbox:\n      loadBalancer:\n        servers:\n          - url: http://172.17.0.1:8080\n";
@@ -661,7 +672,7 @@ fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about()
     let found = s.with(|cx, docker| routes::doubles::look(cx, &routes::open(cx, docker, false).unwrap()));
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].host.as_str(), found[0].source.as_str()), ("code.home", file.as_str()));
-    assert_eq!(found[0].by, "devbox's own route file, which devbox wrote for its editor");
+    assert_eq!(found[0].by, "devbox's own route file, which devbox wrote for DevRex and its editor");
     let line = found[0].line();
     assert!(line.ends_with("`moi doctor` at a terminal asks which one stays"), "{line}");
     // the routes job and `moi route list` say it: as what waits for the user's answer, never as a failure

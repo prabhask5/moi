@@ -258,7 +258,7 @@ pub enum DevboxCommand {
         #[arg(long, requires = "why")]
         all: bool,
     },
-    /// Put the devbox to sleep now, its memory saved; it wakes when you open the editor or a terminal
+    /// Put the devbox to sleep now, its memory saved; it wakes from DevRex or a terminal
     Sleep {
         /// Do not ask when an agent is at work or a program runs: sleep anyway
         #[arg(long, conflicts_with = "if_idle")]
@@ -276,24 +276,11 @@ pub enum DevboxCommand {
         #[arg(long)]
         fix: bool,
     },
-    /// Let a phone or a computer in: to the devbox, to this server's shell, or both
-    Pair {
-        /// What the device may reach: devbox, server or both [asked]
-        #[arg(long, value_name = "WHERE", value_parser = devbox_reach)]
-        to: Option<devbox_core::setup::pair::Reach>,
-        /// Which kind of device: phone (or tablet) or computer [asked]
-        #[arg(long, value_parser = devbox_device)]
-        device: Option<devbox_core::setup::pair::Device>,
-        /// The name its key gets [default: phone or computer]
-        #[arg(long)]
-        name: Option<String>,
-    },
-    /// The keys that may log in over SSH, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)
+    /// Give the link that makes a passkey, which signs you in to DevRex; once, for 10 minutes
+    Passkey,
+    /// The computers that may `ssh devbox`, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
-    /// Where pushes to your phone go: how to subscribe, a test push, a new topic
-    #[command(subcommand)]
-    Ntfy(DevboxNtfyCommand),
     /// What devbox kept before it removed or replaced something, and emptying it
     Archive {
         #[command(subcommand)]
@@ -303,14 +290,6 @@ pub enum DevboxCommand {
     Log {
         /// Only the changes that say this word
         word: Option<String>,
-    },
-    /// Rotate the password that wakes the devbox
-    Password {
-        /// Which password to rotate
-        which: DevboxPassword,
-        /// A file with the new password, instead of being asked for it
-        #[arg(long, value_name = "FILE")]
-        password_file: Option<PathBuf>,
     },
 }
 
@@ -325,12 +304,10 @@ impl DevboxCommand {
             DevboxCommand::Sleep { .. } => "sleep",
             DevboxCommand::Wake => "wake",
             DevboxCommand::Doctor { .. } => "doctor",
-            DevboxCommand::Pair { .. } => "pair",
+            DevboxCommand::Passkey => "passkey",
             DevboxCommand::Ssh(_) => "ssh",
-            DevboxCommand::Ntfy(_) => "ntfy",
             DevboxCommand::Archive { .. } => "archive",
             DevboxCommand::Log { .. } => "log",
-            DevboxCommand::Password { .. } => "password",
         }
     }
 }
@@ -370,33 +347,12 @@ impl ArchiveCommand {
     }
 }
 
-fn devbox_reach(given: &str) -> Result<devbox_core::setup::pair::Reach, String> {
-    devbox_core::setup::pair::Reach::parse(given)
-}
-
-fn devbox_device(given: &str) -> Result<devbox_core::setup::pair::Device, String> {
-    devbox_core::setup::pair::Device::parse(given)
-}
-
 #[derive(Debug, Subcommand)]
 pub enum DevboxSshCommand {
     /// List the keys that are let in, add one or remove one
     Keys {
         #[command(subcommand)]
         action: Option<DevboxKeysAction>,
-        /// The keys that may reach this server's own shell as host@, a list apart from the devbox's
-        #[arg(long, global = true)]
-        host: bool,
-    },
-    /// Print one block to paste on a computer: it pins the gateway's host key and writes
-    /// `Host <name>` into ~/.ssh/config
-    Connect {
-        /// The name the computer connects with: `ssh <name>`
-        #[arg(long, default_value = "devbox")]
-        name: String,
-        /// The port the router forwards to the gateway's SSH port
-        #[arg(long, default_value_t = 22)]
-        port: u16,
     },
     /// The SSH host, the gateway's host key and whether the devbox lets the gateway in
     Status,
@@ -418,36 +374,11 @@ pub enum DevboxKeysAction {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Let a device in: the same as `moi devbox pair`
-    Pair {
-        /// The name the key gets [default: phone or computer]
-        #[arg(long)]
-        name: Option<String>,
-    },
     /// Take a key away, by its name or its fingerprint
     Remove {
         /// The name or the fingerprint
         which: String,
-        /// Where to take it away from: devbox, server or both [asked when it is in both]
-        #[arg(long, value_name = "WHERE", value_parser = devbox_reach)]
-        from: Option<devbox_core::setup::pair::Reach>,
     },
-}
-
-#[derive(Debug, Clone, Copy, Subcommand)]
-pub enum DevboxNtfyCommand {
-    /// How to subscribe your phone
-    Show,
-    /// Send a test push
-    Test,
-    /// Make a new topic, for when the old one got out
-    Rotate,
-}
-
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
-pub enum DevboxPassword {
-    /// The password that wakes the devbox
-    Wake,
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -461,9 +392,12 @@ pub enum DevboxTokenSource {
 #[allow(clippy::struct_excessive_bools)] // one for each switch of `devbox up`
 #[derive(Debug, Args)]
 pub struct DevboxUpArgs {
-    /// The domain: the editor is at code.<domain>, SSH at devbox.<domain>
+    /// The domain: DevRex is at dev.<domain>, the editor at code.<domain>, SSH at devbox.<domain>
     #[arg(long)]
     pub domain: Option<String>,
+    /// DevRex's host, when it is not dev.<domain>
+    #[arg(long, value_name = "HOST")]
+    pub dev_host: Option<String>,
     /// The editor's host, when it is not code.<domain>
     #[arg(long, value_name = "HOST")]
     pub code_host: Option<String>,
@@ -507,24 +441,12 @@ pub struct DevboxUpArgs {
     /// An Uptime Kuma push monitor's URL, which every update reports to [default: moi's "Devbox Updates" monitor]
     #[arg(long, value_name = "URL")]
     pub kuma_updates_url: Option<String>,
-    /// The ntfy server pushes to your phone go through [default: ntfy.sh]
-    #[arg(long, value_name = "URL")]
-    pub ntfy_url: Option<String>,
-    /// The ntfy topic [default: a new unguessable one]
-    #[arg(long, value_name = "TOPIC")]
-    pub ntfy_topic: Option<String>,
-    /// A file with an access token for the ntfy server, when it wants one
-    #[arg(long, value_name = "FILE")]
-    pub ntfy_token_file: Option<PathBuf>,
     /// Give the devbox this server's GitHub token: from gh, or from the environment
     #[arg(long, value_name = "SOURCE")]
     pub github_token_from: Option<DevboxTokenSource>,
     /// SSH public keys for a new devbox's user [default: the keys you log in with]
     #[arg(long, value_name = "FILE")]
     pub ssh_keys: Option<PathBuf>,
-    /// A file with the password that wakes the devbox
-    #[arg(long, value_name = "FILE")]
-    pub wake_password_file: Option<PathBuf>,
     /// A directory with devbox built for the devbox, instead of a release
     #[arg(long, value_name = "DIR")]
     pub binaries: Option<PathBuf>,
@@ -554,20 +476,6 @@ pub struct DevboxUpArgs {
     /// Remove what closed terminals in the devbox left, automatically [default: as it is; on for a new devbox]
     #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
     pub cleanup: Option<String>,
-    /// Let the Rex app and `ssh host@<SSH host>` into this server's own shell, through the gateway, as your user
-    /// here [default: as it is; off at first]
-    #[arg(long, conflicts_with = "no_host_shell")]
-    pub host_shell: bool,
-    /// Turn the server's own shell off: the gateway's key leaves your `authorized_keys`
-    #[arg(long)]
-    pub no_host_shell: bool,
-    /// A public key that may reach this server's shell (repeat for more); a list apart from the devbox's keys
-    #[arg(long, value_name = "PUBLIC KEY", conflicts_with = "no_host_shell")]
-    pub host_shell_key: Vec<String>,
-    /// Your own user on this server, whom the server's own shell logs in as [default: the one it was,
-    /// else the user who ran sudo]
-    #[arg(long, value_name = "USER")]
-    pub host_user: Option<String>,
     /// Open port 22 on the router through UPnP, where the router offers it, without asking
     #[arg(long, conflicts_with = "no_router_port")]
     pub router_port: bool,
@@ -577,7 +485,7 @@ pub struct DevboxUpArgs {
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
-    /// Do not ask before applying (never supplies a password)
+    /// Do not ask before applying
     #[arg(long)]
     pub yes: bool,
 }
@@ -3770,9 +3678,6 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             if let Some(now) = &devbox_now {
                 status["devbox_now"] = json!(now);
             }
-            if let Some(shell) = crate::devbox::host_shell(host.as_ref(), &loaded.config) {
-                status["devbox_host_shell"] = json!(shell);
-            }
             print_json(out, &status);
         } else {
             let _ = writeln!(out, "daemon: not running: {}. `moi doctor --fix` starts it", crate::init::STOPPED_MEANS);
@@ -3797,9 +3702,6 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 .chain(fought(&host, Some(&loaded.config)))
                 .chain(reminders(&host, cli, Some(&loaded.config)))
             {
-                let _ = writeln!(out, "{line}");
-            }
-            if let Some(line) = host_shell_line(host.as_ref(), Some(&loaded.config)) {
                 let _ = writeln!(out, "{line}");
             }
             if let Some(line) = archive_line(&host, Some(&loaded.config)) {
@@ -3841,9 +3743,6 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["reminders"] = json!(reminders(&host, cli, config.as_ref()));
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
-        }
-        if let Some(shell) = config.as_ref().and_then(|config| crate::devbox::host_shell(host.as_ref(), config)) {
-            status["devbox_host_shell"] = json!(shell);
         }
         print_json(out, &status);
         return Ok(());
@@ -3890,9 +3789,6 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         .chain(fights.iter().cloned())
         .chain(reminders(&host, cli, config.as_ref()))
     {
-        let _ = writeln!(out, "{line}");
-    }
-    if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {
         let _ = writeln!(out, "{line}");
     }
     if let Some(line) = archive_line(&host, config.as_ref()) {
@@ -3969,12 +3865,6 @@ fn told(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<
 }
 
 /// The line of `moi status` that says where alerts go, or that they go nowhere.
-/// `moi status`'s line for the server's own shell through devbox's gateway, while it is on.
-fn host_shell_line(host: &dyn Host, config: Option<&crate::config::Config>) -> Option<String> {
-    let reach = crate::devbox::host_shell(host, config?)??;
-    Some(format!("devbox: the server's own shell is on: {reach}"))
-}
-
 fn alerts_line(told: &crate::monitors::Told) -> String {
     match told.nobody() {
         Some(nobody) => format!("alerts: {nobody} (`moi init` asks how this server should tell you)"),
@@ -4224,7 +4114,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             && crate::firewall::input::missing(host.as_ref(), config)
         {
             let what = if crate::devbox::enabled(host.as_ref(), config) {
-                "devbox's ports (SSH, the editor)"
+                "devbox's ports (SSH, DevRex and the editor)"
             } else {
                 "the ports moi lets in"
             };
@@ -6136,61 +6026,10 @@ fn devbox_updates_url(
     monitors::bound_push_url(host, config, &db, DEVBOX_UPDATES)
 }
 
-/// The editor's public name, a route of moi's like any other: only the user, and devbox's own health
-/// address, where asleep counts as well. Made once; afterwards `moi route edit` and `remove` are how
-/// it changes. A failure is said and is not `up`'s: devbox stands, and `up` again tries again.
-fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool, out: &mut dyn Write) {
-    use crate::routes::{self, public};
-    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
-    let Some(found) = crate::devbox::host_config(host.as_ref(), &loaded.config) else { return };
-    let Some(code) = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str) else { return };
-    let port = crate::devbox::gateway_port(&found);
-    let (Some(port), Ok(db)) = (port, state.open_db(host.as_ref())) else { return };
-    if routes::Book::load(&db).entry(code).is_some() {
-        return;
-    }
-    // `up` has asked for the token already where it had none; a second question for it here would
-    // be the same one again
-    if crate::cloudflare::token::stored(host.as_ref(), &loaded).is_none() {
-        let _ = writeln!(
-            out,
-            "moi: {code} has no public name yet: that takes the Cloudflare API token `moi devbox up` asks for at a terminal"
-        );
-        return;
-    }
-    let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
-    let docker = crate::docker::Docker::new(Arc::clone(host));
-    let asked = public::Asked {
-        name: Some(code.to_string()),
-        on_host: Some((port, "devbox".to_string())),
-        who: Some(routes::Who::Me),
-        health: Some("/__devbox/health".to_string()),
-        open: Some(crate::devbox::PAIR_PATHS.to_string()),
-        domain: code.split_once('.').map(|(_, domain)| domain.to_string()),
-        yes,
-        ..public::Asked::default()
-    };
-    let made = match public::plan(&cx, &docker, &asked) {
-        Ok(public::Planned::Go(plan)) => routes::open(&cx, &docker, !yes)
-            .and_then(|opened| public::apply(&cx, &opened, &plan))
-            .map(|lines| lines.len()),
-        Ok(public::Planned::Stop(why, _)) => Err(why),
-        Err(e) => Err(e.to_string()),
-    };
-    let _ = match made {
-        Ok(_) => writeln!(out, "moi: {code} is a public name of moi's now, only for you (`moi route test {code}`)"),
-        Err(why) => writeln!(
-            out,
-            "moi: {code} has no route yet: {}
-     `moi devbox up` again makes it",
-            loaded.masker.mask(&why)
-        ),
-    };
-}
-
-/// The editor at home (ARCHITECTURE.md § The house (`code` at home)): after `up`, `code.<ending>`
-/// leads to the editor's public name, and AdGuard Home answers that name with this server's own
-/// address once the certificate for it is in the proxy; after `down`, both are gone again.
+/// DevRex and the editor at home (ARCHITECTURE.md § The house (`dev` and `code` at home)): after `up`,
+/// `dev.<ending>` and `code.<ending>` lead to their public names, and AdGuard Home answers those with
+/// this server's own address once the certificate for them is in the proxy; after `down`, all of it is
+/// gone again.
 fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, ask: bool, out: &mut dyn Write) {
     use crate::routes;
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
@@ -6198,17 +6037,24 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
     let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
     let docker = crate::docker::Docker::new(Arc::clone(host));
     let found = crate::devbox::host_config(host.as_ref(), &loaded.config);
-    let code = found.as_ref().and_then(|found| found.get("hosts")?.get("code")?.as_str().map(str::to_string));
     let mut book = routes::Book::load(&db);
     let said = |out: &mut dyn Write, line: &str| {
         let _ = writeln!(out, "moi: {}", loaded.masker.mask(line));
     };
     if up {
-        let Some(code) = code else { return };
-        // only where the name is a route of moi's: without one, nothing answers for it here
-        let Some(mut entry) = book.entry(&code).filter(|e| e.public).cloned() else { return };
-        // a file of the user's that leads to the editor as moi's route does now: offered to go
-        let home = format!("code.{}", routes::ending(&loaded.config));
+        use crate::house::Gateway;
+        let Some(places) = crate::devbox::places(host.as_ref(), &loaded.config) else { return };
+        // only where a name is a route of moi's: without one, nothing answers for it here
+        let public: Vec<(Gateway, &String)> = [(Gateway::Dev, &places.host), (Gateway::Code, &places.code)]
+            .into_iter()
+            .filter(|(_, name)| book.entry(name).is_some_and(|e| e.public))
+            .collect();
+        if public.is_empty() {
+            return;
+        }
+        // a file of the user's that leads to the gateway as moi's routes do now: offered to go
+        let ending = routes::ending(&loaded.config);
+        let home = Gateway::BOTH.map(|which| format!("{}.{ending}", which.first()));
         if let (Some(port), Ok(opened)) =
             (found.as_ref().and_then(crate::devbox::gateway_port), routes::open(&cx, &docker, false))
         {
@@ -6216,24 +6062,29 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
                 said(out, &line);
             }
         }
-        match crate::house::code_put(&cx, &docker, &code) {
-            Ok(Some(line)) => said(out, &line),
-            Ok(None) => {}
-            Err(why) => said(out, &format!("code.{} was not made: {why}", routes::ending(&loaded.config))),
-        }
-        if entry.home.is_none() && crate::house::kept(&db).in_use {
-            entry.home = Some(true);
-            book.put(entry);
-            book.save(&db);
+        for (which, name) in public {
+            if let Err(why) = crate::house::gateway_put(&cx, &docker, which, name) {
+                said(out, &format!("{}.{ending} was not made: {why}", which.first()));
+            }
+            if let Some(mut entry) = book.entry(name).cloned().filter(|e| e.home.is_none())
+                && crate::house::kept(&db).in_use
+            {
+                entry.home = Some(true);
+                book.put(entry);
+                book.save(&db);
+            }
         }
     } else {
-        for line in crate::house::code_remove(&cx, &docker) {
+        for line in
+            crate::house::Gateway::BOTH.iter().flat_map(|which| crate::house::gateway_remove(&cx, &docker, *which))
+        {
             said(out, &line);
         }
+        let apps = crate::house::Gateway::BOTH.map(crate::devbox::app);
         let devbox: Vec<String> = book
             .names
             .iter()
-            .filter(|e| e.public && e.container.is_empty() && e.app == "devbox")
+            .filter(|e| e.public && e.container.is_empty() && apps.contains(&e.app.as_str()))
             .map(|e| e.name.clone())
             .collect();
         for name in devbox {
@@ -6250,8 +6101,8 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
     }
 }
 
-/// The editor at home, and then its card in Homepage, which opens `code.<ending>` while that name is
-/// there (ARCHITECTURE.md § Homepage cards, devbox's editor).
+/// DevRex and the editor at home, and then their cards in Homepage, which open `dev.<ending>` and
+/// `code.<ending>` while those names are there (ARCHITECTURE.md § Homepage cards, devbox).
 fn devbox_at_home(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, ask: bool, out: &mut dyn Write) {
     devbox_house(host, paths, state, up, ask, out);
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
@@ -6263,11 +6114,46 @@ fn devbox_at_home(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: boo
     }
 }
 
+/// moi's part around an `up` or an update of devbox's, whichever command runs it ([`crate::devbox::Around`]).
+struct AroundDevbox<'a> {
+    host: &'a Arc<dyn Host>,
+    /// The configuration with devbox on: what `up` sets up is devbox, also before its own file says so.
+    on: crate::config::Config,
+    paths: &'a Paths,
+    state: &'a StateDir,
+    yes: bool,
+}
+
+impl crate::devbox::Around for AroundDevbox<'_> {
+    fn updates_url(&mut self, create: bool, out: &mut dyn Write) -> Option<String> {
+        devbox_updates_url(self.host, &self.on, self.state, (self.paths, !self.yes), create, out)
+    }
+
+    fn after(&mut self, out: &mut dyn Write) {
+        // the monitors: adopted by name, pointed at the health URL — shown, then done, because
+        // running `moi devbox up` is asking for them
+        if self.on.monitors.kuma.enabled {
+            let ask = (self.paths, !self.yes);
+            devbox_monitors(self.host, &self.on, self.state, ask, &|owner| owner.starts_with("devbox"), out);
+        }
+        // Beszel: the relay to the VM's agent and the devbox's system, now and not a minute later
+        if self.on.beszel.enabled
+            && let Ok(db) = self.state.open_db(self.host.as_ref())
+        {
+            let kept = crate::beszel::keep(self.host, &self.on, &db);
+            for line in kept.done.iter().chain(kept.standing.problem().iter()) {
+                let _ = writeln!(out, "moi: Beszel: {line}");
+            }
+        }
+        devbox_at_home(self.host, self.paths, self.state, true, !self.yes && self.host.at_terminal(), out);
+    }
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
     use devbox_core::metrics::Setting;
-    use devbox_core::setup::{SecretString, UpOptions};
+    use devbox_core::setup::UpOptions;
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
         let switch = Switch {
@@ -6301,17 +6187,32 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     let mut on = loaded.config.clone();
     on.devbox.enabled = Some(true);
     let json = cli.json;
-    // the push monitor's address, where a command runs moi's `up` for something else (a fix, a pairing,
-    // a key): asked as `moi devbox up` without `--yes` asks it
-    let mut updates =
-        |create: bool, out: &mut dyn Write| devbox_updates_url(&host, &on, &state, (&loaded.paths, true), create, out);
-    // whether moi's `up` ran, here or under another command: moi's part after it follows
-    let mut ran_up = false;
+    // `--yes` only `up` and `update` have
+    let yes = match command {
+        DevboxCommand::Up(args) => args.yes,
+        DevboxCommand::Update { yes, .. } => *yes,
+        _ => false,
+    };
+    let mut around = AroundDevbox { host: &host, on, paths: &loaded.paths, state: &state, yes };
     let done = match command {
         DevboxCommand::Up(args) => {
             state.ensure(host.as_ref())?;
+            // a devbox of an earlier major is updated first: this one's setup is not for its gateway
+            if let Some(tag) = devbox::behind(host.as_ref()) {
+                let _ = writeln!(
+                    out,
+                    "devbox {tag} is installed on this server, and this moi sets up devbox {}: the newest release comes first.\n",
+                    devbox_core::CORE_VERSION
+                );
+                let options = update_options(host.as_ref(), args.release.as_ref(), args.dry_run);
+                let done = devbox::update(&cx, &options, (args.yes, json), &mut around, out)?;
+                if done.code != 0 || devbox::behind(host.as_ref()).is_some() {
+                    return if done.code == 0 { Ok(()) } else { Err(Error::ProblemsFound) };
+                }
+            }
             let options = UpOptions {
                 domain: args.domain.clone(),
+                dev_host: args.dev_host.clone(),
                 code_host: args.code_host.clone(),
                 ssh_host: args.ssh_host.clone(),
                 instance: args.instance.clone(),
@@ -6328,8 +6229,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 // (`devbox::Cx::moi_options`): the routing, the proxy's network, Beszel's key
                 traefik_network: args.traefik_network.clone(),
                 kuma_updates_url: args.kuma_updates_url.clone(),
-                ntfy_url: args.ntfy_url.clone(),
-                ntfy_topic: args.ntfy_topic.clone().map(SecretString::new),
                 github_token: args.github_token_from.is_some(),
                 keep_asleep: args.keep_asleep,
                 ssh_keys: args.ssh_keys.clone(),
@@ -6345,21 +6244,9 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 http_port: args.http_port,
                 // neither flag: as it is, so that an `up` for something else keeps what was chosen
                 cleanup: args.cleanup.as_deref().map(|on| on == "on"),
-                host_shell: match (args.host_shell, args.no_host_shell) {
-                    (true, _) => Some(true),
-                    (_, true) => Some(false),
-                    _ => None,
-                },
-                host_shell_keys: args.host_shell_key.clone(),
-                host_user: args.host_user.clone(),
                 ..UpOptions::default()
             };
-            let flags = devbox_core::commands::UpFlags {
-                wake_password_file: args.wake_password_file.clone(),
-                ntfy_token_file: args.ntfy_token_file.clone(),
-                dry_run: args.dry_run,
-                yes: args.yes,
-            };
+            let flags = devbox_core::commands::UpFlags { dry_run: args.dry_run, yes: args.yes };
             let up = devbox::UpArgs {
                 options,
                 flags,
@@ -6370,12 +6257,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                     _ => None,
                 },
             };
-            let mut updates = |create: bool, out: &mut dyn Write| {
-                devbox_updates_url(&host, &on, &state, (&loaded.paths, !args.yes), create, out)
-            };
-            let (done, applied) = devbox::up(&cx, &up, &mut updates, out)?;
-            ran_up = applied || !args.dry_run;
-            done
+            devbox::up(&cx, &up, &mut around, out)?
         }
         DevboxCommand::Down { dry_run, yes } => {
             state.ensure(host.as_ref())?;
@@ -6404,12 +6286,8 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         }
         DevboxCommand::Update { release, dry_run, yes } => {
             state.ensure(host.as_ref())?;
-            let options = devbox_core::setup::update::UpdateOptions {
-                paths: devbox_core::setup::Paths::from_env(&devbox::DevboxHost(host.as_ref())),
-                release: release.clone(),
-                dry_run: *dry_run,
-            };
-            devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
+            let options = update_options(host.as_ref(), release.as_ref(), *dry_run);
+            devbox::update(&cx, &options, (*yes, json), &mut around, out)?
         }
         DevboxCommand::Status { why: false, .. } => {
             devbox::run(host.as_ref(), |front| commands::status(front, json, out))?
@@ -6443,89 +6321,29 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => {
             state.ensure(host.as_ref())?;
-            let (done, applied) = devbox::doctor_fix(&cx, &mut updates, out)?;
-            ran_up = applied;
-            done
+            devbox::doctor_fix(&cx, &mut around, out)?
         }
-        DevboxCommand::Pair { to, device, name } => {
-            state.ensure(host.as_ref())?;
-            let asked = commands::PairAsk { to: *to, device: *device, name: name.as_deref() };
-            let (done, applied) = devbox::pair(&cx, &asked, &mut updates, json, out)?;
-            ran_up = applied;
-            done
-        }
+        DevboxCommand::Passkey => devbox::run(host.as_ref(), |front| commands::passkey(front, json, out))?,
         DevboxCommand::Ssh(DevboxSshCommand::Status) => {
             devbox::run(host.as_ref(), |front| commands::ssh_status(front, json, out))?
-        }
-        DevboxCommand::Ssh(DevboxSshCommand::Connect { name, port }) => {
-            devbox::run(host.as_ref(), |front| commands::ssh_connect(front, (name, *port), json, out))?
         }
         DevboxCommand::Ssh(DevboxSshCommand::Unban { address }) => {
             devbox::run(host.as_ref(), |front| commands::ssh_unban(front, address, json, out))?
         }
-        DevboxCommand::Ssh(DevboxSshCommand::Keys { action, host: shell }) => {
+        DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
             let keys = match action {
                 None => devbox::Keys::List,
                 Some(DevboxKeysAction::Add { key, name }) => devbox::Keys::Add { key, name: name.as_deref() },
-                Some(DevboxKeysAction::Remove { which, from }) => devbox::Keys::Remove { which, from: *from },
-                Some(DevboxKeysAction::Pair { name }) => devbox::Keys::Pair(name.as_deref().unwrap_or("")),
+                Some(DevboxKeysAction::Remove { which }) => devbox::Keys::Remove(which),
             };
             if matches!(keys, devbox::Keys::Add { key: "-", .. }) {
                 // as devbox says it: the prompt is for people, so it goes to stderr
                 eprintln!("Reading the public key from standard input: paste it, then Enter and Ctrl-D.");
             }
-            match keys {
-                // pairing may turn the server's shell on through `up`: moi's part of it goes along
-                devbox::Keys::Pair(name) if !*shell => {
-                    state.ensure(host.as_ref())?;
-                    let name = (!name.is_empty()).then_some(name);
-                    let asked = commands::PairAsk { name, ..commands::PairAsk::default() };
-                    let (done, applied) = devbox::pair(&cx, &asked, &mut updates, json, out)?;
-                    ran_up = applied;
-                    done
-                }
-                keys => {
-                    state.ensure(host.as_ref())?;
-                    let (done, applied) = devbox::ssh_keys(&cx, (keys, *shell), &mut updates, json, out)?;
-                    ran_up = applied;
-                    done
-                }
-            }
-        }
-        DevboxCommand::Ntfy(what) => {
-            let what = match what {
-                DevboxNtfyCommand::Show => devbox::Ntfy::Show,
-                DevboxNtfyCommand::Test => devbox::Ntfy::Test,
-                DevboxNtfyCommand::Rotate => devbox::Ntfy::Rotate,
-            };
-            devbox::run(host.as_ref(), |front| commands::ntfy(front, what, json, out))?
-        }
-        DevboxCommand::Password { which: DevboxPassword::Wake, password_file } => {
-            let wake = devbox_core::setup::PasswordKind::Wake;
-            devbox::run(host.as_ref(), |front| commands::password(front, wake, password_file.as_ref(), out))?
+            state.ensure(host.as_ref())?;
+            devbox::ssh_keys(&cx, keys, json, out)?
         }
     };
-    // moi's part after `up`, whichever command ran it; `--yes` only `moi devbox up` has
-    let yes = matches!(command, DevboxCommand::Up(args) if args.yes);
-    // the monitors: adopted by name, pointed at the health URL — shown, then done, because running
-    // `moi devbox up` is asking for them
-    if ran_up && loaded.config.monitors.kuma.enabled {
-        let ask = (&loaded.paths, !yes);
-        devbox_monitors(&host, &on, &state, ask, &|owner| owner.starts_with("devbox"), out);
-    }
-    if ran_up && done.code == 0 {
-        devbox_route(&host, &cli.paths(), &state, yes, out);
-        // Beszel: the relay to the VM's agent and the devbox's system, now and not a minute later
-        if loaded.config.beszel.enabled
-            && let Ok(db) = state.open_db(host.as_ref())
-        {
-            let kept = crate::beszel::keep(&host, &on, &db);
-            for line in kept.done.iter().chain(kept.standing.problem().iter()) {
-                let _ = writeln!(out, "moi: Beszel: {line}");
-            }
-        }
-        devbox_at_home(&host, &cli.paths(), &state, true, !yes && host.at_terminal(), out);
-    }
     if let DevboxCommand::Down { dry_run: false, .. } = command
         && done.changed
     {
@@ -6548,6 +6366,19 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         }
     }
     if done.code == 0 { Ok(()) } else { Err(Error::ProblemsFound) }
+}
+
+/// What devbox's update is asked.
+fn update_options(
+    host: &dyn Host,
+    release: Option<&String>,
+    dry_run: bool,
+) -> devbox_core::setup::update::UpdateOptions {
+    devbox_core::setup::update::UpdateOptions {
+        paths: devbox_core::setup::Paths::from_env(&crate::devbox::DevboxHost(host)),
+        release: release.cloned(),
+        dry_run,
+    }
 }
 
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {

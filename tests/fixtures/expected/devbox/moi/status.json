@@ -41,9 +41,11 @@
   },
   "hosts": {
     "code": "code.example.com",
+    "dev": "dev.example.com",
     "ssh": "devbox.example.com"
   },
   "now": 1790000012,
+  "passkey": true,
   "pool": {
     "cap": null,
     "driver": "zfs",
@@ -57,7 +59,7 @@
     "totalBytes": 107374182400,
     "usedBytes": 42949672960
   },
-  "release": "v1.2.0",
+  "release": "v2.0.0",
   "routing": {
     "by": "moi",
     "file": null,

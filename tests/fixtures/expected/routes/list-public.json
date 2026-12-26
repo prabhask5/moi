@@ -21,8 +21,7 @@
       "name": "code.example.com",
       "only": [],
       "open": [
-        "/__devbox/health",
-        "/__devbox/pair/*"
+        "/__devbox/health"
       ],
       "port": 8080,
       "state": "works",
@@ -61,6 +60,21 @@
         "/api/trpc/settings.health"
       ],
       "port": 3000,
+      "state": "works",
+      "who": "only me"
+    },
+    {
+      "blocked": [],
+      "container": "(this server)",
+      "health": "/api/v1/health",
+      "kind": "public",
+      "name": "dev.example.com",
+      "only": [],
+      "open": [
+        "/api",
+        "/demo"
+      ],
+      "port": 8080,
       "state": "works",
       "who": "only me"
     },

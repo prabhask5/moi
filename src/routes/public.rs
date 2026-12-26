@@ -56,6 +56,8 @@ pub struct Asked {
     pub editing: Option<Entry>,
     /// Whether the monitor sends the key the app publishes (`--health-key publishable|none`).
     pub key: Option<bool>,
+    /// Why a name that is there is changed, where it is not the user who changes it.
+    pub why: Option<String>,
 }
 
 impl Asked {
@@ -125,6 +127,8 @@ pub struct Plan {
     pub lines: Vec<String>,
     /// The name as it was, when it is being changed.
     pub was: Option<Entry>,
+    /// Why its settings change, for the record.
+    pub why: String,
 }
 
 /// How planning ended.
@@ -1160,6 +1164,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         service,
         lines,
         was: editing.cloned(),
+        why: asked.why.clone().unwrap_or_else(|| "you changed it with `moi route edit`".to_string()),
     })))
 }
 
@@ -1213,11 +1218,7 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
         let mut book = Book::load(cx.db);
         let new = book.entry(&plan.entry.name).is_none();
         // what the user's settings were is a change of its own, also where nothing at Cloudflare moved
-        if let Some(change) = plan
-            .was
-            .as_ref()
-            .and_then(|was| super::settings_changed(was, &plan.entry, "you changed it with `moi route edit`"))
-        {
+        if let Some(change) = plan.was.as_ref().and_then(|was| super::settings_changed(was, &plan.entry, &plan.why)) {
             crate::talk::changed(host.as_ref(), change);
         }
         book.put(plan.entry.clone());

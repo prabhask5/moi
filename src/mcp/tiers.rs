@@ -200,30 +200,23 @@ pub const TABLE: &[Row] = &[
     row("certificate renew", Write, ""),
     row("certificate dns", NotATool("run by the ACME client during a renewal"), ""),
     row("devbox", Read, ""),
-    row("devbox up", Write, "--dotfiles and the server's own shell wait: they reach root"),
+    row("devbox up", Write, "--dotfiles waits: it reaches root"),
     row("devbox down", Waits(Removal), ""),
     row("devbox update", Write, ""),
     row("devbox status", Read, ""),
     row("devbox sleep", Write, ""),
     row("devbox wake", Write, ""),
     row("devbox doctor", Read, ""),
-    row("devbox pair", Waits(Access), "a device comes in"),
+    row("devbox passkey", NotATool("the link signs in whoever opens it: the server's terminal gives it"), ""),
     row("devbox ssh", Read, ""),
     row("devbox ssh keys", Read, "the list"),
     row("devbox ssh keys add", Waits(Access), "a key comes in"),
-    row("devbox ssh keys pair", Waits(Access), "a key comes in"),
     row("devbox ssh keys remove", Waits(Access), "a key goes"),
-    row("devbox ssh connect", Read, ""),
     row("devbox ssh status", Read, ""),
     row("devbox ssh unban", Waits(Access), "a ban lifted"),
-    row("devbox ntfy", Read, ""),
-    row("devbox ntfy show", Read, ""),
-    row("devbox ntfy test", Write, ""),
-    row("devbox ntfy rotate", Write, ""),
     row("devbox archive", Read, "the list"),
     row("devbox archive clean", Waits(Data), "data gone for good"),
     row("devbox log", Read, ""),
-    row("devbox password", Waits(Access), "how the devbox wakes"),
     row("completions", NotATool("for your shell"), ""),
     row("man", NotATool("for your shell"), ""),
     row("screen", Read, "moi's screen"),
@@ -273,10 +266,10 @@ fn refused_flag(flag: &str) -> Option<&'static str> {
 fn waiting_flag(path: &str, flag: &str, value: &str) -> Option<Why> {
     let route = matches!(path, "route add" | "route edit");
     match flag {
-        "--dotfiles" | "--host-shell" | "--host-shell-key" | "--host-user" | "--release" | "--image" => Some(Root),
+        "--dotfiles" | "--release" | "--image" => Some(Root),
         // a yes to history gone for good, which its question asks with no as its default
         "--beszel-remove" => Some(Data),
-        "--ntfy-url" | "--ntfy-topic" | "--kuma-updates-url" => Some(SendsOut),
+        "--kuma-updates-url" => Some(SendsOut),
         // where what moi sends goes, the approvals' links with it
         "--email-provider" | "--email-user" | "--email-from" | "--email-to" | "--smtp-host" | "--smtp-port" => {
             Some(SendsOut)
@@ -308,18 +301,6 @@ pub fn asks(words: &[String]) -> String {
     let Ok((row, _)) = classify(words) else { return said(words) };
     let of = argument(words);
     let about = |start: &str, end: &str| of.as_ref().map_or_else(|| said(words), |of| format!("{start}{of}{end}"));
-    // the devbox, or the server's own shell, which some of devbox's commands reach too
-    let reach = flag(words, "--to").or_else(|| flag(words, "--from")).map(devbox_core::setup::pair::Reach::parse);
-    let place = match reach {
-        Some(Ok(devbox_core::setup::pair::Reach::Devbox)) => "the devbox",
-        Some(Ok(devbox_core::setup::pair::Reach::Server)) => "the server itself",
-        _ if words.iter().any(|w| w == "--host") => "the server itself",
-        // both, or what the command asks: then as far as it can reach
-        _ if matches!(row.path, "devbox pair" | "devbox ssh keys pair" | "devbox ssh keys remove") => {
-            "the devbox and the server itself"
-        }
-        _ => "the devbox",
-    };
     match row.path {
         "archive clean" => "Empty moi's archive".into(),
         "context share" => "Share what moi knows of this server".into(),
@@ -339,26 +320,16 @@ pub fn asks(words: &[String]) -> String {
         "route remove" => about("Remove the name ", ""),
         "route proxy remove" => "Remove the proxy of the names".into(),
         "devbox down" => "Take down the devbox".into(),
-        "devbox pair" => format!("Let a new device into {place}"),
-        "devbox ssh keys add" | "devbox ssh keys pair" => format!("Let a new key into {place}"),
-        "devbox ssh keys remove" => about("Remove the key ", &format!(" from {place}")),
+        "devbox ssh keys add" => "Let a new key into the devbox".into(),
+        "devbox ssh keys remove" => about("Remove the key ", " from the devbox"),
         "devbox ssh unban" => about("Let ", " try the devbox again"),
         "devbox archive clean" => "Empty the devbox's archive".into(),
         "undo" => "Take back one of moi's changes".into(),
         "mcp revoke" => "End a grant of moi's".into(),
         "app devices remove" => "Stop a device from ringing".into(),
         "app demo" => "Turn the app's demo on or off".into(),
-        "devbox password" => "Change the devbox's password".into(),
         _ => said(words),
     }
-}
-
-/// The value of a flag, as `--to server` or `--to=server`.
-fn flag<'a>(words: &'a [String], name: &str) -> Option<&'a str> {
-    words.iter().enumerate().find_map(|(i, w)| {
-        let rest = w.strip_prefix(name)?;
-        if rest.is_empty() { words.get(i + 1).map(String::as_str) } else { rest.strip_prefix('=') }
-    })
 }
 
 /// What a command line names: its first argument that is no flag's value, as the command line itself is

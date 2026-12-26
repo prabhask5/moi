@@ -15,6 +15,7 @@ pub mod http;
 pub mod jobs;
 pub mod lock;
 pub mod oauth;
+pub mod pin;
 pub mod plan;
 pub mod prints;
 pub mod push;

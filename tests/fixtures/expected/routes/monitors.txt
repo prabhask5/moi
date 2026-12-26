@@ -2,6 +2,7 @@ Books Keyword https://books.example.com/api/v1/health every 60 s, 2 retries, Som
 Code Http https://code.example.com/__devbox/health every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: None })
 Database Http https://database.example.com/storage/v1/status every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: None })
 Deploy Http https://deploy.example.com/api/trpc/settings.health every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: None })
+Dev Http https://dev.example.com/api/v1/health every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: None })
 Logs Http https://logs.example.com/healthcheck every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: None })
 Media Requests Keyword https://media-requests.example.com/api/v1/status every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: Some("\"version\"") })
 Media Keyword https://media.example.com/health every 60 s, 2 retries, Some(Web { retry: 20, timeout: 48, keyword: Some("Healthy") })

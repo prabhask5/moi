@@ -38,7 +38,7 @@ fn in_force(host: &dyn Host) -> Option<Vec<(Family, Vec<String>)>> {
 }
 
 /// What the user is asked: what `INPUT` holds now, and what a yes does. `what` is what waits for a
-/// port ("devbox's ports (SSH, the editor)"), `closed` what a no leaves ("nothing is let in for …").
+/// port ("devbox's ports (SSH, DevRex and the editor)"), `closed` what a no leaves ("nothing is let in for …").
 pub fn question(host: &dyn Host, paths: &Paths, config: &Config, what: &str, closed: &str) -> Question {
     let rules = match in_force(host) {
         Some(families) => families

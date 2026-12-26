@@ -1124,6 +1124,8 @@ fn a_devbox_toml_that_cannot_be_read_is_no_reason_to_delete_the_devbox_monitor()
 
     // readable: the health monitor is wanted
     s.host.write(config, b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
+    let places = r#"{"v":1,"host":"dev.example.com","code":"code.example.com","party":"example.com"}"#;
+    s.host.write(Path::new("/etc/devbox/dev.json"), places.as_bytes(), 0o644).unwrap();
     let wanted = s.wanted();
     assert_eq!(devbox_rows(&wanted), ["devbox", "devbox:updates"]);
     assert!(wanted.judged("devbox"));

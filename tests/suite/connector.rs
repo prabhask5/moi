@@ -648,7 +648,7 @@ fn a_grant_never_does_more_than_it_says() {
         let r = call(&s, &app, "moi_read", json!({ "command": "route add photos --yes" }));
         assert_eq!(r["isError"], true, "{level}: {r}");
         for never in [
-            "devbox ssh keys --host add /tmp/key.pub",
+            "devbox ssh keys add /tmp/key.pub",
             "data --json forget /srv",
             "mcp --json passkey",
             "uninstall",
@@ -657,6 +657,7 @@ fn a_grant_never_does_more_than_it_says() {
             "daemon",
             "--config /etc/shadow status",
             "mcp passkey",
+            "devbox passkey",
             "mcp pin",
         ] {
             let r = call(&s, &app, "moi_read", json!({ "command": never }));

@@ -5,44 +5,42 @@
     + create the system user devbox-gateway, which the gateway runs as
     + make the gateway's host key, which your computers pin (/var/lib/devbox/gateway/ssh/host_ed25519_key)
     + make the gateway's own key, which lets it log in to the devbox (/var/lib/devbox/gateway/ssh/upstream_ed25519_key)
- 3. Secrets
-    + write /etc/devbox/secrets.toml: wake password hash, cookie secret (mode 0600)
- 4. Incus instance
+ 3. Incus instance
     + create devbox: images:ubuntu/26.04/cloud, 3 CPU, 5GiB memory, 60GiB disk, 10.77.0.10 on incusbr0, memory saved on sleep (6GiB of disk), not started with the server, user dev with 1 SSH key(s)
- 5. Provision the devbox
-    + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v1.2.0, as on this server) and its timer, agent instructions
+ 4. Provision the devbox
+    + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.0.0, as on this server) and its timer, agent instructions
     + set the new devbox's time zone to America/New_York, the server's
     + let the gateway's SSH key into the devbox, from 10.77.0.1 only, and record the devbox's SSH host key
     no GitHub token on this server: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`
- 6. Dotfiles
+ 5. Dotfiles
     none given: `moi devbox up --dotfiles` followed by your dotfiles repository's clone URL (GitHub's Code button shows it) brings your shell, editor and agent setup
- 7. Server config
+ 6. Server config
     + write /etc/devbox/devbox.toml: code.example.com → devbox (10.77.0.10)
     + write /etc/devbox/gateway.toml: what the gateway reads of it
     + write /etc/devbox/ssh-host.json: the SSH host's name, for the gateway's SSH server
+    + write /etc/devbox/dev.json: where DevRex and the editor are
     + let 1 SSH key(s) of yours in through the gateway (/etc/devbox/authorized_keys)
-    + write /etc/devbox/ntfy.toml: pushes to your phone through https://ntfy.sh, on a new unguessable topic (mode 0600)
-    + copy them into the devbox as ~dev/.config/devbox/ntfy.toml, for agent alerts
- 8. Gateway
+ 7. Gateway
     + write /etc/systemd/system/devbox-gateway.service: the unit as this release has it
     + write /etc/systemd/system/devbox-update.service: the unit as this release has it
     + write /etc/systemd/system/devbox-update.timer: the unit as this release has it
     + systemctl daemon-reload
     + start the gateway, and the daily update, now and with the server
     check that it answers at http://172.19.0.1:8080/__devbox/health
- 9. Routing
+ 8. Routing
+    moi: https://dev.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one
     moi: https://code.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one
-10. Firewall
+ 9. Firewall
     + moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)
-11. From the internet
+10. From the internet
+    moi's: the DNS records of dev.example.com and code.example.com, their routes, and what stands in front of them
     left to you: on your router's DHCP page ("address reservation", "static lease" or "DHCP binding"), reserve 192.168.1.20 for this server, so that the forwarding still leads to it after the router or the server restarts
     left to you: on your router's port forwarding page, forward TCP port 22 (external) to 192.168.1.20 port 2222 (this server, where the gateway listens)
     On your router: forward TCP port 22 to this server's port 2222
-      Why:  devbox's SSH (`ssh devbox`, the Rex app) comes in at your home
-            address on port 22; the router must pass it on to this server,
-            where devbox's gateway listens on port 2222. Your router does
-            not let programs open ports (UPnP), so this is done once by
-            hand.
+      Why:  devbox's SSH (`ssh devbox`) comes in at your home address on
+            port 22; the router must pass it on to this server, where
+            devbox's gateway listens on port 2222. Your router does not let
+            programs open ports (UPnP), so this is done once by hand.
       1. On a computer or phone at home, open the router's page and sign in
          (its address and login are often on a sticker on the router):
          http://192.168.7.1
@@ -58,8 +56,8 @@
          DHCP settings (DHCP Reservation, Address Reservation or Static
          Lease).
       Then:       from a phone on mobile data (not your Wi-Fi), `ssh devbox`
-                  or the Rex app reaches devbox; moi cannot look at a router
-                  without UPnP itself.
+                  reaches devbox; moi cannot look at a router without UPnP
+                  itself.
       If not:     check the rule's internal address (192.168.1.20) and port
                   (2222), and that it is switched on; some routers need a
                   restart. If the router's own internet (WAN) address
@@ -70,10 +68,10 @@
       moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` at a terminal asks for one, and Enter there leaves the record to you
     if the internet address on your router's status page is not 203.0.113.7, or is between 100.64.0.0 and 100.127.255.255, your provider shares one address among several homes (CGNAT) and no forwarding reaches this server: ask them for a public IPv4 address
     the port counts as open once a connection from the internet reaches the gateway, which `moi devbox status` shows; `moi devbox doctor` checks both from outside, and `moi devbox ssh status` shows the host key your computers pin
-12. Monitors
-    the health URL for a monitor is https://code.example.com/__devbox/health
+11. Monitors
+    the health URL for a monitor is https://dev.example.com/api/v1/health
     + moi: an Uptime Kuma push monitor "Devbox Updates" (heartbeat interval 26 h), which every update reports to
-13. Verify
-    ask https://code.example.com/__devbox/health through the public path, as a browser would
+12. Verify
+    ask https://dev.example.com/api/v1/health through the public path, as a browser would
 
-20 changes.
+19 changes.

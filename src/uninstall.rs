@@ -192,6 +192,7 @@ fn anything(cx: &Cx<'_>) -> bool {
     let pieces = crate::cloudflare::pieces::Pieces::load(cx.db);
     let alerts = crate::monitors::alerts::made(cx.db);
     !Book::load(cx.db).names.is_empty()
+        || house.dev.is_some()
         || house.code.is_some()
         || !house.rewrites.is_empty()
         || !crate::certificate::kept(cx.db).names.is_empty()
@@ -209,15 +210,19 @@ fn anything(cx: &Cx<'_>) -> bool {
         || APPS.iter().any(|app| (app.ours)(h))
 }
 
-/// Public names, the names at home, `code.<ending>` and the certificate: all of them in the proxy.
+/// Public names, the names at home, devbox's two (`dev.<ending>`, `code.<ending>`) and the certificate: all of them in the proxy.
 fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     let h = cx.host.as_ref();
     let book = Book::load(cx.db);
     let public: Vec<String> = book.names.iter().filter(|e| e.public).map(|e| e.name.clone()).collect();
     let home: Vec<String> = book.names.iter().filter(|e| !e.public).map(|e| e.name.clone()).collect();
-    let code = crate::house::kept(cx.db).code;
+    let kept = crate::house::kept(cx.db);
+    let gateway: Vec<(crate::house::Gateway, String)> = crate::house::Gateway::BOTH
+        .into_iter()
+        .filter_map(|which| Some((which, kept.gateway(which)?.clone())))
+        .collect();
     let certificate = crate::certificate::kept(cx.db);
-    if public.is_empty() && home.is_empty() && code.is_none() && certificate.names.is_empty() {
+    if public.is_empty() && home.is_empty() && gateway.is_empty() && certificate.names.is_empty() {
         return;
     }
     let opened = match crate::routes::open(cx, docker, false) {
@@ -283,19 +288,20 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
             out.kept.push(format!("{} names at home in the proxy", home.len()));
         }
     }
-    if let Some(code) = code {
+    for (which, name) in gateway {
+        let what = which.what();
         let question = Question::yes_no(
-            format!("{code}, the devbox editor's name at home"),
+            format!("{name}, the name of {what} at home"),
             "Take it out of the proxy?",
-            format!("{code} stays in the proxy and keeps opening the editor at home."),
+            format!("{name} stays in the proxy and keeps opening {what} at home."),
         )
-        .now(format!("{code} opens the devbox's editor in a browser at home, through the reverse proxy {proxy}."))
-        .yes(format!("{code} stops answering at home. The devbox and its editor keep running, and its public name (if it has one) is not touched."))
+        .now(format!("{name} opens {what} in a browser at home, through the reverse proxy {proxy}."))
+        .yes(format!("{name} stops answering at home. The devbox keeps running, and the public name of {what} (if it has one) is not touched."))
         .undo("`moi devbox up` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
-            out.did(crate::house::code_remove(cx, docker));
+            out.did(crate::house::gateway_remove(cx, docker, which));
         } else {
-            out.kept.push(format!("{code} (the editor's name at home)"));
+            out.kept.push(format!("{name} (the name of {what} at home)"));
         }
     }
     if !certificate.names.is_empty() {
