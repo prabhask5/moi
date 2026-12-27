@@ -23,7 +23,7 @@ moi reads `/etc/moi/moi.toml` (`--config`, `MOI_CONFIG`) and `secrets.toml` next
   | `share_endpoint`, `share_key_id`, `share_secret` | the first `context share` (§ Context, Sharing), which writes `[context.share]` with them | a file is written to the bucket and deleted |
   | the repository's password, and an S3 repository's keys | `pull --repository`, on a machine that has no configuration yet; used for that run, not stored (the bundle brings `secrets.toml`) | by restic |
   | `beszel_password` | `init`, the group Beszel: a new hub's first user gets a password moi makes (shown once); a hub that has users is asked for the user's login, and again when it refuses it (the daemon's look says so on the screen and in `moi status`) | it signs in to the hub |
-  | devbox's wake password and the GitHub token | `devbox up`, by devbox itself | no |
+  | the GitHub token | `devbox up`, by devbox itself | no |
 
   For `devbox up` the Cloudflare token and the Kuma login are optional: Enter goes on without them, and `--yes` does not ask.
 

@@ -1804,7 +1804,7 @@ pub enum Authorized {
 }
 
 /// A public key line as `authorized_keys` takes it: type, key, optional comment. The same types and
-/// RSA minimum as devbox's pairing: Ed25519, ECDSA (NIST curves), their security-key forms, RSA from
+/// RSA minimum as devbox's keys: Ed25519, ECDSA (NIST curves), their security-key forms, RSA from
 /// 3072 bits.
 pub fn valid_key(line: &str) -> Result<(String, String, String), String> {
     let mut parts = line.split_whitespace();

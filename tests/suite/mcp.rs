@@ -55,11 +55,9 @@ fn flags_change_the_tier() {
     assert_eq!(tier("context share --list"), Ok(Tier::Read));
     assert_eq!(tier("context share"), Ok(Tier::Waits(Why::SendsOut)));
     assert_eq!(tier("devbox up --dotfiles https://example.com/dotfiles.git"), Ok(Tier::Waits(Why::Root)));
-    assert_eq!(tier("devbox up --host-shell"), Ok(Tier::Waits(Why::Root)));
-    assert_eq!(tier("devbox up --ntfy-url https://ntfy.example.com"), Ok(Tier::Waits(Why::SendsOut)));
+    assert_eq!(tier("devbox up --kuma-updates-url https://status.example.com"), Ok(Tier::Waits(Why::SendsOut)));
     assert_eq!(tier("devbox up --dry-run --dotfiles https://example.com/d.git"), Ok(Tier::Read));
-    assert_eq!(tier("devbox up --host-user alex"), Ok(Tier::Waits(Why::Root)));
-    assert_eq!(tier("devbox up --ntfy-topic FAKE-topic"), Ok(Tier::Waits(Why::SendsOut)));
+    assert!(tier("devbox passkey").is_err(), "whoever has the link is signed in to DevRex");
     assert_eq!(tier("init monitors --beszel-remove"), Ok(Tier::Waits(Why::Data)));
     // the drill starts containers, whatever else is asked for
     assert_eq!(tier("backup --dry-run"), Ok(Tier::Read));
@@ -223,23 +221,8 @@ fn every_command_that_waits_asks_in_words() {
     assert_eq!(tiers::asks(&words("firewall open 8443/tcp --from 10.0.0.0/8")), "Open port 8443/tcp in the firewall");
     // what is named is the argument, never a flag's value, wherever the flag stands
     assert_eq!(tiers::asks(&words("firewall open --from 10.0.0.0/8 8443")), "Open port 8443 in the firewall");
-    assert_eq!(
-        tiers::asks(&words("devbox ssh keys remove --from server laptop")),
-        "Remove the key laptop from the server itself"
-    );
-    // a way into the server itself is said to be one
-    assert_eq!(tiers::asks(&words("devbox pair --to devbox")), "Let a new device into the devbox");
-    // the words devbox takes for it, and what it asks where nothing is said: as far as that reaches
-    for line in ["devbox pair --to host", "devbox pair --to 2"] {
-        assert_eq!(tiers::asks(&words(line)), "Let a new device into the server itself", "{line}");
-    }
-    assert_eq!(tiers::asks(&words("devbox ssh keys pair")), "Let a new key into the devbox and the server itself");
-    assert_eq!(tiers::asks(&words("devbox ssh keys --host pair")), "Let a new key into the server itself");
-    for line in ["devbox pair", "devbox pair --to 3"] {
-        assert_eq!(tiers::asks(&words(line)), "Let a new device into the devbox and the server itself", "{line}");
-    }
-    assert_eq!(tiers::asks(&words("devbox pair --to server")), "Let a new device into the server itself");
-    assert_eq!(tiers::asks(&words("devbox pair --to=both")), "Let a new device into the devbox and the server itself");
+    assert_eq!(tiers::asks(&words("devbox ssh keys remove laptop")), "Remove the key laptop from the devbox");
+    assert_eq!(tiers::asks(&words("devbox ssh keys add /tmp/key.pub")), "Let a new key into the devbox");
     // one that waits for a flag's sake is its command
     assert_eq!(tiers::asks(&words("devbox up --router-port")), "Run moi devbox up --router-port");
 }
@@ -276,8 +259,8 @@ fn a_change_and_a_command_have_their_picture() {
 fn a_flag_in_between_makes_no_other_command() {
     let tier = |line: &str| tiers::classify(&words(line)).map(|(r, t)| (r.path, t));
     for (line, path) in [
-        ("devbox ssh keys --host add /tmp/key.pub", "devbox ssh keys add"),
-        ("devbox ssh --json keys --host remove laptop", "devbox ssh keys remove"),
+        ("devbox ssh --json keys add /tmp/key.pub", "devbox ssh keys add"),
+        ("devbox ssh --json keys --quiet remove laptop", "devbox ssh keys remove"),
         ("data --json forget /srv", "data forget"),
         ("archive --json clean", "archive clean"),
         ("firewall --quiet open 8443", "firewall open"),
@@ -340,7 +323,6 @@ fn what_reads_reads_with_every_flag() {
         }
     }
     let only_reads = ["check --push", "route list --all", "devbox status --why", "devbox status --all"];
-    let only_reads = [&only_reads[..], &["devbox ssh connect --name", "devbox ssh connect --port"]].concat();
     let mut cmd = Cli::command();
     cmd.build();
     let mut all = Vec::new();

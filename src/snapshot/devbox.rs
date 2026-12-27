@@ -38,12 +38,6 @@ impl Collector for Devbox {
         {
             out.stable("devbox/routing.yml", content);
         }
-        // the secrets: that they are there and who may read them, nothing of what they say
-        let secrets = Path::new(crate::devbox::CONFIG).with_file_name("secrets.toml");
-        let secrets = host
-            .metadata(&secrets)
-            .ok()
-            .map(|m| json!({ "mode": format!("{:04o}", m.mode), "uid": m.uid, "gid": m.gid }));
         // what devbox itself says: asked once, split into what stays and what changes
         let status = crate::devbox::status_value(host);
         let field = |path: &[&str]| -> Value {
@@ -58,7 +52,7 @@ impl Collector for Devbox {
         let stable = json!({
             "instance": config.get("instance").and_then(toml::Value::as_str),
             "domain": config.get("domain").and_then(toml::Value::as_str),
-            "hosts": { "code": text("hosts", "code"), "ssh": text("hosts", "ssh") },
+            "hosts": { "dev": crate::devbox::places(host, &cx.config).map(|p| p.host), "code": text("hosts", "code"), "ssh": text("hosts", "ssh") },
             "vm": { "address": text("vm", "address"), "user": field(&["vm", "user"]), "code_port": number("vm", "code_port"), "ssh_port": number("vm", "ssh_port") },
             "sleep": { "idle": text("sleep", "idle"), "mode": text("sleep", "mode"), "min_up": text("sleep", "min_up") },
             "routing": { "provider": text("routing", "provider"), "file": text("routing", "file"), "network": text("routing", "network") },
@@ -69,7 +63,6 @@ impl Collector for Devbox {
             "release": field(&["release"]),
             "gateway_version": field(&["gateway", "version"]),
             "dotfiles": field(&["dotfiles"]),
-            "secrets": secrets,
         });
         out.stable("devbox/status.json", pretty(&stable));
 

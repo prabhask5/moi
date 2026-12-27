@@ -6,6 +6,7 @@
 # moi route {"route":{"host":"code.example.com","to":{"host":{"port":8080}},"scheme":"https","paths":"all","key":"public:code.example.com"},"at":"172.19.0.1"}
 # moi route {"route":{"host":"database.example.com","to":{"container":{"name":"supabase-envoy","port":8000}},"scheme":"https","paths":{"refuse":["/pg/"]},"key":"public:database.example.com"},"at":"supabase-envoy"}
 # moi route {"route":{"host":"deploy.example.com","to":{"host":{"port":3000}},"scheme":"https","paths":"all","key":"public:deploy.example.com"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"dev.example.com","to":{"host":{"port":8080}},"scheme":"https","paths":"all","key":"public:dev.example.com"},"at":"172.19.0.1"}
 # moi route {"route":{"host":"dozzle.home","to":{"container":{"name":"dozzle","port":8080}},"scheme":"http","paths":"all","key":"lan:dozzle"},"at":"dozzle"}
 # moi route {"route":{"host":"home","to":{"container":{"name":"homepage","port":3000}},"scheme":"http","paths":"all","key":"lan:homepage"},"at":"homepage"}
 # moi route {"route":{"host":"host-logs.home","to":{"container":{"name":"host-logs","port":8080}},"scheme":"http","paths":"all","key":"lan:host-logs"},"at":"host-logs"}
@@ -150,6 +151,21 @@ http:
       priority: '300000'
       rule: 'Host(`deploy.example.com`) && Path(`/.well-known/moi-4ce23017b849c259`)'
       service: 'moi_deploy_example_com'
+      tls: {}
+    moi_dev_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`dev.example.com`)'
+      service: 'moi_dev_example_com'
+      tls: {}
+    moi_dev_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`dev.example.com`) && Path(`/.well-known/moi-69b80de7120fc029`)'
+      service: 'moi_dev_example_com'
       tls: {}
     moi_dozzle_home__http:
       entryPoints:
@@ -420,6 +436,10 @@ http:
       loadBalancer:
         servers:
           - url: 'http://172.19.0.1:3000'
+    moi_dev_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://172.19.0.1:8080'
     moi_dozzle_home:
       loadBalancer:
         servers:

@@ -560,10 +560,15 @@ fn devbox(doc: &mut Doc<'_>) {
     let text = |value: &Value| value.as_str().unwrap_or("?").to_string();
     doc.heading(3, "devbox");
     doc.line(format!(
-        "The instance **{instance}** is a devbox: the user's development machine (VS Code in the browser, coding agents, their repositories), user `{}`. It sleeps when idle and wakes when someone opens it or logs in over SSH; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.",
+        "The instance **{instance}** is a devbox: the user's development machine (coding agents and terminals in DevRex, its app; VS Code in the browser; their repositories), user `{}`. It sleeps when idle and wakes when its user wakes it in DevRex or logs in over SSH; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.",
         text(&status["vm"]["user"])
     ));
-    doc.line(format!("- **Editor:** `https://{}`.", text(&status["hosts"]["code"])));
+    if let Some(dev) = status["hosts"]["dev"].as_str() {
+        doc.line(format!(
+            "- **DevRex:** `https://{dev}`, the devbox's own app: sessions with coding agents, terminals, docs. Behind a passkey; `moi devbox passkey` gives the link that makes one. It is devbox's, apart from moi's own app."
+        ));
+    }
+    doc.line(format!("- **Editor:** `https://{}`, behind the same sign-in.", text(&status["hosts"]["code"])));
     let ssh = &status["ssh"];
     if let Some(host) = ssh["host"].as_str() {
         let keys: Vec<String> = ssh["keys"]
@@ -573,7 +578,7 @@ fn devbox(doc: &mut Doc<'_>) {
             .map(|key| format!("{} ({} {})", text(&key["name"]), text(&key["kind"]), text(&key["fingerprint"])))
             .collect();
         doc.line(format!(
-            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this server, which wakes the devbox; the Rex app on the phone comes the same way. Keys let in: {}. `moi devbox ssh keys` lists them, adds and removes one (`pair` lets the phone in by a QR code); `moi devbox ssh connect` prints the block that sets up a computer; `moi devbox ssh status` shows the host key computers pin.",
+            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this server, which wakes the devbox. Keys let in: {}. DevRex sets up a computer (Settings, Your Mac); `moi devbox ssh keys` lists the keys, adds and removes one; `moi devbox ssh status` shows the host key computers pin.",
             text(&status["gateway_ssh"]).trim_start_matches(':'),
             if keys.is_empty() { "none yet".to_string() } else { keys.join("; ") }
         ));
@@ -659,5 +664,5 @@ fn devbox(doc: &mut Doc<'_>) {
         "- **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",
         text(&status["firewall"])
     ));
-    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox ssh keys|connect|status`, `moi devbox ntfy show|test|rotate`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
+    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox ssh keys|status`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
 }

@@ -136,7 +136,7 @@ pub(crate) fn dir_names(real: &Path) -> io::Result<Vec<String>> {
 
 /// Write via a temp file in the same directory and rename over the target. A file that is there
 /// keeps its owner and group: the new one is given them before the rename. *Why:* the rename
-/// leaves a file owned by whoever wrote it (root): `moi devbox password` would turn devbox's
+/// leaves a file owned by whoever wrote it (root): `moi devbox up` would turn devbox's
 /// `/etc/devbox/secrets.toml` from the gateway's into root's that way, and the gateway could no
 /// longer read it.
 pub(crate) fn write_atomic(real: &Path, data: &[u8], mode: u32) -> io::Result<()> {

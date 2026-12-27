@@ -1,8 +1,9 @@
 NAME                        STATE  CONTAINER                            PORT   WHO      HEALTH                           OPEN TO ALL                                                                                BLOCKED  ONLY
 books.example.com           works  bookorbit                            3000   anyone   /api/v1/health                   -                                                                                          -        -
-code.example.com            works  (this server)                        8080   only me  /__devbox/health                 /__devbox/health /__devbox/pair/*                                                          -        -
+code.example.com            works  (this server)                        8080   only me  /__devbox/health                 /__devbox/health                                                                           -        -
 database.example.com        works  supabase-envoy                       8000   only me  /storage/v1/status               /auth/v1/ /rest/v1/ /graphql/v1/ /realtime/v1/ /storage/v1/ /functions/v1/ /analytics/v1/  /pg/     -
 deploy.example.com          works  dokploy.1.95aca2b6ec54770bef3e7fc04  3000   only me  /api/trpc/settings.health        /api/trpc/settings.health                                                                  -        -
+dev.example.com             works  (this server)                        8080   only me  /api/v1/health                   /api /demo                                                                                 -        -
 logs.example.com            works  dozzle                               8080   only me  /healthcheck                     /healthcheck                                                                               -        -
 media-requests.example.com  works  seerr                                5055   anyone   /api/v1/status                   -                                                                                          -        -
 media.example.com           works  jellyfin                             8096   anyone   /health                          -                                                                                          -        -
@@ -27,7 +28,6 @@ STATE is what the daemon's look found, Nov 26 12:00 EST.
 
 open to everybody, with no sign-in in front (Cloudflare Access) and no line in its log:
   https://code.example.com/__devbox/health
-  https://code.example.com/__devbox/pair/*
   https://database.example.com/auth/v1/
   https://database.example.com/rest/v1/
   https://database.example.com/graphql/v1/
@@ -36,6 +36,8 @@ open to everybody, with no sign-in in front (Cloudflare Access) and no line in i
   https://database.example.com/functions/v1/
   https://database.example.com/analytics/v1/
   https://deploy.example.com/api/trpc/settings.health
+  https://dev.example.com/api
+  https://dev.example.com/demo
   https://logs.example.com/healthcheck
   https://metrics.example.com/api/4/status
 

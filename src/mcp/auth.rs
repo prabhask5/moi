@@ -277,9 +277,7 @@ pub fn pin(here: &Here<'_>) -> Response {
     if let Some(until) = locked.filter(|l| *l > here.now) {
         return locked_out(until);
     }
-    let right = typed.len() == 6
-        && typed.chars().all(|c| c.is_ascii_digit())
-        && devbox_core::password::verify(&hash, &typed).unwrap_or(false);
+    let right = typed.len() == 6 && typed.chars().all(|c| c.is_ascii_digit()) && super::pin::verify(&hash, &typed);
     if !right {
         let tries = tries + 1;
         let until = (tries >= PIN_TRIES).then_some(here.now + PIN_LOCK);
@@ -303,7 +301,7 @@ pub fn set_pin(host: &dyn crate::host::Host, db: &crate::state::db::Db, pin: &st
         return Err("a moi PIN is 6 digits".into());
     }
     let salt = host.random_bytes(16).map_err(|e| e.to_string())?;
-    let hash = devbox_core::password::hash_with_salt(pin, &salt).map_err(|e| e.to_string())?;
+    let hash = super::pin::hash(pin, &salt)?;
     store::Store::new(db).set_secret("pin", &hash, None).map_err(|e| e.to_string())
 }
 

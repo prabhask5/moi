@@ -91,3 +91,4 @@ tcp 10.0.0.48:3000 ok
 tcp 127.0.0.1:3000 ok
 tcp 127.0.0.1:8080 ok
 http code.example.com/__devbox/health 200 {"vm":"stopped","problems":[]}
+http dev.example.com/api/v1/health 200 {"v":1,"status":"ok","vm":"stopped","problems":[]}

@@ -454,7 +454,16 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     // every public name of moi's, asked from outside as a visitor asks it (ARCHITECTURE.md § Routes)
     // (not the address devbox's own monitor above asks already)
     let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
+    // devbox's monitor asks its gateway at one of its two public names: what fails for one fails for
+    // both, and is one alert
+    let gateway = out
+        .iter()
+        .any(|d| d.owner == "devbox")
+        .then(|| crate::devbox::host_config(host, config).as_ref().and_then(crate::devbox::gateway_port));
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+        if gateway.is_some_and(|port| crate::devbox::is_gateways(entry, port)) {
+            continue;
+        }
         // behind the sign-in without a health path, a visitor's look would see only the sign-in page:
         // the daemon's routes job, which asks the name through the proxy, reports here instead
         if entry.health.is_empty() && entry.who == crate::routes::Who::Me {

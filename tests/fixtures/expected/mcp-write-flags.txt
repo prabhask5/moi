@@ -9,6 +9,7 @@ devbox sleep --yes
 devbox up --cleanup
 devbox up --code-host
 devbox up --cpu
+devbox up --dev-host
 devbox up --disk
 devbox up --domain
 devbox up --http-port
@@ -17,7 +18,6 @@ devbox up --instance
 devbox up --keep-asleep
 devbox up --memory
 devbox up --no-agents
-devbox up --no-host-shell
 devbox up --no-install
 devbox up --no-metrics
 devbox up --no-router-port

@@ -206,7 +206,8 @@ pub trait Ports: std::fmt::Debug + Send + Sync {
 pub fn reason(owner: &str) -> String {
     match owner {
         super::file::DEVBOX => {
-            "devbox's gateway is reached from outside on these ports (SSH and the editor; `moi devbox up`)".to_string()
+            "devbox's gateway is reached from outside on these ports (SSH, DevRex and the editor; `moi devbox up`)"
+                .to_string()
         }
         "owner" => "you asked for it (`moi firewall open` or `moi firewall close`)".to_string(),
         "adguard" => {

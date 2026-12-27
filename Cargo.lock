@@ -164,6 +164,7 @@ dependencies = [
 name = "cestmoi"
 version = "2.0.0"
 dependencies = [
+ "argon2",
  "clap",
  "clap_complete",
  "clap_mangen",
@@ -326,9 +327,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.8"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
 ]
@@ -375,12 +376,12 @@ dependencies = [
 
 [[package]]
 name = "devbox-core"
-version = "1.19.0"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c02bb30688a316568d5fa9a857d82af9b0fba8b57bc124a199e8476c8a08bb8f"
+checksum = "7df00a87f8c281c8d6687bbddfbb38903b3c949b605e02f31cb434b5d42c89b5"
 dependencies = [
- "argon2",
  "clap",
+ "qrcodegen",
  "serde",
  "serde_json",
  "thiserror",
@@ -1530,6 +1531,12 @@ checksum = "cf52d87428247c5aa3760ac8e7d8b13ec7b3579b955a8c3f311668b6860acba5"
 dependencies = [
  "parking_lot",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quote"

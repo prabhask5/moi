@@ -18,8 +18,8 @@ use std::time::{Duration, SystemTime};
 use crate::firewall::file::DEVBOX;
 use crate::firewall::ports::{Port, Ports, Proto};
 use crate::state::db::Db;
-use devbox_core::commands::{self, Failed, Front, Shown, UpExtras, UpFlags};
-pub use devbox_core::commands::{Done, Keys, Ntfy};
+use devbox_core::commands::{self, Failed, Front, Shown, UpExtras, UpFlags, UpdateExtras};
+pub use devbox_core::commands::{Done, Keys};
 use devbox_core::firewall::{self as dfw, Change, Manager, Rule};
 use devbox_core::render;
 use devbox_core::setup::{self, DownOptions, Paths, StatusOptions, UpOptions, Yes};
@@ -28,11 +28,17 @@ use devbox_core::system::{self as dsys, System};
 use crate::config::Config;
 use crate::error::Error;
 use crate::host::{self, Cmd, Host};
+use crate::house::Gateway;
 use crate::state::StateDir;
 use crate::talk::{Question, Steps};
 
-/// What devbox's editor is called among moi's names: the app of its name on the LAN.
-pub const APP: &str = "devbox";
+/// What DevRex and devbox's editor are called among moi's names.
+pub fn app(which: Gateway) -> &'static str {
+    match which {
+        Gateway::Dev => "DevRex",
+        Gateway::Code => "devbox",
+    }
+}
 
 /// Where devbox keeps its host configuration.
 pub const CONFIG: &str = "/etc/devbox/devbox.toml";
@@ -77,18 +83,6 @@ pub fn reports_elsewhere(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Opti
     })
 }
 
-/// Whether the server's own shell through devbox's gateway is on, and the command that reaches it:
-/// read off devbox's own `devbox.toml` (a `[host_shell]` table while it is on), so nothing is asked.
-/// `None` without devbox.
-pub fn host_shell(host: &dyn Host, config: &Config) -> Option<Option<String>> {
-    let found = host_config(host, config)?;
-    if !found.get("host_shell").is_some_and(toml::Value::is_table) {
-        return Some(None);
-    }
-    let ssh = found.get("hosts").and_then(|hosts| hosts.get("ssh")).and_then(toml::Value::as_str).unwrap_or("devbox");
-    Some(Some(format!("ssh {}@{ssh}", devbox_core::setup::host_shell::SSH_USER)))
-}
-
 /// Whether devbox's VM is awake, from [`sleeps`]: what Incus says, as `devbox status` asks it, which
 /// never wakes the VM (ARCHITECTURE.md § The whole). `None` without devbox, `Some(None)` when Incus
 /// says neither.
@@ -131,19 +125,33 @@ pub fn sleeps(host: &Arc<dyn Host>, config: &Config) -> Option<Vm> {
     })
 }
 
-/// Where devbox's gateway says how it is: asleep counts as healthy there.
-pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
-    let code = host_config(host, config)?.get("hosts")?.get("code")?.as_str()?.to_string();
-    Some(format!("https://{code}/__devbox/health"))
+/// Where DevRex and the editor are on this server (`dev.json`, which `moi devbox up` writes): `None`
+/// without devbox, and where devbox has not said it yet.
+pub fn places(host: &dyn Host, config: &Config) -> Option<setup::passkey::DevRex> {
+    host_config(host, config)?;
+    let system = DevboxHost(host);
+    setup::passkey::devrex(&system, &Paths::from_env(&system))
 }
 
-/// The gateway's pairing page, as Cloudflare Access names every path below it: a phone or a computer
-/// opens `https://<code host>/__devbox/pair/<token>` to hand over its key (`moi devbox pair`,
-/// `moi devbox ssh keys pair`). It is open to everybody like the health address, because what pairs
-/// cannot sign in at Cloudflare first (behind the sign-in, the page's POST gets a 302 to it).
-/// Safe to open: the page needs a one-time 192-bit token that is good for ten minutes, the gateway
-/// limits the tries, and a key it takes is let in only by the command that waits for it.
-pub const PAIR_PATHS: &str = "/__devbox/pair/*";
+/// Where devbox's gateway says how it is, at DevRex's address: asleep counts as healthy there.
+pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
+    Some(format!("https://{}{DEV_HEALTH}", places(host, config)?.host))
+}
+
+/// DevRex's health address, and the one the gateway has at every name.
+const DEV_HEALTH: &str = "/api/v1/health";
+const HEALTH: &str = "/__devbox/health";
+
+/// What of DevRex's public name is open to everybody, with no sign-in of Cloudflare's in front: its
+/// API, which has a sign-in of its own (GitHub's machines and computers that are set up call it, and
+/// cannot sign in at Cloudflare), and the demo, which holds nothing of the user's.
+pub const OPEN: &str = "/api /demo";
+
+/// Whether a public name of moi's leads to devbox's gateway: a port of the server itself, the one the
+/// gateway listens on.
+pub fn is_gateways(entry: &crate::routes::Entry, port: Option<u16>) -> bool {
+    entry.public && entry.container.is_empty() && port == Some(entry.port())
+}
 
 /// How long the gateway has to say how it is: it listens on this host and answers from what it knows.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -250,17 +258,11 @@ pub fn for_app(host: &Arc<dyn Host>, config: &Config, db: &Db) -> serde_json::Va
             parts(v) > parts(have)
         })
     });
-    let book = crate::routes::Book::load(db);
-    let hosts =
-        |key: &str| found.get("hosts").and_then(|h| h.get(key)).and_then(toml::Value::as_str).map(str::to_string);
-    let names: Vec<String> = [hosts("code"), hosts("ports").or_else(|| hosts("dev"))].into_iter().flatten().collect();
-    let home: Vec<String> = book
-        .names
-        .iter()
-        .filter(|e| !e.public && e.name.starts_with("code.") || e.name.starts_with("dev."))
-        .filter(|e| !e.public)
-        .map(|e| e.name.clone())
-        .collect();
+    let places = places(host.as_ref(), config);
+    let code = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str).map(str::to_string);
+    let names: Vec<String> = [code, places.map(|p| p.host)].into_iter().flatten().collect();
+    let kept = crate::house::kept(db);
+    let home: Vec<String> = [kept.code, kept.dev].into_iter().flatten().collect();
     let why = match &vm {
         Some(Vm::Other(words)) => Some(words.clone()),
         _ => None,
@@ -488,11 +490,10 @@ fn keys_kept(host: &dyn Host, config: &Config, db: &Db) -> Vec<(String, Option<i
     }
     let system = DevboxHost(host);
     let paths = Paths::from_env(&system);
-    let of: Vec<String> =
-        [paths.authorized_keys(), paths.host_authorized_keys(), paths.gateway_ssh().join("keys-used.json")]
-            .iter()
-            .map(|path| host.read_to_string(path).unwrap_or_default())
-            .collect();
+    let of: Vec<String> = [paths.authorized_keys(), paths.gateway_ssh().join("keys-used.json")]
+        .iter()
+        .map(|path| host.read_to_string(path).unwrap_or_default())
+        .collect();
     if let Some(kept) = db.setting(KEYS_KEPT)
         && let Ok(kept) = serde_json::from_str::<serde_json::Value>(&kept)
         && kept["of"] == serde_json::json!(of)
@@ -649,7 +650,7 @@ fn gateway_json(host: &Arc<dyn Host>, config: &Config, path: &str) -> Option<ser
 /// knows and wakes no VM.
 fn health(host: &Arc<dyn Host>, config: &Config) -> Option<serde_json::Value> {
     // unhealthy may come with another status than 200: the body says what is wrong either way
-    gateway_json(host, config, "/__devbox/health")
+    gateway_json(host, config, HEALTH)
 }
 
 // ------------------------------------------------------------------------------------------------ the adapter
@@ -1028,29 +1029,30 @@ fn router_line_address(line: &str) -> Option<String> {
 
 /// devbox's plan as it reads under moi: no line says that what moi does is left to the user, and
 /// every command it names is the one typed here (`moi devbox …`, never with `sudo`).
-/// `route`: the editor's name is a public name of moi's already (`Some(true)`), is made after the
-/// plan (`Some(false)`), or cannot be made without a Cloudflare API token (`None`);
-/// `monitor`: moi makes the "Devbox Updates" push monitor.
-pub fn under_moi(text: &str, route: Option<bool>, monitor: bool) -> String {
+/// `route`: of DevRex's name and the editor's, whether it is a public name of moi's already
+/// (`Some(true)`), is made after the plan (`Some(false)`), or cannot be made without a Cloudflare API
+/// token (`None`); `monitor`: moi makes the "Devbox Updates" push monitor.
+pub fn under_moi(text: &str, route: &dyn Fn(&str) -> Option<bool>, monitor: bool) -> String {
     let mut out = String::new();
     for line in text.lines() {
         let indent = &line[..line.len() - line.trim_start().len()];
         let said = line.trim_start();
-        let line = if let Some(rest) = said.strip_prefix(ROUTE_LINE) {
-            let (code, to) = rest.split_once(" to ").unwrap_or((rest, ""));
-            match route {
+        let line = if let Some(rest) = said.strip_prefix(ROUTES_LINE) {
+            // `https://dev.example.com and https://code.example.com to http://172.18.0.1:8080`
+            let (names, to) = rest.split_once(" to ").unwrap_or((rest, ""));
+            let named = names.split(" and ").map(|url| match route(url.trim_start_matches("https://")) {
                 Some(true) => format!(
-                    "{indent}moi: https://{code} is a public name of moi's, only for you, to {to} (`moi route test {code}`)"
+                    "{indent}moi: {url} is a public name of moi's, only for you, to {to} (`moi route test {}`)",
+                    url.trim_start_matches("https://")
                 ),
                 Some(false) => {
-                    format!(
-                        "{indent}+ moi: make https://{code} a public name of its own, only for you, to {to}, with its monitor"
-                    )
+                    format!("{indent}+ moi: make {url} a public name of its own, only for you, to {to}")
                 }
                 None => format!(
-                    "{indent}moi: https://{code} becomes a public name of moi's, only for you, to {to}, once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one"
+                    "{indent}moi: {url} becomes a public name of moi's, only for you, to {to}, once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one"
                 ),
-            }
+            });
+            named.collect::<Vec<_>>().join("\n")
         } else if said.starts_with("left to you: an Uptime Kuma push monitor \"Devbox updates\"") && monitor {
             format!(
                 "{indent}+ moi: an Uptime Kuma push monitor \"Devbox Updates\" (heartbeat interval 26 h), which every update reports to"
@@ -1099,9 +1101,10 @@ struct RouterPlan {
     open: Option<(router::Looked, u16)>,
 }
 
-/// How devbox's plan begins its line about the editor's route on a host where `moi devbox up` ran
-/// (devbox reads that from `ssh-host.json`): moi's lines about its public name stand in its place.
-const ROUTE_LINE: &str = "moi's route: https://";
+/// How devbox's plan begins its line about the routes of DevRex and the editor on a host where `moi
+/// devbox up` ran (devbox reads that from `ssh-host.json`): moi's lines about its public names stand
+/// in its place.
+const ROUTES_LINE: &str = "moi's routes: ";
 
 /// How devbox's plan begins its line about the SSH host's DNS record under moi; moi's DNS step stands
 /// in its place.
@@ -1166,10 +1169,18 @@ fn with_moi(
     }
 }
 
-/// Where `devbox update` reports, when moi keeps the "Devbox updates" monitor: asked before the plan
-/// with `false` (only what is known without changing Uptime Kuma), and once more after the plan is
-/// agreed to with `true` (the monitor is created when it is missing). `None`: no such monitor.
-pub type UpdatesUrl<'a> = &'a mut dyn FnMut(bool, &mut dyn Write) -> Option<String>;
+/// What the command line gives an `up` under moi, whichever command runs it.
+pub trait Around {
+    /// Where `devbox update` reports, when moi keeps the "Devbox updates" monitor: asked before the
+    /// plan with `create` false (only what is known without changing Uptime Kuma), and once more after
+    /// the plan is agreed to with it true (the monitor is made when it is missing). `None`: no such
+    /// monitor.
+    fn updates_url(&mut self, create: bool, out: &mut dyn Write) -> Option<String>;
+
+    /// moi's part once devbox stands and its public names do: the monitors, Beszel, the names at home
+    /// and their cards. Before the first passkey is waited for.
+    fn after(&mut self, out: &mut dyn Write);
+}
 
 /// What the commands need of moi.
 #[derive(Debug)]
@@ -1182,14 +1193,13 @@ pub struct Cx<'a> {
 
 impl Cx<'_> {
     /// moi's part of an `up` ([`MoiUp`]). Fails where no firewall can let devbox's ports in.
-    fn moi_up<'a, 'u>(&'a self, args: &'a UpArgs, updates: UpdatesUrl<'u>) -> Result<MoiUp<'a, 'u>, Error> {
+    fn moi_up<'a, 'u>(&'a self, args: &'a UpArgs, around: &'u mut dyn Around) -> Result<MoiUp<'a, 'u>, Error> {
         Ok(MoiUp {
             cx: self,
             args,
-            updates,
+            around,
             manager: self.manager(!args.flags.dry_run)?,
             mine: false,
-            ran: false,
             db: self.state.open_db(self.host.as_ref())?,
             dns: None,
             replace: None,
@@ -1199,7 +1209,7 @@ impl Cx<'_> {
     }
 
     /// What moi decides in an `up` where the user did not: devbox's paths on this server; the
-    /// editor's public name is a route of moi's like any other, so devbox routes nothing; the gateway
+    /// public names of DevRex and the editor are routes of moi's like any other, so devbox routes nothing; the gateway
     /// listens where the proxy reaches the server, on the network moi's route to it goes over; with
     /// Beszel on, the VM's agent lets in the hub moi keeps the devbox in.
     fn moi_options(&self, options: &mut UpOptions, out: &mut dyn Write) {
@@ -1207,6 +1217,8 @@ impl Cx<'_> {
         let host = self.host;
         options.paths = Paths::from_env(&DevboxHost(host.as_ref()));
         options.routing = Some(setup::Routing::None);
+        // moi makes both public names once the plan is agreed to ([`Cx::routes`])
+        options.routes_follow = true;
         if options.traefik_network.is_none() {
             options.traefik_network = (|| {
                 let docker = crate::docker::Docker::new(Arc::clone(host));
@@ -1380,7 +1392,7 @@ impl Cx<'_> {
                     ),
                 )
                 .now(format!(
-                    "your router lets programs on the home network open ports (UPnP), and nothing is forwarded on its port {external}: from outside, `ssh devbox` and the Rex app do not reach this server."
+                    "your router lets programs on the home network open ports (UPnP), and nothing is forwarded on its port {external}: from outside, `ssh devbox` does not reach this server."
                 ))
                 .yes(format!(
                     "moi asks the router to forward its port {external} to this server ({}) port {port}, where devbox's gateway answers SSH, named \"{}\" on the router's page. moi's daemon looks every 10 minutes and opens it again when the router dropped it.",
@@ -1416,12 +1428,12 @@ impl Cx<'_> {
         match ports::in_charge(self.host.as_ref(), Some(self.config)) {
             Charge::Nobody => {
                 return Err(Error::Usage(
-                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again.".to_string(),
+                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, DevRex and the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again.".to_string(),
                 ));
             }
             // asked at a terminal, for `up` only: `down` has nothing of devbox's in moi's file to take out
             Charge::Moi if crate::firewall::input::missing(self.host.as_ref(), self.config) => {
-                let what = ("devbox's ports (SSH, the editor)", ", then `moi devbox up` again");
+                let what = ("devbox's ports (SSH, DevRex and the editor)", ", then `moi devbox up` again");
                 if !ask {
                     return Err(Error::Usage(crate::firewall::input::refusal(what.0, what.1)));
                 }
@@ -1474,13 +1486,13 @@ pub fn router_steps(host: &dyn Host, client: Option<&str>, port: u16) -> Steps {
     let external = router::EXTERNAL;
     Steps::new(
         format!("On your router: forward TCP port {external} to this server's port {port}"),
-        "from a phone on mobile data (not your Wi-Fi), `ssh devbox` or the Rex app reaches devbox; moi cannot look at a router without UPnP itself.",
+        "from a phone on mobile data (not your Wi-Fi), `ssh devbox` reaches devbox; moi cannot look at a router without UPnP itself.",
         format!(
             "check the rule's internal address ({client}) and port ({port}), and that it is switched on; some routers need a restart. If the router's own internet (WAN) address differs from your public address, your provider shares one address among customers (CGNAT) and no forwarding can work: ask the provider for a public address."
         ),
     )
     .why(format!(
-        "devbox's SSH (`ssh devbox`, the Rex app) comes in at your home address on port {external}; the router must pass it on to this server, where devbox's gateway listens on port {port}. Your router does not let programs open ports (UPnP), so this is done once by hand."
+        "devbox's SSH (`ssh devbox`) comes in at your home address on port {external}; the router must pass it on to this server, where devbox's gateway listens on port {port}. Your router does not let programs open ports (UPnP), so this is done once by hand."
     ))
     .at("On a computer or phone at home, open the router's page and sign in (its address and login are often on a sticker on the router):", page)
     .step("Find the page for port forwarding. Routers call it Port Forwarding, Virtual Server, NAT or Port Mapping, often under Advanced, Firewall or Security.")
@@ -1564,14 +1576,12 @@ impl Cx<'_> {
 struct MoiUp<'a, 'u> {
     cx: &'a Cx<'a>,
     args: &'a UpArgs,
-    updates: UpdatesUrl<'u>,
+    around: &'u mut dyn Around,
     /// The firewall that lets devbox's ports in ([`Cx::manager`]).
     manager: Arc<dyn Manager>,
     /// Whether moi gives the monitor's URL (the user did not pass `--kuma-updates-url`): set when
     /// `up` begins ([`UpExtras::prepare`]).
     mine: bool,
-    /// Whether `up` applied its plan ([`UpExtras::applied`]): moi's part after it follows.
-    pub ran: bool,
     db: crate::state::db::Db,
     dns: Option<(crate::cloudflare::Api, dns::Plan)>,
     /// What the user answered when asked whether moi may replace a record that is not its own.
@@ -1607,7 +1617,7 @@ impl MoiUp<'_, '_> {
 
 impl UpExtras for MoiUp<'_, '_> {
     /// moi's part of every `up` under moi, whichever command runs it (`moi devbox up`, a fix of
-    /// `doctor --fix`, pairing, a key): what the user did not set is moi's.
+    /// `doctor --fix`): what the user did not set is moi's.
     fn prepare(&mut self, options: &mut UpOptions, agreed: bool, out: &mut dyn Write) {
         if !agreed {
             self.mine = options.kuma_updates_url.is_none();
@@ -1616,7 +1626,7 @@ impl UpExtras for MoiUp<'_, '_> {
         options.firewall_manager = Some(Arc::clone(&self.manager));
         options.firewall = None;
         if self.mine {
-            options.kuma_updates_url = (self.updates)(agreed, out);
+            options.kuma_updates_url = self.around.updates_url(agreed, out);
         }
     }
 
@@ -1625,19 +1635,20 @@ impl UpExtras for MoiUp<'_, '_> {
         self.router = self.cx.router_plan(self.args, planned, &self.db, &mut self.router_asked);
         let plan = self.dns.as_ref().map(|(_, plan)| plan);
         let opens = usize::from(self.router.as_ref().is_some_and(|r| r.open.is_some()));
-        let code = &planned.code_host;
-        let routed = crate::routes::Book::load(&self.db).entry(code).is_some();
-        let route = if routed { Some(true) } else { self.args.dns_token.as_ref().map(|_| false) };
+        let book = crate::routes::Book::load(&self.db);
+        let token = self.args.dns_token.is_some();
+        let route = |name: &str| if book.entry(name).is_some() { Some(true) } else { token.then_some(false) };
         let monitor = self.mine && self.cx.config.monitors.kuma.enabled;
-        // moi's own lines that change something: the editor's route, the push monitor
-        let ours = under_moi(&text, route, monitor)
+        // moi's own lines that change something: the public names, the push monitor
+        let ours = under_moi(&text, &route, monitor)
             .lines()
             .filter(|line| {
                 let line = line.trim_start();
                 line.starts_with("+ moi: make https://") || line.starts_with("+ moi: an Uptime Kuma push monitor")
             })
             .count();
-        let mut text = under_moi(&with_moi(&text, (planned.changes, ours), plan, self.router.as_ref()), route, monitor);
+        let mut text =
+            under_moi(&with_moi(&text, (planned.changes, ours), plan, self.router.as_ref()), &route, monitor);
         if self.dns.is_none() {
             // devbox says the record is moi's to keep; with `[devbox] dns = "off"` it is the user's
             text = text
@@ -1657,9 +1668,19 @@ impl UpExtras for MoiUp<'_, '_> {
         })
     }
 
-    /// devbox is in place: now the record that names it.
+    /// devbox is in place: now what leads to it, and the rest of moi's part. All of it comes before
+    /// the first passkey is waited for, whose link opens at DevRex's address.
     fn applied(&mut self, _: &setup::UpReport, out: &mut dyn Write) -> Result<bool, String> {
-        self.ran = true;
+        let changed = self.reached(out)?;
+        let routed = self.cx.routes(self.args.flags.yes, out);
+        self.around.after(out);
+        Ok(changed || routed)
+    }
+}
+
+impl MoiUp<'_, '_> {
+    /// The router's port and the SSH host's record. Whether something changed.
+    fn reached(&mut self, out: &mut dyn Write) -> Result<bool, String> {
         // a forwarding that was there already is tried from outside too
         let opening = self.router.as_ref().is_some_and(|r| r.open.is_some());
         if !opening && self.args.router_port != Some(false) && !self.args.flags.dry_run {
@@ -1720,64 +1741,206 @@ impl UpExtras for MoiUp<'_, '_> {
 }
 
 /// `moi devbox up`: devbox's `up`, with moi's part ([`MoiUp`]): the firewall manager, the push URL of
-/// moi's "Devbox updates" monitor where moi keeps one, the SSH host's DNS record and the router's port.
-/// The second value: whether the plan was applied, after which moi's part after `up` follows.
-pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<(Done, bool), Error> {
+/// moi's "Devbox updates" monitor where moi keeps one, the SSH host's DNS record, the router's port, and
+/// the public names of DevRex and the editor.
+///
+/// # Errors
+/// Why it stopped, in devbox's words or moi's.
+pub fn up(cx: &Cx<'_>, args: &UpArgs, around: &mut dyn Around, out: &mut dyn Write) -> Result<Done, Error> {
     let options = args.options.clone();
-    let mut extras = cx.moi_up(args, updates)?;
+    let mut extras = cx.moi_up(args, around)?;
     run(cx.host.as_ref(), |front| commands::up(front, options, &args.flags, &mut extras, out))
-        .map(|done| (done, extras.ran))
 }
 
-/// A command of devbox's that may run `up` on its way (pairing that turns the server's shell on, a fix,
-/// a key let in or taken out), with moi's part of `up` going along as under `moi devbox up`
-/// ([`MoiUp`]). Every path that runs devbox's `up` under moi goes through here or [`up`], never
-/// devbox's own `NoExtras`. The second value: whether `up` applied its plan.
-fn with_moi_up<T>(
-    cx: &Cx<'_>,
-    updates: UpdatesUrl<'_>,
-    command: impl FnOnce(&Front<'_>, &mut dyn UpExtras) -> Result<T, Failed>,
-) -> Result<(T, bool), Error> {
+/// `moi devbox doctor --fix`: devbox's checks and fixes; a fix that runs `up` runs moi's ([`MoiUp`]),
+/// the same `up` that `moi devbox up` runs, never devbox's own `NoExtras`.
+///
+/// # Errors
+/// When the server runs a devbox of an earlier major than moi carries, or a fix stopped.
+pub fn doctor_fix(cx: &Cx<'_>, around: &mut dyn Around, out: &mut dyn Write) -> Result<Done, Error> {
+    if let Some(tag) = behind(cx.host.as_ref()) {
+        return Err(Error::Usage(format!(
+            "devbox {tag} is installed on this server, and this moi sets up devbox {}: `moi devbox update` installs it. Nothing was changed.",
+            devbox_core::CORE_VERSION
+        )));
+    }
     let args =
         UpArgs { dns_token: crate::cloudflare::token::of(cx.host.as_ref(), cx.config, cx.paths), ..UpArgs::default() };
-    let mut extras = cx.moi_up(&args, updates)?;
-    run(cx.host.as_ref(), |front| command(front, &mut extras)).map(|done| (done, extras.ran))
+    let mut extras = cx.moi_up(&args, around)?;
+    run(cx.host.as_ref(), |front| commands::doctor_fix_with(front, &mut extras, out))
 }
 
-/// `moi devbox pair`: devbox's `pair`. Where the device should reach this server's shell and that
-/// is off, devbox turns it on through its `up`, with moi's part ([`with_moi_up`]).
-pub fn pair(
+/// The release of devbox on this server, where it is of an earlier major than the one moi carries:
+/// `moi devbox update` installs the newest before anything of moi's sets it up.
+pub fn behind(host: &dyn Host) -> Option<String> {
+    let system = DevboxHost(host);
+    setup::update::behind(&system, &Paths::from_env(&system))
+}
+
+/// `moi devbox update`: devbox's `update`. Where the new release is the one that brings DevRex, moi
+/// gives DevRex's address its public name first, once the update is agreed to: devbox leaves the
+/// server as it is until that name leads to its gateway.
+///
+/// # Errors
+/// Why it stopped: the public name could not be made (nothing is installed then), or devbox's reason.
+pub fn update(
     cx: &Cx<'_>,
-    asked: &commands::PairAsk<'_>,
-    updates: UpdatesUrl<'_>,
-    json: bool,
+    options: &setup::update::UpdateOptions,
+    (yes, json): (bool, bool),
+    around: &mut dyn Around,
     out: &mut dyn Write,
-) -> Result<(Done, bool), Error> {
-    with_moi_up(cx, updates, |front, extras| commands::pair(front, asked, extras, json, out))
+) -> Result<Done, Error> {
+    let mut extras = MoiUpdate { cx, yes, around };
+    run(cx.host.as_ref(), |front| commands::update_with(front, options, (yes, json), &mut extras, out))
 }
 
-/// `moi devbox doctor --fix`: devbox's checks and fixes; a fix that runs `up` runs moi's
-/// ([`with_moi_up`]), the same `up` that `moi devbox up` runs.
-pub fn doctor_fix(cx: &Cx<'_>, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<(Done, bool), Error> {
-    with_moi_up(cx, updates, |front, extras| commands::doctor_fix_with(front, extras, out))
+/// moi's part of an update ([`update`]).
+struct MoiUpdate<'a, 'r> {
+    cx: &'a Cx<'a>,
+    yes: bool,
+    around: &'r mut dyn Around,
 }
 
-/// `moi devbox ssh keys …` (`host`: `--host`, the server's own shell): a change that runs `up` runs
-/// moi's ([`with_moi_up`]).
-pub fn ssh_keys(
-    cx: &Cx<'_>,
-    (keys, host): (Keys<'_>, bool),
-    updates: UpdatesUrl<'_>,
-    json: bool,
-    out: &mut dyn Write,
-) -> Result<(Done, bool), Error> {
-    with_moi_up(cx, updates, |front, extras| {
-        if host {
-            commands::ssh_host_keys_with(front, keys, extras, json, out)
-        } else {
-            commands::ssh_keys_with(front, keys, extras, json, out)
+impl MoiUpdate<'_, '_> {
+    /// DevRex's address, where the server has none yet and it has no public name of moi's.
+    fn missing(&self, planned: &setup::update::UpdateReport) -> Option<String> {
+        let brings = planned.to.trim_start_matches('v').split('.').next()?.parse::<u32>().ok()? >= 2;
+        let host = self.cx.host.as_ref();
+        if !brings || places(host, self.cx.config).is_some() {
+            return None;
         }
-    })
+        let dev = format!("dev.{}", host_config(host, self.cx.config)?.get("domain")?.as_str()?);
+        let db = self.cx.state.open_db(host).ok()?;
+        crate::routes::Book::load(&db).entry(&dev).is_none().then_some(dev)
+    }
+}
+
+impl UpdateExtras for MoiUpdate<'_, '_> {
+    fn before_said(&mut self, planned: &setup::update::UpdateReport) -> Option<String> {
+        let dev = self.missing(planned)?;
+        Some(format!(
+            "moi makes https://{dev} a public name, for DevRex, the app devbox 2 brings, behind the sign-in that lets only you in ({} stay open: DevRex's API has a sign-in of its own, and its demo shows nothing of yours)",
+            OPEN.replace(' ', " and ")
+        ))
+    }
+
+    fn before(&mut self, planned: &setup::update::UpdateReport, out: &mut dyn Write) -> Result<(), String> {
+        let Some(dev) = self.missing(planned) else { return Ok(()) };
+        // devbox 1 does not know DevRex's health address: the monitor's comes once devbox 2 runs
+        self.cx
+            .route(Gateway::Dev, &dev, None, self.yes, out)
+            .map(|_| ())
+            .map_err(|why| format!("https://{dev} could not be made, and devbox stays as it is: {why}"))
+    }
+
+    fn after(&mut self, _: &setup::update::UpdateReport, out: &mut dyn Write) {
+        self.cx.routes(self.yes, out);
+        self.around.after(out);
+    }
+}
+
+/// `moi devbox ssh keys …`.
+///
+/// # Errors
+/// devbox's reason why it stopped.
+pub fn ssh_keys(cx: &Cx<'_>, keys: Keys<'_>, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
+    run(cx.host.as_ref(), |front| commands::ssh_keys(front, keys, json, out))
+}
+
+impl Cx<'_> {
+    /// The public names of devbox's gateway, routes of moi's like any other: only the user gets in,
+    /// but for what [`OPEN`] says of DevRex's. Each is made once; afterwards `moi route edit` and
+    /// `remove` are how it changes, and moi puts right only what it made for an earlier devbox. A
+    /// failure is said and is not `up`'s: devbox stands, and `up` again tries again.
+    /// Whether one was made or changed.
+    pub fn routes(&self, yes: bool, out: &mut dyn Write) -> bool {
+        let host = self.host.as_ref();
+        let mut changed = false;
+        let Some(places) = places(host, self.config) else { return changed };
+        for (which, name, health) in [(Gateway::Dev, &places.host, DEV_HEALTH), (Gateway::Code, &places.code, HEALTH)] {
+            match self.route(which, name, Some(health), yes, out) {
+                Ok(made) => changed |= made,
+                Err(why) => {
+                    let _ = writeln!(out, "moi: {name} has no route yet: {why}\n     `moi devbox up` again makes it");
+                }
+            }
+        }
+        changed
+    }
+
+    /// One of them, made where it is missing; whether something changed. `health`: its health address,
+    /// `None` while nothing answers there yet.
+    fn route(
+        &self,
+        which: Gateway,
+        name: &str,
+        health: Option<&str>,
+        yes: bool,
+        out: &mut dyn Write,
+    ) -> Result<bool, String> {
+        use crate::routes::{self, public};
+        let host = self.host;
+        let loaded = crate::config::load(host.as_ref(), self.paths).map_err(|e| e.to_string())?;
+        let found = host_config(host.as_ref(), &loaded.config).ok_or("devbox is not set up on this server")?;
+        let port = gateway_port(&found).ok_or("devbox does not say where its gateway listens")?;
+        let db = self.state.open_db(host.as_ref()).map_err(|e| e.to_string())?;
+        let there = routes::Book::load(&db).entry(name).cloned();
+        // what moi made of it for a devbox before this one: a health address left out, and paths of
+        // the pairing page, which is gone
+        let gone: Vec<&String> = there.iter().flat_map(|e| &e.open).filter(|p| p.starts_with("/__devbox/")).collect();
+        let behind = there.as_ref().is_some_and(|e| {
+            is_gateways(e, Some(port)) && (!gone.is_empty() || (health.is_some() && e.health.is_empty()))
+        });
+        if there.is_some() && !behind {
+            return Ok(false);
+        }
+        // `up` has asked for the token already where it had none; a second question for it here would
+        // be the same one again
+        if crate::cloudflare::token::stored(host.as_ref(), &loaded).is_none() {
+            return Err("that takes the Cloudflare API token `moi devbox up` asks for at a terminal".to_string());
+        }
+        let cx = routes::Cx { host, loaded: &loaded, state: self.state, db: &db };
+        let docker = crate::docker::Docker::new(Arc::clone(host));
+        let none = || Some("none".to_string());
+        let health = health.map_or_else(none, |path| Some(path.to_string()));
+        let asked = match &there {
+            Some(entry) => public::Asked {
+                open: Some(entry.open.iter().filter(|p| !gone.contains(p)).cloned().collect::<Vec<_>>().join(" ")),
+                health,
+                editing: Some(entry.clone()),
+                why: Some(format!("devbox's gateway answers {name} this way now")),
+                yes: true,
+                ..public::Asked::default()
+            },
+            None => public::Asked {
+                name: Some(name.to_string()),
+                on_host: Some((port, app(which).to_string())),
+                who: Some(routes::Who::Me),
+                health,
+                open: if which == Gateway::Dev { Some(OPEN.to_string()) } else { none() },
+                blocked: none(),
+                only: none(),
+                keyword: none(),
+                domain: name.split_once('.').map(|(_, domain)| domain.to_string()),
+                yes,
+                ..public::Asked::default()
+            },
+        };
+        let made = match public::plan(&cx, &docker, &asked) {
+            Ok(public::Planned::Go(plan)) => {
+                routes::open(&cx, &docker, !yes).and_then(|opened| public::apply(&cx, &opened, &plan)).map(|_| ())
+            }
+            Ok(public::Planned::Stop(_, true)) => return Ok(false),
+            Ok(public::Planned::Stop(why, false)) => Err(why),
+            Err(e) => Err(e.to_string()),
+        };
+        made.map_err(|why| loaded.masker.mask(&why))?;
+        let _ = match there {
+            Some(_) => writeln!(out, "moi: {name} is as this devbox needs it"),
+            None => writeln!(out, "moi: {name} is a public name of moi's now, only for you (`moi route test {name}`)"),
+        };
+        Ok(true)
+    }
 }
 
 /// `moi devbox down`: devbox's `down`, with the rules out of moi's file. Whether the VM goes too is
@@ -1912,20 +2075,20 @@ pub fn rebuild(
 /// Where a no to moving a hand-made route file is remembered, one file a line.
 const HAND_MADE_KEPT: &str = "devbox.hand_made_kept";
 
-/// The editor's port at the gateway: the number at the end of devbox's `routing.service_url`.
+/// The gateway's port: the number at the end of devbox's `routing.service_url`.
 pub fn gateway_port(found: &toml::Table) -> Option<u16> {
     found.get("routing")?.get("service_url")?.as_str()?.trim_end_matches('/').rsplit(':').next()?.parse().ok()
 }
 
 /// After `moi devbox up`: a file of the user's in the proxy's folder whose every route leads to
-/// devbox's editor (its gateway's port, or `home`, the name `code.<ending>` moi gives it at home), as
+/// devbox's gateway (its port, or one of `home`, the names moi gives DevRex and the editor at home), as
 /// a route of moi's does now. `ask`: at a terminal without `--yes`, it is offered to go, into moi's
 /// archive; otherwise it is said, with the command that asks. A no is remembered and not asked again.
 /// Nothing moi did not make goes without a yes.
 pub fn hand_made(
     cx: &crate::routes::Cx<'_>,
     opened: &crate::routes::Opened,
-    home: &str,
+    home: &[String],
     port: u16,
     ask: bool,
 ) -> Vec<String> {
@@ -1945,8 +2108,8 @@ pub fn hand_made(
     let mut said = Vec::new();
     for source in sources {
         let routes: Vec<&crate::proxy::Name> = names.iter().filter(|n| n.source == source).collect();
-        let to_editor = |n: &&crate::proxy::Name| n.port == Some(port) || n.host == home;
-        if !routes.iter().all(to_editor)
+        let to_gateway = |n: &&crate::proxy::Name| n.port == Some(port) || home.contains(&n.host);
+        if !routes.iter().all(to_gateway)
             || kept.iter().any(|k| k == source)
             || host.metadata(Path::new(source)).is_err()
         {
@@ -1956,7 +2119,7 @@ pub fn hand_made(
         let what = what.join(", ");
         if !ask {
             said.push(format!(
-                "{source}, a file moi did not make, leads {what} to devbox's editor, which moi's own route does now: `moi devbox up` at a terminal asks whether it goes"
+                "{source}, a file moi did not make, leads {what} to devbox, which moi's own routes do now: `moi devbox up` at a terminal asks whether it goes"
             ));
             continue;
         }
@@ -1969,11 +2132,9 @@ pub fn hand_made(
             "Move it out of the proxy's folder, into moi's archive?",
             "it stays as it is, and moi does not ask about it again.",
         )
-        .now(format!(
-            "{source} is a file moi did not make. It leads {what} to devbox's editor, which a route of moi's does now."
-        ))
+        .now(format!("{source} is a file moi did not make. It leads {what} to devbox, which routes of moi's do now."))
         .yes(format!(
-            "the file goes to {}, and the proxy stops answering what it named; moi's routes answer the editor.",
+            "the file goes to {}, and the proxy stops answering what it named; moi's routes answer them.",
             copy.display()
         ))
         .undo(crate::undo::LISTED);
@@ -1993,7 +2154,7 @@ pub fn hand_made(
                             Change::new(
                                 Place::Proxy,
                                 source.to_string(),
-                                "you said yes to moving it: moi's route answers devbox's editor",
+                                "you said yes to moving it: moi's routes answer devbox",
                             )
                             .before(what.clone())
                             .after("gone from the proxy's folder")

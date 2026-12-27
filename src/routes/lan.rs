@@ -1320,15 +1320,20 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
 
 /// The user's word about a name's card in Homepage (ARCHITECTURE.md § Homepage cards): `show`
 /// false, the card goes at the next look at the cards and none comes back; true, moi keeps one
-/// again. `name` is the name, its first part or the container; devbox's editor is `code.<ending>`.
+/// again. `name` is the name, its first part or the container; DevRex is `dev.<ending>`, devbox's
+/// editor `code.<ending>`.
 pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {
     let mut book = Book::load(cx.db);
     let first = |full: &str| full == name || full.split('.').next() == Some(name);
     let (subject, name) = match book.names.iter().filter(|e| !e.public).find(|e| first(&e.name) || e.container == name)
     {
         Some(entry) => (entry.container.clone(), entry.name.clone()),
-        None => match crate::house::kept(cx.db).code.filter(|code| first(code) || name == crate::devbox::APP) {
-            Some(code) => (crate::devbox::APP.to_string(), code),
+        None => match crate::house::Gateway::BOTH.into_iter().find_map(|which| {
+            let app = crate::devbox::app(which);
+            let full = crate::house::kept(cx.db).gateway(which).cloned()?;
+            (first(&full) || name.eq_ignore_ascii_case(app)).then(|| (app.to_string(), full))
+        }) {
+            Some(found) => found,
             None => {
                 return Err(format!(
                     "no app has the name {name} at home, and nothing was changed: `moi route list` shows the names"

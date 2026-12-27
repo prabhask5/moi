@@ -13,12 +13,6 @@
       "title": "The server's config is valid"
     },
     {
-      "detail": "/etc/devbox/secrets.toml",
-      "id": "secrets",
-      "result": "ok",
-      "title": "The secrets are valid and private"
-    },
-    {
       "detail": "devbox, running",
       "id": "instance",
       "result": "ok",
@@ -62,6 +56,12 @@
     },
     {
       "detail": "203.0.113.7",
+      "id": "dns-dev",
+      "result": "ok",
+      "title": "dev.example.com resolves"
+    },
+    {
+      "detail": "203.0.113.7",
       "id": "dns-code",
       "result": "ok",
       "title": "code.example.com resolves"
@@ -91,10 +91,16 @@
       "title": "devbox.example.com port 22 is the gateway, from the internet"
     },
     {
-      "detail": "the gateway takes this key and lets it reach where it should; a login needs its private half, which only the device holds, and was not tried",
-      "id": "ssh-key-FAKEkeyFAKEkeyFAKEkey",
+      "detail": "a passkey is made",
+      "id": "passkey",
       "result": "ok",
-      "title": "The key dev@laptop may reach the devbox (dev@)"
+      "title": "Somebody can sign in to DevRex"
+    },
+    {
+      "detail": "1 let in (`moi devbox ssh keys` lists them)",
+      "id": "ssh-keys",
+      "result": "ok",
+      "title": "The computers that may `ssh devbox` hold their keys"
     },
     {
       "detail": "only its SHA256SUMS: the build attestations take gh, installed and signed in (`sudo gh auth login` on the server)",
@@ -107,6 +113,12 @@
       "id": "code-server",
       "result": "ok",
       "title": "code-server runs"
+    },
+    {
+      "detail": "active",
+      "id": "devrexd",
+      "result": "ok",
+      "title": "DevRex runs in the devbox"
     },
     {
       "detail": "active",
@@ -175,7 +187,7 @@
       "title": "The devbox's SSH host key is the one the gateway connects to"
     },
     {
-      "detail": "devbox 1.2.0",
+      "detail": "devbox 2.0.0",
       "id": "vm-devbox",
       "result": "ok",
       "title": "The devbox runs the release of devbox this server runs"
