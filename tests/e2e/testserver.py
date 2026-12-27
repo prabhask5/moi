@@ -1,0 +1,174 @@
+"""What the checks of the test server share (testserver.toml): the server's terminal, the phone that is let in,
+one chat for each grant, what the server is at a moment, and what to try each command with.
+
+Everything a chat does goes through /mcp and everything the user answers through the app's own pages, as from
+outside; the terminal only prepares and looks."""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+from chat import LEVELS, Chat
+from phone import Phone, good
+
+PHONE = "/root/phone.json"
+DB = "/var/lib/moi/moi.db"
+CLOUDFLARE = "http://127.0.0.1:8787/client/v4"
+os.environ.setdefault("MOI_CF_API_URL", CLOUDFLARE)
+
+
+def sh(line, check=True, limit=900):
+    done = subprocess.run(["bash", "-o", "pipefail", "-c", line], capture_output=True, text=True, timeout=limit)
+    if check and done.returncode != 0:
+        raise AssertionError(f"{line}: exit {done.returncode}\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
+    return done.stdout
+
+
+def moi(line, check=True):
+    return sh(f"moi {line}", check)
+
+
+def db(line, *values):
+    """One question to moi.db, or one row changed in it to let time pass."""
+    with sqlite3.connect(DB, timeout=30) as c:
+        return c.execute(line, values).fetchall()
+
+
+def until(what, is_so, seconds=60):
+    end = time.time() + seconds
+    while True:
+        if seen := is_so():
+            return seen
+        assert time.time() < end, f"not within {seconds} s: {what}"
+        time.sleep(0.5)
+
+
+# ---- what the server is
+
+def files():
+    """The configuration moi or an app writes, by its hash; what apps and logs write all the time is not in it."""
+    found = {}
+    for line in sh("find /etc /opt /srv /root/.ssh /home /var/spool/cron -xdev -type f "
+                   r"\( -path '/etc/*' -o -name '*.y*ml' -o -name '*.toml' -o -name '*.env' -o -name '*.css' -o -name '*.js' -o -path '*/.ssh/*' -o -path '/var/spool/cron/*' \) "
+                   "-size -1M -print0 | sort -z | xargs -0 sha256sum", check=False).splitlines():
+        digest, _, path = line.partition("  ")
+        found[path] = digest[:12]
+    return found
+
+
+def rows(table, columns):
+    return sorted(" ".join(str(v) for v in row) for row in db(f"SELECT {columns} FROM {table}"))
+
+
+def server(quick=False):
+    """Everything a command could have changed, a part at a time: what two moments of the server are compared by."""
+    is_now = {
+        "files": files(),
+        "containers": sorted(sh("docker ps -a --format '{{.Names}} {{.Image}} {{.State}}'").splitlines()),
+        "volumes": sorted(sh("docker volume ls -q; docker network ls --format '{{.Name}}'").splitlines()),
+        "units": sorted(sh("systemctl list-unit-files --state=enabled --no-legend --no-pager | awk '{print $1}'").split()),
+        "firewall": sorted(re.sub(r"\[\d+:\d+\]", "", r) for r in sh("iptables-save; ip6tables-save", check=False).splitlines() if r[:1] not in "#*C"),
+        "cloudflare": {k: v for k, v in json.loads(sh(f"curl -fsS {CLOUDFLARE}/state"))["result"].items() if k != "requests"},
+        "choices": rows("settings", "key, value"),
+        "grants": rows("mcp_grants", "name, level, ended IS NULL"),
+        "devices": rows("app_devices", "name") + rows("app_tokens", "name") + rows("passkeys", "id"),
+        "quiet": rows("mutes", "*"),
+        "links": rows("context_shares", "*"),
+    }
+    if not quick:
+        is_now["monitors"] = json.loads(moi("monitors list --json", check=False) or "null")
+        is_now["names"] = json.loads(moi("route list --json", check=False) or "null")
+    return is_now
+
+
+def flat(value, at=""):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from flat(v, f"{at}/{k}")
+    elif isinstance(value, list):
+        for v in value:
+            text = json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else str(v)
+            yield f"{at}: {text}", ""
+    else:
+        yield at, value
+
+
+def moved(before, after, apart=()):
+    """What is not as it was, a line each; `apart` are patterns of what may be."""
+    was, now = dict(flat(before)), dict(flat(after))
+    lines = [f"- {k} {was[k]}" for k in was if was[k] != now.get(k, object())] + [f"+ {k} {now[k]}" for k in now if now[k] != was.get(k, object())]
+    return sorted(line[:400] for line in lines if not any(re.search(p, line) for p in ALWAYS + tuple(apart)))
+
+
+# what the daemon writes down of what it saw, each time it looks
+ALWAYS = (r"/choices: (app\.pushes|beszel\.standing|devbox\.health|firewall\.standing|homepage\.cards|house|monitors\.(given|standing|synced)|routes) ",)
+
+
+# ---- who is there
+
+def phone():
+    p = Phone(file=PHONE)
+    if p.ask("GET", "/api/state")[0] == 401:
+        p.sign_in()
+    return p
+
+
+def chats(p):
+    return {level: Chat(p, level) for level in LEVELS}
+
+
+def page(p, approval):
+    return good(p.ask("GET", f"/api/approval/{approval}"))
+
+
+def yes(p, approval, **more):
+    """The user reads the page and approves with the passkey."""
+    return p.act("approve", {"id": approval, "shown": page(p, approval)["shown"], **more}, f"approve:{approval}")
+
+
+def no(p, approval, reason=None):
+    return p.act("deny", {"id": approval, "reason": reason})
+
+
+def commands():
+    """The table, as the binary has it: a new command is in it by itself."""
+    return {row["command"].removeprefix("moi ").strip(): row for row in json.loads(moi("mcp commands --json"))["commands"]}
+
+
+def do(chat, p, line, secrets=None, answers=None):
+    """A change as a chat makes it: planned, applied, approved by the user where it waits. Its end."""
+    plan = chat.plan(line, **(answers or {}))
+    assert not plan.error, (line, plan.words)
+    assert plan["plan"]["error"] is None, (line, plan["plan"]["error"], plan["plan"]["output"][-1500:])
+    said = chat.apply(plan)
+    if "waiting" in said:
+        typed = {q["id"]: value for q in plan["plan"]["secrets_asked"] for value in [secrets or "FAKE-typed-value"]}
+        yes(p, said["waiting"], **({"secrets": typed} if typed else {}))
+        said = chat.wait(said["waiting"])
+    elif said.get("state") == "waiting":
+        said = chat.wait(said["id"])
+    return said
+
+
+def main(checks):
+    """Run each check, say how long it took, and go on after one that fails: a run says everything it found."""
+    only = sys.argv[1:]
+    failed = []
+    for check in checks:
+        name = check.__name__
+        if only and name not in only:
+            continue
+        started = time.time()
+        try:
+            check()
+            print(f"ok    {name} ({time.time() - started:.0f} s)", flush=True)
+        except Exception as e:  # every failure is told, whatever kind it is
+            import traceback
+            where = traceback.extract_tb(e.__traceback__)[-1]
+            failed.append(name)
+            print(f"FAIL  {name} ({time.time() - started:.0f} s) {os.path.basename(where.filename)}:{where.lineno}: {type(e).__name__}: {e}", flush=True)
+    if failed:
+        raise SystemExit(f"{len(failed)} of the checks failed: {', '.join(failed)}")

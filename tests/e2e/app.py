@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """moi's app on a real server, used as a phone uses it: a passkey made with the one-time link, the state,
 a button, the stream, an app that is let in, and Terminal, whose shell is the server's own (tests/e2e/whole.toml).
-The passkey is software: openssl's key, signed as a phone's would be. What it changes it puts back.
+The phone and its passkey are software (phone.py). What it changes it puts back.
 
     app.py <where moi-app listens> <origin> <the one-time link> [<an app to restart>]
 """
-import base64
 import hashlib
 import json
 import os
@@ -14,102 +13,20 @@ import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
+
+from phone import Phone, b64, good
 
 at, origin, link = sys.argv[1:4]
 app = sys.argv[4] if len(sys.argv) > 4 else None
-rp = origin.split("://")[1].split(":")[0]
-where = (at.split(":")[0], int(at.split(":")[1]))
-b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
-key = os.path.join(tempfile.mkdtemp(), "key.pem")
-subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", key], check=True)
-point = subprocess.run(["openssl", "ec", "-in", key, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout[-64:]
-me, count, cookie = os.urandom(16), 0, None
-
-
-def ask(method, path, body=None, headers=None, signed_in=True):
-    """One request, as the page sends it: (status, headers, JSON)."""
-    data = b"" if body is None else json.dumps(body).encode()
-    lines = {"host": rp, "origin": origin, "sec-fetch-site": "same-origin", "connection": "close",
-             "content-type": "application/json", "content-length": str(len(data)), **(headers or {})}
-    if signed_in and cookie:
-        lines["cookie"] = cookie
-    s = socket.create_connection(where, 90)
-    s.sendall(f"{method} {path} HTTP/1.1\r\n".encode() + "".join(f"{k}: {v}\r\n" for k, v in lines.items()).encode() + b"\r\n" + data)
-    out = b""
-    while piece := s.recv(65536):
-        out += piece
-    head, _, text = out.partition(b"\r\n\r\n")
-    head = head.decode().split("\r\n")
-    named = dict(line.lower().split(": ", 1) if line.lower().startswith("content") else line.split(": ", 1) for line in head[1:])
-    try:
-        said = json.loads(text)
-    except ValueError:
-        said = text.decode(errors="replace")
-    return int(head[0].split()[1]), {k.lower(): v for k, v in named.items()}, said
-
-
-def good(answer, status=200):
-    assert answer[0] == status, answer
-    return answer[2]
-
-
-# ---- the passkey
-def cbor(x):
-    def head(major, n):
-        return bytes([major << 5 | n]) if n < 24 else bytes([major << 5 | 24, n]) if n < 256 else bytes([major << 5 | 25]) + struct.pack(">H", n)
-    if isinstance(x, int):
-        return head(0, x) if x >= 0 else head(1, -1 - x)
-    if isinstance(x, bytes):
-        return head(2, len(x)) + x
-    if isinstance(x, str):
-        return head(3, len(x)) + x.encode()
-    return head(5, len(x)) + b"".join(cbor(k) + cbor(v) for k, v in x.items())
-
-
-def data(attested):
-    out = hashlib.sha256(rp.encode()).digest() + bytes([0x45 if attested else 0x05]) + struct.pack(">I", count)
-    if attested:
-        cose = cbor({1: 2, 3: -7, -1: 1, -2: point[:32], -3: point[32:]})
-        out += bytes(16) + struct.pack(">H", len(me)) + me + cose
-    return out
-
-
-def client(kind, challenge):
-    return json.dumps({"type": f"webauthn.{kind}", "challenge": challenge, "origin": origin, "crossOrigin": False}).encode()
-
-
-def signs(challenge):
-    global count
-    count += 1
-    auth, said = data(False), client("get", challenge)
-    proof = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key], input=auth + hashlib.sha256(said).digest(), check=True, capture_output=True).stdout
-    return {"id": b64(me), "type": "public-key", "response": {"clientDataJSON": b64(said), "authenticatorData": b64(auth), "signature": b64(proof)}}
-
-
-def proof(purpose):
-    challenge = good(ask("GET", f"/api/webauthn?purpose={purpose.replace(' ', '%20').replace(':', '%3A')}"))["get"]["challenge"]
-    return {"purpose": purpose, "challenge": challenge, "credential": signs(challenge)}
-
-
-def act(what, about, purpose=None):
-    return good(ask("POST", "/api/act", {"what": what, "about": about, "proof": proof(purpose) if purpose else None}))
-
+phone = Phone(at, origin)
+where, rp, ask, signs, act = phone.where, phone.rp, phone.ask, phone.signs, phone.act
 
 # ---- nobody gets in without it
 assert ask("GET", "/api/state")[0] == 401
 assert ask("GET", "/")[0] == 200
 assert good(ask("GET", "/health"))["ok"] is True
-code = link.rstrip("/").split("/")[-1]
-purpose = f"setup:{code}"
-challenge = good(ask("GET", f"/api/webauthn?purpose=setup%3A{code}"))["create"]["challenge"]
-made = {"id": b64(me), "type": "public-key", "response": {
-    "clientDataJSON": b64(client("create", challenge)),
-    "attestationObject": b64(cbor({"fmt": "none", "attStmt": {}, "authData": data(True)}))}}
-answer = ask("POST", "/api/webauthn", {"purpose": purpose, "challenge": challenge, "credential": made})
-good(answer)
-cookie = answer[1]["set-cookie"].split(";")[0]
+code = phone.first(link)
 again = ask("GET", f"/api/webauthn?purpose=setup%3A{code}")
 assert again[0] == 403, ("the link works once", again)
 
@@ -122,7 +39,7 @@ assert len(graph["values"]) == 97
 
 # ---- the stream
 s = socket.create_connection(where, 30)
-s.sendall(f"GET /api/live HTTP/1.1\r\nhost: {rp}\r\ncookie: {cookie}\r\n\r\n".encode())
+s.sendall(f"GET /api/live HTTP/1.1\r\nhost: {rp}\r\ncookie: {phone.cookie}\r\n\r\n".encode())
 seen, started = b"", time.time()
 while b"event: numbers" not in seen:
     seen += s.recv(65536)

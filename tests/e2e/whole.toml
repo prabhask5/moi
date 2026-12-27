@@ -7,7 +7,7 @@
 # and verified, and then `moi uninstall` is run with every question answered "remove", which must leave
 # nothing of moi's and change nothing else.
 install = "moi"
-files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "whole-uninstall.py", "app.py"]
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "whole-uninstall.py", "phone.py", "app.py"]
 
 [[step]]
 on = "old"

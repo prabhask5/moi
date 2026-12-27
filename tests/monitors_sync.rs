@@ -1570,3 +1570,37 @@ fn a_kuma_of_before_2_is_no_problem_and_nobody_is_asked_to_move_it() {
         assert_eq!(doc["kuma"], json!({ "version": version }), "{json}");
     }
 }
+
+/// A session's plan signs in to Kuma and reads there, as the terminal does, and sends nothing that changes
+/// something: it knows what the apply then does.
+#[test]
+fn a_plan_reads_kuma_and_changes_nothing_there() {
+    use std::collections::BTreeMap;
+
+    use cestmoi::mcp::plan::{self, Applied};
+    for version in ["1.23.17", "2.5.13"] {
+        let s = server(&format!("monitors-planned-{version}"), version);
+        s.kuma.state().handlers_after_info = version.starts_with('2');
+        for (line, about) in [
+            ("monitors sync", &[][..]),
+            ("monitors rename", &["Server Snapshot", "Nightly snapshot"]),
+            ("monitors test", &[]),
+        ] {
+            let words: Vec<String> = line.split(' ').chain(about.iter().copied()).map(str::to_string).collect();
+            let (events, tests) = (s.kuma.changes(), s.kuma.state().tests.len());
+            let made = plan::make(&s.host, &words, &BTreeMap::new()).unwrap();
+            assert_eq!((made.error.as_deref(), made.partial.as_deref()), (None, None), "`moi {line}`: {}", made.output);
+            assert_eq!(s.kuma.changes(), events, "the plan of `moi {line}` changed something in Kuma");
+            assert_eq!(s.kuma.state().tests.len(), tests, "the plan of `moi {line}` sent a test");
+            let Applied::Done { changes, error, .. } =
+                plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap()
+            else {
+                panic!("`moi {line}` was not applied: {:#?}", made.effects);
+            };
+            assert_eq!(error, None, "`moi {line}`");
+            let whats = |all: &[cestmoi::talk::Change]| all.iter().map(|c| c.what.clone()).collect::<Vec<_>>();
+            assert_eq!(whats(&changes), whats(&made.changes), "`moi {line}` did not do what its plan said");
+        }
+        assert!(!s.kuma.changes().is_empty());
+    }
+}

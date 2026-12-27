@@ -63,6 +63,13 @@ machines = "tests/e2e/whole.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
+# The test server: everything of moi in a virtual machine, and a chat at its connector that tries every
+# command with every grant.
+[suite.testserver]
+machines = "tests/e2e/testserver.toml"
+needs = ["release"]
+nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+
 # The names table installs on the real systems, and moi's answers are the package manager's own.
 [suite.systems]
 run = "tests/e2e/systems-test.sh target/x86_64-unknown-linux-musl/release/moi {system}"

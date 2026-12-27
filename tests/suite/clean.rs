@@ -1468,6 +1468,27 @@ fn nothing_moi_devbox_or_the_system_made_is_ever_offered() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+/// moi's own services, as moi writes them and with a program that runs: none is a service somebody wrote.
+#[test]
+fn the_services_of_moi_are_never_asked_about() {
+    use cestmoi::init::app;
+    let mut build = server::Build::debian();
+    build
+        .file("/usr/local/bin/moi", "moi")
+        .file("/usr/local/bin/other", "other")
+        .file(app::UNIT_FILE, &app::unit("/usr/local/bin/moi", "127.0.0.1:8471"))
+        .file(app::SHELL_SOCKET_FILE, &app::shell_socket())
+        .file(app::SHELL_FILE, &app::shell_unit("/usr/local/bin/moi", "alex"))
+        .file("/etc/systemd/system/other.service", &server::unit("Other", "simple", "/usr/local/bin/other"));
+    let server = build.open("clean-own-services");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let found: Vec<String> =
+        clean::survey(&server.host, &config, &state, Some(&db)).items.iter().map(|i| i.id.clone()).collect();
+    assert!(found.iter().any(|id| id.contains("other.service")), "{found:?}");
+    assert!(!found.iter().any(|id| id.contains("moi")), "{found:?}");
+}
+
 /// Every kind of thing the cleanup removes by itself, through the daily job: what moi, devbox or the
 /// system made of that kind is never taken, and what is nobody's goes only the way its kind goes: at
 /// once into the archive, never without a backup that holds it where it is data, and never without

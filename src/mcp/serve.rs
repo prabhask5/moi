@@ -82,6 +82,11 @@ impl Answers for Forward {
             Err(_) if matches!(req.method.as_str(), "GET" | "HEAD") && !req.path.starts_with("/api/") => {
                 super::app::handed(crate::web::page("", 200))
             }
+            // it runs, and is still at it: the pages do not say that it has stopped
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                let words = format!("moi is still at it after {} seconds: ask again in a moment", ANSWER.as_secs());
+                super::app::handed(Response::json(504, &serde_json::json!({ "ok": false, "error": words })))
+            }
             Err(e) => super::app::handed(Response::json(
                 502,
                 &serde_json::json!({ "ok": false, "stopped": true, "error": format!("moi's daemon is not answering: {e}") }),

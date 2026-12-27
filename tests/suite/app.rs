@@ -942,3 +942,41 @@ fn the_tick_of_the_daemon_keeps_a_reading_a_minute() {
     app::tick(&s.cx);
     let _ = (ORIGIN, PathBuf::new());
 }
+
+/// A daemon that takes its time has not stopped, and nobody is told so.
+#[test]
+fn a_daemon_that_is_still_at_it_is_not_said_to_have_stopped() {
+    use cestmoi::mcp::http::Request;
+    use cestmoi::mcp::serve::{Answers, Forward};
+
+    #[derive(Debug)]
+    struct Quiet;
+    impl std::io::Read for Quiet {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::WouldBlock.into())
+        }
+    }
+    impl std::io::Write for Quiet {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl cestmoi::host::Conn for Quiet {
+        fn set_timeout(&mut self, _: Option<Duration>) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn close_write(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let host = cestmoi::host::FixtureHost::open(&crate::common::fixture_dir("atlas")).unwrap();
+    host.set_unix(Path::new(cestmoi::mcp::serve::SOCKET), Arc::new(|| Ok(Box::new(Quiet))));
+    let req = Request { method: "POST".into(), path: "/mcp".into(), ..Request::default() };
+    let said = Forward(Arc::new(host)).answer(&req);
+    let body: Value = serde_json::from_slice(&said.body).unwrap();
+    assert_eq!((said.status, &body["stopped"]), (504, &Value::Null), "{body}");
+    assert!(body["error"].as_str().unwrap().contains("still at it"), "{body}");
+}
