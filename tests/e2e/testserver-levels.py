@@ -115,8 +115,8 @@ def every_command_with_every_grant():
         print(f"  {'FAIL' if found else 'ok  '}  moi {TRIES[path].line}{f' ({took:.0f} s)' if took > 5 else ''}", flush=True)
         for line in found:
             print(f"          {line}", flush=True)
-        wrong += [path] * bool(found)
-    assert not wrong, f"{len(wrong)} of {len(TABLE)}: {', '.join(wrong)}"
+        wrong += [f"{path}: {found[0][:300]}"] if found else []
+    assert not wrong, "\n      ".join([f"{len(wrong)} of {len(TABLE)}", *wrong])
 
 
 main([every_command_has_something_to_try, nobody_without_a_grant_gets_an_answer, a_grant_sees_the_tools_of_its_level, every_command_with_every_grant])

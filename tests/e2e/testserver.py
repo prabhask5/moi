@@ -80,7 +80,8 @@ def server(quick=False):
         "containers": sorted(sh("docker ps -a --format '{{.Names}} {{.Image}} {{.State}}'").splitlines()),
         "volumes": sorted(sh("docker volume ls -q; docker network ls --format '{{.Name}}'").splitlines()),
         "units": sorted(sh("systemctl list-unit-files --state=enabled --no-legend --no-pager | awk '{print $1}'").split()),
-        "firewall": sorted(re.sub(r"\[\d+:\d+\]", "", r) for r in sh("iptables-save; ip6tables-save", check=False).splitlines() if r[:1] not in "#*C"),
+        # a container gets another address each time Docker starts it
+        "firewall": sorted(re.sub(r"\[\d+:\d+\]|172\.\d+\.\d+\.\d+(?=/32|:)", "", r) for r in sh("iptables-save; ip6tables-save", check=False).splitlines() if r[:1] not in "#*C"),
         "cloudflare": cloudflare(),
         "choices": rows("settings", "key, value"),
         "grants": rows("mcp_grants WHERE name != 'by hand'", "name, level, ended IS NULL"),

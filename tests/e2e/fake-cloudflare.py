@@ -23,6 +23,7 @@ A connection is live, not state: a fake started from STATE_FILE has none until a
 import base64
 import json
 import os
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -39,10 +40,12 @@ state = {
 count = [1]
 if len(sys.argv) > 5 and sys.argv[5]:
     with open(sys.argv[5]) as saved:
-        state.update(json.load(saved)["result"])
+        text = saved.read()
+    state.update(json.loads(text)["result"])
     for tunnel in state["tunnels"]:
         tunnel.pop("connectors", None)
-    count[0] = 1000
+    # an id is never given twice, as at Cloudflare
+    count[0] = max(1000, *(int(n) for n in re.findall(r"(?:[a-z_]|-0+)(\d+)\b", text) if len(n) < 9))
 # the secret in every tunnel's token, and so what a connector must show the edge
 SECRET = base64.b64encode(bytes(32)).decode()
 STAND_IN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stand-in-cloudflared.py")
