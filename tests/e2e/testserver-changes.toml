@@ -1,0 +1,12 @@
+# The test server (testserver.toml), where every command that changes something is made and undone through the
+# connector, and the server compared with what it was.
+install = "moi"
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
+
+[[step]]
+on = "server"
+run = "testserver-make.sh"
+
+[[step]]
+on = "server"
+run = "testserver-changes.py"

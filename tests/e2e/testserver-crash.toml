@@ -1,0 +1,20 @@
+# The test server (testserver.toml) in trouble: moi killed in the middle of a change, a full disk, no Docker, no
+# Cloudflare, no network, and a reboot while a command runs and an approval waits.
+install = "moi"
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
+
+[[step]]
+on = "server"
+run = "testserver-make.sh"
+
+[[step]]
+on = "server"
+run = "testserver-crash.py"
+
+[[step]]
+on = "server"
+reboot = true
+
+[[step]]
+on = "server"
+run = "testserver-after.py"

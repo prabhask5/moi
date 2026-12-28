@@ -64,9 +64,21 @@ needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
 # The test server: everything of moi in a virtual machine, and a chat at its connector that tries every
-# command with every grant.
+# command with every grant, and what the user answers.
 [suite.testserver]
 machines = "tests/e2e/testserver.toml"
+needs = ["release"]
+nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+
+# The same server: every change made and undone by a chat, and compared with before.
+[suite.testserver-changes]
+machines = "tests/e2e/testserver-changes.toml"
+needs = ["release"]
+nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+
+# The same server in trouble: moi killed, the disk full, Docker or the network away, a reboot.
+[suite.testserver-crash]
+machines = "tests/e2e/testserver-crash.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 

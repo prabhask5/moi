@@ -76,7 +76,7 @@ def server(quick=False):
         "choices": rows("settings", "key, value"),
         "grants": rows("mcp_grants WHERE name != 'by hand'", "name, level, ended IS NULL"),
         "devices": rows("app_devices", "name") + rows("app_tokens", "name") + rows("passkeys", "id"),
-        "quiet": rows("mutes", "*"),
+        "quiet": rows("mutes", "app"),
         "links": rows("context_shares", "*"),
     }
     if not quick:
