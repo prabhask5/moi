@@ -537,6 +537,35 @@ impl Account<'_> {
         Ok(Was::Wrong(how))
     }
 
+    /// What moi made for a name at Cloudflare and never noted, because it stopped or the answer was lost in
+    /// between: its record, by its comment, and its applications, by their name on this name. Whatever
+    /// takes a name away asks first, or it would leave them there for good.
+    ///
+    /// # Errors
+    /// Cloudflare could not be asked.
+    pub fn find_unnoted(&self, route: &mut Route) -> Result<(), String> {
+        if route.record.is_none() && !route.zone.is_empty() {
+            let comment = record_comment(self.server);
+            let records = self.api.dns_records(&route.zone, &route.hostname).map_err(said)?;
+            route.record = records.iter().find(|r| text(&r["comment"]) == comment).map(|r| text(&r["id"]).to_string());
+        }
+        for app in self.access("apps")? {
+            let (id, name) = (text(&app["id"]).to_string(), text(&app["name"]).to_string());
+            let noted = route.app.as_ref() == Some(&id) || route.open.iter().any(|o| o.id.as_ref() == Some(&id));
+            if noted || !name.ends_with(" (moi)") || app_hosts(&app) != [route.hostname.to_lowercase()] {
+                continue;
+            }
+            if name == app_name(&route.hostname) {
+                route.app = Some(id);
+            } else if let Some(open) = route.open.iter_mut().find(|o| o.name == name) {
+                open.id = Some(id);
+            } else {
+                route.open.push(Open { name, addresses: app_addresses(&app), id: Some(id) });
+            }
+        }
+        Ok(())
+    }
+
     // ---------------------------------------------------------------------------------------- Access
 
     /// The address "Only me" lets in at Cloudflare, when the policy is there: how an empty `moi.db`

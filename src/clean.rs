@@ -701,10 +701,10 @@ impl Removal<'_> {
             Ok((path, gone_already)) => {
                 // what the archive puts back is the user's from then on: the next cleanup leaves it
                 let ids: Vec<String> = items.iter().filter(|i| in_archive(i)).map(|i| i.id.clone()).collect();
-                let undo = crate::undo::command(crate::undo::Action::all(vec![
-                    crate::undo::Action::Unpack { archive: path.display().to_string() },
-                    crate::undo::Action::Kept { ids, kept: true },
-                ]));
+                let mut back = vec![crate::undo::Action::Unpack { archive: path.display().to_string() }];
+                back.extend(files::as_they_ran(self.host.as_ref(), items));
+                back.push(crate::undo::Action::Kept { ids, kept: true });
+                let undo = crate::undo::command(crate::undo::Action::all(back));
                 for item in items {
                     if gone_already.contains(&item.id) {
                         let _ = writeln!(out, "{} is gone already: nothing to do", item.what);
@@ -949,17 +949,22 @@ pub fn keep_named(
             "{name} is not among what is left over on this server, so there is nothing to keep: `moi clean` lists what is, and what is in use or the system's is never removed"
         )));
     };
+    yours(host.as_ref(), state, db, item, format!("you ran `moi keep {name}`"));
+    keep_standing(host.as_ref(), db, &survey(host, config, state, Some(db)));
+    Ok(item.what.clone())
+}
+
+/// A thing that was nobody's is the user's from now on, a change with its undo.
+fn yours(host: &dyn Host, state: &StateDir, db: &Db, item: &Item, why: String) {
     keep(db, std::slice::from_ref(&item.id), true);
-    held::gone(host.as_ref(), state, db, item);
+    held::gone(host, state, db, item);
     talk::changed(
-        host.as_ref(),
-        Change::new(Place::Server, format!("whose {} is", item.what), format!("you ran `moi keep {name}`"))
+        host,
+        Change::new(Place::Server, format!("whose {} is", item.what), why)
             .before("nobody's: the cleanup would remove it, or ask about it")
             .after("yours: the cleanup leaves it, and `moi keep --list` shows it")
             .undo(crate::undo::command(crate::undo::Action::Kept { ids: vec![item.id.clone()], kept: false })),
     );
-    keep_standing(host.as_ref(), db, &survey(host, config, state, Some(db)));
-    Ok(item.what.clone())
 }
 
 /// `moi keep key:<name>`: a key into the devbox that is meant to be there, used or not. moi's screen
@@ -1086,7 +1091,9 @@ pub fn offer_each(
                 );
             }
             Some(true) => yes.push(item),
-            Some(false) => keep(db, std::slice::from_ref(&item.id), true),
+            Some(false) => {
+                yours(host.as_ref(), state, db, item, format!("you said no to removing it in `{asked_in}`"));
+            }
             None => break,
         }
     }

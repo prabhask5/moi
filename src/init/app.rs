@@ -572,7 +572,9 @@ pub fn demo(
             .and_then(|opened| public::apply(&cx, &opened, &plan))
             .map(|_| ())
             .map_err(|why| Error::Usage(format!("{}. `moi app demo {word}` tries again", loaded.masker.mask(&why)))),
-        public::Planned::Stop(why, _) => Err(Error::Usage(loaded.masker.mask(&why).to_string())),
+        // its path is as asked already: it was opened or closed by hand (`moi route edit`)
+        public::Planned::Stop(_, true) => Ok(()),
+        public::Planned::Stop(why, false) => Err(Error::Usage(loaded.masker.mask(&why).to_string())),
     }
 }
 

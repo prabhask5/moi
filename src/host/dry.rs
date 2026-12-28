@@ -132,6 +132,9 @@ struct Shared {
     printed: usize,
     /// What the command prints, as far as it got.
     output: Option<Arc<Mutex<Vec<u8>>>>,
+    /// Uptime Kuma's made-up answers to the events that were not sent, by socket.io session, until they
+    /// are polled.
+    kuma: BTreeMap<String, Vec<String>>,
 }
 
 /// Short text is kept whole in a plan; anything else only by its size.
@@ -762,6 +765,10 @@ impl Host for DryHost {
         self.lock().skipped += duration;
     }
 
+    fn wait_out(&self, duration: Duration) {
+        self.inner.sleep(duration);
+    }
+
     fn monotonic(&self) -> Duration {
         self.inner.monotonic() + self.lock().skipped
     }
@@ -818,8 +825,8 @@ impl DryConn {
         Self { inner, shared, target, tls: false, timeout: None, pending: Vec::new(), real: None, answer: None }
     }
 
-    /// Whether a whole request is in `pending`, and its method and target.
-    fn request(&self) -> Option<(String, String, String)> {
+    /// Whether a whole request is in `pending`: its method, target and site, and where its body begins.
+    fn request(&self) -> Option<(String, String, String, usize)> {
         let end = self.pending.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
         let head = String::from_utf8_lossy(&self.pending[..end]).to_string();
         let mut lines = head.split("\r\n");
@@ -836,7 +843,7 @@ impl DryConn {
                 }
             }
         }
-        (self.pending.len() >= end + length).then_some((method, path, site))
+        (self.pending.len() >= end + length).then_some((method, path, site, end))
     }
 
     fn open_real(&mut self, site: &str) -> io::Result<()> {
@@ -864,8 +871,30 @@ impl DryConn {
     }
 
     fn decide(&mut self) -> io::Result<()> {
-        let Some((method, path, site)) = self.request() else { return Ok(()) };
-        let reads = matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS");
+        let Some((method, path, site, body)) = self.request() else { return Ok(()) };
+        let mut reads = matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS");
+        let mut event = String::new();
+        if let (Target::Tcp(..), Some(session)) = (&self.target, kuma_session(&path)) {
+            let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+            if reads {
+                // Kuma has nothing to say of an event it never got: its poll would last until the next ping
+                if let Some(waiting) = shared.kuma.remove(&session) {
+                    self.answer = Some(Cursor::new(answered("200 OK", &waiting.join("\u{1e}"))));
+                    return Ok(());
+                }
+            } else {
+                match kuma_event(&String::from_utf8_lossy(&self.pending[body..])) {
+                    Some((id, name)) if !KUMA_READS.contains(&name.as_str()) => {
+                        shared.kuma.entry(session).or_default().push(format!(
+                            r#"43{id}[{{"ok":true,"msg":"planned","id":0,"monitorID":0,"tag":{{"id":0}}}}]"#
+                        ));
+                        event = format!(" {name}");
+                    }
+                    // the connection itself (joining, a pong, leaving) and what only asks
+                    _ => reads = true,
+                }
+            }
+        }
         if reads {
             self.open_real(&site)?;
             let pending = std::mem::take(&mut self.pending);
@@ -879,7 +908,7 @@ impl DryConn {
             Target::Tcp(host, port) => {
                 let scheme = if self.tls { "https" } else { "http" };
                 let shown = if site.is_empty() { format!("{host}:{port}") } else { site };
-                format!("{scheme}://{shown}{}", path.split('?').next().unwrap_or(&path))
+                format!("{scheme}://{shown}{}{event}", path.split('?').next().unwrap_or(&path))
             }
         };
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -896,6 +925,24 @@ impl DryConn {
     }
 }
 
+/// Uptime Kuma's events that change nothing: signing in, and asking.
+const KUMA_READS: [&str; 6] = ["login", "needSetup", "getMonitorList", "getMonitor", "getTags", "getStatusPage"];
+
+/// The socket.io session a request is part of, empty before there is one; `None` for any other request.
+fn kuma_session(path: &str) -> Option<String> {
+    let query = path.split_once("/socket.io/?")?.1;
+    Some(query.split('&').find_map(|p| p.strip_prefix("sid=")).unwrap_or_default().to_string())
+}
+
+/// The event a socket.io packet emits (`42<id>["name",…]`), with the id its answer has to carry; `None`
+/// for the packets of the connection itself.
+fn kuma_event(packet: &str) -> Option<(String, String)> {
+    let rest = packet.strip_prefix("42")?;
+    let at = rest.find('[')?;
+    let name = serde_json::from_str::<Vec<serde_json::Value>>(&rest[at..]).ok()?.first()?.as_str()?.to_string();
+    Some((rest[..at].to_string(), name))
+}
+
 /// How a request that is not sent is answered: as the other side answers one it accepted.
 fn accepted(target: &Target, method: &str, path: &str) -> Vec<u8> {
     let (status, body) = match target {
@@ -906,6 +953,10 @@ fn accepted(target: &Target, method: &str, path: &str) -> Vec<u8> {
         Target::Tcp(..) if path.contains("/socket.io/") => ("200 OK", "ok"),
         Target::Tcp(..) => ("200 OK", r#"{"success":true,"result":{"id":"planned"},"errors":[],"messages":[]}"#),
     };
+    answered(status, body)
+}
+
+fn answered(status: &str, body: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()

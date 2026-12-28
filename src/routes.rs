@@ -760,6 +760,12 @@ pub fn open(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Result<Opened, String> {
     let host = cx.host;
     let found = proxy::find(host, docker);
     let Some(first) = found.iter().find(|f| !matches!(f.write, Write::No(_))).or(found.first()).cloned() else {
+        // a proxy that nobody can see now is no reason to install another
+        if let Err(e) = docker.containers(false) {
+            return Err(format!(
+                "Docker does not answer, so moi cannot see the reverse proxy it writes names into ({e}): `systemctl start docker` starts it"
+            ));
+        }
         return Err(
             "no reverse proxy runs on this server, so no app can get a name: moi writes the names of apps into Traefik or Nginx Proxy Manager, and neither was found among the containers. `moi route proxy install` installs Traefik".to_string()
         );

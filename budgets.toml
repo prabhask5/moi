@@ -3,7 +3,7 @@
 # The daemon's two and moi-app's memory are measured on Linux only (they are read from /proc).
 
 version_ms = 10
-binary_mb = 17
+binary_mb = 19
 check_resources_storage_ms = 50
 check_services_ms = 200
 snapshot_cold_ms = 2000

@@ -20,7 +20,7 @@ WARN: the old server used apt and this machine has dnf: packages have other name
     [dry-run] dnf install -y -q pipx
     [dry-run] pipx install yt-dlp
     [dry-run] npm install -g @anthropic-ai/claude-code
-  would change restore phase packages: before `dnf install -y -q pipx` and 2 more commands → 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase packages: before `dnf install -y -q pipx` and 2 more commands → 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did; a package it holds at its version stays held
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
     [dry-run] groupadd -g 1000 alex
@@ -32,7 +32,7 @@ WARN: the old server used apt and this machine has dnf: packages have other name
     [dry-run] usermod -aG docker alex
     [dry-run] groupadd -r incus-admin
     [dry-run] usermod -aG incus-admin alex
-  would change restore phase users: before `groupadd -g 1000 alex` and 7 more commands → 8 commands run; because this server would be rebuilt as the old one was, and this phase does its part (groups and users with the same ids, password hashes, group memberships); undo: `moi restore --undo users` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase users: before `groupadd -g 1000 alex` and 7 more commands → 8 commands run; because this server would be rebuilt as the old one was, and this phase does its part (groups and users with the same ids, password hashes, group memberships); undo: `moi restore --undo users` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did; the accounts and groups it made stay
 
 ==> phase: home — home directories as captured: dotfiles, ~/.ssh, tool configuration
     root: /root

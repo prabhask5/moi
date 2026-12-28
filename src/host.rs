@@ -365,6 +365,11 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     /// Wait.
     fn sleep(&self, duration: Duration);
 
+    /// Wait for somebody else who needs the time, also where a plan skips its own waits.
+    fn wait_out(&self, duration: Duration) {
+        self.sleep(duration);
+    }
+
     /// A clock that only moves forward, for measuring how long something took.
     fn monotonic(&self) -> Duration;
 

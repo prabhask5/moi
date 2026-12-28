@@ -38,6 +38,7 @@ mod docker;
 mod edge_traefik;
 mod elevate;
 mod examples;
+mod full_disk;
 mod fuzz;
 mod hardening;
 mod history;

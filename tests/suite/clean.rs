@@ -165,6 +165,23 @@ fn the_archive_is_written_before_anything_is_removed() {
     assert!(!asked.contains("Type ") && !asked.contains("[x]"), "{asked}");
 }
 
+/// A service that ran and started at boot does both again once its removal is taken back.
+#[test]
+fn the_way_back_of_a_service_starts_it_again() {
+    let server = server::named("service").open("clean-unit-back");
+    for path in ["/etc/systemd/system/doorbell.service", "/opt/doorbell/listen"] {
+        let text = server.host.read(Path::new(path)).unwrap();
+        server.host.write(Path::new(path), &text, 0o755).unwrap();
+    }
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    clean::remove_one(&server.host, &config, &state, &db, "doorbell.service", &mut Vec::new()).unwrap();
+    let changes = server.host.changes().since(0);
+    let undo = changes.iter().find(|c| c.what.contains("doorbell.service")).unwrap().undo.clone().unwrap();
+    assert!(undo.contains("puts back what") && undo.contains("starts doorbell.service"), "{undo}");
+    assert!(undo.contains("enables"), "{undo}");
+}
+
 /// One question for each thing that is nobody's and still works, the first time it is found: a yes
 /// archives and removes it as a change with its undo, a no keeps it as the user's, and neither is
 /// asked again. What goes by itself is never asked about.
@@ -222,7 +239,10 @@ fn what_still_works_is_asked_about_once_and_both_answers_are_remembered() {
     let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
     assert!(daily.skipped.is_empty(), "{daily:?}");
     assert!(server.host.exists(Path::new("/etc/cron.d/sync-photos")));
-    assert!(!server.host.changes().since(0).iter().any(|c| c.what.contains("sync-photos")));
+    // the no is a change too: it is the user's from then on, until it is taken back
+    let changes = server.host.changes().since(0);
+    let kept: Vec<_> = changes.iter().filter(|c| c.what.contains("sync-photos")).collect();
+    assert!(kept.len() == 1 && kept[0].undo.as_deref().unwrap().starts_with("`moi undo "), "{kept:?}");
 }
 
 /// `moi init` ends with the same question as `moi doctor`, for what still works only: what goes by
@@ -1468,6 +1488,27 @@ fn nothing_moi_devbox_or_the_system_made_is_ever_offered() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+/// moi's own services, as moi writes them and with a program that runs: none is a service somebody wrote.
+#[test]
+fn the_services_of_moi_are_never_asked_about() {
+    use cestmoi::init::app;
+    let mut build = server::Build::debian();
+    build
+        .file("/usr/local/bin/moi", "moi")
+        .file("/usr/local/bin/other", "other")
+        .file(app::UNIT_FILE, &app::unit("/usr/local/bin/moi", "127.0.0.1:8471"))
+        .file(app::SHELL_SOCKET_FILE, &app::shell_socket())
+        .file(app::SHELL_FILE, &app::shell_unit("/usr/local/bin/moi", "alex"))
+        .file("/etc/systemd/system/other.service", &server::unit("Other", "simple", "/usr/local/bin/other"));
+    let server = build.open("clean-own-services");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let found: Vec<String> =
+        clean::survey(&server.host, &config, &state, Some(&db)).items.iter().map(|i| i.id.clone()).collect();
+    assert!(found.iter().any(|id| id.contains("other.service")), "{found:?}");
+    assert!(!found.iter().any(|id| id.contains("moi")), "{found:?}");
+}
+
 /// Every kind of thing the cleanup removes by itself, through the daily job: what moi, devbox or the
 /// system made of that kind is never taken, and what is nobody's goes only the way its kind goes: at
 /// once into the archive, never without a backup that holds it where it is data, and never without
@@ -1627,6 +1668,19 @@ fn moi_data_declares_keeps_and_forgets_a_path_without_an_edit_of_the_file() {
     let (done, _) = moi(&["data", "forget", "/srv/films"]);
     assert!(done.is_ok(), "{done:?}");
     assert!(load().data.fungible.is_empty());
+
+    // the same in a file that had no list: the reasons moi writes itself are a table of their own
+    common::write_config(&server.fixture, "[server]\nname = \"box\"\n\n[backup]\nlocal_dir = \"/srv/backups\"\n", None);
+    for path in ["/srv/films", "/srv/music"] {
+        assert!(moi(&["data", "fungible", path]).0.is_ok());
+    }
+    let (done, text) = moi(&["data", "forget", "/srv/films"]);
+    assert!(done.is_ok(), "{done:?}\n{text}");
+    let now = load();
+    assert_eq!(now.data.fungible, ["/srv/music"]);
+    assert_eq!(now.data.fungible_reason.keys().collect::<Vec<_>>(), ["/srv/music"]);
+    let (done, _) = moi(&["data", "forget", "/srv/music"]);
+    assert!(done.is_ok() && load().data.fungible_reason.is_empty(), "{done:?}");
 
     // kept in the backup, once; and taken out again
     let (done, text) = moi(&["data", "keep", "/srv/photos"]);

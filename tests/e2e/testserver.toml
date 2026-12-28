@@ -1,0 +1,14 @@
+# moi's test server: everything of moi on one virtual machine, where a chat may do anything through the
+# connector (the suite `testserver`; ARCHITECTURE.md § The connector, The test server). Here: what
+# the user answers. testserver-levels.toml, -changes*.toml and -crash.toml make the same server for the rest. `standards machine up testserver` leaves it up for a session that uses it by hand
+# (testserver-hand.py).
+install = "moi"
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
+
+[[step]]
+on = "server"
+run = "testserver-make.sh"
+
+[[step]]
+on = "server"
+run = "testserver-answers.py"

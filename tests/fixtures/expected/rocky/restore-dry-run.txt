@@ -15,7 +15,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
     installing 2 dnf packages
     [dry-run] dnf install -y -q python3-dnf-plugin-versionlock tree
     [dry-run] dnf versionlock add bash
-  would change restore phase packages: 12 files of the old server's not put back; before `dnf install -y -q python3-dnf-plugin-versionlock tree` and 1 more command → 12 files of the old server's put back, 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
+  would change restore phase packages: 12 files of the old server's not put back; before `dnf install -y -q python3-dnf-plugin-versionlock tree` and 1 more command → 12 files of the old server's put back, 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages you chose, holds, snaps, pipx, npm); undo: `moi restore --undo packages` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did; a package it holds at its version stays held
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
   restore phase users: nothing to change

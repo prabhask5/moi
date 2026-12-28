@@ -1104,6 +1104,12 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         }
         book.put(entry);
     }
+    let half = crate::cloudflare::half_made(cx.db);
+    for name in super::public::unrecorded(opened.proxy.as_ref(), &book).iter().filter(|n| !half.contains(n)) {
+        kept.problems.push(format!(
+            "{name} leads to an app by a route of moi's that moi has no record of: `moi route remove {name}` takes it away"
+        ));
+    }
     book.looked = now;
     book.save(cx.db);
     // moi's own Homepage answers to the names it has now, and to no other

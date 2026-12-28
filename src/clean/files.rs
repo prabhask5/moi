@@ -148,6 +148,27 @@ fn shown(host: &dyn Host, units: &[String]) -> BTreeMap<String, BTreeMap<String,
     out
 }
 
+/// How each unit among these runs now: what the undo of their removal does after the files are back.
+pub fn as_they_ran(host: &dyn Host, items: &[&super::Item]) -> Vec<crate::undo::Action> {
+    let units: Vec<String> = items
+        .iter()
+        .filter_map(|item| match &item.action {
+            super::Action::Files { units, .. } => Some(units.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let states = shown(host, &units);
+    units
+        .into_iter()
+        .filter_map(|unit| {
+            let is = |key: &str, value: &str| states.get(&unit)?.get(key).filter(|v| *v == value).map(|_| true);
+            let (active, enabled) = (is("ActiveState", "active"), is("UnitFileState", "enabled"));
+            (active.is_some() || enabled.is_some()).then_some(crate::undo::Action::Unit { unit, active, enabled })
+        })
+        .collect()
+}
+
 /// How long the machine has been up, in seconds: the one reader of `/proc/uptime` for a decision
 /// (`moi`'s screen shows the file as it is).
 pub fn uptime(host: &dyn Host) -> Option<i64> {
@@ -224,8 +245,14 @@ impl Look<'_> {
         let first = text.lines().next().unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or_default();
         let devbox = name.starts_with("devbox-") && self.host.exists(Path::new(crate::devbox::CONFIG));
-        if path == crate::init::UNIT_PATH
-            || path == crate::cloudflare::tunnel::UNIT
+        const UNITS: [&str; 5] = [
+            crate::init::UNIT_PATH,
+            crate::init::app::UNIT_FILE,
+            crate::init::app::SHELL_SOCKET_FILE,
+            crate::init::app::SHELL_FILE,
+            crate::cloudflare::tunnel::UNIT,
+        ];
+        if UNITS.contains(&path)
             || first.starts_with("# Installed by `moi")
             || first.starts_with("# Written by moi")
             || devbox

@@ -36,6 +36,12 @@ impl std::fmt::Debug for Jobs {
 
 /// The most an exec command may run.
 pub const EXEC_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// What ends a root command that moi did not stop.
+const ENDED: &str =
+    "something ended it from outside: the server going down, or more than the 2 GB of memory a command may take";
+/// How often, and how many times, the end of a job is written down again where there was no room: a day.
+const ENDS_AGAIN: Duration = Duration::from_secs(5);
+const ENDS_TRIED: usize = 24 * 60 * 12;
 
 impl Jobs {
     pub fn new(host: Arc<dyn Host>, db: std::path::PathBuf) -> Arc<Self> {
@@ -47,6 +53,25 @@ impl Jobs {
         f(&Store::new(&db)).ok()
     }
 
+    /// Write down how a job ended, once there is room: until then it is said to run, and never to have ended
+    /// in a way nobody knows.
+    fn ends(&self, f: impl Fn(&Store<'_>) -> Result<(), crate::error::Error>) {
+        for _ in 0..ENDS_TRIED {
+            if self.with_db(&f).is_some() {
+                crate::app::live::stir_all();
+                return;
+            }
+            self.host.sleep(ENDS_AGAIN);
+        }
+    }
+
+    /// Write a job down before it starts: one that nobody could follow is not begun.
+    fn begins(&self, job: &Job) -> Result<(), String> {
+        let kept = crate::state::db::Db::open(self.host.as_ref(), &self.db).and_then(|db| Store::new(&db).add_job(job));
+        crate::app::live::stir_all();
+        kept.map_err(|e| format!("it could not be written down, so it was not begun: {e}"))
+    }
+
     /// What moi.db knows of a job is not as it was: every open page is told.
     fn keeps<T>(&self, f: impl FnOnce(&Store<'_>) -> Result<T, crate::error::Error>) -> Option<T> {
         let kept = self.with_db(f);
@@ -56,6 +81,9 @@ impl Jobs {
 
     /// Start applying `plan` for `grant`, as `by`, with the secrets typed on the approval page; the
     /// job's id. `window` is the write window it goes through, if one.
+    ///
+    /// # Errors
+    /// It could not be written down (a full disk), so nothing was begun.
     pub fn apply(
         self: &Arc<Self>,
         grant: &str,
@@ -64,7 +92,7 @@ impl Jobs {
         by: String,
         window: Option<String>,
         done: Option<Ended>,
-    ) -> String {
+    ) -> Result<String, String> {
         let id =
             store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("j{}", store::now(self.host.as_ref())));
         let job = Job {
@@ -80,7 +108,7 @@ impl Jobs {
             ended: None,
             window,
         };
-        self.keeps(|s| s.add_job(&job));
+        self.begins(&job)?;
         let me = Arc::clone(self);
         let made: Arc<Mutex<Vec<Value>>> = Arc::default();
         std::thread::spawn(move || {
@@ -116,25 +144,26 @@ impl Jobs {
                     Value::Array(made.lock().unwrap_or_else(PoisonError::into_inner).clone()),
                 ),
             };
-            me.keeps(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
+            me.ends(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
             if let (Some(done), Some(job)) = (done, me.with_db(|s| s.job(&job.id)).flatten()) {
                 done(&job);
                 crate::app::live::stir_all();
             }
         });
-        id
+        Ok(id)
     }
 
-    /// Start `command` as root, by `sh -c`, at `place` (`real`, or a test server), within `limit`:
-    /// in a systemd scope with a memory cap on this machine, through `incus exec` in a test server.
+    /// Start `command` as root, by `sh -c`, within `limit`, in a systemd scope with a memory cap.
+    ///
+    /// # Errors
+    /// It could not be written down, so it was not begun.
     pub fn exec(
         self: &Arc<Self>,
         grant: &str,
         command: &str,
-        place: &str,
         limit: Duration,
         window: Option<String>,
-    ) -> String {
+    ) -> Result<String, String> {
         let id =
             store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("x{}", store::now(self.host.as_ref())));
         let job = Job {
@@ -150,31 +179,15 @@ impl Jobs {
             ended: None,
             window,
         };
-        self.keeps(|s| s.add_job(&job));
+        self.begins(&job)?;
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Arc::clone(&stop));
         let me = Arc::clone(self);
         let limit = limit.min(EXEC_LIMIT);
         let unit = format!("moi-exec-{}", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
-        let cmd = if place == "real" {
-            Cmd::new("systemd-run")
-                .args([
-                    "--scope",
-                    "--quiet",
-                    "--collect",
-                    "-p",
-                    "MemoryMax=2G",
-                    "--unit",
-                    &unit,
-                    "--",
-                    "sh",
-                    "-c",
-                    command,
-                ])
-                .timeout(limit)
-        } else {
-            Cmd::new("incus").args(["exec", place, "--", "sh", "-c", command]).timeout(limit)
-        };
+        let cmd = Cmd::new("systemd-run")
+            .args(["--scope", "--quiet", "--collect", "-p", "MemoryMax=2G", "--unit", &unit, "--", "sh", "-c", command])
+            .timeout(limit);
         std::thread::spawn(move || {
             let out = me.host.run(&cmd);
             let ended = store::now(me.host.as_ref());
@@ -190,6 +203,13 @@ impl Jobs {
                     format!("{}{}\nstopped: the window or the grant ended", o.stdout_str(), o.stderr_str()),
                     Some(i64::from(o.status)),
                 ),
+                // 128 and the signal: what ends a command from outside is no failure of its own. A scope that is
+                // out of memory is ended by the same signal as one the shutdown ends
+                Ok(o) if matches!(o.status, 137 | 143) => (
+                    "stopped",
+                    format!("{}{}\nstopped: {ENDED}", o.stdout_str(), o.stderr_str()),
+                    Some(i64::from(o.status)),
+                ),
                 Ok(o) => (
                     if o.success() { "done" } else { "failed" },
                     format!("{}{}", o.stdout_str(), o.stderr_str()),
@@ -197,10 +217,10 @@ impl Jobs {
                 ),
                 Err(e) => ("failed", format!("it could not start: {e}"), None),
             };
-            me.keeps(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
             me.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&job.id);
+            me.ends(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
         });
-        id
+        Ok(id)
     }
 
     /// Stop the exec commands of `jobs` that still run: their scope is stopped.

@@ -146,7 +146,8 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
         Some(_) => return Err("that write window is not one moi opens for this".into()),
         None => None,
     };
-    if !s.answer(id, "approved", None, window_secs, here.now).unwrap_or(false) {
+    let answered = s.answer(id, "approved", None, window_secs, here.now);
+    if !answered.map_err(|e| format!("your answer could not be kept, so nothing was changed: {e}"))? {
         return Err("it was answered already, or ran out".into());
     }
     let secrets: BTreeMap<String, String> =
@@ -167,9 +168,8 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     }
     let job = if plan_json["tier"] == "exec" {
         let command = plan_json["command"].as_str().unwrap_or_default().to_string();
-        let place = plan_json["place"].as_str().unwrap_or("real").to_string();
         let limit = std::time::Duration::from_secs(plan_json["limit_seconds"].as_u64().unwrap_or(600));
-        here.cx.jobs.exec(&grant.id, &command, &place, limit, None)
+        here.cx.jobs.exec(&grant.id, &command, limit, None)
     } else {
         let plan: Plan =
             serde_json::from_value(plan_json.clone()).map_err(|e| format!("its plan does not read: {e}"))?;
@@ -204,6 +204,14 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
             }
         });
         here.cx.jobs.apply(&grant.id, plan, secrets, format!("{} ({})", grant.name, grant.app), window, Some(changed))
+    };
+    let job = match job {
+        Ok(job) => job,
+        Err(why) => {
+            // nothing was begun: it waits again
+            let _ = s.reopen(id);
+            return Err(why);
+        }
     };
     plan_json["job"] = json!(job);
     let _ = s.replace_plan(&a.plan, &plan_json);

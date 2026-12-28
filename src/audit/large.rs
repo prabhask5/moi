@@ -148,8 +148,10 @@ fn with_reason(text: &str, path: &str, why: &str) -> String {
 fn without_reason(text: &str, path: &str) -> String {
     use crate::init::edit;
     let Some(span) = edit::has(text, "data.fungible_reason", path) else { return text.to_string() };
-    let one_line = edit::has(text, "data", "fungible_reason").is_some_and(|table| !text[table].contains('\n'));
-    if !one_line {
+    // `[data.fungible_reason]` with a line for each path, or `{ … }` on one line
+    let inline = edit::has(text, "data", "fungible_reason")
+        .is_some_and(|table| text[table.clone()].starts_with('{') && !text[table].contains('\n'));
+    if !inline {
         return edit::unset(text, "data.fungible_reason", path);
     }
     // `{ "a" = "x", "b" = "y" }`: the entry goes with the comma on one of its sides

@@ -1078,6 +1078,129 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
     assert!(s.api.tunnel("moi-atlas").is_none(), "{out}");
 }
 
+/// A removal that stops in the middle, whatever stopped it: the daemon never leads the name to the app
+/// again nor makes its record or sign-in anew, says what was left, and the same command takes the rest.
+#[test]
+fn a_removal_that_stops_halfway_never_brings_the_name_back() {
+    let s = Server::open("routes-halfway");
+    s.public();
+    assert_eq!(s.add().0, 0);
+    let made = s.api.changes().len();
+    assert_eq!(s.moi(&["route", "remove", NAME]).0, 0);
+    let changes = s.api.changes()[made..].to_vec();
+    assert!(changes.len() >= 3, "{changes:#?}");
+    for at in 0..changes.len() {
+        let s = Server::open(&format!("routes-halfway-{at}"));
+        s.public();
+        assert_eq!(s.add().0, 0);
+        let seen = s.watch();
+        s.api.state().fail_from = Some(at);
+        let (code, out) = s.moi(&["route", "remove", NAME]);
+        assert_eq!(code, 2, "{at}: {out}");
+        s.api.state().fail_from = None;
+        let count = s.api.changes().len();
+        s.keep();
+        let db = s.db();
+        let records = cestmoi::cloudflare::keep_records(&s.host, &s.loaded(), &db);
+        let looked = cestmoi::cloudflare::keep(&s.host, &s.loaded(), &db, true);
+        assert!(!s.file().contains(NAME) && !s.open_now(), "{at}: the name is served again");
+        assert_eq!(seen.lock().unwrap().open, Vec::<String>::new(), "{at}");
+        if !cestmoi::cloudflare::half_made(&db).is_empty() {
+            let said = format!("the public name {NAME} was left halfway");
+            assert!(records.problem.is_some_and(|p| p.starts_with(&said)), "{at}");
+            assert!(looked.problems.iter().any(|p| p.starts_with(&said)), "{at}: {looked:?}");
+            let of_it: Vec<String> =
+                s.api.changes()[count..].iter().filter(|c| !c.contains("cfd_tunnel")).cloned().collect();
+            assert_eq!(of_it, Vec::<String>::new(), "{at}: a piece of it was made again");
+            assert_eq!(s.moi(&["route", "remove", NAME]).0, 0, "{at}");
+        }
+        assert!(s.api.records_of(NAME).is_empty() && s.api.state().apps.is_empty(), "{at}");
+        assert!(cestmoi::cloudflare::half_made(&s.db()).is_empty(), "{at}");
+    }
+}
+
+/// Cloudflare made a piece and the answer was lost, or moi was killed before it noted it: what takes the
+/// name away finds the piece by its mark.
+#[test]
+fn a_piece_moi_never_noted_goes_with_the_name() {
+    for piece in ["dns_records", "access/apps"] {
+        let of_it = |request: &str| request.starts_with("POST ") && request.ends_with(piece);
+        let s = Server::open(&format!("routes-unnoted-{}", piece.replace('/', "-")));
+        s.public();
+        assert_eq!(s.add().0, 0);
+        let made = s.api.changes().into_iter().find(|c| of_it(c)).unwrap();
+        // killed right after it was made
+        let db = s.db();
+        let mut pieces = cestmoi::cloudflare::pieces::Pieces::load(&db);
+        let route = pieces.route_mut(NAME);
+        if piece == "dns_records" {
+            route.record = None;
+        } else {
+            route.app = None;
+            route.open.clear();
+        }
+        pieces.save(&db);
+        let (code, out) = s.moi(&["route", "remove", NAME]);
+        assert_eq!(code, 0, "{out}");
+        assert!(s.api.records_of(NAME).is_empty() && s.api.state().apps.is_empty(), "{piece}: {out}");
+        // the answer lost while the name is made: the step fails, and its piece is taken back
+        s.api.state().lose = Some(made);
+        let (code, out) = s.add();
+        assert_eq!(code, 2, "{out}");
+        assert!(!out.contains("NOT undone"), "{out}");
+        assert!(s.api.records_of(NAME).is_empty() && s.api.state().apps.is_empty(), "{piece}: {out}");
+    }
+}
+
+/// A route of moi's for a public name moi has no record of (its database is an older one): it is said, and
+/// the command it names takes it away.
+#[test]
+fn a_public_route_without_a_record_is_said_and_taken_away() {
+    let s = Server::open("routes-unrecorded");
+    s.public();
+    assert_eq!(s.add().0, 0);
+    let db = s.db();
+    let mut book = s.book();
+    book.take(NAME);
+    book.save(&db);
+    let mut pieces = cestmoi::cloudflare::pieces::Pieces::load(&db);
+    pieces.routes.clear();
+    pieces.save(&db);
+    let kept = s.keep();
+    let said = format!(
+        "{NAME} leads to an app by a route of moi's that moi has no record of: `moi route remove {NAME}` takes it away"
+    );
+    assert!(kept.problems.contains(&said), "{kept:?}");
+    let (code, out) = s.moi(&["route", "remove", NAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.file().contains(NAME));
+    assert!(s.keep().problems.is_empty());
+}
+
+/// The daemon's job that puts names right waits for a command that is changing them, and leaves them be
+/// when it takes too long: in the middle of a removal the route is gone and its record still there.
+#[test]
+fn the_daemon_puts_no_name_right_while_a_command_changes_them() {
+    let s = Server::open("routes-turns");
+    s.keep();
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), s.loaded()).unwrap();
+    s.gone(&format!("{DYNAMIC}/{FILE}"));
+    let mut routes = || {
+        assert!(daemon.trigger("routes"));
+        daemon.tick().unwrap().into_iter().find(|(name, _)| name == "routes").unwrap().1
+    };
+    let held = s.host.lock(Path::new(cestmoi::mcp::lock::LOCK)).unwrap().unwrap();
+    s.host.write(Path::new(cestmoi::mcp::lock::WHO), b"moi route remove, at the terminal", 0o600).unwrap();
+    let ran = routes();
+    assert!(ran.message.contains("not this time: another change is running (`moi route remove"), "{ran:?}");
+    assert!(!s.host.exists(Path::new(&format!("{DYNAMIC}/{FILE}"))));
+    drop(held);
+    let ran = routes();
+    assert!(!ran.message.contains("not this time"), "{ran:?}");
+    assert!(s.file().contains("outline.home"));
+}
+
 /// What moi says when a name is answered by the route of a tool that deploys apps (here a route to a
 /// Swarm service that dokploy deploys: it runs in the Swarm, mounting the Docker socket).
 const LEFT_TO_THE_TOOL: &str = "maps.example.com is answered by a route of dokploy, which runs in the Swarm with the Docker socket (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name`";
@@ -3460,4 +3583,16 @@ fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section()
     let (_, after) = s.moi(&["check", "services"]);
     assert!(!after.contains("public:notes.example.com"), "{after}");
     assert!(after.contains("1 has a monitor of its own"), "{after}");
+}
+
+/// Docker is stopped, and with it the proxy moi would write into: that is no server without one.
+#[test]
+fn a_docker_that_is_away_is_not_a_server_without_a_proxy() {
+    let s = Server::open("routes-no-docker");
+    s.public();
+    let gone = || Err(std::io::Error::from(std::io::ErrorKind::ConnectionRefused));
+    s.fixture.set_unix(Path::new(cestmoi::docker::DEFAULT_SOCKET), Arc::new(gone));
+    let (code, out) = s.moi(&["route", "add", "seerr", "--yes"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("Docker does not answer") && !out.contains("route proxy install"), "{out}");
 }

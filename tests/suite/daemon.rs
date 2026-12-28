@@ -1600,3 +1600,41 @@ fn every_monitor_sets_kumas_retry_and_a_push_monitor_never_goes_pending() {
 fn s_interval(config: &cestmoi::config::Config, name: &str) -> Option<u64> {
     cestmoi::checks::enabled(config).into_iter().find(|c| c.name() == name).map(|c| c.interval(config).as_secs())
 }
+
+/// Nothing can be written (a full disk): the daemon goes on, every check still tells its monitor, and what
+/// must hold for several looks in a row is counted all the same. With room again it is all written down.
+#[test]
+fn a_full_disk_stops_neither_the_daemon_nor_its_alerts() {
+    let s = server("daemon-full-disk");
+    s.daemon();
+    s.db().conn().execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('daemon.boot_id', '3f2c1a9e-7b4d-4c1e-9a55-0d6f2b8e4c11')", []).unwrap();
+    s.db().conn().execute("DELETE FROM settings WHERE key = 'verify.pending_boot'", []).unwrap();
+    let pushes = s.kuma();
+    let mut daemon = s.daemon();
+    s.bind("check:resources", "FAKEresourcesTok01");
+    daemon.tick().unwrap();
+    let db = s.db();
+    let room = |there: bool| common::room(&s.fixture, db.conn(), there);
+    room(false);
+    let mut busy = 1_028_500;
+    let mut hard = |daemon: &mut Daemon| {
+        s.host
+            .write(
+                Path::new("/proc/stat"),
+                format!("cpu  {busy} 2000 300000 8001000 50500 0 10000 0 0 0\n").as_bytes(),
+                0o644,
+            )
+            .unwrap();
+        busy += 100_000;
+        s.fixture.advance(Duration::from_secs(300));
+        daemon.tick().unwrap();
+        pushes.lock().unwrap().iter().rfind(|p| p.starts_with("FAKEresources")).unwrap().clone()
+    };
+    let told: Vec<String> = (0..4).map(|_| hard(&mut daemon)).collect();
+    assert!(told[0].starts_with("FAKEresourcesTok01 up"), "{told:#?}");
+    assert!(told.last().unwrap().starts_with("FAKEresourcesTok01 down"), "{told:#?}");
+    assert_eq!(Memory::load(&db, "resources").unwrap().sustained.get("cpu"), None);
+    room(true);
+    hard(&mut daemon);
+    assert!(Memory::load(&db, "resources").unwrap().sustained["cpu"] >= 3);
+}

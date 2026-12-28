@@ -598,6 +598,25 @@ pub fn update(
     if let Err(why) = ran(host, Cmd::new("docker").args(["pull", "--quiet", next.reference.as_str()]).timeout(PULL)) {
         return Done::Not(why);
     }
+    let now = crate::host::unix_seconds(host.now());
+    let kept = cx.state.archive().join("updates").join(format!("{}-{container}", crate::archive::stamp_at(now)));
+    let mut back = Back {
+        key: key.to_string(),
+        app: crate::apps::called(text(&main["Config"]["Image"]), container).to_string(),
+        container: container.to_string(),
+        reference: text(&main["Config"]["Image"]).to_string(),
+        image: old.clone(),
+        was: next.from.clone(),
+        got: next.digest.clone(),
+        file: None,
+        kept: kept.display().to_string(),
+        data: Vec::new(),
+        logs: logs.into_iter().filter(|log| paths.iter().any(|path| under(log, path))).collect(),
+    };
+    // a plan has not pulled it, so there is nothing more to look at: one that is not well is put back
+    if host.planning() {
+        return Done::Updated { back: Box::new(back), left_out };
+    }
     let new = match docker.image(&next.reference) {
         Ok(new) if new["Id"] == old.as_str() => return Done::Same,
         Ok(new) => text(&new["Id"]).to_string(),
@@ -609,21 +628,6 @@ pub fn update(
     for name in &names {
         crate::fit::replacing_for(host, cx.db, name);
     }
-    let now = crate::host::unix_seconds(host.now());
-    let kept = cx.state.archive().join("updates").join(format!("{}-{container}", crate::archive::stamp_at(now)));
-    let mut back = Back {
-        key: key.to_string(),
-        app: crate::apps::called(text(&main["Config"]["Image"]), container).to_string(),
-        container: container.to_string(),
-        reference: text(&main["Config"]["Image"]).to_string(),
-        image: old,
-        was: next.from.clone(),
-        got: next.digest.clone(),
-        file: None,
-        kept: kept.display().to_string(),
-        data: Vec::new(),
-        logs: logs.into_iter().filter(|log| paths.iter().any(|path| under(log, path))).collect(),
-    };
     shows(container, "Copying its data", 0.45);
     let copied = stop_and_copy(cx, docker, &group, &kept, &paths, &mut back);
     let updated = copied.and_then(|()| {

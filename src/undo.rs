@@ -56,6 +56,10 @@ pub enum Action {
     Reload { unit: String },
     /// The machine's name.
     Hostname { name: String },
+    /// The machine's time zone.
+    Timezone { name: String },
+    /// A user's crontab as it was (`None`: they had none).
+    Crontab { user: String, text: Option<String> },
     /// A system user moi made, removed (its home stays).
     UserGone { user: String },
     /// What an archive of moi's holds, unpacked back where it came from.
@@ -331,6 +335,9 @@ impl Action {
             }
             Action::Mode { path, mode } => format!("gives {path} its permissions {mode:o} back"),
             Action::Hostname { name } => format!("gives the machine its name {name} back"),
+            Action::Timezone { name } => format!("gives the machine its time zone {name} back"),
+            Action::Crontab { user, text: Some(_) } => format!("gives {user} their crontab back"),
+            Action::Crontab { user, text: None } => format!("takes the crontab of {user} away, who had none"),
             Action::DirGone { path } => format!("takes {path} away again while it is empty"),
             Action::Reload { unit } => format!("reloads {unit}, so that it reads its files again"),
             Action::UserGone { user } => format!("removes the user {user} again (its home stays)"),
@@ -687,6 +694,11 @@ pub fn local(host_arc: &Arc<dyn Host>, archive: &Path, action: &Action) -> Resul
             host.set_mode(Path::new(path), *mode).map_err(|e| format!("cannot change {path}: {e}"))?;
         }
         Action::Hostname { name } => ran(host, Cmd::new("hostnamectl").args(["set-hostname", name.as_str()]))?,
+        Action::Timezone { name } => ran(host, Cmd::new("timedatectl").args(["set-timezone", name.as_str()]))?,
+        Action::Crontab { user, text: Some(text) } => {
+            ran(host, Cmd::new("crontab").args(["-u", user.as_str(), "-"]).stdin(text.clone().into_bytes()))?;
+        }
+        Action::Crontab { user, text: None } => ran(host, Cmd::new("crontab").args(["-u", user.as_str(), "-r"]))?,
         Action::DirGone { path } => {
             let path = Path::new(path);
             if host.read_dir(path).is_ok_and(|names| names.is_empty()) {

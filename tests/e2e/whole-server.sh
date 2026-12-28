@@ -11,116 +11,12 @@ set -euxo pipefail
 # shellcheck source=tests/e2e/whole-lib.sh
 . /root/whole-lib.sh
 
-through_moi docker restic curl cron
-systemctl enable --now docker
-for unit in cron crond cronie; do systemctl enable --now "$unit" 2>/dev/null && break; done
-# Ubuntu's news at login fetches from the internet and fails where the runner's network hiccups:
-# a failed unit the old server has nobody would keep
-systemctl disable --now motd-news.timer 2>/dev/null || true
-systemctl reset-failed motd-news.service 2>/dev/null || true
-# `script` gives the screen a terminal of a chosen width (Fedora ships it apart)
-command -v script > /dev/null || native util-linux-script || native util-linux
-versions
-
-# ---- what was there before moi: the outside services, and the user's proxy with an app behind it
-start_cloudflare
-owners_record
-start_fakes
-mkdir -p /opt/services/owner/dynamic /srv/repo /srv/backups
-cat > /opt/services/owner/compose.yaml <<'YAML'
-services:
-  traefik:
-    image: traefik:v3.3
-    container_name: traefik
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    networks: [web]
-    # :z as an owner on a system with SELinux has it, or Traefik could not read its own files
-    volumes: ["./dynamic:/etc/traefik/dynamic:z"]
-    command:
-      - --entrypoints.web.address=:80
-      - --entrypoints.websecure.address=:443
-      - --providers.file.directory=/etc/traefik/dynamic
-      - --providers.file.watch=true
-  notes:
-    # a page in HTML: moi names a container whose port answers a browser
-    image: nginx:1.27-alpine
-    container_name: notes
-    restart: unless-stopped
-    networks: [web]
-    labels: ["moi.e2e=owner"]
-networks:
-  web:
-    external: true
-YAML
-docker compose --project-directory /opt/services/owner up -d
+fresh_server
 owners > /root/owners-before.txt
 ss -lnu > /root/udp-before.txt
 
 # ---- moi init, every group yes, nobody at a terminal
-printf 'FAKE-e2e-adguard-password\n' > /root/adguard-password
-printf 'FAKE-e2e-beszel-password\n' > /root/beszel-password
-printf 'FAKE-e2e-smtp-key\n' > /root/smtp-key
-fakes_for_the_daemon
-init_everything() {
-  moi init --yes --network web --backup-dir /srv/backups --login-screen --ending home \
-    --kuma-user admin --alerts email --email-provider other --smtp-host mailpit --smtp-port 1025 \
-    --email-user moi --email-key-file /root/smtp-key --email-from alerts@moi-e2e.test --email-to "$owner_email" \
-    --no-watchdog --status-page --status-title "e2e" \
-    --homepage --adguard-user admin --adguard-password-file /root/adguard-password --adguard-devices none --free-port-53 \
-    --beszel --beszel-own-hub --beszel-email "$owner_email" --beszel-password-file /root/beszel-password \
-    2>&1 | tee "$1"
-}
-started=$SECONDS
-init_everything /root/init.txt
-latest=/root/init.txt
-echo "moi init took $((SECONDS - started)) s"
-# what an owner does when an image could not be downloaded (the registry was away for longer than init
-# tries) or an app was slower to start than init waits (Uptime Kuma's first start on a nested VM):
-# `moi init` again, which goes on from where it stopped
-unfinished() {
-  grep -q 'does not answer yet' "$latest" && return
-  for container in uptime-kuma moi-adguard homepage beszel; do
-    docker inspect "$container" > /dev/null 2>&1 || return 0
-  done
-  return 1
-}
-for again in 1 2; do
-  unfinished || break
-  # why, in the log of a run that fails later
-  tr -s ' \n' ' ' < "$latest" | grep -oE 'docker compose up in .{0,400}' || true
-  echo "moi init again ($again): $(grep -oE '[A-Za-z ]+ was started and does not answer yet|in /opt/services/[a-z-]+ failed' "$latest" | sort -u | tr '\n' ';')"
-  sleep 30
-  latest=/root/init-again-$again.txt
-  init_everything "$latest"
-  cat "$latest" >> /root/init.txt
-done
-# an app that was slow to answer says why in its log, even where a later run went on
-if grep -q 'does not answer yet' /root/init.txt; then
-  for container in uptime-kuma moi-adguard homepage beszel; do
-    echo "== docker logs $container"; docker logs --tail 40 "$container" 2>&1 || true
-  done
-fi
-# the public domain: its token as the user gives it, then the group named again
-printf 'FAKEe2eapitoken' | moi secret set cloudflare_api_token --stdin
-# the tunnel, its connector (the stand-in, checked as cloudflared is, connected through the fake's
-# edge), and the wildcard record that leads every name to it
-moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt
-# what changed is summed up at the end, its lines wrapped: read as one line
-tr -s ' \n' ' ' < /root/init-domain.txt > /root/init-domain.flat
-grep -q 'moi-tunnel.service): none → cloudflared [0-9.]* enabled at boot and running, 4 connections to Cloudflare' /root/init-domain.flat
-grep -qF "DNS record *.$zone: none: the zone had none → CNAME → the tunnel moi-" /root/init-domain.flat
-# the backups' repository: a local one stands in for R2, which has no fake here
-cat >> /etc/moi/moi.toml <<'TOML'
-
-[backup.offsite]
-repository = "/srv/repo"
-password = "secret:restic_password"
-keep = { daily = 7, weekly = 4, monthly = 6 }
-TOML
-printf 'fake-e2e-repository-password' | moi secret set restic_password --stdin
-RESTIC_PASSWORD=fake-e2e-repository-password restic -r /srv/repo init
-moi config check > /dev/null
+moi_with_everything
 
 # ---- every piece
 systemctl is-active moi.service

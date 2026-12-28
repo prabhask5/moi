@@ -182,6 +182,12 @@ fn make_at(
         partial = Some("The plan goes as far as the secret it asks for: you type it on your approval page, and the command goes on from there.".to_string());
         error = None;
     }
+    // it does its work and ends with a problem it names, as at the terminal: a backup whose copy cannot leave
+    // the server is still made here
+    if found && partial.is_none() && !changes.is_empty() {
+        partial = Some("It ends with problems found: its output says which.".to_string());
+        error = None;
+    }
     // one that looks whether its change took finds none of it: a plan makes nothing
     if let Some(it) = error.as_ref().filter(|_| !found && partial.is_none() && !done.effects.is_empty()) {
         partial = Some(format!(
@@ -227,20 +233,24 @@ fn make_at(
         clock,
         digest: String::new(),
     };
-    plan.digest = digest(&plan, &state_dir(host.as_ref(), &cli));
+    plan.digest = digest(&plan, &kept_in(host.as_ref(), &cli));
     Ok(plan)
 }
 
 /// The digest of what a plan would do: the same when it is made again on a server that has not
 /// changed, different when anything it would change is not as it was. What moi writes down for itself
-/// in its state directory (`state`: what it saw of the server, which moves all the time) counts by its
-/// path only, and the order does not count: a snapshot's parts run side by side.
-fn digest(plan: &Plan, state: &str) -> String {
+/// in its state directory (`state`: what it saw of the server, which moves all the time) does not count: it
+/// takes nothing from anybody. The order does not count either: a snapshot's parts run side by side. How large something new
+/// comes out does not count either; how much is taken away does.
+fn digest(plan: &Plan, kept: &[String]) -> String {
     let mut effects: Vec<String> = plan
         .effects
         .iter()
+        .filter(|e| !own(e, kept))
         .map(|e| match e {
-            Effect::Write { path, .. } if Path::new(path).starts_with(state) => format!("writes {path}"),
+            Effect::Write { path, before: None, after } => {
+                format!("makes {path}: {}", amounts_aside(after.as_deref().unwrap_or_default()))
+            }
             other => serde_json::to_string(other).unwrap_or_default(),
         })
         .collect();
@@ -248,7 +258,14 @@ fn digest(plan: &Plan, state: &str) -> String {
     let mut hash = sha2::Sha256::new();
     let part = serde_json::json!({
         "words": plan.words,
-        "changes": plan.changes.iter().map(|c| (c.place.key(), &c.what, &c.before, &c.after)).collect::<Vec<_>>(),
+        "changes": plan.changes.iter().map(|c| {
+            // of what is made anew: a backup is larger a second later, and is the same backup
+            let after = match (&c.before, &c.after) {
+                (Some(before), Some(after)) if before.starts_with("none") => Some(amounts_aside(after)),
+                (_, after) => after.clone(),
+            };
+            (c.place.key(), &c.what, &c.before, after)
+        }).collect::<Vec<_>>(),
         "effects": effects,
         "asked": plan.asked.iter().map(|q| (&q.id, &q.answer)).collect::<Vec<_>>(),
         "error": plan.error,
@@ -258,10 +275,32 @@ fn digest(plan: &Plan, state: &str) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Where moi writes down what it keeps for itself.
-fn state_dir(host: &dyn Host, cli: &crate::cli::Cli) -> String {
-    crate::config::load(host, &cli.paths())
-        .map_or_else(|_| "/var/lib/moi".to_string(), |loaded| loaded.config.state.dir.clone())
+/// A text without the amounts in it: "1091 files, 2.6 MB" is "# files, # MB".
+fn amounts_aside(text: &str) -> String {
+    const OF: [&str; 11] = ["files", "bytes", "B", "KB", "MB", "GB", "TB", "KiB", "MiB", "GiB", "TiB"];
+    let words: Vec<&str> = text.split(' ').collect();
+    let counts = |i: usize| {
+        let number = words[i].trim_start_matches('(');
+        let unit = words.get(i + 1).map_or("", |next| next.trim_end_matches([',', ')', '.', ';']));
+        number.starts_with(|c: char| c.is_ascii_digit())
+            && number.chars().all(|c| c.is_ascii_digit() || ".,".contains(c))
+            && OF.contains(&unit)
+    };
+    (0..words.len()).map(|i| if counts(i) { "#" } else { words[i] }).collect::<Vec<_>>().join(" ")
+}
+
+/// Whether this only writes where moi keeps what is its own.
+fn own(e: &Effect, kept: &[String]) -> bool {
+    matches!(e, Effect::Write { path, .. } | Effect::Dir { path }
+        if kept.iter().any(|dir| Path::new(path).starts_with(dir)))
+}
+
+/// Where moi keeps what is its own: its state directory, what its screen reads, and the backups here, one
+/// directory for each minute.
+fn kept_in(host: &dyn Host, cli: &crate::cli::Cli) -> Vec<String> {
+    let config = crate::config::load(host, &cli.paths()).ok().map(|loaded| loaded.config.clone());
+    let state = config.as_ref().map_or_else(|| "/var/lib/moi".to_string(), |c| c.state.dir.clone());
+    [Some(state), Some("/run/moi".to_string()), config.and_then(|c| c.backup.local_dir)].into_iter().flatten().collect()
 }
 
 /// The files and directories a plan made where nothing was: one it takes away again is no loss, and can
@@ -277,10 +316,10 @@ fn made<'a>(effects: impl Iterator<Item = &'a Effect>) -> BTreeSet<&'a str> {
 
 /// What of a plan must not have moved with the time alone, when the plan is made at two times: every
 /// change, program, request and file, their numbers aside (a name or a text can hold the time), and what
-/// is deleted by its whole path. What moi writes into its own state directory (`state`: a copy of the
-/// firewall's rules a day) is left out: it takes nothing from anybody. What a command picks by its age ("older than 12 hours") is more of
-/// these an hour later.
-fn shape(plan: &Plan, state: &str) -> Vec<String> {
+/// is deleted by its whole path. What moi writes where it keeps its own (`kept`: a copy of the
+/// firewall's rules, a backup) is left out: it takes nothing from anybody. What a command picks by its
+/// age ("older than 12 hours") is more of these an hour later.
+fn shape(plan: &Plan, kept: &[String]) -> Vec<String> {
     let numbers_aside = |text: &str| {
         let mut out = String::with_capacity(text.len());
         for c in text.chars() {
@@ -293,8 +332,7 @@ fn shape(plan: &Plan, state: &str) -> Vec<String> {
         out
     };
     let made = made(plan.effects.iter());
-    let own = |e: &&Effect| matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state));
-    let effects = plan.effects.iter().filter(|e| !own(e)).map(|e| match e {
+    let effects = plan.effects.iter().filter(|e| !own(e, kept)).map(|e| match e {
         Effect::Remove { path } if !made.contains(path.as_str()) => format!("removes {path}"),
         Effect::Write { path, .. } => numbers_aside(&format!("writes {path}")),
         other => numbers_aside(&serde_json::to_string(other).unwrap_or_default()),
@@ -336,8 +374,8 @@ pub fn apply(
     let again = make_at(host, &plan.words, &plan.answers, plan.clock)?;
     let now = make(host, &plan.words, &plan.answers)?;
     let cli = parse(&plan.words)?;
-    let state = state_dir(host.as_ref(), &cli);
-    if again.digest != plan.digest || shape(&now, &state) != shape(plan, &state) {
+    let kept = kept_in(host.as_ref(), &cli);
+    if again.digest != plan.digest || shape(&now, &kept) != shape(plan, &kept) {
         return Ok(Applied::Changed { plan: Box::new(now) });
     }
     // each question is answered as in the plan: a given answer, or Enter for its default

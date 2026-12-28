@@ -189,6 +189,8 @@ impl Host for RealHost {
         }
         let mut child = Command::new(&cmd.program)
             .args(&cmd.args)
+            // what speaks to systemd for the daemon is the daemon, not what it runs
+            .env_remove("NOTIFY_SOCKET")
             .envs(cmd.env.iter().map(|(k, v)| (k, v)))
             .stdin(if cmd.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
@@ -256,6 +258,8 @@ impl Host for RealHost {
         }
         let mut child = Command::new(&cmd.program)
             .args(&cmd.args)
+            // what speaks to systemd for the daemon is the daemon, not what it runs
+            .env_remove("NOTIFY_SOCKET")
             .envs(cmd.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

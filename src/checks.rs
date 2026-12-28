@@ -14,7 +14,7 @@ mod ssh;
 pub(crate) mod storage;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -244,6 +244,10 @@ pub(crate) fn with_timeout<T: Send + 'static>(
     rx.recv_timeout(timeout).ok()
 }
 
+/// What a check remembered while `moi.db` took nothing (a full disk), by database and check: what must hold
+/// for several looks in a row is counted all the same, and its alert comes.
+static UNSAVED: Mutex<BTreeMap<(String, String), Memory>> = Mutex::new(BTreeMap::new());
+
 /// Run one check. In [`Mode::Record`] its memory and result are stored in `moi.db`.
 pub fn run(
     host: &Arc<dyn Host>,
@@ -253,7 +257,12 @@ pub fn run(
     mode: Mode,
 ) -> Result<CheckResult, Error> {
     let name = check.name();
-    let mut memory = Memory::load(db, &name)?;
+    let unsaved = (db.conn().path().unwrap_or_default().to_string(), name.clone());
+    let waiting = UNSAVED.lock().unwrap_or_else(PoisonError::into_inner).get(&unsaved).cloned();
+    let mut memory = match waiting {
+        Some(memory) => memory,
+        None => Memory::load(db, &name)?,
+    };
     let cx = Cx {
         host: Arc::clone(host),
         config: Arc::clone(config),
@@ -291,7 +300,14 @@ pub fn run(
     if mode == Mode::Record
         && let Some(memory) = &memory
     {
-        memory.save(db, &name, host::unix_seconds(host.now()))?;
+        // what cannot be kept is no reason to say nothing: the result still goes out
+        let saved = memory.save(db, &name, host::unix_seconds(host.now()));
+        let mut all = UNSAVED.lock().unwrap_or_else(PoisonError::into_inner);
+        if saved.is_ok() {
+            all.remove(&unsaved);
+        } else {
+            all.insert(unsaved, memory.clone());
+        }
     }
     let result = CheckResult {
         name,
@@ -302,7 +318,8 @@ pub fn run(
         pushed: None,
     };
     if mode == Mode::Record {
-        remember(host.as_ref(), db, &result)?;
+        // the screen misses this one; the monitor and the journal do not
+        let _ = remember(host.as_ref(), db, &result);
     }
     Ok(result)
 }

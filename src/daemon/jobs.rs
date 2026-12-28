@@ -38,8 +38,39 @@ pub(crate) fn keep_changes(core: &Core, by: &str) {
     }
 }
 
+/// Whether a job puts names, monitors and what stands behind them right by moi's records: it takes its
+/// turn with the commands that change those (ARCHITECTURE.md § The connector, One change at a time).
+fn puts_right(work: &Work) -> bool {
+    matches!(
+        work,
+        Work::DevboxDns(_)
+            | Work::Cloudflare(_)
+            | Work::Records(_)
+            | Work::Routes(_)
+            | Work::House(_)
+            | Work::Monitors
+            | Work::Metrics
+            | Work::Network
+    )
+}
+
 fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
     let started = Instant::now();
+    let _turn = if puts_right(work) {
+        match crate::mcp::lock::take_for_job(core.host.as_ref(), &format!("the daemon's job {}", work.label())) {
+            Ok(held) => held,
+            // its next turn comes by itself
+            Err(busy) => {
+                return Outcome {
+                    status: "ok".to_string(),
+                    message: format!("not this time: {busy}"),
+                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                };
+            }
+        }
+    } else {
+        None
+    };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
         Work::Check(check) => self::check(core, check),
         Work::Daily => daily(core).map(|message| ("ok".to_string(), message)),
@@ -426,7 +457,9 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
             }
         }
         // the cleanup: what is left over goes, after the night's backup succeeded (§ Cleanup, Every day)
+        let turn = crate::mcp::lock::take_for_job(host.as_ref(), "the daemon's daily cleanup")?;
         let cleaned = crate::clean::daily(host, &core.config, &core.paths, &core.state, &db);
+        drop(turn);
         if !cleaned.skipped.is_empty() {
             log.info(&format!("clean: skipped, {}", cleaned.skipped), &[("job", "daily")]);
         } else if cleaned.removed > 0 {
@@ -478,6 +511,10 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
 fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> (String, bool) {
     let job = [("job", "monitors")];
     let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+    let _turn = match crate::mcp::lock::take_for_job(core.host.as_ref(), "the daemon's job monitors") {
+        Ok(held) => held,
+        Err(busy) => return (format!("not this time: {busy}"), false),
+    };
     if db.setting(monitors::alerts::NTFY_LEAVES).is_some()
         && let Err(why) = monitors::alerts::ntfy_leaves(&core.host, &core.paths, &core.config, db)
     {

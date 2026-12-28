@@ -1233,6 +1233,19 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
         pieces::because(format!("a later step of making {} failed ({why}), so it is taken back", plan.entry.name));
     let mut undone = Vec::new();
     let name = plan.entry.name.as_str();
+    // a step whose answer was lost may have made its piece all the same: it is taken back too
+    if let Some(noted) = pieces.route(name).cloned() {
+        let mut route = noted.clone();
+        if account.find_unnoted(&mut route).is_ok() {
+            let apps = route.app.iter().chain(route.open.iter().filter_map(|o| o.id.as_ref()));
+            let known =
+                |id: &String| noted.app.as_ref() == Some(id) || noted.open.iter().any(|o| o.id.as_ref() == Some(id));
+            made.extend(apps.filter(|id| !known(id)).cloned().map(Made::App));
+            if noted.record.is_none() {
+                made.extend(route.record.map(|id| Made::Record { id, was: None }));
+            }
+        }
+    }
     for step in made.into_iter().rev() {
         let (what, back): (String, Result<(), String>) = match step {
             Made::Proxy => (
@@ -1592,6 +1605,15 @@ fn make(
     Ok(())
 }
 
+/// The public names a route of moi's leads to an app, and moi has no record of.
+pub(super) fn unrecorded(proxy: &dyn crate::proxy::Proxy, book: &Book) -> Vec<String> {
+    let made = proxy.list().unwrap_or_default().into_iter().filter_map(|n| match n.owner {
+        Owner::Moi(key) if key.starts_with("public:") => Some(n.host),
+        _ => None,
+    });
+    made.filter(|name| book.entry(name).is_none()).collect()
+}
+
 /// Take a public name away, at once: the route in the proxy first, then the record, the
 /// applications, and with the domain's last name its rules, with the tunnel's last name the tunnel.
 pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result<Vec<String>, Error> {
@@ -1599,7 +1621,9 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     let server = cx.loaded.config.server.name.as_str();
     let mut book = Book::load(cx.db);
     let mut pieces = Pieces::load(cx.db);
-    let known = book.entry(name).is_some_and(|e| e.public) || pieces.route(name).is_some_and(|r| r.through_proxy);
+    let known = book.entry(name).is_some_and(|e| e.public)
+        || pieces.route(name).is_some_and(|r| r.through_proxy)
+        || unrecorded(opened.proxy.as_ref(), &book).iter().any(|n| n == name);
     // what `moi route add` was given is the container: its one public name is meant
     let of_container: Vec<String> =
         book.names.iter().filter(|e| e.public && e.container == name).map(|e| e.name.clone()).collect();
@@ -1654,7 +1678,13 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             .undo(format!("{} makes it again, with its sign-in and record", again.as_str())),
         );
     }
-    if let Some(route) = pieces.route(name).cloned() {
+    // forgotten before its sign-in goes: whatever stops the rest, the daemon never leads the name to the
+    // app again, and what is left at Cloudflare is still in the pieces, for this command to take away
+    if book.take(name).is_some() {
+        book.note(unix(host.as_ref()), name, false);
+        book.save(cx.db);
+    }
+    if let Some(mut route) = pieces.route(name).cloned() {
         let secret = match token::stored(host.as_ref(), cx.loaded) {
             Some(secret) => secret,
             None => {
@@ -1686,6 +1716,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                     .undo(format!("{} makes the name again, with its sign-in and record", again.as_str())),
             );
         };
+        account.find_unnoted(&mut route).map_err(usage)?;
         if let Some(id) = &route.record {
             gone(api.delete_record(&route.zone, id)).map_err(usage)?;
             deleted(
@@ -1724,9 +1755,5 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say).map_err(usage)?;
         done.extend(say.said);
     }
-    if book.take(name).is_some() {
-        book.note(unix(host.as_ref()), name, false);
-    }
-    book.save(cx.db);
     Ok(done)
 }

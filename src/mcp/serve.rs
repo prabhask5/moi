@@ -82,6 +82,11 @@ impl Answers for Forward {
             Err(_) if matches!(req.method.as_str(), "GET" | "HEAD") && !req.path.starts_with("/api/") => {
                 super::app::handed(crate::web::page("", 200))
             }
+            // it runs, and is still at it: the pages do not say that it has stopped
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                let words = format!("moi is still at it after {} seconds: ask again in a moment", ANSWER.as_secs());
+                super::app::handed(Response::json(504, &serde_json::json!({ "ok": false, "error": words })))
+            }
             Err(e) => super::app::handed(Response::json(
                 502,
                 &serde_json::json!({ "ok": false, "stopped": true, "error": format!("moi's daemon is not answering: {e}") }),
@@ -269,7 +274,11 @@ pub fn daemon(listener: Box<dyn Listener>, answer: Answer) {
             }
             let request = serde_json::from_slice::<Request>(&line).ok();
             let response = match &request {
-                Some(req) => answer.answer(req),
+                // an error inside moi costs this one answer, never the daemon
+                Some(req) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer.answer(req)))
+                    .unwrap_or_else(|_| {
+                        Response::json(500, &serde_json::json!({ "ok": false, "error": "moi stopped on an error of its own while it answered this: `journalctl -u moi` says where" }))
+                    }),
                 None => Response::with(400, "text/plain", "not a request"),
             };
             if let Ok(mut out) = serde_json::to_vec(&response) {
@@ -325,22 +334,25 @@ pub fn in_daemon(
     })?;
     let ticking = cx.clone();
     // real time between ticks, as the daemon's own loop waits: what is due is decided by the host's clock
-    std::thread::Builder::new().name("moi-app-tick".into()).spawn(move || {
+    crate::daemon::vital("moi-app-tick", move || {
         let (mut watch, mut counters) = (crate::app::alerts::Watch::default(), None);
         let mut tick = 0_u64;
         loop {
             std::thread::sleep(crate::app::alerts::EVERY);
-            if tick.is_multiple_of(10) {
-                super::app::tick(&ticking);
-            }
-            if tick.is_multiple_of(20) {
-                crate::app::metrics::minute(&ticking, &mut counters);
-            }
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch.look(&ticking)));
+            // one turn that fails of an error inside moi costs that turn
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if tick.is_multiple_of(10) {
+                    super::app::tick(&ticking);
+                }
+                if tick.is_multiple_of(20) {
+                    crate::app::metrics::minute(&ticking, &mut counters);
+                }
+                watch.look(&ticking);
+            }));
             tick += 1;
         }
     })?;
-    std::thread::Builder::new().name("moi-app".into()).spawn(move || {
+    crate::daemon::vital("moi-app", move || {
         daemon(listener, Arc::new(Here(cx)));
     })?;
     Ok(())
