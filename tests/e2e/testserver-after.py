@@ -25,7 +25,8 @@ def what_waited_still_waits():
 
 
 def the_server_is_as_it_was():
-    left = settled(LEFT["server"], seconds=300)
+    # which boot it is, and what moi saw of it, are this boot's
+    left = settled(LEFT["server"], (r"/choices: (daemon\.boot_id|boot\.(before|came_back)|verify\.result) ",), seconds=300)
     assert not left, left
     said = moi("verify", check=False)
     assert "✗" not in said, said

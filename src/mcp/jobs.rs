@@ -200,6 +200,21 @@ impl Jobs {
                     format!("{}{}\nstopped: the window or the grant ended", o.stdout_str(), o.stderr_str()),
                     Some(i64::from(o.status)),
                 ),
+                // 128 and the signal: what ends a command from outside is no failure of its own
+                Ok(o) if matches!(o.status, 137 | 143) => (
+                    "stopped",
+                    format!(
+                        "{}{}\nstopped: {}",
+                        o.stdout_str(),
+                        o.stderr_str(),
+                        if o.status == 137 {
+                            "it was killed, as a command is that takes more than 2 GB of memory"
+                        } else {
+                            "something ended it from outside, such as the server going down"
+                        }
+                    ),
+                    Some(i64::from(o.status)),
+                ),
                 Ok(o) => (
                     if o.success() { "done" } else { "failed" },
                     format!("{}{}", o.stdout_str(), o.stderr_str()),

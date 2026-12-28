@@ -833,6 +833,23 @@ fn root_on_the_real_server_waits_outside_a_window() {
     assert_eq!(rpc(&s, &app.access, "ping", json!({})).0, 401);
 }
 
+/// A command that something else ends (the server going down, no memory left) was stopped: it did not fail.
+#[test]
+fn a_root_command_ended_from_outside_says_that_it_was_stopped() {
+    let (mut s, mut phone) = signed_in("connector-ended-outside");
+    let app = granted(&mut s, &mut phone, "exec");
+    for (status, state, says) in [(143, "stopped", "going down"), (137, "stopped", "2 GB"), (3, "failed", "")] {
+        s.fixture.add_command("systemd-run --scope...", status, "so far\n");
+        let waiting = call(&s, &app, "moi_exec", json!({ "command": "sleep 1700" }));
+        let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
+        assert_eq!(s.approve(&mut phone, &id, json!({})).0, 200);
+        let said = until_done(&s, &app, &id)["structuredContent"].clone();
+        assert_eq!((&said["state"], &said["exit"]), (&json!(state), &json!(status)), "{said}");
+        let output = said["output"].as_str().unwrap();
+        assert!(output.starts_with("so far") && output.contains(says), "{output}");
+    }
+}
+
 #[test]
 fn an_open_page_hears_at_once_that_what_was_approved_ended() {
     let (mut s, mut phone) = signed_in("connector-hears");
