@@ -55,7 +55,7 @@ def killed_in_the_middle_of_a_change():
             state, changes = db("SELECT state, changes FROM mcp_jobs WHERE id = ?1", job)[0]
             if state != "running" or len(json.loads(changes)) >= made:
                 break
-        sh("systemctl kill --signal=KILL moi.service")
+        sh("systemctl kill --signal=KILL moi.service", check=False)
         moi_is_back()
         said = CHAT.wait(job, 60)
         if said.get("state") == "done":

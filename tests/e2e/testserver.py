@@ -64,6 +64,15 @@ def rows(table, columns):
     return sorted(re.sub(r'"at":\d+', '"at":…', " ".join(str(v) for v in row)) for row in db(f"SELECT {columns} FROM {table}"))
 
 
+def cloudflare():
+    """The account, without what was asked of it and who is connected to it at the moment."""
+    account = json.loads(sh(f"curl -fsS {CLOUDFLARE}/state", check=False) or '{"result": {}}')["result"]
+    account.pop("requests", None)
+    for tunnel in account.get("tunnels", []):
+        tunnel.pop("connectors", None)
+    return account
+
+
 def server(quick=False):
     """Everything a command could have changed, a part at a time: what two moments of the server are compared by."""
     is_now = {
@@ -72,7 +81,7 @@ def server(quick=False):
         "volumes": sorted(sh("docker volume ls -q; docker network ls --format '{{.Name}}'").splitlines()),
         "units": sorted(sh("systemctl list-unit-files --state=enabled --no-legend --no-pager | awk '{print $1}'").split()),
         "firewall": sorted(re.sub(r"\[\d+:\d+\]", "", r) for r in sh("iptables-save; ip6tables-save", check=False).splitlines() if r[:1] not in "#*C"),
-        "cloudflare": {k: v for k, v in json.loads(sh(f"curl -fsS {CLOUDFLARE}/state"))["result"].items() if k != "requests"},
+        "cloudflare": cloudflare(),
         "choices": rows("settings", "key, value"),
         "grants": rows("mcp_grants WHERE name != 'by hand'", "name, level, ended IS NULL"),
         "devices": rows("app_devices", "name") + rows("app_tokens", "name") + rows("passkeys", "id"),

@@ -88,7 +88,8 @@ def a_server_that_changed_is_asked_about_anew():
     moi("route add mailpit --name post --yes")
     try:
         approval = asked(WRITE, "route remove post.moi-e2e.test")
-        moi("route edit post.moi-e2e.test --keyword Mailpit --yes")
+        # (its sign-in at Cloudflare goes, so there is less to remove than the plan says)
+        moi("route edit post.moi-e2e.test --who anyone --yes")
         first = page(P, approval)["shown"]
         yes(P, approval)
         # nothing was removed, and the page has the plan as it is now
@@ -168,8 +169,9 @@ def root_waits_and_a_root_window_opens_it():
     assert done["state"] == "done" and done["output"].strip() == sh("docker inspect -f '{{.Config.Hostname}}' notes").strip(), done.words
     # its own time limit
     done = EXEC.call("moi_exec", command="sleep 60", seconds=2)
+    done = EXEC.wait(done["id"]) if done.get("state") == "waiting" else done
     assert done["state"] == "stopped" and "time limit" in done["output"], done.words
-    # a commmand cannot take the server's memory with it
+    # a command cannot take the server's memory with it
     done = EXEC.call("moi_exec", command="python3 -c 'x = bytearray(2300 * 1024 * 1024); print(len(x))'", seconds=50)
     done = EXEC.wait(done["id"]) if done.get("state") == "waiting" else done
     assert done["state"] == "failed", done.words
