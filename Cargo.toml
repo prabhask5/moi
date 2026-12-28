@@ -106,7 +106,8 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true
-panic = "abort"
+# an error inside moi costs the job, the check or the answer it happened in: the daemon catches it there
+panic = "unwind"
 
 # A panic still names its line, and a test build is 1.7 GB instead of 4.1: there are many checkouts on
 # a development machine, each with a target/ of its own.

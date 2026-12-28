@@ -216,6 +216,8 @@ pub struct Daemon {
     changes: watch::Debounce,
     /// Running jobs: when each began, and whether it has been said that it is taking too long.
     since: std::collections::BTreeMap<String, (i64, bool)>,
+    /// How the last job ended could not be written down, which was said.
+    unkept: bool,
     /// Writing the screen's facts, beside the loop.
     screens: crate::screen::turns::Turns<Arc<Core>>,
     /// Interfaces that heal rules watch: when each was looked at, and the packets it had sent by then.
@@ -294,6 +296,23 @@ fn unplugged(host: &dyn Host, interface: &str) -> bool {
     host.read_to_string(Path::new(&format!("/sys/class/net/{interface}/carrier"))).is_ok_and(|c| c.trim() == "0")
 }
 
+/// Start a thread the daemon is no daemon without (its sockets, what it watches). One that dies of an error
+/// inside moi takes the process with it, and systemd starts moi again: better than a daemon that is up and
+/// deaf.
+///
+/// # Errors
+/// The thread cannot be started.
+pub(crate) fn vital(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    thread::Builder::new()
+        .name(name.to_string())
+        .spawn(move || {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_err() {
+                std::process::abort();
+            }
+        })
+        .map(drop)
+}
+
 fn db_err(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
 }
@@ -319,6 +338,7 @@ impl Daemon {
             started,
             changes: watch::Debounce::default(),
             since: Default::default(),
+            unkept: false,
             screens: Default::default(),
             sent: Default::default(),
         };
@@ -776,7 +796,8 @@ impl Daemon {
     }
 
     /// A job ended: remember how, and decide when it runs next.
-    fn finish(&mut self, index: usize, outcome: Outcome) -> Result<(), Error> {
+    /// What cannot be written down (a full disk) ends nothing: the daemon is what tells of a full disk.
+    fn finish(&mut self, index: usize, outcome: Outcome) {
         let now = self.now();
         let core = Arc::clone(&self.core);
         self.since.remove(&self.jobs[index].name);
@@ -816,24 +837,27 @@ impl Daemon {
         if job.name == "snapshot" {
             job.next = self.changes.due_at().unwrap_or(i64::MAX);
         }
-        let db = core.state.open_db(core.host.as_ref())?;
-        db.conn()
-            .execute(
-                "INSERT INTO schedule_runs (job, last_run, last_status, last_message, last_duration_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(job) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status,
-                 last_message = excluded.last_message, last_duration_ms = excluded.last_duration_ms",
-                (
-                    &job.name,
-                    now,
-                    &outcome.status,
-                    &outcome.message,
-                    i64::try_from(outcome.duration_ms).unwrap_or(i64::MAX),
-                ),
-            )
-            .map_err(db_err)?;
+        let ran =
+            (&job.name, now, &outcome.status, &outcome.message, i64::try_from(outcome.duration_ms).unwrap_or(i64::MAX));
+        let kept = core.state.open_db(core.host.as_ref()).and_then(|db| {
+            db.conn()
+                .execute(
+                    "INSERT INTO schedule_runs (job, last_run, last_status, last_message, last_duration_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(job) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status,
+                     last_message = excluded.last_message, last_duration_ms = excluded.last_duration_ms",
+                    ran,
+                )
+                .map_err(db_err)
+        });
+        // once, until it works again: a full disk is no place for a line a minute
+        if let (Err(e), false) = (&kept, self.unkept) {
+            Logger::new(Arc::clone(&core.host), "moi")
+                .with_masker(core.masker.clone())
+                .warn(&format!("how {} ended cannot be written down, and moi goes on without: {e}", job.name), &[]);
+        }
+        self.unkept = kept.is_err();
         job.last = Some((now, outcome));
-        Ok(())
     }
 
     /// Run every job that is due, one after the other, and return what ran (or was skipped). The service loop does the
@@ -843,13 +867,13 @@ impl Daemon {
         self.look_at_network();
         for index in self.due(self.now()) {
             if let Some(why) = self.waits(index) {
-                self.finish(index, why.clone())?;
+                self.finish(index, why.clone());
                 ran.push((self.jobs[index].name.clone(), why));
                 continue;
             }
             let work = self.start(index);
             let outcome = jobs::run(&self.core, &work);
-            self.finish(index, outcome.clone())?;
+            self.finish(index, outcome.clone());
             ran.push((self.jobs[index].name.clone(), outcome));
         }
         if !ran.is_empty() {
@@ -982,15 +1006,13 @@ impl Daemon {
             .map_err(|e| Error::host(format!("cannot listen on {SOCKET}"), e))?;
         {
             let (shared, events) = (Arc::clone(&shared), events.clone());
-            thread::Builder::new()
-                .name("moi-ipc".into())
-                .spawn(move || {
-                    loop {
-                        let Ok(conn) = listener.accept() else { continue };
-                        answer(conn, &shared, &events);
-                    }
-                })
-                .map_err(Error::Io)?;
+            vital("moi-ipc", move || {
+                loop {
+                    let Ok(conn) = listener.accept() else { continue };
+                    answer(conn, &shared, &events);
+                }
+            })
+            .map_err(Error::Io)?;
         }
         // the app's side door, for moi-app
         if self.core.config.app.enabled
@@ -1017,7 +1039,7 @@ impl Daemon {
             self.look_at_network();
             for index in self.due(now) {
                 if let Some(why) = self.waits(index) {
-                    self.finish(index, why)?;
+                    self.finish(index, why);
                     continue;
                 }
                 let work = self.start(index);
@@ -1030,7 +1052,7 @@ impl Daemon {
                     self.finish(
                         index,
                         Outcome { status: "failed".into(), message: format!("could not start: {e}"), duration_ms: 0 },
-                    )?;
+                    );
                 }
             }
             // a job that does not come back: said once, and at twice its limit the service gives up so
@@ -1075,7 +1097,7 @@ impl Daemon {
                     }
                     // by name: a reload may have reordered the jobs, or removed this one
                     if let Some(index) = self.jobs.iter().position(|j| j.name == name) {
-                        self.finish(index, outcome)?;
+                        self.finish(index, outcome);
                     }
                     // on a thread of its own: a disk or an Incus that hangs must not stop this loop
                     self.screens.take("moi-screen", Arc::clone(&self.core), |core| core.screen());
@@ -1101,7 +1123,7 @@ impl Daemon {
         // the engine's event stream; when it ends (Docker restarted) it is picked up where it stopped
         {
             let (docker, events) = (docker.clone(), events.clone());
-            let _ = thread::Builder::new().name("moi-docker-events".into()).spawn(move || {
+            let _ = vital("moi-docker-events", move || {
                 let mut since = None;
                 let mut connected_before = false;
                 loop {
@@ -1128,7 +1150,7 @@ impl Daemon {
         match host.watch(&dirs) {
             Ok(mut watching) => {
                 let events = events.clone();
-                let _ = thread::Builder::new().name("moi-files".into()).spawn(move || {
+                let _ = vital("moi-files", move || {
                     while let Ok(path) = watching.next() {
                         // a directory that appeared below a watched one is watched from now on
                         if host.symlink_metadata(&path).is_ok_and(|m| m.kind == host::FileKind::Dir) {

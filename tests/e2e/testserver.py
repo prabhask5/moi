@@ -221,4 +221,6 @@ def main(checks):
             failed.append(name)
             print(f"FAIL  {name} ({time.time() - started:.0f} s) {os.path.basename(where.filename)}:{where.lineno}: {type(e).__name__}: {e}", flush=True)
     if failed:
+        # what moi said of itself: why it ended, and its own errors
+        print(sh("journalctl -u moi -u moi-app --no-pager -o cat | grep -i 'panick\\|main process\\|failed\\|cannot\\|error' | tail -n 25 | cut -c1-300", check=False), flush=True)
         raise SystemExit(f"{len(failed)} of the checks failed: {', '.join(failed)}")

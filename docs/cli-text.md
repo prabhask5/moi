@@ -1740,6 +1740,8 @@ The messages of the checks are a contract with monitors and people (`tests/check
 | Where | What moi says |
 |---|---|
 | src/daemon.rs `plan` | `"{when}", the schedule of the job {name}, is not one moi can read (such as "03:30" or "Sun 04:30"), and the service did not start: `moi config check` says where it is` |
+| src/mcp/serve.rs `daemon` (an error inside moi) | ``moi stopped on an error of its own while it answered this: `journalctl -u moi` says where`` |
+| src/daemon.rs `finish` (the journal, once until it works again) | `how {job} ended cannot be written down, and moi goes on without: {why}` |
 | src/daemon.rs `run` (journal) | `the job {job} is stuck: exiting so that systemd restarts moi` |
 | src/daemon.rs `note_update` | Change (Server) `moi`: `moi {a}` → `moi {b}`; why `a new release was installed, and the daemon started with it (release notes: https://github.com/prabhask5/moi/releases/tag/v{b})`; undo: none from moi itself: a release is installed by moi's installer or your package manager, and the installer takes the release before (install.sh --version {a}) |
 | install.sh | on a server that is set up (its `moi.toml` is there) the last line is what changed: `moi's daemon restarted: it runs {version} now`, or, where no daemon runs, `installed {path} ({version})`; on a new one the last line: ``Then run `moi init`: it finds what the server has and asks for the rest.`` |

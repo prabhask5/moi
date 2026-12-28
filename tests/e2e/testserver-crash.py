@@ -90,6 +90,7 @@ def quiet(what):
 
 def a_full_disk():
     before = server()
+    ran = sh("systemctl show -p MainPID --value moi.service").strip()
     planned = CHAT.plan(ADD)
     assert not planned.error, planned.words
     sh("df --output=avail -B1 / | tail -n 1 | xargs -I{} fallocate -l {} /root/fill || true; dd if=/dev/zero of=/root/fill2 bs=1M || true", check=False)
@@ -110,6 +111,12 @@ def a_full_disk():
             told.append((line, said.get("state"), (said.get("output") or said.words).strip().split("\n")[-1][:300]))
         for one in told:
             print("   ", one, flush=True)
+        # the daemon is what tells of a full disk: it runs on, and comes up again too
+        runs = sh("systemctl show -p MainPID --value moi.service").strip()
+        assert runs == ran, f"moi ended on a full disk: it was {ran}, and is {runs}"
+        sh("systemctl restart moi.service")
+        moi_is_back()
+        assert "% full)" in moi("check storage", check=False), "the check does not say that the disk is full"
     finally:
         sh("rm -f /root/fill /root/fill2")
     moi_is_back()

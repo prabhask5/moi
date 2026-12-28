@@ -36,6 +36,9 @@ impl std::fmt::Debug for Jobs {
 
 /// The most an exec command may run.
 pub const EXEC_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// How often, and how many times, the end of a job is written down again where there was no room: a day.
+const ENDS_AGAIN: Duration = Duration::from_secs(5);
+const ENDS_TRIED: usize = 24 * 60 * 12;
 
 impl Jobs {
     pub fn new(host: Arc<dyn Host>, db: std::path::PathBuf) -> Arc<Self> {
@@ -45,6 +48,18 @@ impl Jobs {
     fn with_db<T>(&self, f: impl FnOnce(&Store<'_>) -> Result<T, crate::error::Error>) -> Option<T> {
         let db = crate::state::db::Db::open(self.host.as_ref(), &self.db).ok()?;
         f(&Store::new(&db)).ok()
+    }
+
+    /// Write down how a job ended, once there is room: until then it is said to run, and never to have ended
+    /// in a way nobody knows.
+    fn ends(&self, f: impl Fn(&Store<'_>) -> Result<(), crate::error::Error>) {
+        for _ in 0..ENDS_TRIED {
+            if self.with_db(&f).is_some() {
+                crate::app::live::stir_all();
+                return;
+            }
+            self.host.sleep(ENDS_AGAIN);
+        }
     }
 
     /// Write a job down before it starts: one that nobody could follow is not begun.
@@ -126,7 +141,7 @@ impl Jobs {
                     Value::Array(made.lock().unwrap_or_else(PoisonError::into_inner).clone()),
                 ),
             };
-            me.keeps(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
+            me.ends(|s| s.update_job(&job.id, state, &crate::redact::text(&output), &changes, None, Some(ended)));
             if let (Some(done), Some(job)) = (done, me.with_db(|s| s.job(&job.id)).flatten()) {
                 done(&job);
                 crate::app::live::stir_all();
@@ -192,8 +207,8 @@ impl Jobs {
                 ),
                 Err(e) => ("failed", format!("it could not start: {e}"), None),
             };
-            me.keeps(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
             me.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&job.id);
+            me.ends(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
         });
         Ok(id)
     }
