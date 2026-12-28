@@ -63,10 +63,16 @@ machines = "tests/e2e/whole.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
-# The test server: everything of moi in a virtual machine, and a chat at its connector that tries every
-# command with every grant, and what the user answers.
+# The test server: everything of moi in a virtual machine, and a chat at its connector: what the user answers,
+# with yes, no and nothing, the windows and the PIN.
 [suite.testserver]
 machines = "tests/e2e/testserver.toml"
+needs = ["release"]
+nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+
+# The same server: every command with every grant.
+[suite.testserver-levels]
+machines = "tests/e2e/testserver-levels.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 

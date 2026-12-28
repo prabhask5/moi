@@ -1,5 +1,6 @@
 """What each command is tried with on the test server (testserver.toml), one row for every row of
 `moi mcp commands`: a command without one fails the run."""
+import shutil
 from dataclasses import dataclass
 
 
@@ -190,3 +191,9 @@ TRIES = {
     "adguard": Try("adguard", says=GROUP),
     "adguard status": Try("adguard status"),
 }
+
+# a firewall that is there is used where it is: moi has no rules of its own to apply beside firewalld
+if shutil.which("firewall-cmd"):
+    THEIRS = "firewalld is in charge of this server's firewall"
+    for line in ("firewall apply", "firewall diff", "firewall restore 2026-01-01T000000Z"):
+        TRIES[" ".join(line.split()[:2])] = Try(line, says=THEIRS, never=f"{THEIRS}: moi applies none of its own beside it")

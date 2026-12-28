@@ -1,0 +1,12 @@
+# The test server (testserver.toml), where a chat tries every command with every grant: allowed, waiting or
+# refused as the table of commands says, and the server compared before and after.
+install = "moi"
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
+
+[[step]]
+on = "server"
+run = "testserver-make.sh"
+
+[[step]]
+on = "server"
+run = "testserver-levels.py"
