@@ -6,3 +6,4 @@
 /tests/pages/node_modules/
 /tests/pages/test-results/
 /tests/pages/playwright-report/
+__pycache__/
