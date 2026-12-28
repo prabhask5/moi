@@ -43,8 +43,8 @@ def program(version):
         return SCRIPT.encode()
     with open("/usr/local/bin/moi", "rb") as f:
         body = f.read()
-    assert body.count(HERE.encode()) > 0
-    return body.replace(HERE.encode(), version.encode())
+    # the number is in the program's texts, and its first four letters in the instructions that write or compare it
+    return body.replace(HERE[:4].encode(), version[:4].encode())
 
 
 def archive(version):

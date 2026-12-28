@@ -286,7 +286,7 @@ fn a_release_that_is_not_well_goes_back_with_the_database_as_it_was() {
         let (code, out) = s.moi(&["update", "--yes"]);
         assert_eq!(code, 1, "{out}");
         assert!(out.starts_with(&format!("moi 99.1.0 was put back, and {RUNNING} runs again: ")), "{out}");
-        assert!(out.contains("its journal ends with `cannot read the moon`"), "{out}");
+        assert!(out.contains("the last it said is `cannot read the moon`"), "{out}");
         assert_eq!(s.installed(), program(RUNNING));
         assert_eq!(s.did(), ["stop", "start moi 99.1.0", "stop", &format!("start moi {RUNNING}")]);
         // the new one had given the database a form this one refuses

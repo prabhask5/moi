@@ -174,7 +174,9 @@ fn systemctl(host: &dyn Host, args: &[&str]) -> Result<(), String> {
     let line = format!("systemctl {}", args.join(" "));
     match host.run(&Cmd::new("systemctl").args(args.iter().copied()).timeout(Duration::from_secs(180))) {
         Ok(out) if out.success() => Ok(()),
-        Ok(out) => Err(format!("`{line}` did not work: {}", out.stderr_str().trim())),
+        Ok(out) => {
+            Err(format!("`{line}` did not work: {}", out.stderr_str().trim().lines().next().unwrap_or_default()))
+        }
         Err(e) => Err(format!("`{line}` could not run: {e}")),
     }
 }
@@ -576,6 +578,7 @@ fn swap(
                 return Err(not_begun(format!("moi.db could not be copied: {e}")));
             }
         };
+    let began = crate::host::unix_seconds(h.now());
     let went = h.write(binary, &new, 0o755).map_err(|e| format!("cannot write {}: {e}", binary.display()));
     let result = match went.and_then(|()| {
         if daemon {
@@ -586,7 +589,7 @@ fn swap(
     }) {
         Ok(()) => Ok(()),
         Err(why) => {
-            let why = with_the_journal(h, why, daemon);
+            let why = if daemon { with_the_journal(h, why, began) } else { why };
             let _ = systemctl(h, &["stop", "moi.service"]);
             let back = h.write(binary, &old, 0o755).map_err(|e| format!("cannot write {}: {e}", binary.display()));
             let back = back.and_then(|()| {
@@ -665,14 +668,14 @@ fn app_runs(host: &Arc<dyn Host>, loaded: &Loaded) -> bool {
     client.send("GET", &url, &[], None).is_ok_and(|a| a.is_success())
 }
 
-/// `why`, with the last thing the daemon said, where it said something.
-fn with_the_journal(host: &dyn Host, why: String, daemon: bool) -> String {
-    let asked =
-        Cmd::new("journalctl").args(["-u", "moi.service", "-p", "err", "-n", "1", "-o", "cat", "--no-pager", "-q"]);
-    let said = daemon.then(|| host.run(&asked).ok()).flatten();
-    match said.map(|o| o.stdout_str().trim().to_string()).filter(|s| !s.is_empty()) {
-        Some(line) => format!("{why}; its journal ends with `{line}`"),
-        None => why,
+/// `why`, with the last thing the daemon said since `began`, where it said something.
+fn with_the_journal(host: &dyn Host, why: String, began: i64) -> String {
+    let since = format!("@{began}");
+    let asked = ["-u", "moi.service", "-t", "moi", "--since", &since, "-n", "1", "-o", "cat", "--no-pager", "-q"];
+    let said = host.run(&Cmd::new("journalctl").args(asked)).map(|o| o.stdout_str().trim().to_string());
+    match said.unwrap_or_default().as_str() {
+        "" => why,
+        line => format!("{why}; the last it said is `{line}`"),
     }
 }
 
