@@ -3,7 +3,9 @@
 grant and with an exec one, approved by the user where it waits; `moi log` has it under the chat's name, its
 undo is run as a chat runs it, and the server is then compared with what it was.
 
-    testserver-changes.py [a command's path, such as `route add` …]
+    testserver-changes.py PART | a command's path, such as "route add" …
+
+A PART is one of PARTS, by a command's first word; `rest` is every command that is in none of them.
 """
 import json
 import re
@@ -16,6 +18,10 @@ from tries import OUTSIDE, TRIES
 TABLE = commands()
 P = phone()
 CHATS = chats(P)
+PARTS = {
+    "names": {"route", "firewall", "ssh", "cloudflare", "certificate", "app", "mcp", "secret"},
+    "apps": {"apps", "updates", "monitors", "adguard"},
+}
 MADE = [path for path, row in sorted(TABLE.items()) if row["tier"] in ("write", "waits")]
 
 
@@ -84,6 +90,10 @@ def one(path, level):
 
 def main():
     wrong, only = [], sys.argv[1:]
+    if only == ["rest"]:
+        only = [path for path in MADE if not any(path.split()[0] in part for part in PARTS.values())]
+    elif len(only) == 1 and only[0] in PARTS:
+        only = [path for path in MADE if path.split()[0] in PARTS[only[0]]]
     for path in only or MADE:
         how = TRIES[path]
         if how.never:

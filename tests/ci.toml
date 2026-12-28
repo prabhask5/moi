@@ -70,9 +70,20 @@ machines = "tests/e2e/testserver.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
-# The same server: every change made and undone by a chat, and compared with before.
+# The same server: every change made and undone by a chat, and compared with before. Names and the ways in,
+# the apps with their updates and monitors, and all the rest, each on a server of its own.
 [suite.testserver-changes]
 machines = "tests/e2e/testserver-changes.toml"
+needs = ["release"]
+nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+
+[suite.testserver-changes-names]
+machines = "tests/e2e/testserver-changes-names.toml"
+needs = ["release"]
+nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+
+[suite.testserver-changes-apps]
+machines = "tests/e2e/testserver-changes-apps.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
