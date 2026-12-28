@@ -1390,6 +1390,23 @@ fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
     );
 }
 
+/// The same through the command systemd starts: what the daemon changes outside its jobs is no part of a
+/// run of `moi daemon`'s that never ends.
+#[test]
+fn moi_daemon_writes_down_what_it_changes_itself() {
+    let s = server("daemon-command-changes");
+    drop(s.daemon());
+    let db = s.db();
+    db.set_setting("moi.version", "0.0.1");
+    let host = s.host.clone();
+    std::thread::spawn(move || cli::execute(&cli::parse(&["daemon"]).unwrap(), host, &mut Vec::new()));
+    let written = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(25));
+        cestmoi::talk::stored(&db, Some("moi"), 10).unwrap().iter().any(|k| k.change.what == "moi")
+    });
+    assert!(written, "the update is not in moi log");
+}
+
 /// A container that stops (the user's `docker stop`) or starts again has its monitors looked at within
 /// seconds, so a stop pauses them before Uptime Kuma's retries alert.
 #[test]

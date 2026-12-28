@@ -1804,7 +1804,8 @@ pub fn execute_by(
     by: &str,
 ) -> (Result<(), Error>, Vec<crate::talk::Change>) {
     let result = {
-        let _by = crate::talk::by(by.to_string());
+        // the daemon is no run that ends and then writes its changes down: each of its jobs is one
+        let _by = (!matches!(cli.command, Command::Daemon)).then(|| crate::talk::by(by.to_string()));
         // the list of what can be undone changes nothing, and does not wait for a change that runs
         let lists = matches!(cli.command, Command::Undo { code: None, .. });
         let label = if lists { String::new() } else { cli.command.label() };
