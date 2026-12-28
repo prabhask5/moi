@@ -11,7 +11,7 @@ use cestmoi::cli;
 use cestmoi::config::{self, Config, Paths};
 use cestmoi::daemon::Daemon;
 use cestmoi::firewall::{self, Family};
-use cestmoi::host::{FixtureHost, Host};
+use cestmoi::host::{Cmd, FixtureHost, Host};
 
 struct Server {
     fixture: Arc<FixtureHost>,
@@ -308,6 +308,23 @@ fn over_ssh_the_way_back_is_arranged_before_anything_changes() {
         "{asked:?}"
     );
     assert_eq!(s.moi(&["firewall", "status"]).0, 0);
+}
+
+/// What moi put back itself (`moi firewall restore`, or its timer) is not said to be somebody else's doing.
+#[test]
+fn rules_that_were_put_back_are_told_from_rules_somebody_changed() {
+    let s = server("firewall-back");
+    assert_eq!(s.moi(&["firewall", "apply"]).0, 0);
+    let input = s.fixture.run(&Cmd::new("iptables").arg("-S").arg("INPUT")).unwrap().stdout_str().to_string();
+    let fewer: Vec<&str> = input.lines().filter(|l| !l.contains("--dport 22")).collect();
+    assert!(fewer.len() < input.lines().count(), "{input}");
+    s.fixture.add_command("iptables -S INPUT", 0, &format!("{}\n", fewer.join("\n")));
+    let (_, out) = s.moi(&["firewall", "status"]);
+    assert!(out.contains("something else changed the rules in force"), "{out}");
+    let live = cestmoi::firewall::live(s.host.as_ref(), &s.config(), Family::V4).unwrap();
+    s.host.write(Path::new(SAVED_V4), format!("*filter\n{live}COMMIT\n").as_bytes(), 0o600).unwrap();
+    let (_, out) = s.moi(&["firewall", "status"]);
+    assert!(out.contains("the rules from before the last apply are in force again"), "{out}");
 }
 
 /// An apply with nothing to change applies nothing and records no change; one over SSH through

@@ -24,6 +24,12 @@ class Try:
     stays: str = ""
     # the word typed before something goes for good
     typed: str = ""
+    # its yes-or-no questions are answered with yes
+    agreed: bool = False
+    # what of it moi says cannot be taken back, in moi's words
+    loses: str = ""
+    # why its undo is the user's, at the terminal
+    by_hand: str = ""
 
 
 GROUP = "requires a subcommand"
@@ -65,7 +71,7 @@ TRIES = {
     "archive clean": Try("archive clean", typed="delete", stays="what the archive held is gone for good, after the word was typed"),
     "undo": Try("undo {} --yes", first="mkdir -p /srv/papers; moi data keep /srv/papers > /dev/null; moi undo --json | python3 -c 'import json, sys; print(json.load(sys.stdin)[\"undoable\"][0][\"code\"])'",
                 last="moi data forget /srv/papers --json > /dev/null 2>&1 || true; rm -rf /srv/papers", stays="an undo is not undone: the command is run again"),
-    "clean": Try("clean", first=LEFT, last=LEFT_GOES),
+    "clean": Try("clean", first=LEFT, last=LEFT_GOES, agreed=True),
     "keep": Try("keep e2e-left.service", first=LEFT, last=LEFT_GOES),
     "data": Try("data"),
     "data fungible": Try("data fungible /srv/films", first="mkdir -p /srv/films", last="rmdir /srv/films"),
@@ -95,7 +101,8 @@ TRIES = {
     "boot remove": Try("boot remove /opt/services/owner", tier="waits"),
     # ---- the firewall and the ways in
     "firewall": Try("firewall", says=GROUP),
-    "firewall apply": Try("firewall apply", first="sed -i 's/22,53,80,443/22,53,80,443,8098/' /etc/moi/firewall/rules4.txt", last="sed -i 's/,8098//' /etc/moi/firewall/rules4.txt; moi firewall apply"),
+    "firewall apply": Try("firewall apply", apart=(r"/choices: firewall\.v[46]\.(file|live) ",), because="moi keeps what it applied last, to tell its own rules from others",
+                          first="sed -i 's/22,53,80,443/22,53,80,443,8098/' /etc/moi/firewall/rules4.txt", last="sed -i 's/,8098//' /etc/moi/firewall/rules4.txt; moi firewall apply"),
     "firewall diff": Try("firewall diff"),
     "firewall restore": Try("firewall restore {}", first="sed -i 's/22,53,80,443/22,53,80,443,8098/' /etc/moi/firewall/rules4.txt; moi firewall apply | grep -o 'firewall restore [0-9TZ-]*' | tail -n 1 | cut -d' ' -f3",
                             last="sed -i 's/,8098//' /etc/moi/firewall/rules4.txt; moi firewall apply"),
@@ -106,13 +113,14 @@ TRIES = {
     "secret set": Try("secret set e2e_key"),
     "secret list": Try("secret list"),
     "secret show": Try("secret show kuma_password"),
-    "secret unset": Try("secret unset e2e_key", first="printf FAKE-value | moi secret set e2e_key --stdin", last="moi secret unset e2e_key"),
+    "secret unset": Try("secret unset e2e_key", first="printf FAKE-value | moi secret set e2e_key --stdin", last="moi secret unset e2e_key",
+                         by_hand="it reads the value back from a file, and a chat never has moi read one"),
     "ssh": Try("ssh", says=GROUP),
     "ssh up": Try("ssh up --yes", says=OUTSIDE),
     "ssh status": Try("ssh status", says="is not set up on this server"),
     "ssh connect": Try("ssh connect", says="is not set up on this server"),
     "ssh authorize": Try(f"ssh authorize '{KEY}'"),
-    "ssh confirm": Try("ssh confirm"),
+    "ssh confirm": Try("ssh confirm", stays="no change made over SSH waits for it here: moi's own tests make one"),
     "ssh down": Try("ssh down", first="moi ssh up --yes > /dev/null || true", last="moi ssh down"),
     # ---- names
     "cloudflare": Try("cloudflare", says=GROUP),
@@ -122,7 +130,7 @@ TRIES = {
     "route add": Try("route add mailpit --name dash --yes"),
     "route list": Try("route list"),
     "route edit": Try("route edit journal.moi-e2e.test --keyword nginx --yes"),
-    "route remove": Try("route remove post.moi-e2e.test", first="moi route add mailpit --name post --yes", last="moi route remove post.moi-e2e.test"),
+    "route remove": Try("route remove post.moi-e2e.test", first="moi route add mailpit --name post --yes", last="moi route remove post.moi-e2e.test", loses="the history goes with it"),
     "route test": Try("route test journal"),
     "route proxy": Try("route proxy", says=GROUP),
     "route proxy install": Try("route proxy install --yes", says="proxy", never="a proxy of the user's runs here, and moi installs its own only where none does"),
@@ -169,7 +177,7 @@ TRIES = {
     # ---- the apps
     "apps": Try("apps"),
     "apps restart": Try("apps restart notes", stays="it runs again"),
-    "apps start": Try("apps start notes", first="moi apps stop notes", last="moi apps start notes"),
+    "apps start": Try("apps start notes", first="moi apps stop notes; for _ in $(seq 60); do moi monitors list | grep -i journal | grep -q paused && break; sleep 2; done", last="moi apps start notes"),
     "apps stop": Try("apps stop notes"),
     "updates": Try("updates"),
     "updates watch": Try("updates watch notes"),

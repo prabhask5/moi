@@ -222,7 +222,10 @@ fn what_still_works_is_asked_about_once_and_both_answers_are_remembered() {
     let daily = clean::daily(&server.host, &config, &Paths::new("/etc/moi/moi.toml".into(), None), &state, &db);
     assert!(daily.skipped.is_empty(), "{daily:?}");
     assert!(server.host.exists(Path::new("/etc/cron.d/sync-photos")));
-    assert!(!server.host.changes().since(0).iter().any(|c| c.what.contains("sync-photos")));
+    // the no is a change too: it is the user's from then on, until it is taken back
+    let changes = server.host.changes().since(0);
+    let kept: Vec<_> = changes.iter().filter(|c| c.what.contains("sync-photos")).collect();
+    assert!(kept.len() == 1 && kept[0].undo.as_deref().unwrap().starts_with("`moi undo "), "{kept:?}");
 }
 
 /// `moi init` ends with the same question as `moi doctor`, for what still works only: what goes by
@@ -1648,6 +1651,19 @@ fn moi_data_declares_keeps_and_forgets_a_path_without_an_edit_of_the_file() {
     let (done, _) = moi(&["data", "forget", "/srv/films"]);
     assert!(done.is_ok(), "{done:?}");
     assert!(load().data.fungible.is_empty());
+
+    // the same in a file that had no list: the reasons moi writes itself are a table of their own
+    common::write_config(&server.fixture, "[server]\nname = \"box\"\n\n[backup]\nlocal_dir = \"/srv/backups\"\n", None);
+    for path in ["/srv/films", "/srv/music"] {
+        assert!(moi(&["data", "fungible", path]).0.is_ok());
+    }
+    let (done, text) = moi(&["data", "forget", "/srv/films"]);
+    assert!(done.is_ok(), "{done:?}\n{text}");
+    let now = load();
+    assert_eq!(now.data.fungible, ["/srv/music"]);
+    assert_eq!(now.data.fungible_reason.keys().collect::<Vec<_>>(), ["/srv/music"]);
+    let (done, _) = moi(&["data", "forget", "/srv/music"]);
+    assert!(done.is_ok() && load().data.fungible_reason.is_empty(), "{done:?}");
 
     // kept in the backup, once; and taken out again
     let (done, text) = moi(&["data", "keep", "/srv/photos"]);

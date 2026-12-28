@@ -195,12 +195,12 @@ fn digest(rules: &[String]) -> String {
     Sha256::digest(rules.join("\n").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Save a family's whole rule set (every table) before it is changed; returns where.
 /// Where a saving of a family's rules is kept.
 fn save_path(state: &StateDir, saving: &str, family: Family) -> std::path::PathBuf {
     state.archive().join("firewall").join(format!("{saving}.{}.rules", family.name()))
 }
 
+/// Save a family's whole rule set (every table) before it is changed; returns where.
 pub fn save(host: &dyn Host, state: &StateDir, family: Family) -> Result<String, Error> {
     let saved = host
         .run(&Cmd::new(format!("{}-save", family.tool())).timeout(TOOL_TIMEOUT))
@@ -339,6 +339,11 @@ pub fn restore_saving(host: &dyn Host, state: &StateDir, saving: &str) -> Result
 /// taken for the same.
 #[must_use]
 pub fn in_force(host: &dyn Host, config: &Config, state: &StateDir, saving: &str) -> bool {
+    saved_files(state, saving).iter().all(|(family, file)| is_live(host, config, *family, Path::new(file)))
+}
+
+/// Whether the managed chains of a family are in force as the file of a saving has them.
+fn is_live(host: &dyn Host, config: &Config, family: Family, file: &Path) -> bool {
     let appended = |text: &str| -> Vec<String> {
         let managed = |line: &&str| {
             line.strip_prefix("-A ")
@@ -347,11 +352,17 @@ pub fn in_force(host: &dyn Host, config: &Config, state: &StateDir, saving: &str
         };
         text.lines().filter(managed).map(str::to_string).collect()
     };
-    saved_files(state, saving).iter().all(|(family, file)| {
-        let saved = host.read_to_string(Path::new(file)).ok();
-        let now = live(host, config, *family);
-        matches!((saved, now), (Some(saved), Some(now)) if appended(&saved) == appended(&now))
-    })
+    let (saved, now) = (host.read_to_string(file).ok(), live(host, config, family));
+    matches!((saved, now), (Some(saved), Some(now)) if appended(&saved) == appended(&now))
+}
+
+/// Whether what is in force is what moi had saved before an apply: `moi firewall restore` put it back, or
+/// the timer did when nobody confirmed the new rules.
+fn an_earlier_one_is_back(host: &dyn Host, config: &Config, family: Family) -> bool {
+    let dir = StateDir::new(std::path::PathBuf::from(&config.state.dir)).archive().join("firewall");
+    let suffix = format!(".{}.rules", family.name());
+    let saves = host.read_dir(&dir).unwrap_or_default();
+    saves.iter().filter(|name| name.ends_with(&suffix)).any(|name| is_live(host, config, family, &dir.join(name)))
 }
 
 /// The rules a diff ([`diff`]) adds or takes away, one a line (`+ rule`, `- rule`), without its headers
@@ -526,6 +537,8 @@ pub enum State {
     Pending,
     /// Something else changed the owned chains since moi applied them.
     Drifted,
+    /// The rules from before an apply are in force again: moi put them back.
+    PutBack,
     /// The tool is not installed.
     Unavailable,
 }
@@ -540,6 +553,9 @@ impl State {
             }
             State::Drifted => {
                 "something else changed the rules in force since moi applied them: `moi firewall diff` shows how"
+            }
+            State::PutBack => {
+                "the rules from before the last apply are in force again: they were put back, or nobody confirmed the new ones. `moi firewall diff` shows how they differ, `moi firewall apply` puts the rules file in force"
             }
             State::Unavailable => "cannot be read here (iptables is not installed)",
         }
@@ -557,7 +573,13 @@ pub fn state(host: &dyn Host, config: &Config, db: &Db, family: Family) -> Resul
     if digest(&rules(host, config, family)?) != file {
         return Ok(State::Pending);
     }
-    Ok(if now == applied { State::InSync } else { State::Drifted })
+    Ok(if now == applied {
+        State::InSync
+    } else if an_earlier_one_is_back(host, config, family) {
+        State::PutBack
+    } else {
+        State::Drifted
+    })
 }
 
 /// What differs, as two unified diffs: the kernel against what moi last applied (someone changed the

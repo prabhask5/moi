@@ -56,12 +56,22 @@ def files():
                    "-size -1024k -print0 | sort -z | xargs -0 sha256sum", check=False).splitlines():
         digest, _, path = line.partition("  ")
         found[path] = digest[:12]
+    # moi.toml by what it says, each default written out: `demo = false` is what no line of it was
+    found.pop("/etc/moi/moi.toml", None)
+    found["moi.toml"] = sh("moi config check 2> /dev/null", check=False).splitlines()
     return found
 
 
 def rows(table, columns):
     """The rows of a table of moi.db, without the time that stands in what moi noted."""
     return sorted(re.sub(r'"at":\d+', '"at":…', " ".join(str(v) for v in row)) for row in db(f"SELECT {columns} FROM {table}"))
+
+
+def routes():
+    """What moi was told of each name, without what it saw of it since."""
+    book = json.loads((db("SELECT value FROM settings WHERE key = 'routes'") or [("{}",)])[0][0])
+    names = [{k: v for k, v in name.items() if k != "problem"} for name in book.get("names", [])]
+    return {"names": names, **{k: book.get(k) for k in ("off", "on", "labels", "ports")}}
 
 
 def cloudflare():
@@ -84,6 +94,7 @@ def server(quick=False):
         "firewall": sorted(re.sub(r"\[\d+:\d+\]|172\.\d+\.\d+\.\d+(?=/32|:)", "", r) for r in sh("iptables-save; ip6tables-save", check=False).splitlines() if r[:1] not in "#*C"),
         "cloudflare": cloudflare(),
         "choices": rows("settings", "key, value"),
+        "routes": routes(),
         "grants": rows("mcp_grants WHERE name != 'by hand'", "name, level, ended IS NULL"),
         "devices": rows("app_devices", "name") + rows("app_tokens", "name") + rows("passkeys", "id"),
         "quiet": rows("mutes", "app"),
@@ -97,6 +108,10 @@ def server(quick=False):
     return is_now
 
 
+# what is made again gets another id, at Cloudflare and in Uptime Kuma: what it is counts, not its number
+ID = re.compile(r'"(?:id|record|app)": ?"?(?:record|apps|policies)?\d+"?')
+
+
 def flat(value, at=""):
     if isinstance(value, dict):
         for k, v in value.items():
@@ -104,7 +119,7 @@ def flat(value, at=""):
     elif isinstance(value, list):
         for v in value:
             text = json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else str(v)
-            yield f"{at}: {text}", ""
+            yield f"{at}: {ID.sub('"id": …', text)}", ""
     else:
         yield at, value
 

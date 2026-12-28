@@ -11,7 +11,7 @@ import sys
 import time
 
 from testserver import chats, commands, do, moi, moved, phone, ready, server, settled, sh
-from tries import TRIES
+from tries import OUTSIDE, TRIES
 
 TABLE = commands()
 P = phone()
@@ -33,13 +33,26 @@ def undos(said):
     return back, none
 
 
+def undo(chat, code):
+    """The undo as a chat comes to send it: with `--yes` where moi says that it asks first, and its questions
+    answered with yes. What went wrong, or nothing."""
+    plan = chat.plan(code)
+    if "--yes" not in code and (plan.error or "add --yes" in str(plan["plan"]["error"]) or code.startswith("undo ")):
+        code += " --yes"
+        plan = chat.plan(code)
+    asked = (plan.get("plan") or {}).get("asked", [])
+    said = do(chat, P, code, answers={q["id"]: "yes" for q in asked if q["kind"] == "yes_no"})
+    return "" if said.get("state") == "done" or OUTSIDE in str(said.get("output")) else said.words
+
+
 def one(path, level):
     """One command, there and back. Yields what is wrong."""
     how, chat = TRIES[path], CHATS[level]
     line = ready(how)
     before = server()
     plan = chat.plan(line)
-    answers = {q["id"]: how.typed for q in (plan.get("plan") or {}).get("asked", []) if how.typed and q["kind"] == "line"}
+    answers = {q["id"]: how.typed if q["kind"] == "line" else "yes"
+               for q in (plan.get("plan") or {}).get("asked", []) if (how.typed and q["kind"] == "line") or (how.agreed and q["kind"] == "yes_no")}
     said = do(chat, P, line, answers=answers)
     if said.get("state") != "done" and not (how.says and how.says in str(said.get("output"))):
         yield f"it ended with {said.words[:600]}"
@@ -52,14 +65,16 @@ def one(path, level):
             yield f"it has an undo after all: {back}"
     elif not changes:
         yield f"it changed nothing: {said.get('output', '')[-300:]}"
-    elif none:
+    elif none := [text for text in none if not (how.loses and how.loses in text)]:
         yield f"no undo, and tries.py does not say why: {none}"
     if changes and chat.name not in moi("log -n 15"):
         yield "`moi log` does not have it under the chat's name"
     for code in back:
-        undone = do(chat, P, code if not code.startswith("undo ") or "--yes" in code else f"{code} --yes")
-        if undone.get("state") != "done":
-            yield f"its undo `moi {code}` ended with {undone.words[:600]}"
+        if how.by_hand:
+            sh(f"moi {code}")
+            continue
+        if wrong := undo(chat, code):
+            yield f"its undo `moi {code}` ended with {wrong[:600]}"
     if not how.stays:
         if changes and not moved(before, made):
             yield f"it said {[c['what'] for c in changes]}, and nothing of the server moved"

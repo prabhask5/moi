@@ -305,6 +305,26 @@ pub fn what(owner: &str) -> String {
     }
 }
 
+/// What takes back a monitor moi makes. One that moi itself reports to cannot be the user's: it goes with
+/// what it watches.
+fn no_more(want: &Desired) -> String {
+    if want.kind == Kind::Push {
+        return format!(
+            "none needed: moi takes it away with {}, and one you pause in Uptime Kuma stays paused",
+            what(&want.owner)
+        );
+    }
+    format!("`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place", want.name)
+}
+
+/// What takes back a change moi made to a monitor of its own named `name`.
+fn hands_over(want: &Desired, name: &str) -> String {
+    if want.kind == Kind::Push {
+        return "none needed: only moi reports to it, and one you pause in Uptime Kuma stays paused".to_string();
+    }
+    format!("`moi monitors manual \"{name}\"` hands it to you: moi then keeps it as you set it")
+}
+
 /// Why moi wants a monitor of this kind, in the user's words: the reason a new one is made.
 fn wanted_for(want: &Desired) -> String {
     let owner = want.owner.as_str();
@@ -1183,10 +1203,7 @@ pub fn plan(
                     Some(format!("a {} monitor", m.kind)),
                     Some(format!("a {} monitor, with its name and history", want.kind.as_str())),
                 )
-                .undone(format!(
-                    "`moi monitors manual \"{}\"` hands it to you: moi then keeps it as you set it",
-                    m.name
-                ));
+                .undone(hands_over(want, &m.name));
                 plan.steps.push(made);
                 continue;
             }
@@ -1213,10 +1230,7 @@ pub fn plan(
                     _ if differs.iter().all(|d| d.what == "notifications") => {
                         "`moi init monitors` chooses again where alerts go".to_string()
                     }
-                    _ => format!(
-                        "`moi monitors manual \"{}\"` hands it to you: moi then keeps it as you set it",
-                        want.name
-                    ),
+                    _ => hands_over(want, &want.name),
                 };
                 plan.steps.push(made.undone(&undo));
             }
@@ -1246,10 +1260,7 @@ pub fn plan(
             why: wanted_for(want),
             before: Some("no monitor".to_string()),
             after: Some(format!("{} monitor: {}", want.kind.as_str(), creation(want))),
-            undo: Some(format!(
-                "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
-                want.name
-            )),
+            undo: Some(no_more(want)),
         };
         // made before, and Kuma's answer was lost before it got its tag: finished, not made twice
         let half_made = inventory.monitors.iter().find(|m| {
@@ -1497,10 +1508,7 @@ impl Plan {
                     ),
                     before: Some("no monitor".to_string()),
                     after: Some(format!("{} monitor: {}", want.kind.as_str(), "beside the one of that name you keep")),
-                    undo: Some(format!(
-                        "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
-                        want.name
-                    )),
+                    undo: Some(no_more(&want)),
                     desired: Some(want),
                 });
             }
