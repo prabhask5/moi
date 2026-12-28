@@ -125,16 +125,8 @@ impl Jobs {
         id
     }
 
-    /// Start `command` as root, by `sh -c`, at `place` (`real`, or a test server), within `limit`:
-    /// in a systemd scope with a memory cap on this machine, through `incus exec` in a test server.
-    pub fn exec(
-        self: &Arc<Self>,
-        grant: &str,
-        command: &str,
-        place: &str,
-        limit: Duration,
-        window: Option<String>,
-    ) -> String {
+    /// Start `command` as root, by `sh -c`, within `limit`, in a systemd scope with a memory cap.
+    pub fn exec(self: &Arc<Self>, grant: &str, command: &str, limit: Duration, window: Option<String>) -> String {
         let id =
             store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("x{}", store::now(self.host.as_ref())));
         let job = Job {
@@ -156,25 +148,9 @@ impl Jobs {
         let me = Arc::clone(self);
         let limit = limit.min(EXEC_LIMIT);
         let unit = format!("moi-exec-{}", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
-        let cmd = if place == "real" {
-            Cmd::new("systemd-run")
-                .args([
-                    "--scope",
-                    "--quiet",
-                    "--collect",
-                    "-p",
-                    "MemoryMax=2G",
-                    "--unit",
-                    &unit,
-                    "--",
-                    "sh",
-                    "-c",
-                    command,
-                ])
-                .timeout(limit)
-        } else {
-            Cmd::new("incus").args(["exec", place, "--", "sh", "-c", command]).timeout(limit)
-        };
+        let cmd = Cmd::new("systemd-run")
+            .args(["--scope", "--quiet", "--collect", "-p", "MemoryMax=2G", "--unit", &unit, "--", "sh", "-c", command])
+            .timeout(limit);
         std::thread::spawn(move || {
             let out = me.host.run(&cmd);
             let ended = store::now(me.host.as_ref());

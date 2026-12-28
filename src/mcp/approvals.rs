@@ -167,9 +167,8 @@ pub fn approve(here: &Here<'_>, id: &str, form: &BTreeMap<String, String>) -> Re
     }
     let job = if plan_json["tier"] == "exec" {
         let command = plan_json["command"].as_str().unwrap_or_default().to_string();
-        let place = plan_json["place"].as_str().unwrap_or("real").to_string();
         let limit = std::time::Duration::from_secs(plan_json["limit_seconds"].as_u64().unwrap_or(600));
-        here.cx.jobs.exec(&grant.id, &command, &place, limit, None)
+        here.cx.jobs.exec(&grant.id, &command, limit, None)
     } else {
         let plan: Plan =
             serde_json::from_value(plan_json.clone()).map_err(|e| format!("its plan does not read: {e}"))?;

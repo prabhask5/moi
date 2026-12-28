@@ -104,8 +104,8 @@ fn tools(level: Level) -> Vec<Value> {
             tool(
                 "moi_exec",
                 "moi: run a command as root",
-                "Run a shell command as root: on this server (each command waits for the user unless they opened a root window), in one of its containers, or on a test server. Its output, exit code and time.",
-                json!({ "type": "object", "properties": { "command": { "type": "string" }, "where": { "type": "string", "description": "`host` (the default), `container:<name>`, or a test server's name" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 1800, "description": "Its time limit; 600 unless said" } }, "required": ["command"] }),
+                "Run a shell command as root: on this server (each command waits for the user unless they opened a root window), or in one of its containers. Its output, exit code and time.",
+                json!({ "type": "object", "properties": { "command": { "type": "string" }, "where": { "type": "string", "description": "`host` (the default) or `container:<name>`" }, "seconds": { "type": "integer", "minimum": 1, "maximum": 1800, "description": "Its time limit; 600 unless said" } }, "required": ["command"] }),
                 false,
                 true,
             ),
@@ -706,68 +706,60 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
     }
     let target = args["where"].as_str().unwrap_or("host");
     let seconds = args["seconds"].as_u64().unwrap_or(600).clamp(1, 1800);
-    let (place, shell) = match target.strip_prefix("container:") {
+    let shell = match target.strip_prefix("container:") {
         Some(name) if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) => {
-            ("real".to_string(), format!("docker exec {name} sh -c {}", shell_quote(&command)))
+            format!("docker exec {name} sh -c {}", shell_quote(&command))
         }
         Some(_) => {
             return ("A container's name is letters, digits, - _ and . only.".into(), json!({ "ok": false }), true);
         }
-        None if target == "host" => (grant.server.clone(), command.clone()),
-        None => (target.to_string(), command.clone()),
+        None if target == "host" => command.clone(),
+        None => return ("`where` is `host` or `container:<name>`.".into(), json!({ "ok": false }), true),
     };
-    if place != grant.server {
-        return (format!("This grant runs commands on {} only.", grant.server_words()), json!({ "ok": false }), true);
-    }
     let s = here.store();
-    if place == "real" {
-        let window = s.window(&grant.id, "root", here.now).ok().flatten();
-        if let Some(w) = window {
-            let job = here.cx.jobs.exec(&grant.id, &shell, "real", Duration::from_secs(seconds), Some(w.id));
-            log(here, grant, "moi_exec", Some(&command), "ran inside the root window", Some(&job));
-            return wait(here, grant, &job, seconds.min(55));
-        }
-        let (Ok(pid), Ok(aid)) = (store::random(here.host(), 12), store::random(here.host(), 12)) else {
-            return ("No random bytes.".into(), json!({ "ok": false }), true);
-        };
-        let ttl = i64::try_from(here.loaded.config.mcp.approval_ttl * 60).unwrap_or(3600);
-        let plan = json!({
-            "tier": "exec", "command": shell, "place": place, "where": grant.server_words(), "limit": super::words::left(i64::try_from(seconds).unwrap_or(600)),
-            "limit_seconds": seconds, "changes": [], "words": [ shell.clone() ], "window_lets_through": false
-        });
-        if s.add_plan(&pid, &grant.id, &plan, "exec", here.now, here.now + ttl).is_err() {
-            return ("The command could not be kept.".into(), json!({ "ok": false }), true);
-        }
-        let approval = store::Approval {
-            id: aid.clone(),
-            plan: pid,
-            grant: grant.id.clone(),
-            why: "it runs as root on the real server, outside a root window".into(),
-            sent: Vec::new(),
-            made: here.now,
-            until: here.now + ttl,
-            answer: None,
-            reason: None,
-            answered: None,
-            window: None,
-        };
-        if s.add_approval(&approval).is_err() {
-            return ("The approval could not be kept.".into(), json!({ "ok": false }), true);
-        }
-        let sent = super::push::approval(here, &approval, &plan, grant);
-        let _ = s.set_sent(&aid, &sent);
-        log(here, grant, "moi_exec", Some(&command), "waits for the user", None);
-        return (
-            format!(
-                "Root on the real server waits for the user's approval: moi_wait with id {aid} tells you when they answer."
-            ),
-            json!({ "ok": true, "waiting": aid, "link": format!("{}/approve/{aid}", here.party.origin), "sent": sent, "until": here.now + ttl, "command": shell, "why": "it runs as root on the real server, outside a root window", "kind": "exec" }),
-            false,
-        );
+    let window = s.window(&grant.id, "root", here.now).ok().flatten();
+    if let Some(w) = window {
+        let job = here.cx.jobs.exec(&grant.id, &shell, Duration::from_secs(seconds), Some(w.id));
+        log(here, grant, "moi_exec", Some(&command), "ran inside the root window", Some(&job));
+        return wait(here, grant, &job, seconds.min(55));
     }
-    let job = here.cx.jobs.exec(&grant.id, &shell, &place, Duration::from_secs(seconds), None);
-    log(here, grant, "moi_exec", Some(&command), &format!("ran on {place}"), Some(&job));
-    wait(here, grant, &job, seconds.min(55))
+    let (Ok(pid), Ok(aid)) = (store::random(here.host(), 12), store::random(here.host(), 12)) else {
+        return ("No random bytes.".into(), json!({ "ok": false }), true);
+    };
+    let ttl = i64::try_from(here.loaded.config.mcp.approval_ttl * 60).unwrap_or(3600);
+    let plan = json!({
+        "tier": "exec", "command": shell, "where": grant.server_words(), "limit": super::words::left(i64::try_from(seconds).unwrap_or(600)),
+        "limit_seconds": seconds, "changes": [], "words": [ shell.clone() ], "window_lets_through": false
+    });
+    if s.add_plan(&pid, &grant.id, &plan, "exec", here.now, here.now + ttl).is_err() {
+        return ("The command could not be kept.".into(), json!({ "ok": false }), true);
+    }
+    let approval = store::Approval {
+        id: aid.clone(),
+        plan: pid,
+        grant: grant.id.clone(),
+        why: "it runs as root on the real server, outside a root window".into(),
+        sent: Vec::new(),
+        made: here.now,
+        until: here.now + ttl,
+        answer: None,
+        reason: None,
+        answered: None,
+        window: None,
+    };
+    if s.add_approval(&approval).is_err() {
+        return ("The approval could not be kept.".into(), json!({ "ok": false }), true);
+    }
+    let sent = super::push::approval(here, &approval, &plan, grant);
+    let _ = s.set_sent(&aid, &sent);
+    log(here, grant, "moi_exec", Some(&command), "waits for the user", None);
+    (
+        format!(
+            "Root on the real server waits for the user's approval: moi_wait with id {aid} tells you when they answer."
+        ),
+        json!({ "ok": true, "waiting": aid, "link": format!("{}/approve/{aid}", here.party.origin), "sent": sent, "until": here.now + ttl, "command": shell, "why": "it runs as root on the real server, outside a root window", "kind": "exec" }),
+        false,
+    )
 }
 
 /// `text` as one word for `sh`.
