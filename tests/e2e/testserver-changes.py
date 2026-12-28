@@ -89,7 +89,7 @@ def one(path, level):
 
 
 def main():
-    wrong, only = [], sys.argv[1:]
+    wrong, took, only = [], [], sys.argv[1:]
     if only == ["rest"]:
         only = [path for path in MADE if not any(path.split()[0] in part for part in PARTS.values())]
     elif len(only) == 1 and only[0] in PARTS:
@@ -110,9 +110,11 @@ def main():
             print(f"  {'FAIL' if found else 'ok  '}  moi {how.line} ({level}, {time.time() - started:.0f} s){f': {how.stays}' if how.stays and not found else ''}", flush=True)
             for what in found:
                 print(f"          {what}", flush=True)
-            wrong += [f"{path} ({level})"] * bool(found)
+            took.append((time.time() - started, f"{path} ({level})"))
+            wrong += [f"{path} ({level}): {what[:400]}" for what in found[:4]]
+    print("  the slowest:", ", ".join(f"{what} {seconds:.0f} s" for seconds, what in sorted(took, reverse=True)[:8]), flush=True)
     if wrong:
-        raise SystemExit(f"{len(wrong)} went wrong: {', '.join(wrong)}")
+        raise SystemExit("\n    ".join(["what went wrong:", *wrong]))
 
 
 main()

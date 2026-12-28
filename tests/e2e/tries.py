@@ -97,7 +97,7 @@ TRIES = {
     "backup": Try("backup", stays=MAKES_NONE),
     "push": Try("push", stays=MAKES_NONE),
     "pull": Try("pull --repository /srv/repo", stays="it downloads a copy beside the others"),
-    "restore": Try("restore --bundle {} --only cron --yes", last="crontab -r", first="echo '# e2e' | crontab -; moi pull --repository /srv/repo | sed -n 's/^the moi state of .* is downloaded to \\(.*\\)$/\\1/p'"),
+    "restore": Try("restore --bundle {} --only cron --yes", last="crontab -r", first="echo '# e2e one' | crontab -; moi snapshot > /dev/null; moi push > /dev/null; echo '# e2e two' | crontab -; moi pull --repository /srv/repo | sed -n 's/^the moi state of .* is downloaded to \\(.*\\)$/\\1/p'"),
     "verify": Try("verify"),
     "recovery-card": Try("recovery-card"),
     "boot": Try("boot"),
