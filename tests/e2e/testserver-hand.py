@@ -28,14 +28,16 @@ if what == "token":
     chat = Chat(p, about[0], "by hand")
     print(json.dumps({"token": chat.token, "level": about[0], "at": f"http://{p.at}/mcp", "host": p.rp}))
 elif what == "waiting":
-    for a in good(p.ask("GET", "/api/state"))["approvals"]:
-        print(json.dumps(a))
+    for need in good(p.ask("GET", "/api/state"))["needs"]:
+        if need["kind"] == "approval":
+            print(json.dumps(need))
 elif what == "yes":
     print(json.dumps(yes(p, about[0], **({"hours": int(about[1])} if about[1:] else {}))))
 elif what == "no":
     print(json.dumps(no(p, about[0], " ".join(about[1:]) or None)))
 elif what == "root":
-    grant = [g["id"] for g in grants() if g["name"] == "by hand" and g["level"] == "exec"][-1]
+    # the newest is first
+    grant = next(g["id"] for g in grants() if g["name"] == "by hand" and g["level"] == "exec")
     print(json.dumps(p.act("window root", {"grant": grant, "hours": int(about[0])}, f"window root:{grant}:{about[0]}")))
 elif what == "device":
     had = {d["id"] for d in json.loads(moi("app devices --json"))["signed_in"]}

@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Check, Cx, Memory, Outcome, kernel_log_matches};
+use super::{Check, Cx, Memory, Outcome, kernel_log};
 use crate::config::Config;
 use crate::host::Host;
 use crate::talk::Steps;
@@ -227,9 +227,7 @@ impl Check for Resources {
         }
 
         // Out-of-memory kills since the last run
-        let oom = kernel_log_matches(host, settings.oom_window.as_duration(), |l| {
-            l.contains("out of memory") || l.contains("oom-kill") || l.contains("killed process")
-        });
+        let oom = lack_of_memory(&kernel_log(host, settings.oom_window.as_duration()));
         if oom > 0 {
             bad.push_str(&format!(
                 "kernel killed processes for lack of memory ({oom} events; journalctl -k --since -10min) "
@@ -243,4 +241,29 @@ impl Check for Resources {
             Outcome::down(format!("Problem: {bad}| {info}"))
         }
     }
+}
+
+/// How many lines of the kernel log (lower-cased) tell of a process killed for lack of memory. What a chat's
+/// root command met is its own limit, not the server's end of memory, and the chat was told: the kernel names
+/// the limit in the middle one of three lines, and the process in it and in the one after.
+fn lack_of_memory(log: &[String]) -> usize {
+    let tells = |l: &str| l.contains("out of memory") || l.contains("oom-kill") || l.contains("killed process");
+    let own = format!("oom_memcg=/system.slice/{}", crate::mcp::jobs::SCOPE);
+    let mut counted: Vec<&str> = Vec::new();
+    let mut killed: Vec<String> = Vec::new();
+    for line in log.iter().map(String::as_str).filter(|l| tells(l)) {
+        if line.contains(&own) {
+            if counted.last().is_some_and(|l| l.contains("invoked oom-killer")) {
+                counted.pop();
+            }
+            if let Some((_, pid)) = line.rsplit_once(",pid=") {
+                killed.push(format!("killed process {} ", pid.split(',').next().unwrap_or(pid)));
+            }
+        } else if let Some(at) = killed.iter().position(|k| line.contains(k.as_str())) {
+            killed.remove(at);
+        } else {
+            counted.push(line);
+        }
+    }
+    counted.len()
 }

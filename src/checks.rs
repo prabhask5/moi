@@ -354,13 +354,18 @@ pub fn remember(host: &dyn Host, db: &Db, result: &CheckResult) -> Result<(), Er
 /// Lines of the kernel log within the last `window` that match `matches` (case-insensitively: the
 /// closure gets the lower-cased line). Zero when the journal cannot be read.
 pub(crate) fn kernel_log_matches(host: &dyn Host, window: Duration, matches: impl Fn(&str) -> bool) -> usize {
+    kernel_log(host, window).iter().filter(|l| matches(l)).count()
+}
+
+/// The kernel log's lines within the last `window`, lower-cased; none when the journal cannot be read.
+pub(crate) fn kernel_log(host: &dyn Host, window: Duration) -> Vec<String> {
     let secs = window.as_secs();
     let since = if secs.is_multiple_of(60) { format!("-{}min", secs / 60) } else { format!("-{secs}s") };
     let cmd = host::Cmd::new("journalctl")
         .args(["-k", "--since", since.as_str(), "--no-pager", "-q"])
         .timeout(Duration::from_secs(20));
     match host.run(&cmd) {
-        Ok(out) => out.stdout_str().lines().filter(|l| matches(&l.to_lowercase())).count(),
-        Err(_) => 0,
+        Ok(out) => out.stdout_str().lines().map(str::to_lowercase).collect(),
+        Err(_) => Vec::new(),
     }
 }
