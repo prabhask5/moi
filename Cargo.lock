@@ -376,9 +376,9 @@ dependencies = [
 
 [[package]]
 name = "devbox-core"
-version = "2.2.0"
+version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7df00a87f8c281c8d6687bbddfbb38903b3c949b605e02f31cb434b5d42c89b5"
+checksum = "14253e2ea6573b3c9fbbebf77333b4b1ded0cf4e320a35f103fa2df10c7f6f69"
 dependencies = [
  "clap",
  "qrcodegen",
