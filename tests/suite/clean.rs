@@ -165,6 +165,23 @@ fn the_archive_is_written_before_anything_is_removed() {
     assert!(!asked.contains("Type ") && !asked.contains("[x]"), "{asked}");
 }
 
+/// A service that ran and started at boot does both again once its removal is taken back.
+#[test]
+fn the_way_back_of_a_service_starts_it_again() {
+    let server = server::named("service").open("clean-unit-back");
+    for path in ["/etc/systemd/system/doorbell.service", "/opt/doorbell/listen"] {
+        let text = server.host.read(Path::new(path)).unwrap();
+        server.host.write(Path::new(path), &text, 0o755).unwrap();
+    }
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    clean::remove_one(&server.host, &config, &state, &db, "doorbell.service", &mut Vec::new()).unwrap();
+    let changes = server.host.changes().since(0);
+    let undo = changes.iter().find(|c| c.what.contains("doorbell.service")).unwrap().undo.clone().unwrap();
+    assert!(undo.contains("puts back what") && undo.contains("starts doorbell.service"), "{undo}");
+    assert!(undo.contains("enables"), "{undo}");
+}
+
 /// One question for each thing that is nobody's and still works, the first time it is found: a yes
 /// archives and removes it as a change with its undo, a no keeps it as the user's, and neither is
 /// asked again. What goes by itself is never asked about.

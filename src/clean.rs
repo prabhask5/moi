@@ -701,10 +701,10 @@ impl Removal<'_> {
             Ok((path, gone_already)) => {
                 // what the archive puts back is the user's from then on: the next cleanup leaves it
                 let ids: Vec<String> = items.iter().filter(|i| in_archive(i)).map(|i| i.id.clone()).collect();
-                let undo = crate::undo::command(crate::undo::Action::all(vec![
-                    crate::undo::Action::Unpack { archive: path.display().to_string() },
-                    crate::undo::Action::Kept { ids, kept: true },
-                ]));
+                let mut back = vec![crate::undo::Action::Unpack { archive: path.display().to_string() }];
+                back.extend(files::as_they_ran(self.host.as_ref(), items));
+                back.push(crate::undo::Action::Kept { ids, kept: true });
+                let undo = crate::undo::command(crate::undo::Action::all(back));
                 for item in items {
                     if gone_already.contains(&item.id) {
                         let _ = writeln!(out, "{} is gone already: nothing to do", item.what);

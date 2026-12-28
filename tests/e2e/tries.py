@@ -37,9 +37,12 @@ NO_DEVBOX = "devbox is not set up on this server"
 VM = "a devbox is a virtual machine with 5 GB of memory, and this one has 3: devbox's own suites make one"
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK e2e"
 MAKES_NONE = "it makes a copy or a reading of what is there: nothing to take back"
-LEFT = """printf '[Service]\\nExecStart=/bin/sleep infinity\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/e2e-left.service
-systemctl daemon-reload; systemctl enable --now e2e-left.service"""
-LEFT_GOES = "systemctl disable --now e2e-left.service; rm -f /etc/systemd/system/e2e-left.service; systemctl daemon-reload"
+# another name each time: what was kept or put back once is the user's from then on
+LEFT = """U=e2e-left-$RANDOM.service; printf '[Service]\\nExecStart=/bin/sleep infinity\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/$U
+systemctl daemon-reload; systemctl enable --now $U 2> /dev/null; echo $U"""
+LEFT_GOES = "cd /etc/systemd/system; for U in e2e-left-*.service; do systemctl disable --now $U; rm -f $U; done; systemctl daemon-reload"
+# the app is watched again, or not, a moment after it was started or stopped
+WATCHED = "for _ in $(seq 60); do moi monitors list | grep -i journal | grep -q paused %s break; sleep 2; done"
 
 # the name is in no DNS of the internet, so moi's own look at it from outside finds nothing
 OUTSIDE = "the look from outside failed"
@@ -71,8 +74,8 @@ TRIES = {
     "archive clean": Try("archive clean", typed="delete", stays="what the archive held is gone for good, after the word was typed"),
     "undo": Try("undo {} --yes", first="mkdir -p /srv/papers; moi data keep /srv/papers > /dev/null; moi undo --json | python3 -c 'import json, sys; print(json.load(sys.stdin)[\"undoable\"][0][\"code\"])'",
                 last="moi data forget /srv/papers --json > /dev/null 2>&1 || true; rm -rf /srv/papers", stays="an undo is not undone: the command is run again"),
-    "clean": Try("clean", first=LEFT, last=LEFT_GOES, agreed=True),
-    "keep": Try("keep e2e-left.service", first=LEFT, last=LEFT_GOES),
+    "clean": Try("clean", first=LEFT, last=LEFT_GOES, agreed=True, apart=(r"/choices: clean\.(kept|wanted) ",), because="what the user takes back is the user's from then on"),
+    "keep": Try("keep {}", first=LEFT, last=LEFT_GOES),
     "data": Try("data"),
     "data fungible": Try("data fungible /srv/films", first="mkdir -p /srv/films", last="rmdir /srv/films"),
     "data keep": Try("data keep /srv/papers", first="mkdir -p /srv/papers", last="rmdir /srv/papers"),
@@ -93,7 +96,7 @@ TRIES = {
     "backup": Try("backup", stays=MAKES_NONE),
     "push": Try("push", stays=MAKES_NONE),
     "pull": Try("pull --repository /srv/repo", stays="it downloads a copy beside the others"),
-    "restore": Try("restore --bundle {} --only cron --yes", first="moi pull --repository /srv/repo | sed -n 's/^the moi state of .* is downloaded to \\(.*\\)$/\\1/p'"),
+    "restore": Try("restore --bundle {} --only cron --yes", last="crontab -r", first="echo '# e2e' | crontab -; moi pull --repository /srv/repo | sed -n 's/^the moi state of .* is downloaded to \\(.*\\)$/\\1/p'"),
     "verify": Try("verify"),
     "recovery-card": Try("recovery-card"),
     "boot": Try("boot"),
@@ -177,7 +180,7 @@ TRIES = {
     # ---- the apps
     "apps": Try("apps"),
     "apps restart": Try("apps restart notes", stays="it runs again"),
-    "apps start": Try("apps start notes", first="moi apps stop notes; for _ in $(seq 60); do moi monitors list | grep -i journal | grep -q paused && break; sleep 2; done", last="moi apps start notes"),
+    "apps start": Try("apps start notes", first=f"moi apps stop notes; {WATCHED % '&&'}", last=f"moi apps start notes; {WATCHED % '||'}"),
     "apps stop": Try("apps stop notes"),
     "updates": Try("updates"),
     "updates watch": Try("updates watch notes"),

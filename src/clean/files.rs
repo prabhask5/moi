@@ -148,6 +148,27 @@ fn shown(host: &dyn Host, units: &[String]) -> BTreeMap<String, BTreeMap<String,
     out
 }
 
+/// How each unit among these runs now: what the undo of their removal does after the files are back.
+pub fn as_they_ran(host: &dyn Host, items: &[&super::Item]) -> Vec<crate::undo::Action> {
+    let units: Vec<String> = items
+        .iter()
+        .filter_map(|item| match &item.action {
+            super::Action::Files { units, .. } => Some(units.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let states = shown(host, &units);
+    units
+        .into_iter()
+        .filter_map(|unit| {
+            let is = |key: &str, value: &str| states.get(&unit)?.get(key).filter(|v| *v == value).map(|_| true);
+            let (active, enabled) = (is("ActiveState", "active"), is("UnitFileState", "enabled"));
+            (active.is_some() || enabled.is_some()).then_some(crate::undo::Action::Unit { unit, active, enabled })
+        })
+        .collect()
+}
+
 /// How long the machine has been up, in seconds: the one reader of `/proc/uptime` for a decision
 /// (`moi`'s screen shows the file as it is).
 pub fn uptime(host: &dyn Host) -> Option<i64> {

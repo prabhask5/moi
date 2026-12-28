@@ -56,6 +56,10 @@ def files():
                    "-size -1024k -print0 | sort -z | xargs -0 sha256sum", check=False).splitlines():
         digest, _, path = line.partition("  ")
         found[path] = digest[:12]
+    # what starts at boot, and all else that is a link
+    for line in sh("find /etc -xdev -type l -printf '%p %l\\n'").splitlines():
+        path, _, to = line.partition(" ")
+        found[path] = f"→ {to}"
     # moi.toml by what it says, each default written out: `demo = false` is what no line of it was
     found.pop("/etc/moi/moi.toml", None)
     found["moi.toml"] = sh("moi config check 2> /dev/null", check=False).splitlines()
