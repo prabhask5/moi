@@ -1630,11 +1630,11 @@ fn a_full_disk_stops_neither_the_daemon_nor_its_alerts() {
         daemon.tick().unwrap();
         pushes.lock().unwrap().iter().rfind(|p| p.starts_with("FAKEresources")).unwrap().clone()
     };
-    let told: Vec<String> = (0..4).map(|_| hard(&mut daemon)).collect();
+    let told: Vec<String> = (0..8).map(|_| hard(&mut daemon)).collect();
     assert!(told[0].starts_with("FAKEresourcesTok01 up"), "{told:#?}");
     assert!(told.last().unwrap().starts_with("FAKEresourcesTok01 down"), "{told:#?}");
     assert_eq!(Memory::load(&db, "resources").unwrap().sustained.get("cpu"), None);
     room(true);
     hard(&mut daemon);
-    assert!(Memory::load(&db, "resources").unwrap().sustained["cpu"] >= 3);
+    assert!(Memory::load(&db, "resources").unwrap().sustained["cpu"] >= 6);
 }
