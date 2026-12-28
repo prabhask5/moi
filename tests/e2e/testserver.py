@@ -144,7 +144,7 @@ def settled(before, apart=(), seconds=45):
 
 
 # what the daemon writes down of what it saw, each time it looks
-ALWAYS = (r"/choices: ([\w.]*\.(standing|stacks|held|synced|given|pushed|pushed_at|pushes|health|cards|seen|looked)|house|routes) ",)
+ALWAYS = (r"/choices: ([\w.]*\.(standing|stacks|held|synced|given|pushed|pushed_at|pushes|health|cards|seen|looked)|house|routes|updates|apps\.replacing) ",)
 
 
 # ---- who is there

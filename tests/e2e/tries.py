@@ -72,7 +72,7 @@ TRIES = {
     # ---- what is kept, and what goes
     "archive": Try("archive"),
     "archive clean": Try("archive clean", typed="delete", stays="what the archive held is gone for good, after the word was typed"),
-    "undo": Try("undo {} --yes", first="mkdir -p /srv/papers; moi data keep /srv/papers > /dev/null; moi undo --json | python3 -c 'import json, sys; print(json.load(sys.stdin)[\"undoable\"][0][\"code\"])'",
+    "undo": Try("undo {} --yes", first="mkdir -p /srv/papers; moi data keep /srv/papers > /dev/null; moi undo --json | python3 -c 'import json, sys; print([u[\"code\"] for u in json.load(sys.stdin)[\"undoable\"] if not u.get(\"done\")][0])'",
                 last="moi data forget /srv/papers --json > /dev/null 2>&1 || true; rm -rf /srv/papers", stays="an undo is not undone: the command is run again"),
     "clean": Try("clean", first=LEFT, last=LEFT_GOES, agreed=True, apart=(r"/choices: clean\.(kept|wanted) ",), because="what the user takes back is the user's from then on"),
     "keep": Try("keep {}", first=LEFT, last=LEFT_GOES),

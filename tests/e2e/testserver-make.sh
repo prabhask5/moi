@@ -52,6 +52,7 @@ grep -q 'The moi PIN is set' /root/pin.txt
 
 # the daemon's first round: the app's name at home is there
 for _ in $(seq 60); do moi route list 2>&1 | grep -q 'notes.home' && break; sleep 5; done
+moi updates > /dev/null  # what moi keeps up to date from its first look on
 moi monitors sync
 # a copy off the server, to pull and restore from
 moi backup
