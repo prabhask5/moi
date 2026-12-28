@@ -703,8 +703,12 @@ pub(super) fn config(run: &mut Run<'_>) {
         run.way_back(crate::undo::Action::Hostname { name: now });
     }
     let zone = run.snapshot_file("meta/timezone").trim().to_string();
-    if !zone.is_empty() {
+    let zone_now = crate::host::timezone(run.host.as_ref()).unwrap_or_default();
+    if !zone.is_empty() && zone != zone_now {
         run.act(&["timedatectl", "set-timezone", &zone]);
+        if !zone_now.is_empty() {
+            run.way_back(crate::undo::Action::Timezone { name: zone_now });
+        }
     }
     run.act(&["sysctl", "--system"]);
     if !run.dry() && run.have("visudo") && run.look(&["visudo", "-c"]).is_some_and(|o| o.status != 0) {
@@ -845,7 +849,9 @@ pub(super) fn systemd(run: &mut Run<'_>) {
                 continue;
             }
         }
-        if !run.act(&["systemctl", "enable", unit]) {
+        if run.act(&["systemctl", "enable", unit]) {
+            run.way_back(crate::undo::Action::Unit { unit: unit.clone(), active: None, enabled: Some(false) });
+        } else {
             run.warn(&format!("could not enable {unit}"));
         }
     }
@@ -936,10 +942,12 @@ pub(super) fn cron(run: &mut Run<'_>) {
         }
         let file = run.snap.join("cron").join(&name);
         let file = file.to_string_lossy().into_owned();
+        let had = crate::snapshot::cron::crontab_of(run.host.as_ref(), user);
         // `crontab` validates the file as it installs it
         let shown = Cmd::new("crontab").args(["-u", user, file.as_str()]);
         if run.act_cmd(shown) {
             run.info(&format!("crontab of {user}"));
+            run.way_back(crate::undo::Action::Crontab { user: user.to_string(), text: had });
         } else {
             run.warn(&format!("could not install the crontab of {user}"));
         }

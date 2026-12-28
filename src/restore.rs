@@ -234,7 +234,12 @@ pub fn undo_phase(host: &Arc<dyn Host>, phase: &str, yes: bool) -> Result<usize,
 /// The undo every phase of a rebuild prints, and each question in it.
 pub fn undo_text(phase: &str) -> String {
     format!(
-        "`moi restore --undo {phase}` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did"
+        "`moi restore --undo {phase}` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did{}",
+        match phase {
+            "users" => "; the accounts and groups it made stay",
+            "packages" => "; a package it holds at its version stays held",
+            _ => "",
+        }
     )
 }
 

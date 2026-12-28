@@ -69,8 +69,8 @@ def files():
 
 
 def rows(table, columns):
-    """The rows of a table of moi.db, without the time that stands in what moi noted."""
-    return sorted(re.sub(r'"at":\d+', '"at":…', " ".join(str(v) for v in row)) for row in db(f"SELECT {columns} FROM {table}"))
+    """The rows of a table of moi.db, without the time that stands in what moi noted, and what is noted of nothing."""
+    return sorted(row for row in (re.sub(r'"at":\d+', '"at":…', " ".join(str(v) for v in row)) for row in db(f"SELECT {columns} FROM {table}")) if not row.endswith((" {}", " []")))
 
 
 def routes():
