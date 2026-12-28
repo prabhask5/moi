@@ -96,6 +96,8 @@ fn server(test: &str, newest: &str) -> Server {
     let host: Arc<dyn Host> = fixture.clone();
     host.write(Path::new(BINARY), program(RUNNING).as_bytes(), 0o755).unwrap();
     StateDir::new("/var/lib/moi").ensure(host.as_ref()).unwrap();
+    host.create_dir_all(Path::new("/sys/fs/selinux"), 0o755).unwrap();
+    host.write(Path::new("/sys/fs/selinux/enforce"), b"1", 0o644).unwrap();
     let world = Arc::new(Mutex::new(World { newest: Some(newest.to_string()), runs: true, ..World::default() }));
     fixture.set_env("MOI_RELEASES_URL", "https://releases.example.com/moi/releases/");
 
@@ -274,6 +276,8 @@ fn a_new_release_is_checked_tried_and_started() {
     // stopped while its database is copied, started once, and told by the one that reads the database now
     assert_eq!(s.did(), ["stop", "start moi 99.1.0", "the new release tells the monitor"]);
     assert_eq!((s.last().outcome, s.last().refused), (Outcome::Updated, None));
+    // where it was tried is gone again, and SELinux's policy has no word of it
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("semanage")));
     s.tidy();
 }
 

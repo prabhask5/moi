@@ -143,6 +143,8 @@ impl Pinned {
         };
         fetch(host, &url, sum, member, &self.path())
             .map_err(|why| format!("{} {} was not installed: {why}", self.name, self.version))?;
+        // a program, not a library, whatever SELinux makes of the directory it is in
+        crate::selinux::program(host.as_ref(), &self.path());
         Ok(())
     }
 }
@@ -208,7 +210,5 @@ pub fn fetch(host: &Arc<dyn Host>, url: &str, sum: &str, member: Option<&str>, p
         let _ = host.remove_file(path);
         return got;
     }
-    // a program, not a library, whatever SELinux makes of the directory it is in
-    crate::selinux::program(host.as_ref(), path);
     Ok(())
 }
