@@ -15,7 +15,7 @@ from testserver import db, do, main, moi, phone, server, settled, sh, until, yes
 
 P = phone()
 CHAT = Chat(P, "exec", "crash")
-ADD = "route add homepage --name crash --yes"
+ADD = "route add mailpit --name crash --yes"
 NAME = "crash.moi-e2e.test"
 
 
@@ -85,10 +85,14 @@ def quiet(what):
 
 def a_full_disk():
     before = server()
+    planned = CHAT.plan(ADD)
+    assert not planned.error, planned.words
     sh("df --output=avail -B1 / | tail -n 1 | xargs -I{} fallocate -l {} /root/fill || true; dd if=/dev/zero of=/root/fill2 bs=1M || true", check=False)
     try:
         assert int(sh("df --output=avail -B1M / | tail -n 1")) == 0
-        told = []
+        late = CHAT.apply(planned)  # planned with room, applied without
+        told = [("planned before", late.get("state"), late.words.split("\n")[0][:300])]
+        assert late.get("state") not in ("done", "running", "applying"), late.words
         for line in (ADD, "backup", "secret unset kuma_password"):
             plan = CHAT.plan(line)
             if plan.error:

@@ -119,7 +119,7 @@ TRIES = {
     "cloudflare status": Try("cloudflare status"),
     "cloudflare r2": Try("cloudflare r2 --yes", never="it makes R2 buckets, which have no stand-in here"),
     "route": Try("route", says=GROUP),
-    "route add": Try("route add homepage --name dash --yes"),
+    "route add": Try("route add mailpit --name dash --yes"),
     "route list": Try("route list"),
     "route edit": Try("route edit journal.moi-e2e.test --keyword nginx --yes"),
     "route remove": Try("route remove post.moi-e2e.test", first="moi route add mailpit --name post --yes", last="moi route remove post.moi-e2e.test"),
