@@ -453,8 +453,10 @@ pub struct ResourcesCheck {
     pub swap_limit: u32,
     /// °C of the hottest CPU sensor.
     pub temp_limit: u32,
-    /// cpu/mem/temp alert only after this many consecutive runs over the limit.
+    /// mem/temp alert only after this many consecutive runs over the limit.
     pub sustain_runs: u32,
+    /// cpu alerts only after this many: a build may keep it busy for a while.
+    pub cpu_sustain_runs: u32,
     pub oom_window: Dur,
 }
 
@@ -467,6 +469,7 @@ impl ResourcesCheck {
             swap_limit: t.percent_or(cx, "swap_limit", 80),
             temp_limit: t.u32_or(cx, "temp_limit", 85, 1),
             sustain_runs: t.u32_or(cx, "sustain_runs", 2, 1),
+            cpu_sustain_runs: t.u32_or(cx, "cpu_sustain_runs", 6, 1),
             oom_window: t.dur_or(cx, "oom_window", Dur::from_secs(360)),
         };
         t.finish(cx);

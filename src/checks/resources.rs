@@ -50,7 +50,7 @@ pub(crate) fn memory_percent(host: &dyn Host) -> (Option<u64>, Option<u64>) {
 const SWAP_BUSY: u64 = 1;
 /// … and for how long: a program that comes back after hours reads its memory once, which is what swap
 /// is for. A round comes a few seconds early or late.
-const SWAP_BUSY_FOR: i64 = 5 * 60;
+const SWAP_BUSY_FOR: i64 = 15 * 60;
 const ROUND: i64 = 10;
 /// A reading older than this says nothing of now.
 const SWAP_OLD: i64 = 3600;
@@ -112,7 +112,7 @@ pub(crate) fn swappiness_helps(host: &dyn Host) -> Option<String> {
 /// kernel by itself.
 pub(crate) fn swap_steps(host: &dyn Host) -> Steps {
     let (check, fails) = (
-        "after five minutes, `moi check resources` says OK",
+        "after fifteen minutes, `moi check resources` says OK",
         "the server needs more memory than it has: run less at once (`moi` shows what runs), or add memory",
     );
     let title = "On this server: programs wait for their memory to come back from swap";
@@ -174,7 +174,8 @@ impl Check for Resources {
         let host = cx.host.as_ref();
         let (mut bad, mut info) = (String::new(), String::new());
         // "for 10+ min": how long a sustained condition has held when it is first reported
-        let minutes = u64::from(settings.sustain_runs) * settings.common.interval.as_secs() / 60;
+        let held = |runs: u32| u64::from(runs) * settings.common.interval.as_secs() / 60;
+        let minutes = held(settings.sustain_runs);
 
         // CPU: the difference of the kernel's counters since the previous run is the true average
         let (total, idle) = cpu_counters(host).unwrap_or_default();
@@ -213,8 +214,10 @@ impl Check for Resources {
         // Sustained conditions alert only once they have held for `sustain_runs` runs in a row
         let runs = settings.sustain_runs;
         let cpu_hot = cpu.is_some_and(|c| c >= u64::from(settings.cpu_limit));
-        if memory.sustain("cpu", cpu_hot, runs) {
-            bad.push_str(&format!("CPU {}% for {minutes}+ min ", cpu.unwrap_or(0)));
+        // a build keeps every core busy for a while, and that is what they are for
+        let cpu_runs = settings.cpu_sustain_runs;
+        if memory.sustain("cpu", cpu_hot, cpu_runs) {
+            bad.push_str(&format!("CPU {}% for {}+ min ", cpu.unwrap_or(0), held(cpu_runs)));
         }
         if memory.sustain("mem", mem >= u64::from(settings.mem_limit), runs) {
             bad.push_str(&format!("RAM {mem}% for {minutes}+ min "));

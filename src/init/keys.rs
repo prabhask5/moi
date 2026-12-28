@@ -140,6 +140,7 @@ pub const KEYS: &[Key] = &[
     key("checks.edge.public_retry_after", Default, ""),
     key("checks.edge.public_urls", Found("server"), "`traefik`: read from its routers"),
     key("checks.resources.cpu_limit", Default, ""),
+    key("checks.resources.cpu_sustain_runs", Default, ""),
     key("checks.resources.enabled", Found("server"), "on with the section, always written"),
     key("checks.resources.interval", Default, ""),
     key("checks.resources.mem_limit", Default, ""),

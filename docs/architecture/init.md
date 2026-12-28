@@ -91,7 +91,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `checks.edge` | `paths` | nothing by default; no question yet | another path than `/` for a site |
 | `checks.edge` | `proxy_container` | found on the machine (server) |  |
 | `checks.edge` | `public_urls` | found on the machine (server) | `traefik`: read from its routers |
-| `checks.resources` | `cpu_limit`, `interval`, `mem_limit`, `oom_window`, `sustain_runs`, `swap_limit`, `temp_limit`, `timeout` | default |  |
+| `checks.resources` | `cpu_limit`, `cpu_sustain_runs`, `interval`, `mem_limit`, `oom_window`, `sustain_runs`, `swap_limit`, `temp_limit`, `timeout` | default |  |
 | `checks.resources` | `enabled` | found on the machine (server) | on with the section, always written |
 | `checks.services` | `enabled` | found on the machine (server) | on where Docker runs |
 | `checks.services.exec[]` | `cmd`, `container`, `expect`, `name` | found on the machine (server) | the probes of what runs here |

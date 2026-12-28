@@ -68,6 +68,10 @@ fn scale(host: &FixtureHost, replicas: &[(&str, u64)]) {
 }
 
 fn edge_message(host: &Arc<FixtureHost>) -> (Status, String) {
+    look(host, Mode::Dry)
+}
+
+fn look(host: &Arc<FixtureHost>, mode: Mode) -> (Status, String) {
     host.add_command(
         "iptables -S DOCKER-USER",
         0,
@@ -79,7 +83,7 @@ fn edge_message(host: &Arc<FixtureHost>) -> (Status, String) {
     let db = state.open_db(host.as_ref()).unwrap();
     let check = checks::enabled(&config).into_iter().find(|c| c.name() == "services").unwrap();
     let h: Arc<dyn Host> = host.clone();
-    let r = checks::run(&h, &config, &db, &check, Mode::Dry).unwrap();
+    let r = checks::run(&h, &config, &db, &check, mode).unwrap();
     (r.status, r.message)
 }
 
@@ -238,6 +242,45 @@ fn the_address_of_a_preview_is_not_probed() {
     let public = traefik::public(&traefik::file_routers(&doc, "previews.yml"), &[], &services, &how);
     assert_eq!(public.urls, ["http://shelf.example.com/"]);
     assert!(public.paused.is_empty(), "{:?}", public.paused);
+    // it has its address before it is built, and for a moment after it is taken away
+    services.pop();
+    let unbuilt = traefik::public(&traefik::file_routers(&doc, "previews.yml"), &[], &services, &how);
+    assert_eq!(unbuilt.urls, ["http://shelf.example.com/"]);
+}
+
+/// An app has its address before its first build is done: nothing is behind it yet, and that is told
+/// only when it stays so. A name that leads to another machine is told at once.
+#[test]
+fn an_address_with_nothing_behind_it_yet_is_told_at_the_third_look() {
+    let host = server("edge-traefik-first-deploy");
+    use_traefik(&host, "");
+    let route = |url: &str| {
+        let file = format!(
+            "http:\n  routers:\n    new:\n      rule: Host(`new.home`)\n      service: new\n      entryPoints: [web]\n  services:\n    new:\n      loadBalancer:\n        servers:\n          - url: {url}\n"
+        );
+        host.write(Path::new("/etc/dokploy/traefik/dynamic/new.yml"), file.as_bytes(), 0o644).unwrap();
+    };
+    let answers = |status: &'static str| {
+        let said = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").into_bytes();
+        host.set_http_at("127.0.0.1:80", Arc::new(move |_, _| said.clone()));
+    };
+    answers("502 Bad Gateway");
+    route("http://new-app-a1b2c3:3000");
+    assert!(derived(&host).deploying.contains("new.home"));
+    // a route the proxy does not have is no deploy's doing: told at once
+    answers("404 Not Found");
+    assert!(edge_message(&host).1.contains("traefik-lan:new.home (HTTP 404)"));
+    answers("502 Bad Gateway");
+    for _ in 0..2 {
+        let (_, message) = look(&host, Mode::Record);
+        assert!(!message.contains("new.home (HTTP"), "{message}");
+        assert!(message.contains("being deployed: traefik-lan:new.home"), "{message}");
+    }
+    let (status, message) = look(&host, Mode::Record);
+    assert_eq!(status, Status::Down);
+    assert!(message.contains("traefik-lan:new.home (HTTP 502)"), "{message}");
+    route("http://192.0.2.7:3000");
+    assert!(!derived(&host).deploying.contains("new.home"));
 }
 
 #[test]
