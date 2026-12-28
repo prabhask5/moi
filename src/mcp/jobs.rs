@@ -47,6 +47,13 @@ impl Jobs {
         f(&Store::new(&db)).ok()
     }
 
+    /// Write a job down before it starts: one that nobody could follow is not begun.
+    fn begins(&self, job: &Job) -> Result<(), String> {
+        let kept = crate::state::db::Db::open(self.host.as_ref(), &self.db).and_then(|db| Store::new(&db).add_job(job));
+        crate::app::live::stir_all();
+        kept.map_err(|e| format!("it could not be written down, so it was not begun: {e}"))
+    }
+
     /// What moi.db knows of a job is not as it was: every open page is told.
     fn keeps<T>(&self, f: impl FnOnce(&Store<'_>) -> Result<T, crate::error::Error>) -> Option<T> {
         let kept = self.with_db(f);
@@ -56,6 +63,9 @@ impl Jobs {
 
     /// Start applying `plan` for `grant`, as `by`, with the secrets typed on the approval page; the
     /// job's id. `window` is the write window it goes through, if one.
+    ///
+    /// # Errors
+    /// It could not be written down (a full disk), so nothing was begun.
     pub fn apply(
         self: &Arc<Self>,
         grant: &str,
@@ -64,7 +74,7 @@ impl Jobs {
         by: String,
         window: Option<String>,
         done: Option<Ended>,
-    ) -> String {
+    ) -> Result<String, String> {
         let id =
             store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("j{}", store::now(self.host.as_ref())));
         let job = Job {
@@ -80,7 +90,7 @@ impl Jobs {
             ended: None,
             window,
         };
-        self.keeps(|s| s.add_job(&job));
+        self.begins(&job)?;
         let me = Arc::clone(self);
         let made: Arc<Mutex<Vec<Value>>> = Arc::default();
         std::thread::spawn(move || {
@@ -122,11 +132,20 @@ impl Jobs {
                 crate::app::live::stir_all();
             }
         });
-        id
+        Ok(id)
     }
 
     /// Start `command` as root, by `sh -c`, within `limit`, in a systemd scope with a memory cap.
-    pub fn exec(self: &Arc<Self>, grant: &str, command: &str, limit: Duration, window: Option<String>) -> String {
+    ///
+    /// # Errors
+    /// It could not be written down, so it was not begun.
+    pub fn exec(
+        self: &Arc<Self>,
+        grant: &str,
+        command: &str,
+        limit: Duration,
+        window: Option<String>,
+    ) -> Result<String, String> {
         let id =
             store::random(self.host.as_ref(), 9).unwrap_or_else(|_| format!("x{}", store::now(self.host.as_ref())));
         let job = Job {
@@ -142,7 +161,7 @@ impl Jobs {
             ended: None,
             window,
         };
-        self.keeps(|s| s.add_job(&job));
+        self.begins(&job)?;
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Arc::clone(&stop));
         let me = Arc::clone(self);
@@ -176,7 +195,7 @@ impl Jobs {
             me.keeps(|s| s.update_job(&job.id, state, &cap(&output), &json!([]), exit, Some(ended)));
             me.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&job.id);
         });
-        id
+        Ok(id)
     }
 
     /// Stop the exec commands of `jobs` that still run: their scope is stopped.

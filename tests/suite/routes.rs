@@ -3461,3 +3461,15 @@ fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section()
     assert!(!after.contains("public:notes.example.com"), "{after}");
     assert!(after.contains("1 has a monitor of its own"), "{after}");
 }
+
+/// Docker is stopped, and with it the proxy moi would write into: that is no server without one.
+#[test]
+fn a_docker_that_is_away_is_not_a_server_without_a_proxy() {
+    let s = Server::open("routes-no-docker");
+    s.public();
+    let gone = || Err(std::io::Error::from(std::io::ErrorKind::ConnectionRefused));
+    s.fixture.set_unix(Path::new(cestmoi::docker::DEFAULT_SOCKET), Arc::new(gone));
+    let (code, out) = s.moi(&["route", "add", "seerr", "--yes"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("Docker does not answer") && !out.contains("route proxy install"), "{out}");
+}

@@ -752,6 +752,46 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     assert_eq!(s.approve(&mut phone, &id5, json!({ "hours": 13 })).0, 409);
 }
 
+/// A full disk: what moi cannot write down it does not begin, so nobody is left without its end.
+#[test]
+fn what_cannot_be_written_down_is_not_begun() {
+    let (mut s, mut phone) = signed_in("connector-full");
+    let app = granted(&mut s, &mut phone, "write");
+    let host = s.cx.host.clone();
+    let full = |on: bool| {
+        let line = if on {
+            "CREATE TRIGGER full BEFORE INSERT ON mcp_jobs BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END"
+        } else {
+            "DROP TRIGGER full"
+        };
+        cestmoi::state::db::Db::open(host.as_ref(), std::path::Path::new("/var/lib/moi/moi.db"))
+            .unwrap()
+            .conn()
+            .execute(line, [])
+            .unwrap();
+    };
+    let plan = |s: &Server, line: &str| {
+        call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"]["id"].clone()
+    };
+    let free = plan(&s, "keep outline");
+    let waits = plan(&s, "data fungible /srv/media");
+    let waits = call(&s, &app, "moi_apply", json!({ "plan": waits }))["structuredContent"]["waiting"].clone();
+    let waits = waits.as_str().unwrap();
+    let before = s.cx.host.read_to_string(std::path::Path::new("/etc/moi/moi.toml")).unwrap();
+    full(true);
+    let said = call(&s, &app, "moi_apply", json!({ "plan": free })).to_string();
+    assert!(said.contains("disk is full") && said.contains("not begun"), "{said}");
+    let (status, said) = s.approve(&mut phone, waits, json!({}));
+    assert!(status != 200 && said.to_string().contains("disk is full"), "{said}");
+    assert_eq!(s.cx.host.read_to_string(std::path::Path::new("/etc/moi/moi.toml")).unwrap(), before);
+    // with room again both go on from where they were
+    full(false);
+    let said = call(&s, &app, "moi_apply", json!({ "plan": free }));
+    assert_eq!(said["structuredContent"]["ok"], true, "{said}");
+    assert_eq!(s.approve(&mut phone, waits, json!({})).0, 200);
+    assert_eq!(until_done(&s, &app, waits)["structuredContent"]["state"], "done");
+}
+
 #[test]
 fn root_on_the_real_server_waits_outside_a_window() {
     let (mut s, mut phone) = signed_in("connector-root");

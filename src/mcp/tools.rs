@@ -434,6 +434,12 @@ fn unseen(line: &str) -> Option<(String, Value, bool)> {
     Some((words, json!({ "ok": false }), true))
 }
 
+/// What could not be written down, and why: a full disk above all.
+fn unkept(here: &Here<'_>, what: &str, why: &crate::error::Error) -> (String, Value, bool) {
+    let words = here.loaded.masker.mask(&format!("{what} could not be kept, so nothing was changed: {why}"));
+    (words, json!({ "ok": false }), true)
+}
+
 /// `moi_plan`.
 fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> (String, Value, bool) {
     let line = words.join(" ");
@@ -470,8 +476,8 @@ fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> 
         .map(|q| json!({ "id": q["id"], "subject": q["text"].as_str().unwrap_or_default().lines().next().unwrap_or("A secret") }))
         .collect();
     value["secrets_asked"] = json!(secrets);
-    if here.store().add_plan(&id, &grant.id, &value, &made.tier, here.now, here.now + ttl).is_err() {
-        return ("The plan could not be kept.".into(), json!({ "ok": false }), true);
+    if let Err(e) = here.store().add_plan(&id, &grant.id, &value, &made.tier, here.now, here.now + ttl) {
+        return unkept(here, "The plan", &e);
     }
     let n = made.changes.len();
     log(here, grant, "moi_plan", Some(&line), &format!("planned: {n} change{}", if n == 1 { "" } else { "s" }), None);
@@ -535,8 +541,8 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
             answered: None,
             window: None,
         };
-        if s.add_approval(&approval).is_err() {
-            return ("The approval could not be kept.".into(), json!({ "ok": false }), true);
+        if let Err(e) = s.add_approval(&approval) {
+            return unkept(here, "The approval", &e);
         }
         let sent = super::push::approval(here, &approval, &plan_json, grant);
         let _ = s.set_sent(&aid, &sent);
@@ -567,6 +573,14 @@ fn apply(here: &Here<'_>, grant: &Grant, id: &str) -> (String, Value, bool) {
         through.map(|w| w.id.clone()),
         None,
     );
+    let job = match job {
+        Ok(job) => job,
+        Err(why) => {
+            plan_json["applied"] = json!(false);
+            let _ = s.replace_plan(id, &plan_json);
+            return (why, json!({ "ok": false }), true);
+        }
+    };
     plan_json["job"] = json!(job);
     let _ = s.replace_plan(id, &plan_json);
     let note = if through.is_some() { " inside your write window" } else { "" };
@@ -719,7 +733,10 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
     let s = here.store();
     let window = s.window(&grant.id, "root", here.now).ok().flatten();
     if let Some(w) = window {
-        let job = here.cx.jobs.exec(&grant.id, &shell, Duration::from_secs(seconds), Some(w.id));
+        let job = match here.cx.jobs.exec(&grant.id, &shell, Duration::from_secs(seconds), Some(w.id)) {
+            Ok(job) => job,
+            Err(why) => return (why, json!({ "ok": false }), true),
+        };
         log(here, grant, "moi_exec", Some(&command), "ran inside the root window", Some(&job));
         return wait(here, grant, &job, seconds.min(55));
     }
@@ -731,8 +748,8 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
         "tier": "exec", "command": shell, "where": grant.server_words(), "limit": super::words::left(i64::try_from(seconds).unwrap_or(600)),
         "limit_seconds": seconds, "changes": [], "words": [ shell.clone() ], "window_lets_through": false
     });
-    if s.add_plan(&pid, &grant.id, &plan, "exec", here.now, here.now + ttl).is_err() {
-        return ("The command could not be kept.".into(), json!({ "ok": false }), true);
+    if let Err(e) = s.add_plan(&pid, &grant.id, &plan, "exec", here.now, here.now + ttl) {
+        return unkept(here, "The command", &e);
     }
     let approval = store::Approval {
         id: aid.clone(),
@@ -747,8 +764,8 @@ fn exec(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
         answered: None,
         window: None,
     };
-    if s.add_approval(&approval).is_err() {
-        return ("The approval could not be kept.".into(), json!({ "ok": false }), true);
+    if let Err(e) = s.add_approval(&approval) {
+        return unkept(here, "The approval", &e);
     }
     let sent = super::push::approval(here, &approval, &plan, grant);
     let _ = s.set_sent(&aid, &sent);
