@@ -401,7 +401,7 @@ fn go(
     if !nightly && !ask.yes {
         let newer = later(&to, RUNNING);
         let question = Question::yes_no(
-            if newer { "Update moi" } else { "Go back to an older moi" },
+            if newer { "Update moi" } else { "Go back to the release you named" },
             format!("Install moi {to}?"),
             format!("moi {RUNNING} goes on"),
         )
