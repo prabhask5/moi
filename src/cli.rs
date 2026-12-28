@@ -1134,16 +1134,7 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
             }
             for g in &grants {
                 let days = (g.until - now) / 86_400;
-                writeln!(
-                    out,
-                    "{}  {}  {} on {}, {} days left  ({})",
-                    g.id,
-                    g.name,
-                    g.level.name(),
-                    g.server_words(),
-                    days,
-                    g.app
-                )?;
+                writeln!(out, "{}  {}  {}, {} days left  ({})", g.id, g.name, g.level.name(), days, g.app)?;
                 for w in windows.iter().filter(|w| w.grant == g.id) {
                     writeln!(out, "    a {} window, {} left", w.kind, crate::mcp::words::left(w.until - now))?;
                 }

@@ -156,7 +156,6 @@ pub fn adding(here: &Here<'_>) -> Response {
             "ok": true,
             "app": client.name,
             "client": client.id,
-            "servers": ["real"],
             "days": levels.iter().map(|(level, days)| json!({ "level": level.name(), "days": days })).collect::<Vec<_>>(),
         }),
     )
@@ -169,10 +168,6 @@ pub fn adding(here: &Here<'_>) -> Response {
 pub fn allow(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<Value, String> {
     let client = check_request(here, f)?;
     let level = f.get("level").and_then(|l| Level::parse(l)).ok_or("choose what it may do")?;
-    let server = f.get("server").cloned().unwrap_or_else(|| "real".into());
-    if server != "real" {
-        return Err("a grant to a test server is given by that test server's own moi".into());
-    }
     let most = super::auth::levels(&here.loaded.config).into_iter().find(|(l, _)| *l == level).map_or(7, |(_, d)| d);
     let days = f.get("days").and_then(|d| d.parse::<u64>().ok()).unwrap_or(most).clamp(1, most.max(1));
     let name: String =
@@ -181,7 +176,7 @@ pub fn allow(here: &Here<'_>, f: &BTreeMap<String, String>) -> Result<Value, Str
     let s = here.store();
     let id = store::random(here.host(), 9).map_err(|e| e.to_string())?;
     let until = here.now + i64::try_from(days * 86_400).unwrap_or(86_400);
-    s.add_grant(&id, &client.id, &name, level, &server, here.now, until).map_err(|e| e.to_string())?;
+    s.add_grant(&id, &client.id, &name, level, here.now, until).map_err(|e| e.to_string())?;
     let code = store::random(here.host(), 32).map_err(|e| e.to_string())?;
     let redirect = f.get("redirect_uri").cloned().unwrap_or_default();
     s.add_code(&code, &client.id, &redirect, f.get("code_challenge").map_or("", String::as_str), &id, here.now + CODE)

@@ -32,7 +32,7 @@ What every command does, with its flags, for whoever changes one. The clap defin
 | `moi app demo [on\|off]` | The demo at `https://moi.<domain>/demo`: every page, state and movement of the app on an invented server, nothing of this one. `on` opens that one path to everybody who has the address, in front of Cloudflare's sign-in; `off` closes it; without a word, whether it is on |
 | `moi app serve` (run by systemd) | moi-app's loop: the app's files, and every other request handed to the daemon (ARCHITECTURE.md § The app, The front door) |
 | `moi mcp commands` | Every command and what it is to a session of the connector: read, write, waits for you (and why), or not offered; `--json` for the table (ARCHITECTURE.md § The connector) |
-| `moi mcp grants` | Who holds which grant of the connector (its id, name, level, server, days left, app) and the windows open; `--json` |
+| `moi mcp grants` | Who holds which grant of the connector (its id, name, level, days left, app) and the windows open; `--json` |
 | `moi mcp revoke <grant>` | End a grant: its next call is refused, a running exec command stopped |
 | `moi mcp passkey` | A one-time link that makes a passkey for moi's pages, for 15 minutes: for the first one, or when every device is lost |
 | `moi mcp pin` | Set or change the moi PIN (6 digits, asked twice, never shown), for devices where no passkey works |

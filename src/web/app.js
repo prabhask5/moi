@@ -103,18 +103,17 @@ const bar = (v) => {
   return `<header class="bar">${lead}<span class="hr">${v.alone ? "" : right}</span></header>`;
 };
 const tabs = (on) => (all() ? `<nav class="tabs" aria-label="moi">${TABS.map(([k, t, go]) => `<button class="${k === on ? "on" : ""}" data-go="${go}"${k === on ? ' aria-current="page"' : ""}>${icon(k)}${k === "home" && needs() ? `<em data-k="badge">${needs()}</em>` : ""}${t}</button>`).join("")}</nav>` : "");
-const strip = () => (D?.test ? `<div class="test">${esc(D.test)} · nothing here is real</div>` : "");
 /** What a page says, as HTML for this screen. */
 const lay = (v, tab) => {
   const wide = computer.matches;
-  if (v.terminal) return `${wide ? "" : bar(v)}${strip()}<div class="tty">${`<h1>Terminal</h1>`}<div class="screen" data-own></div><div class="keys" data-own></div></div>${wide ? "" : tabs(tab)}`;
+  if (v.terminal) return `${wide ? "" : bar(v)}<div class="tty">${`<h1>Terminal</h1>`}<div class="screen" data-own></div><div class="keys" data-own></div></div>${wide ? "" : tabs(tab)}`;
   const title = v.title ? `<h1>${v.title}</h1>` : "", sub = v.sub ? `<p class="quiet">${v.sub}</p>` : "";
   const head = v.end ? `<div class="head"><div>${title}${sub}</div>${v.end}</div>` : title || sub ? `<div class="plain-head">${title}${sub}</div>` : "";
   const acts = v.acts ? `<footer class="acts">${v.acts}</footer>` : "";
   const lead = wide && v.back?.[0] && !TABS.some(([, , go]) => go === v.back[0]) ? `<button class="back" data-go="${v.back[0]}">${icon("back")}<span>${v.back[1]}</span></button>` : "";
   const logo = wide && v.logo ? '<span class="logo big">moi</span>' : "";
   const inside = `<div class="body${v.acts ? " acting" : ""}${v.top ? " top" : ""}">${logo}${lead}${v.before || ""}${v.stamp ? `<div class="stamped">${v.stamp}</div>` : ""}${head}${v.body}${wide ? acts : ""}</div>`;
-  return `<div class="scroll${v.split ? " split" : ""}${v.large ? " large" : ""}">${v.art ? `<div class="art">${v.art}</div>` : ""}${inside}</div>${wide ? "" : bar(v)}${strip()}${wide ? "" : acts}${wide || v.alone || v.acts || v.bare || (v.right !== undefined && !v.tab && v.right === "") ? "" : tabs(v.tab ?? tab)}`;
+  return `<div class="scroll${v.split ? " split" : ""}${v.large ? " large" : ""}">${v.art ? `<div class="art">${v.art}</div>` : ""}${inside}</div>${wide ? "" : bar(v)}${wide ? "" : acts}${wide || v.alone || v.acts || v.bare || (v.right !== undefined && !v.tab && v.right === "") ? "" : tabs(v.tab ?? tab)}`;
 };
 const drawRail = () => {
   const wide = computer.matches;
@@ -586,7 +585,7 @@ const verbs = {
     ui.grant.name = $("input[name=name]", view).value.trim() || ui.grant.name;
     try {
       const proof = await prove(capital(ui.verifier), FACEY(), `grant:${ui.grant.client}`);
-      await source.grant({ level: ["read", "plan", "write", "exec"][ui.grant.level], server: ui.grant.servers[ui.grant.server], days: ui.grant.days[ui.grant.until], name: ui.grant.name }, proof);
+      await source.grant({ level: ["read", "plan", "write", "exec"][ui.grant.level], days: ui.grant.days[ui.grant.until], name: ui.grant.name }, proof);
     } catch (e) {
       if (!e.closed) wrong(e);
     }

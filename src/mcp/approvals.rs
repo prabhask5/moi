@@ -260,15 +260,15 @@ pub fn end_window(here: &Here<'_>, id: &str) {
     }
 }
 
-/// Open a root window for an exec grant on the real server, for `hours`.
+/// Open a root window for an exec grant, for `hours`.
 ///
 /// # Errors
 /// When the grant is not one root may be opened for, or the length is not one moi opens.
 pub fn open_root(here: &Here<'_>, grant: &str, hours: u64) -> Result<String, String> {
     let s = here.store();
     let g: Grant = s.grant(grant).ok().flatten().filter(|g| g.live(here.now)).ok_or("that grant ended")?;
-    if g.level != Level::Exec || g.server != "real" {
-        return Err("root opens only for an exec grant on the real server".into());
+    if g.level != Level::Exec {
+        return Err("root opens only for an exec grant".into());
     }
     if !here.loaded.config.mcp.hours().contains(&hours) {
         return Err("that length is not one moi opens".into());

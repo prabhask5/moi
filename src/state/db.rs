@@ -370,6 +370,14 @@ pub const MIGRATIONS: &[Migration] = &[
         );
     ",
     },
+    Migration {
+        version: 17,
+        name: "one server",
+        sql: "
+        -- a grant is one of this server, and there is no other
+        ALTER TABLE mcp_grants DROP COLUMN server;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

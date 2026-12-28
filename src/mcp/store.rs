@@ -96,8 +96,6 @@ pub struct Grant {
     /// The name the user gave it (Claude, laptop).
     pub name: String,
     pub level: Level,
-    /// `real`, or a test server's name.
-    pub server: String,
     pub made: i64,
     pub until: i64,
     pub ended: Option<i64>,
@@ -107,28 +105,22 @@ impl Grant {
     pub fn live(&self, now: i64) -> bool {
         self.ended.is_none() && self.until > now
     }
-
-    /// Where it may act, in words.
-    pub fn server_words(&self) -> String {
-        if self.server == "real" { "the real server".into() } else { self.server.clone() }
-    }
 }
 
 fn grant_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Grant> {
     Ok(Grant {
         id: r.get(0)?,
         client: r.get(1)?,
-        app: r.get::<_, Option<String>>(9)?.unwrap_or_default(),
+        app: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
         name: r.get(2)?,
         level: Level::parse(&r.get::<_, String>(3)?).unwrap_or(Level::Read),
-        server: r.get(4)?,
-        made: r.get(5)?,
-        until: r.get(6)?,
-        ended: r.get(7)?,
+        made: r.get(4)?,
+        until: r.get(5)?,
+        ended: r.get(6)?,
     })
 }
 
-const GRANT: &str = "SELECT g.id, g.client, g.name, g.level, g.server, g.made, g.until, g.ended, 0, c.name
+const GRANT: &str = "SELECT g.id, g.client, g.name, g.level, g.made, g.until, g.ended, c.name
     FROM mcp_grants g LEFT JOIN mcp_clients c ON c.id = g.client";
 
 /// A secret of the connector's own as kept: its hash, until when, the wrong tries, locked until when.
@@ -183,21 +175,19 @@ impl<'a> Store<'a> {
 
     // ------------------------------------------------------------------ grants
 
-    #[allow(clippy::too_many_arguments)]
     pub fn add_grant(
         &self,
         id: &str,
         client: &str,
         name: &str,
         level: Level,
-        server: &str,
         made: i64,
         until: i64,
     ) -> Result<(), Error> {
         self.c()
             .execute(
-                "INSERT INTO mcp_grants (id, client, name, level, server, made, until) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, client, name, level.name(), server, made, until],
+                "INSERT INTO mcp_grants (id, client, name, level, made, until) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, client, name, level.name(), made, until],
             )
             .map(|_| ())
             .map_err(err)

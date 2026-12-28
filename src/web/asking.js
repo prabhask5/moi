@@ -225,7 +225,7 @@ export const adding = ({ ui, wide }) => {
     logo: true,
     title: `What may ${esc(g.app)} do?`,
     sub: "You can change or end this any time, on MCP.",
-    body: `${levels}<p class="quiet small over">${LEVEL_SAYS[on]}</p><div class="both">${g.servers.length > 1 ? choose("On", g.servers.map((s) => (s === "real" ? "this server" : s.toLowerCase())), g.server, "server") : ""}${choose("Until", g.days.map((d) => `${d} d`), g.until, "until")}</div>${h2("Its name")}<input class="field" name="name" value="${esc(g.name)}" aria-label="Its name" autocomplete="off">${wide ? `<div class="pair low">${button("Cancel", { b: 1, do: "grant:no" })}${button(`Allow with ${ui.verifier}`, { b: 1, k: 1, do: "grant:yes" })}</div>` : ""}`,
+    body: `${levels}<p class="quiet small over">${LEVEL_SAYS[on]}</p>${choose("Until", g.days.map((d) => `${d} d`), g.until, "until")}${h2("Its name")}<input class="field" name="name" value="${esc(g.name)}" aria-label="Its name" autocomplete="off">${wide ? `<div class="pair low">${button("Cancel", { b: 1, do: "grant:no" })}${button(`Allow with ${ui.verifier}`, { b: 1, k: 1, do: "grant:yes" })}</div>` : ""}`,
     acts: wide ? "" : button("Cancel", { b: 1, do: "grant:no" }) + button(`Allow with ${ui.verifier}`, { b: 1, k: 1, do: "grant:yes" }),
   };
 };

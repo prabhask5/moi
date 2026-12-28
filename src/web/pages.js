@@ -131,14 +131,13 @@ export const app = ({ D, wide, now, arg }) => {
 
 // ------------------------------------------------------------------ MCP
 const LEVEL = { read: ["loupe", "c"], plan: ["bulb", "b"], write: ["pencil", "d"], exec: ["match", "g"] };
-const onServer = (g) => (g.server === "real" ? "" : ` · ${esc(g.server)}`);
 const openNow = (w, now) => (w.kind === "root" ? row(small("match", "g"), `${esc(w.name)} has root`, `${span(w.until - now)} left`, button("End", { do: "end:root", on: w.grant }), { key: `root-${w.grant}`, go: `/mcp-sessions/${w.grant}/root` }) : row(small("pencil", "d"), `${esc(w.name)} writes without asking`, `${span(w.until - now)} left · ${plural(w.changes, "change", "changes")}`, button("End", { do: "end:writes", on: w.grant }), { key: `writes-${w.grant}`, go: `/mcp-sessions/${w.grant}/writes` }));
 const call = (c, now) => row(small(c.icon, c.inks), esc(c.command), `${when(c.at, now)} · ${esc([c.who, c.note].filter(Boolean).join(" · "))}`, "", { key: `call-${c.id}` });
 export const mcp = ({ D, ui, wide, now }) => {
   const L = D.mcp.grants, activity = ui.choice.mcp === 1, W = D.mcp.windows, calls = D.mcp.calls || [];
-  const sessions = list(L.map((g) => row("", esc(g.name), `${g.level}${onServer(g)} · ${roughly(g.until - now)} left`, button("End", { do: "end:grant", on: g.id }), { key: `grant-${g.id}`, cls: "grant" })));
+  const sessions = list(L.map((g) => row("", esc(g.name), `${g.level} · ${roughly(g.until - now)} left`, button("End", { do: "end:grant", on: g.id }), { key: `grant-${g.id}`, cls: "grant" })));
   const windows = W.length ? h2("Open now") + list(W.map((w) => openNow(w, now))) : "";
-  const candidates = L.filter((g) => g.level === "exec" && g.server === "real" && !W.some((w) => w.kind === "root" && w.grant === g.id));
+  const candidates = L.filter((g) => g.level === "exec" && !W.some((w) => w.kind === "root" && w.grant === g.id));
   const root = !candidates.length ? "" : `${h2("Root on this server")}${card(`<p class="quiet lower">Off. While it is on, that session's commands run as root without asking.</p>${choice(["1 hour", "4 hours", "12 hours"], ui.choice.root ?? 1, "root")}${candidates.map((g) => button(`Turn it on for ${esc(g.name)}`, { b: 1, k: 1, do: "root", on: g.id })).join("")}`, "pad root")}`;
   const add = `${h2("Add a chat")}${card(`<p class="quiet lower">In Claude or ChatGPT, add a connector with this address.</p><div class="field mono" data-do="copy:address">${esc(D.mcp.address)}</div>`)}`;
   const pick = choice(["Sessions", "Activity"], activity ? 1 : 0, "mcp");

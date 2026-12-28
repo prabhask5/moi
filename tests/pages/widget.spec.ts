@@ -145,7 +145,7 @@ const states: [string, string, object][] = [
   ["waiting", "Removing it needs your yes, so I've sent it to your phone.", { structuredContent: { ok: true, waiting: "a1", link: "https://moi.example.com/approve/a1", sent: ["ntfy"], command: "moi route remove photos", why: "it removes something", until: at + 60 + 58 * 60, wanted: photos, by: { ...by, at: at + 60 } } }],
   ["done", "You approved it, and it's done.", { structuredContent: { ok: true, state: "done", approved: true, command: "moi route remove photos", seconds: 2, by, changes: photos } }],
   ["denied", "You said no, so photos stays.", { structuredContent: { ok: true, state: "denied", command: "moi route remove photos", reason: "Keep photos, I still share albums from it.", wanted: photos, by } }],
-  ["exec", "Checking the daemon on the test server:", { structuredContent: { ok: true, state: "done", kind: "exec", command: "systemctl status moi", exit: 0, seconds: 0, by: { ...by, server: "test server 1" },
+  ["exec", "Checking the daemon:", { structuredContent: { ok: true, state: "done", kind: "exec", command: "systemctl status moi", exit: 0, seconds: 0, by: { ...by, server: "the real server" },
     output: "● moi.service - moi daemon\n  Active: active (running) since 13:58\n  Memory: 21.4M" } }],
 ];
 

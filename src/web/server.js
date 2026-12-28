@@ -188,14 +188,14 @@ export const before = async (to, ui) => {
   }
   if (to.name === "adding") {
     const g = await ask(`/adding${location.search}`), days = [1, 7, 30], at = (n) => Math.max(0, days.findLastIndex((d) => d <= n));
-    ui.grant = { client: g.client, app: g.app, name: `${g.app}, ${ui.device}`, level: 2, servers: g.servers, server: 0, days, first: g.days.map((d) => at(d.days)), until: at(g.days[2].days) };
+    ui.grant = { client: g.client, app: g.app, name: `${g.app}, ${ui.device}`, level: 2, days, first: g.days.map((d) => at(d.days)), until: at(g.days[2].days) };
   }
   if (to.name === "pin") Object.assign(ui.pin, await ask("/pin").catch(() => ({})));
 };
 export const grant = async (g, proof) => {
   if (!g) return location.assign((await ask("/authorize", Object.fromEntries(query()), "/oauth")).go);
   const purpose = `grant:${query().get("client_id")}`;
-  const { go } = await ask("/webauthn", { ...(proof?.pin ? { proof } : proof), purpose, form: { ...Object.fromEntries(query()), level: g.level, server: g.server, days: g.days, name: g.name } });
+  const { go } = await ask("/webauthn", { ...(proof?.pin ? { proof } : proof), purpose, form: { ...Object.fromEntries(query()), level: g.level, days: g.days, name: g.name } });
   location.assign(go);
 };
 export const pairing = () => ask(`/pairing${location.search}`).then((p) => ({ ...p, state: p.state === "no" ? "gone" : p.state })).catch(() => ({ state: "gone", signs: [] }));

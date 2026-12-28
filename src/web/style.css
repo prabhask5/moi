@@ -92,7 +92,6 @@ b.in { display: inline; }
 .icon .line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 .icon .fill { fill: transparent; transform: translate(1.8px, 1.5px); }
 .on > .icon .fill { fill: var(--pink); }
-.test { position: absolute; left: 0; right: 0; top: calc(var(--bar) - 2px); z-index: 5; background: var(--ink); color: var(--paper); text-align: center; font-weight: 600; font-size: calc(12.5 * var(--t)); padding: 5px; }
 .chip { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid var(--line); border-radius: 99px; padding: 3px 10px; font-size: calc(12 * var(--t)); font-weight: 600; white-space: nowrap; background: var(--paper); }
 .chip.full { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .chip.writes { border-color: var(--stamp); color: var(--stamp); }
@@ -333,7 +332,6 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
   .sheet { left: 50%; bottom: auto; top: 50%; translate: -50% -50%; width: 440px; border: 1.5px solid var(--line); border-radius: 28px; box-shadow: 4px 4px 0 var(--mis); }
   .sheet .sb, .face { padding-bottom: 28px; }
   .levels { grid-template-columns: repeat(4, 1fr); }
-  .both { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; }
   .alone .body { max-width: 640px; margin: 0 auto; }
   .asked .card { min-width: auto; }
   .logo.big { font-size: calc(30 * var(--t)); display: block; margin-bottom: 22px; }
