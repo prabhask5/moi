@@ -1118,6 +1118,21 @@ fn a_command_line_that_is_not_moi_s_is_refused_before_anything_runs() {
 }
 
 #[test]
+fn a_command_that_cannot_work_says_why_and_is_not_written_down_as_planned() {
+    let (mut s, mut phone) = signed_in("connector-cannot-work");
+    let app = granted(&mut s, &mut phone, "write");
+    let r = call(&s, &app, "moi_plan", json!({ "command": "apps restart" }));
+    let said = r["content"][0]["text"].as_str().unwrap();
+    assert!(said.starts_with("the following required arguments were not provided: <APP>\n"), "{said}");
+    let r = call(&s, &app, "moi_plan", json!({ "command": "apps restart nosuch" }));
+    assert!(r["structuredContent"]["plan"]["error"].as_str().unwrap().contains("no app here is called nosuch"), "{r}");
+    let log = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
+    let outcome: String =
+        log.conn().query_row("SELECT outcome FROM mcp_calls WHERE words LIKE '%nosuch%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(outcome, "refused: it ends with an error");
+}
+
+#[test]
 fn text_moi_read_from_the_server_is_marked_as_data() {
     let (mut s, mut phone) = signed_in("connector-injection");
     let app = granted(&mut s, &mut phone, "write");

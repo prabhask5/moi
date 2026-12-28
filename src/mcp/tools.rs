@@ -483,7 +483,11 @@ fn plan_tool(here: &Here<'_>, grant: &Grant, words: &[String], args: &Value) -> 
         return unkept(here, "The plan", &e);
     }
     let n = made.changes.len();
-    log(here, grant, "moi_plan", Some(&line), &format!("planned: {n} change{}", if n == 1 { "" } else { "s" }), None);
+    let outcome = match made.error {
+        Some(_) => "refused: it ends with an error".to_string(),
+        None => format!("planned: {n} change{}", if n == 1 { "" } else { "s" }),
+    };
+    log(here, grant, "moi_plan", Some(&line), &outcome, None);
     (plan_summary(&value), json!({ "ok": true, "plan": value, "until": here.now + ttl }), false)
 }
 
