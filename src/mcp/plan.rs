@@ -317,8 +317,8 @@ fn made<'a>(effects: impl Iterator<Item = &'a Effect>) -> BTreeSet<&'a str> {
 /// What of a plan must not have moved with the time alone, when the plan is made at two times: every
 /// change, program, request and file, their numbers aside (a name or a text can hold the time), and what
 /// is deleted by its whole path. What moi writes where it keeps its own (`kept`: a copy of the
-/// firewall's rules, a backup) is left out: it takes nothing from anybody. What a command picks by its age ("older than 12 hours") is more of
-/// these an hour later.
+/// firewall's rules, a backup) is left out: it takes nothing from anybody. What a command picks by its
+/// age ("older than 12 hours") is more of these an hour later.
 fn shape(plan: &Plan, kept: &[String]) -> Vec<String> {
     let numbers_aside = |text: &str| {
         let mut out = String::with_capacity(text.len());
