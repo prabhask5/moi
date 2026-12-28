@@ -116,7 +116,8 @@ def a_full_disk():
         assert runs == ran, f"moi ended on a full disk: it was {ran}, and is {runs}"
         sh("systemctl restart moi.service")
         moi_is_back()
-        assert "% full)" in moi("check storage", check=False), "the check does not say that the disk is full"
+        said = moi("check storage; moi status; moi audit > /dev/null", check=False)
+        assert "% full)" in said, f"the check does not say that the disk is full: {said[:600]}"
     finally:
         sh("rm -f /root/fill /root/fill2")
     moi_is_back()

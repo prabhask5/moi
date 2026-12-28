@@ -92,3 +92,23 @@ pub fn tar_names(gz: &[u8]) -> Vec<String> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
     archive.entries().unwrap().map(|e| e.unwrap().path().unwrap().display().to_string()).collect()
 }
+
+/// Take the room from a server's disk, or give it back: nothing can be written, to a file or into `moi.db`.
+pub fn room(fixture: &cestmoi::host::FixtureHost, db: &rusqlite::Connection, there: bool) {
+    fixture.set_room(there);
+    let mut named =
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").unwrap();
+    let tables: Vec<String> = named.query_map([], |r| r.get(0)).unwrap().flatten().collect();
+    for table in tables {
+        for what in ["INSERT", "UPDATE", "DELETE"] {
+            let line = if there {
+                format!("DROP TRIGGER full_{table}_{what}")
+            } else {
+                format!(
+                    "CREATE TRIGGER full_{table}_{what} BEFORE {what} ON {table} BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END"
+                )
+            };
+            db.execute(&line, []).unwrap();
+        }
+    }
+}

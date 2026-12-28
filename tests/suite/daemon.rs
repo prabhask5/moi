@@ -1680,27 +1680,7 @@ fn a_full_disk_stops_neither_the_daemon_nor_its_alerts() {
     s.bind("check:resources", "FAKEresourcesTok01");
     daemon.tick().unwrap();
     let db = s.db();
-    let tables: Vec<String> = {
-        let mut named = db
-            .conn()
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-            .unwrap();
-        named.query_map([], |r| r.get(0)).unwrap().flatten().collect()
-    };
-    let room = |there: bool| {
-        for table in &tables {
-            for what in ["INSERT", "UPDATE", "DELETE"] {
-                let line = if there {
-                    format!("DROP TRIGGER full_{table}_{what}")
-                } else {
-                    format!(
-                        "CREATE TRIGGER full_{table}_{what} BEFORE {what} ON {table} BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END"
-                    )
-                };
-                db.conn().execute(&line, []).unwrap();
-            }
-        }
-    };
+    let room = |there: bool| common::room(&s.fixture, db.conn(), there);
     room(false);
     let mut busy = 1_028_500;
     let mut hard = |daemon: &mut Daemon| {

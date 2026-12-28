@@ -446,7 +446,30 @@ fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<
 
 /// Audit the server from its last snapshot and write `state/audit.md`. `masker` knows the configured
 /// secrets, so none of them is in the file or in what is returned.
+///
+/// # Errors
+/// There is no snapshot yet, or the file cannot be written.
 pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
+    let audit = look(host, config, state, masker)?;
+    keep(host.as_ref(), state, &audit)?;
+    Ok(audit)
+}
+
+/// Write `state/audit.md`.
+///
+/// # Errors
+/// It cannot be written.
+pub fn keep(host: &dyn Host, state: &StateDir, audit: &Audit) -> Result<(), Error> {
+    let path = state.audit();
+    host.write(&path, audit.markdown(1).as_bytes(), 0o600)
+        .map_err(|e| Error::host(format!("cannot write {}", path.display()), e))
+}
+
+/// The audit itself, written nowhere.
+///
+/// # Errors
+/// There is no snapshot yet.
+pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
     let view = View::new(host.as_ref(), state);
     if !view.exists() {
         return Err(Error::Usage("moi has not recorded this server's setup yet, and the audit works from that record: `moi snapshot` records it".into()));
@@ -492,8 +515,5 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
     }
     .once()
     .masked(masker);
-    let path = state.audit();
-    host.write(&path, audit.markdown(1).as_bytes(), 0o600)
-        .map_err(|e| Error::host(format!("cannot write {}", path.display()), e))?;
     Ok(audit)
 }

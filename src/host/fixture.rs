@@ -94,6 +94,8 @@ struct State {
     owners: BTreeMap<PathBuf, (u32, u32)>,
     /// Fixture directories whose mode a test changed (their overlay shadow carries the mode).
     chmodded: BTreeSet<PathBuf>,
+    /// The disk has no room left ([`FixtureHost::set_room`]).
+    full: bool,
     /// Locks held (`Host::lock`): gone when their guard is.
     locks: Vec<std::sync::Weak<PathBuf>>,
     /// What whoever is "at the terminal" will type, in order, and what they were asked.
@@ -271,6 +273,7 @@ impl FixtureHost {
                 removed: BTreeSet::new(),
                 owners: BTreeMap::new(),
                 chmodded: BTreeSet::new(),
+                full: false,
                 locks: Vec::new(),
                 answers: Vec::new(),
                 answered: Vec::new(),
@@ -440,6 +443,17 @@ impl FixtureHost {
 
     pub fn set_env(&self, name: &str, value: &str) {
         self.state().env.insert(name.to_string(), value.to_string());
+    }
+
+    /// Whether the disk has room: without it every file written outside memory (`/run`) fails as on a full
+    /// one. What SQLite writes is the caller's to stop (`tests/common`, `room`).
+    pub fn set_room(&self, room: bool) {
+        self.state().full = !room;
+    }
+
+    fn room_for(&self, path: &Path) -> io::Result<()> {
+        let in_memory = path.starts_with("/run") || path.starts_with("/proc") || path.starts_with("/sys");
+        if self.state().full && !in_memory { Err(io::ErrorKind::StorageFull.into()) } else { Ok(()) }
     }
 
     pub fn set_now(&self, now: SystemTime) {
@@ -765,6 +779,7 @@ impl Host for FixtureHost {
 
     fn create(&self, path: &Path, mode: u32) -> io::Result<Box<dyn io::Write + Send>> {
         use std::os::unix::fs::OpenOptionsExt;
+        self.room_for(path)?;
         let file =
             fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(self.writable(path)?)?;
         self.label(path);
@@ -831,6 +846,7 @@ impl Host for FixtureHost {
     }
 
     fn write(&self, path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
+        self.room_for(path)?;
         rooted::write_atomic(&self.writable(path)?, data, mode)?;
         self.label(path);
         Ok(())
@@ -841,6 +857,7 @@ impl Host for FixtureHost {
     }
 
     fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        self.room_for(path)?;
         // the fixture's own file is never written: a copy in the overlay is, in place once it is there
         let mode = self.stat(path, true)?.mode;
         let target = self.writable(path)?;

@@ -2480,9 +2480,11 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         let db = state.open_db(host.as_ref())?;
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let audit = crate::audit::run(&host, &config, &state, &loaded.masker)?;
-    // the context file embeds the audit and lists its gaps under "Attention"
-    crate::context::write(host.as_ref(), &config, &state, &loaded.masker)?;
+    let audit = crate::audit::look(&host, &config, &state, &loaded.masker)?;
+    // the context file embeds the audit and lists its gaps under "Attention"; where nothing can be written
+    // (a full disk) the answer is still given
+    let kept = crate::audit::keep(host.as_ref(), &state, &audit)
+        .and_then(|()| crate::context::write(host.as_ref(), &config, &state, &loaded.masker));
     let gaps = audit.gaps();
     if cli.json {
         print_json(out, &json!({ "ok": true, "gaps": gaps, "file": state.audit(), "audit": audit }));
@@ -2514,13 +2516,16 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         }
         let _ = writeln!(
             out,
-            "{} — everything looked at is in the full report: {}",
+            "{} — {}",
             match gaps {
                 0 => "no gaps".to_string(),
                 1 => "1 gap, with the command that closes it".to_string(),
                 n => format!("{n} gaps, each with the command that closes it"),
             },
-            state.audit().display()
+            match &kept {
+                Ok(_) => format!("everything looked at is in the full report: {}", state.audit().display()),
+                Err(e) => format!("the full report could not be written: {e}"),
+            }
         );
         // the custom files in /etc: kept after a yes, a group at a time; nobody edits moi.toml for it
         if host.at_terminal() && !cli.quiet && !audit.etc.is_empty() {
@@ -3045,7 +3050,8 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
         // a manual run looks without recording, so the daemon's deltas and counters stay as they are
         let mut result = checks::run(&host, &config, &db, c, checks::Mode::Dry)?;
         // the screen shows what the user just saw, not the daemon's older word
-        checks::remember(host.as_ref(), &db, &result)?;
+        // which misses this one where nothing can be kept (a full disk): the answer is what was asked for
+        let _ = checks::remember(host.as_ref(), &db, &result);
         if args.push {
             result.pushed = Some(checks::push(&host, &config, &db, &result));
             let line = format!("{}: {}", result.status.as_str(), result.message);
