@@ -740,8 +740,6 @@ fn posts(s: &Server) -> Vec<String> {
 #[test]
 fn the_proxy_is_put_back_on_its_network_when_docker_restarts_it() {
     let s = server("daemon-heal-event");
-    // the user hears of every repair of the proxy's network: its reports are what the services message says
-    s.edit_config(|t| t.replace("name = \"traefik-homelab\"\n", "name = \"traefik-homelab\"\ntell = \"always\"\n"));
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
@@ -760,48 +758,28 @@ fn the_proxy_is_put_back_on_its_network_when_docker_restarts_it() {
     daemon.docker_event(&docker_event("container", "start", "dokploy-traefik"));
     let ran = daemon.tick().unwrap();
     let healed = &ran.iter().find(|(name, _)| name == "heal:traefik-homelab").unwrap().1;
-    assert_eq!(healed.message, "[traefik had lost the homelab network: reconnected; next check confirms the fix]");
+    // the reconnect was accepted, and the fixture's traefik is still off the network
+    const QUEUED: &str =
+        "[traefik-homelab: connected dokploy-traefik to the network homelab; it did not hold, needs a look]";
+    assert_eq!(healed.message, QUEUED);
     assert_eq!(posts(&s), ["POST /networks/homelab/connect"]);
     let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
     assert!(logged.iter().any(|m| m == "heal traefik-homelab: dokploy-traefik start"), "{logged:?}");
 
-    // the next services message says so, once (the fixture's traefik is still off the network, so the
-    // check also fires the rule itself: both reports appear)
+    // the next services message says so, once
     let (_, manual) = s.moi(&["check", "services"]);
-    assert!(
-        manual.contains("[traefik had lost the homelab network: reconnected; next check confirms the fix] "),
-        "{manual}"
-    );
-    s.fixture.advance(Duration::from_secs(300));
-    let ran = daemon.tick().unwrap();
-    let services = &ran.iter().find(|(name, _)| name == "check:services").unwrap().1;
-    assert_eq!(
-        services
-            .message
-            .matches("[traefik had lost the homelab network: reconnected; next check confirms the fix] ")
-            .count(),
-        2,
-        "{}",
-        services.message
-    );
-    s.fixture.advance(Duration::from_secs(300));
-    let ran = daemon.tick().unwrap();
-    let services = &ran.iter().find(|(name, _)| name == "check:services").unwrap().1;
-    assert_eq!(
-        services.message.matches("[traefik had lost").count(),
-        1,
-        "the queued report was said once: {}",
-        services.message
-    );
+    assert!(manual.contains(QUEUED), "{manual}");
+    for said in [1, 0] {
+        s.fixture.advance(Duration::from_secs(300));
+        let ran = daemon.tick().unwrap();
+        let services = &ran.iter().find(|(name, _)| name == "check:services").unwrap().1;
+        assert_eq!(services.message.matches(QUEUED).count(), said, "{}", services.message);
+    }
 }
 
 #[test]
-fn a_changed_file_runs_its_rule_and_what_the_rule_says_joins_the_services_message() {
+fn a_changed_file_runs_its_rule_and_a_repair_that_worked_is_no_alert() {
     let s = server("daemon-heal-path");
-    // the user hears of every repair of this rule: what it says is the services message
-    s.edit_config(|t| {
-        t.replace("name = \"traefik-config-guard\"\n", "name = \"traefik-config-guard\"\ntell = \"always\"\n")
-    });
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
     let guard = "/etc/moi/hooks/traefik-config-guard.py";
@@ -822,13 +800,6 @@ fn a_changed_file_runs_its_rule_and_what_the_rule_says_joins_the_services_messag
     daemon.tick().unwrap();
     // past the ten minutes a boot settles in, when a message is no longer "starting after a reboot"
     s.fixture.advance(Duration::from_secs(900));
-    let ran = daemon.tick().unwrap();
-    // exactly what service-check.sh section 4f printed for the same guard output
-    assert_eq!(
-        ran.iter().find(|(name, _)| name == "check:services").unwrap().1.message,
-        "Failing: [restored the http and https entry points; next check confirms] "
-    );
-    s.fixture.advance(Duration::from_secs(300));
     let ran = daemon.tick().unwrap();
     assert!(ran.iter().find(|(name, _)| name == "check:services").unwrap().1.message.starts_with("All 35 containers"));
 }
@@ -1345,43 +1316,6 @@ fn services_pushes(pushes: &Arc<Mutex<Vec<String>>>, from: usize) -> Vec<String>
         .skip(from)
         .map(str::to_string)
         .collect()
-}
-
-#[test]
-fn every_repair_the_owner_wants_to_hear_of_is_a_down_with_its_note_then_an_up_that_says_what_fixed_it() {
-    let s = server("daemon-heal-told");
-    s.edit_config(|t| t.replace("name = \"vpn-stack\"\n", "name = \"vpn-stack\"\ntell = \"always\"\n"));
-    let (pushes, mut daemon) = healing(&s);
-    let (_, well) = container("gluetun");
-    gluetun_is(&s, &gluetun_crashed());
-    daemon.tick().unwrap();
-    assert_eq!(
-        services_pushes(&pushes, 0),
-        [
-            "down Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) [auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix] "
-        ]
-    );
-    // the restart worked: the next check passes, and its "up" closes the "down" with what fixed it
-    gluetun_is(&s, &well);
-    s.fixture.advance(Duration::from_secs(300));
-    daemon.tick().unwrap();
-    let up = services_pushes(&pushes, 1);
-    assert_eq!(up.len(), 1);
-    assert!(up[0].starts_with("up All "), "{}", up[0]);
-    assert!(
-        up[0].ends_with(
-            " checks OK; gluetun healthy again, 5 min after moi restarted gluetun with qbittorrent and sabnzbd at 12:00 EST"
-        ),
-        "{}",
-        up[0]
-    );
-    // said once: the next "up" is a plain one
-    s.fixture.advance(Duration::from_secs(300));
-    daemon.tick().unwrap();
-    assert!(services_pushes(&pushes, 2)[0].ends_with(" checks OK"), "{:?}", services_pushes(&pushes, 2));
-    // the phone heard of it: `moi status` has nothing more to say
-    let (_, status) = s.moi(&["status"]);
-    assert!(!status.contains("repaired by itself"), "{status}");
 }
 
 #[test]

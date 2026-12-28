@@ -2,7 +2,7 @@
  "heal": {
   "vpn-stack": 1800
  },
- "tell": {
-  "vpn-stack": "always"
+ "sustained": {
+  "repairing:vpn-stack": 1
  }
 }

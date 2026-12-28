@@ -43,14 +43,7 @@ fn run_case(check: &str, case: &str) -> (String, String) {
     let fixture = fixture.with_overlay(&overlay).unwrap();
     let host: Arc<dyn Host> = Arc::new(fixture);
     let loaded = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
-    let mut config = loaded.config;
-    // how the user chose to be told of each rule's repairs: rule → "always" or "unfixed"
-    let told: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("prev.json")).unwrap()).unwrap();
-    for (rule, tell) in told["tell"].as_object().into_iter().flatten() {
-        let rule = config.heal.iter_mut().find(|r| r.name == *rule).unwrap_or_else(|| panic!("no heal rule {rule}"));
-        rule.tell = Some(if tell == "always" { config::Tell::Always } else { config::Tell::Unfixed });
-    }
+    let config = loaded.config;
     let config = Arc::new(config);
     let state = StateDir::new(config.state.dir.clone());
     state.ensure(host.as_ref()).unwrap();

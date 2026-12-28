@@ -1,2 +1,2 @@
 down
-Failing: gluetun-portforward (reports problem) [auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix] 
+Failing: gluetun-portforward (reports problem) [vpn-stack: restarted gluetun with qbittorrent and sabnzbd; gluetun-portforward (reports problem) still fails, needs a look] 

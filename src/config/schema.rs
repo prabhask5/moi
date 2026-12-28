@@ -784,39 +784,6 @@ pub struct HealRule {
     pub report_failed: Option<String>,
     /// Use the action's stdout as the report.
     pub report_stdout: bool,
-    /// When the user is told of a repair by this rule; `None` until `moi init` asked, which works as
-    /// [`Tell::Unfixed`].
-    pub tell: Option<Tell>,
-}
-
-/// When the user's phone hears of a repair a heal rule made by itself (ARCHITECTURE.md § Daemon
-/// (Heal rules)).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Tell {
-    /// Every time: the "down" goes out with the repair, and an "up" that says what fixed it follows.
-    Always,
-    /// Only when the repair does not fix it: moi repairs first, checks again, and sends the "down"
-    /// (with what it tried) only if it still fails. A repair that works is in `moi log`, the screen's
-    /// lately list and `moi status`.
-    Unfixed,
-}
-
-impl Tell {
-    /// The word in `moi.toml`.
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Always => "always",
-            Self::Unfixed => "unfixed",
-        }
-    }
-}
-
-impl HealRule {
-    /// When the user is told of this rule's repairs: what they chose, else only when it does not fix it.
-    pub fn tells(&self) -> Tell {
-        self.tell.unwrap_or(Tell::Unfixed)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -899,16 +866,9 @@ fn read_heal(root: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Vec<HealRule> {
             report_cooldown: t.string_opt(cx, "report_cooldown"),
             report_failed: t.string_opt(cx, "report_failed"),
             report_stdout: t.bool_or(cx, "report_stdout", false),
-            tell: match t.string(cx, "tell") {
-                None => None,
-                Some(s) if s.value == "always" => Some(Tell::Always),
-                Some(s) if s.value == "unfixed" => Some(Tell::Unfixed),
-                Some(s) => {
-                    cx.err(&s.span, &t.key("tell"), "must be \"always\" or \"unfixed\"");
-                    None
-                }
-            },
         };
+        // a file may say when its owner hears of a repair; a repair that worked is never an alert
+        let _ = t.string(cx, "tell");
         t.finish(cx);
         rules.push(rule);
     }
