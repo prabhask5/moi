@@ -1592,6 +1592,15 @@ fn make(
     Ok(())
 }
 
+/// The public names a route of moi's leads to an app, and moi has no record of.
+pub(super) fn unrecorded(proxy: &dyn crate::proxy::Proxy, book: &Book) -> Vec<String> {
+    let made = proxy.list().unwrap_or_default().into_iter().filter_map(|n| match n.owner {
+        Owner::Moi(key) if key.starts_with("public:") => Some(n.host),
+        _ => None,
+    });
+    made.filter(|name| book.entry(name).is_none()).collect()
+}
+
 /// Take a public name away, at once: the route in the proxy first, then the record, the
 /// applications, and with the domain's last name its rules, with the tunnel's last name the tunnel.
 pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result<Vec<String>, Error> {
@@ -1599,7 +1608,9 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     let server = cx.loaded.config.server.name.as_str();
     let mut book = Book::load(cx.db);
     let mut pieces = Pieces::load(cx.db);
-    let known = book.entry(name).is_some_and(|e| e.public) || pieces.route(name).is_some_and(|r| r.through_proxy);
+    let known = book.entry(name).is_some_and(|e| e.public)
+        || pieces.route(name).is_some_and(|r| r.through_proxy)
+        || unrecorded(opened.proxy.as_ref(), &book).iter().any(|n| n == name);
     // what `moi route add` was given is the container: its one public name is meant
     let of_container: Vec<String> =
         book.names.iter().filter(|e| e.public && e.container == name).map(|e| e.name.clone()).collect();
@@ -1653,6 +1664,12 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             // one whole command, as the record's line has it
             .undo(format!("{} makes it again, with its sign-in and record", again.as_str())),
         );
+    }
+    // forgotten before its sign-in goes: whatever stops the rest, the daemon never leads the name to the
+    // app again, and what is left at Cloudflare is still in the pieces, for this command to take away
+    if book.take(name).is_some() {
+        book.note(unix(host.as_ref()), name, false);
+        book.save(cx.db);
     }
     if let Some(route) = pieces.route(name).cloned() {
         let secret = match token::stored(host.as_ref(), cx.loaded) {
@@ -1724,9 +1741,5 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say).map_err(usage)?;
         done.extend(say.said);
     }
-    if book.take(name).is_some() {
-        book.note(unix(host.as_ref()), name, false);
-    }
-    book.save(cx.db);
     Ok(done)
 }

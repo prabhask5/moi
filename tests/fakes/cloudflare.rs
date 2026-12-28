@@ -67,6 +67,8 @@ pub struct State {
     pub overwrite: Option<Value>,
     /// How many requests that `fail` matches are answered before the one that fails.
     pub fail_after: usize,
+    /// So many changes are made, and from then on every change is answered with a 500.
+    pub fail_from: Option<usize>,
     /// Whether a second application may be made on a domain that has one. Not known of the real API,
     /// so both are played: `false` answers a conflict.
     pub two_on_a_domain: bool,
@@ -154,6 +156,7 @@ impl FakeCloudflare {
             fail: None,
             overwrite: None,
             fail_after: 0,
+            fail_from: None,
             two_on_a_domain: false,
             watch: None,
             workers: Vec::new(),
@@ -301,6 +304,13 @@ impl FakeCloudflare {
                 return error(500, 1, "Internal error");
             }
             state.fail_after -= 1;
+        }
+        if !question && method != "GET" {
+            match state.fail_from.as_mut() {
+                Some(0) => return error(500, 1, "Internal error"),
+                Some(left) => *left -= 1,
+                None => {}
+            }
         }
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let segments: Vec<&str> = path.trim_start_matches("/client/v4/").split('/').collect();

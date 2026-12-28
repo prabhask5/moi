@@ -423,7 +423,11 @@ pub fn keep_records(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &c
     let server = loaded.config.server.name.clone();
     let account = Account { api: &api, id: &pieces.account, server: &server };
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let mut routes: Vec<Route> = pieces.routes.iter().filter(|r| r.record.is_some()).cloned().collect();
+    // what was left halfway is not made whole again: whether it is wanted, only the user knows
+    let half = half_made(db);
+    done.problem = half.first().map(|name| halfway(name));
+    let whole = |r: &&Route| r.record.is_some() && !half.contains(&r.hostname);
+    let mut routes: Vec<Route> = pieces.routes.iter().filter(whole).cloned().collect();
     routes.extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| Route {
         hostname: format!("*.{}", w.domain),
         zone: w.zone.clone(),
@@ -448,6 +452,27 @@ pub fn keep_records(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &c
         }
     }
     done
+}
+
+/// The public names that were left halfway, by a stop in the middle of making one or taking one away: moi
+/// has pieces for them at Cloudflare, and no settings.
+#[must_use]
+pub fn half_made(db: &crate::state::db::Db) -> Vec<String> {
+    let book = crate::routes::Book::load(db);
+    let pieces = pieces::Pieces::load(db);
+    pieces
+        .routes
+        .into_iter()
+        .filter(|r| r.through_proxy && book.entry(&r.hostname).is_none())
+        .map(|r| r.hostname)
+        .collect()
+}
+
+/// What is said of a name that was left halfway.
+fn halfway(name: &str) -> String {
+    format!(
+        "the public name {name} was left halfway, made or taken away: `moi route remove {name}` takes away what there is of it, and `moi route add` makes it again"
+    )
 }
 
 /// The setting in `moi.db` that holds what the last look found.
@@ -573,7 +598,9 @@ fn tunnel_pieces(
     }
     let only_me = pieces.only_me.clone().unwrap_or_default();
     let book = crate::routes::Book::load(db);
-    for mut route in pieces.routes.clone() {
+    let half = half_made(db);
+    report.problems.extend(half.iter().map(|name| halfway(name)));
+    for mut route in pieces.routes.clone().into_iter().filter(|r| !half.contains(&r.hostname)) {
         let name = route.hostname.clone();
         // the paths the name's settings open to everybody: one that has no application yet (a path
         // added to the settings since they were made) gets it here

@@ -59,6 +59,19 @@ pub fn take(host: &dyn Host, label: &str, by: &str) -> Result<Option<Held>, Erro
     if host.planning() || !changes(label) {
         return Ok(None);
     }
+    wait(host, by)
+}
+
+/// The daemon's part of it, for a job (`by`) that puts the server right by what moi has on record: a
+/// command that is in the middle of taking a name away has neither the old record nor the new one there.
+///
+/// # Errors
+/// When a change holds it for longer than [`WAIT`]: the job has its next turn.
+pub fn take_for_job(host: &dyn Host, by: &str) -> Result<Option<Held>, Error> {
+    wait(host, by)
+}
+
+fn wait(host: &dyn Host, by: &str) -> Result<Option<Held>, Error> {
     if HELD.with(Cell::get) > 0 {
         HELD.with(|h| h.set(h.get() + 1));
         return Ok(Some(Held { _guard: None }));

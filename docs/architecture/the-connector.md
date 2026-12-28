@@ -44,7 +44,9 @@ A plan holds the changes the command announced (`talk::changed`: what, before â†
 
 **Why the command itself.** A plan made by a model of each command would be a second copy of moi to keep true. Running the command is what the terminal would do, and the plan is only as wrong as the list of programs that read: a program not on it is written down rather than run, which errs on the side of a plan that says too much.
 
-**One change at a time.** A command whose row writes or waits takes moi's change lock (`/run/moi-change.lock`, `mcp::lock`) for as long as it runs, at the terminal and from a session alike, and writes who holds it next to it (`/run/moi-change.who`). Another waits up to a minute, then says who holds it. A command run inside another (`moi init` runs `moi devbox up`) shares its lock. A plan takes none: the apply does.
+**One change at a time.** A command whose row writes or waits takes moi's change lock (`/run/moi-change.lock`, `mcp::lock`) for as long as it runs, at the terminal and from a session alike, and writes who holds it next to it (`/run/moi-change.who`). Another waits up to a minute, then says who holds it. A command run inside another (`moi init` runs `moi devbox up`) shares its lock. A plan takes none: the apply does. The daemon's jobs that put names, monitors and what stands behind them right by moi's records (`daemon::jobs::puts_right`, the monitors after a snapshot and the daily cleanup) take their turn too, and have their next one when a change holds it for a minute. *Why:* in the middle of `moi route remove` the route is gone from the proxy and its record is not yet, and a job that looked then put the route back, for good.
+
+**What cannot be written down is not begun.** A job is in `moi.db` before its first change; where it cannot be (a full disk) nothing is changed, the plan or the approval stays as it was, and the answer says why.
 
 **Where it keeps things.** Everything is in `moi.db` (migration "the connector"), and nothing that grants or proves anything is kept as itself: tokens, authorization codes, the cookie of a page and WebAuthn challenges as their SHA-256, the PIN as its Argon2id hash.
 
