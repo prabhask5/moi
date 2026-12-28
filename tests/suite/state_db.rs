@@ -287,3 +287,29 @@ fn a_misnumbered_migration_list_is_rejected() {
     let err = Db::open_with(host.as_ref(), Path::new("/moi.db"), &[V1, V3_BROKEN]).unwrap_err();
     assert!(err.to_string().contains("without gaps (found version 3 after 1)"), "{err}");
 }
+
+#[test]
+fn a_grant_goes_on_when_its_server_is_no_longer_written_down() {
+    let host = common::minimal_rw("db-one-server");
+    let path = Path::new("/moi.db");
+    let before = MIGRATIONS.iter().position(|m| m.name == "one server").unwrap();
+    let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..before]).unwrap();
+    db.conn()
+        .execute_batch(
+            "INSERT INTO mcp_clients (id, name, redirect_uris, made) VALUES ('c', 'Claude', '[]', 1);
+             INSERT INTO mcp_grants (id, client, name, level, server, made, until) VALUES ('g', 'c', 'laptop', 'write', 'real', 1, 9);
+             INSERT INTO mcp_tokens (hash, grant_id, kind, until) VALUES ('FAKE', 'g', 'access', 9);",
+        )
+        .unwrap();
+    drop(db);
+    let db = Db::open(host.as_ref(), path).unwrap();
+    let kept: (String, String, i64) = db
+        .conn()
+        .query_row(
+            "SELECT g.name, g.level, g.until FROM mcp_tokens t JOIN mcp_grants g ON g.id = t.grant_id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, ("laptop".to_string(), "write".to_string(), 9));
+}
