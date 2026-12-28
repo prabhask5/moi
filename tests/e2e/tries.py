@@ -121,7 +121,7 @@ TRIES = {
     "route": Try("route", says=GROUP),
     "route add": Try("route add homepage --name dash --yes"),
     "route list": Try("route list"),
-    "route edit": Try("route edit journal.moi-e2e.test --homepage no --yes"),
+    "route edit": Try("route edit journal.moi-e2e.test --keyword nginx --yes"),
     "route remove": Try("route remove post.moi-e2e.test", first="moi route add mailpit --name post --yes", last="moi route remove post.moi-e2e.test"),
     "route test": Try("route test journal"),
     "route proxy": Try("route proxy", says=GROUP),

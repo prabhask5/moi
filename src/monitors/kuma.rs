@@ -16,7 +16,7 @@ use crate::host::Host;
 const TEST_POLLS: usize = 8;
 /// How often moi signs in again to a Kuma that has let in enough for now, and how long it waits before.
 const TRIES: usize = 8;
-const AGAIN: Duration = Duration::from_secs(4);
+const AGAIN: Duration = Duration::from_secs(8);
 
 /// A notification as Kuma keeps it: where alerts go.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,7 +75,7 @@ impl Kuma {
         self.session.forget("info");
         let wants = [json!({ "username": username, "password": password, "token": "" })];
         let mut answer = self.session.emit("login", &wants)?;
-        // it lets 20 in a minute sign in, one more every 3 seconds: several changes in a row are more
+        // it lets 20 sign in and then none until the minute is over: several changes in a row are more
         for _ in 0..TRIES {
             if !answer["msg"].as_str().is_some_and(|m| m.starts_with("Too frequently")) {
                 break;
