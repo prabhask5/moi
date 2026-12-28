@@ -40,14 +40,13 @@ def undos(said):
 
 
 def undo(chat, code):
-    """The undo as a chat comes to send it: with `--yes` where moi says that it asks first, and its questions
-    answered with yes. What went wrong, or nothing."""
+    """The undo as a chat comes to send it: with `--yes` where moi says that it asks first, or only asks and
+    does nothing. What else it asks (`moi boot remove`: stop the app too?) stays at what moi proposes. What
+    went wrong, or nothing."""
     plan = chat.plan(code)
-    if "--yes" not in code and (plan.error or "add --yes" in str(plan["plan"]["error"]) or code.startswith("undo ")):
+    if "--yes" not in code and (plan.error or "add --yes" in str(plan["plan"]["error"]) or code.startswith(("undo ", "ssh up"))):
         code += " --yes"
-        plan = chat.plan(code)
-    asked = (plan.get("plan") or {}).get("asked", [])
-    said = do(chat, P, code, answers={q["id"]: "yes" for q in asked if q["kind"] == "yes_no"})
+    said = do(chat, P, code)
     return "" if said.get("state") == "done" or OUTSIDE in str(said.get("output")) else said.words
 
 

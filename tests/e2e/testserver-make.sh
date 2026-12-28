@@ -9,6 +9,8 @@ set -euxo pipefail
 . /root/whole-lib.sh
 
 fresh_server
+# what puts a server's crontab back is tried here; Fedora comes without one
+command -v crontab > /dev/null || dnf -y -q install cronie
 # the stand-in for Cloudflare as a service that keeps its state: the machine is rebooted later
 cloudflare_state > /root/cf-state.json
 pkill -f fake-cloudflare.py

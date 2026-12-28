@@ -51,11 +51,13 @@ def until(what, is_so, seconds=60):
 def files():
     """The configuration moi or an app writes, by its hash; what apps and logs write all the time is not in it."""
     found = {}
-    for line in sh("find /etc /opt /srv /root/.ssh /home /var/spool/cron -xdev -type f "
-                   r"\( -path '/etc/*' -o -name '*.y*ml' -o -name '*.toml' -o -name '*.env' -o -name '*.css' -o -name '*.js' -o -path '*/.ssh/*' -o -path '/var/spool/cron/*' \) "
+    for line in sh("find /etc /opt /srv /root/.ssh /home -xdev -type f "
+                   r"\( -path '/etc/*' -o -name '*.y*ml' -o -name '*.toml' -o -name '*.env' -o -name '*.css' -o -name '*.js' -o -path '*/.ssh/*' \) "
                    "-size -1024k -print0 | sort -z | xargs -0 sha256sum", check=False).splitlines():
         digest, _, path = line.partition("  ")
         found[path] = digest[:12]
+    # not by its file, into which cron writes the time
+    found["crontab"] = sh("crontab -l", check=False).splitlines()
     # what starts at boot, and all else that is a link
     for line in sh("find /etc -xdev -type l -printf '%p %l\\n'").splitlines():
         path, _, to = line.partition(" ")
