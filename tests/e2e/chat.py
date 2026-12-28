@@ -34,6 +34,17 @@ class Chat:
         self.client = client
         self.take({"grant_type": "authorization_code", "code": code, "redirect_uri": BACK, "client_id": client, "code_verifier": verifier})
 
+    def kept(self):
+        """What makes it the same chat after a reboot (`back`)."""
+        return {k: getattr(self, k) for k in ("level", "name", "client", "token", "refresh", "until")}
+
+    @classmethod
+    def back(cls, phone, kept):
+        chat = cls.__new__(cls)
+        chat.phone = phone
+        chat.__dict__.update(kept)
+        return chat
+
     def take(self, form):
         got = good(self.phone.ask("POST", "/oauth/token", urllib.parse.urlencode(form).encode(), FORM, signed_in=False))
         self.token, self.refresh, self.until = got["access_token"], got["refresh_token"], time.time() + got["expires_in"] - 60

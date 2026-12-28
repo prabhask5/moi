@@ -3,6 +3,7 @@
 //! real Kuma servers in the CI integration job.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -13,6 +14,9 @@ use crate::host::Host;
 /// A test message goes out to a mail server or a push service before Kuma answers: longer than its
 /// other answers take.
 const TEST_POLLS: usize = 8;
+/// How often moi signs in again to a Kuma that has let in enough for now, and how long it waits before.
+const TRIES: usize = 8;
+const AGAIN: Duration = Duration::from_secs(4);
 
 /// A notification as Kuma keeps it: where alerts go.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,8 +73,16 @@ impl Kuma {
     pub fn login(&mut self, username: &str, password: &str) -> Result<(), String> {
         // Kuma also sends `info` before the login, without its version: only the one after counts
         self.session.forget("info");
-        let answer =
-            self.session.emit("login", &[json!({ "username": username, "password": password, "token": "" })])?;
+        let wants = [json!({ "username": username, "password": password, "token": "" })];
+        let mut answer = self.session.emit("login", &wants)?;
+        // it lets 20 in a minute sign in, one more every 3 seconds: several changes in a row are more
+        for _ in 0..TRIES {
+            if !answer["msg"].as_str().is_some_and(|m| m.starts_with("Too frequently")) {
+                break;
+            }
+            self.session.host().wait_out(AGAIN);
+            answer = self.session.emit("login", &wants)?;
+        }
         if answer["tokenRequired"].as_bool() == Some(true) {
             return Err(
                 "this Uptime Kuma user has two-factor sign-in, which moi cannot answer: give moi a user without it"

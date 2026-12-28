@@ -33,6 +33,8 @@ pub struct State {
     pub refuse_name: Option<String>,
     /// The next event of this name is carried out and never acknowledged: the answer is lost.
     pub lose_answer: Option<String>,
+    /// So many sign-ins to come are refused, as Kuma does with more than 20 in a minute.
+    pub too_many: usize,
     /// Kuma is restarting: every request gets a 503.
     pub down: bool,
     /// As Kuma 2 (`await sendInfo(socket)` in its `connection` handler, 2.5.13): `info` comes in a
@@ -336,6 +338,10 @@ impl State {
                 }
                 self.users.push((args[0].as_str().unwrap().to_string(), args[1].as_str().unwrap().to_string()));
                 return (json!({ "ok": true, "msg": "Added Successfully." }), Vec::new());
+            }
+            "login" if self.too_many > 0 => {
+                self.too_many -= 1;
+                return (json!({ "ok": false, "msg": "Too frequently, try again later." }), Vec::new());
             }
             "login" => {
                 let (user, password) = (

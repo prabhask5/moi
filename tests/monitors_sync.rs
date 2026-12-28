@@ -1604,3 +1604,19 @@ fn a_plan_reads_kuma_and_changes_nothing_there() {
         assert!(!s.kuma.changes().is_empty());
     }
 }
+
+/// Kuma lets 20 in a minute sign in: a change that comes after others waits for its turn, planned or made.
+#[test]
+fn a_kuma_that_has_let_in_enough_is_asked_again() {
+    let s = server("monitors-too-many", "2.5.13");
+    s.kuma.state().too_many = 3;
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    s.kuma.state().too_many = 3;
+    let words = ["monitors", "test"].map(str::to_string);
+    let made = cestmoi::mcp::plan::make(&s.host, &words, &std::collections::BTreeMap::new()).unwrap();
+    assert_eq!((made.error, s.kuma.state().too_many), (None, 0));
+    s.kuma.state().too_many = 100;
+    let (code, out) = s.moi(&["monitors", "test"]);
+    assert_eq!((code, out.contains("Too frequently")), (2, true), "{out}");
+}

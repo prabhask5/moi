@@ -1240,6 +1240,9 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     let (code, out) = s.moi(&["app", "demo", "on"]);
     assert!(code == 0 && out.contains("The demo is on: https://moi.example.com/demo"), "{out}");
     assert!(s.read("/etc/moi/moi.toml").contains("demo = true") && open_now(&s));
+    // again: it is on already, and that is no failure
+    let (code, out) = s.moi(&["app", "demo", "on"]);
+    assert!(code == 0 && out.contains("The demo is on"), "{out}");
     let (code, out) = s.moi(&["app", "demo", "off"]);
     assert!(code == 0 && out.contains("The demo is off."), "{out}");
     assert!(!open_now(&s), "{:?}", s.api.state().apps);

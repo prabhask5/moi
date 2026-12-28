@@ -28,6 +28,20 @@ moi init app --yes
 moi init mcp --yes
 systemctl is-active moi.service moi-app.service
 
+# moi's own firewall, where the system brought none that runs
+if [ "$(firewall_here)" = file ]; then
+  mkdir -p /etc/moi/firewall
+  printf -- '-A INPUT %s\n' '-i lo -j ACCEPT' '-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT' '-i br-+ -j ACCEPT' \
+    '-i docker0 -j ACCEPT' '-p icmp -j ACCEPT' '-p udp --dport 68 -j ACCEPT' '-p udp --dport 53 -j ACCEPT' \
+    '-p tcp -m multiport --dports 22,53,80,443 -j ACCEPT' '-m comment --comment "moi e2e" -j DROP' > /etc/moi/firewall/rules4.txt
+  printf -- '-A INPUT -i lo -j ACCEPT\n' > /etc/moi/firewall/rules6.txt
+  printf '\n[firewall]\nmanage = true\nchains = ["INPUT"]\n' >> /etc/moi/moi.toml
+  moi firewall apply
+fi
+# an app with a public name of its own, and the stand-in's service kept as the user's
+moi route add notes --name journal --yes
+moi keep fake-cloudflare.service
+
 # the phone, let in with a one-time link, and the PIN typed at the terminal
 listen=$(sed -n 's/^ExecStart=.* app serve --listen //p' /etc/systemd/system/moi-app.service)
 for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done

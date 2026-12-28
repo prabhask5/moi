@@ -93,6 +93,10 @@ class Phone:
         return json.dumps({"type": f"webauthn.{kind}", "challenge": challenge, "origin": self.origin, "crossOrigin": False}).encode()
 
     def signs(self, challenge):
+        # a passkey counts how often it signed, whoever holds the phone: moi refuses one that goes back
+        if self.file and os.path.exists(self.file):
+            with open(self.file) as f:
+                self.count = max(self.count, json.load(f)["count"])
         self.count += 1
         self.keep()
         auth, said = self.data(False), self.client("get", challenge)

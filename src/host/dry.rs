@@ -765,6 +765,10 @@ impl Host for DryHost {
         self.lock().skipped += duration;
     }
 
+    fn wait_out(&self, duration: Duration) {
+        self.inner.sleep(duration);
+    }
+
     fn monotonic(&self) -> Duration {
         self.inner.monotonic() + self.lock().skipped
     }

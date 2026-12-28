@@ -60,7 +60,8 @@ def files():
 
 
 def rows(table, columns):
-    return sorted(" ".join(str(v) for v in row) for row in db(f"SELECT {columns} FROM {table}"))
+    """The rows of a table of moi.db, without the time that stands in what moi noted."""
+    return sorted(re.sub(r'"at":\d+', '"at":…', " ".join(str(v) for v in row)) for row in db(f"SELECT {columns} FROM {table}"))
 
 
 def server(quick=False):
@@ -79,7 +80,9 @@ def server(quick=False):
         "links": rows("context_shares", "*"),
     }
     if not quick:
-        is_now["monitors"] = json.loads(moi("monitors list --json", check=False) or "null")
+        monitors = json.loads(moi("monitors list --json", check=False) or '{"monitors": []}')["monitors"]
+        # up or down is what Kuma saw, and changes by itself; paused is what somebody did
+        is_now["monitors"] = [{**m, "status": m["status"] == "paused"} for m in monitors]
         is_now["names"] = json.loads(moi("route list --json", check=False) or "null")
     return is_now
 
@@ -103,8 +106,16 @@ def moved(before, after, apart=()):
     return sorted(line[:400] for line in lines if not any(re.search(p, line) for p in ALWAYS + tuple(apart)))
 
 
+def settled(before, apart=(), seconds=45):
+    """What is not as it was once the daemon and the apps had time to follow."""
+    end = time.time() + seconds
+    while (lines := moved(before, server(), apart)) and time.time() < end:
+        time.sleep(3)
+    return lines
+
+
 # what the daemon writes down of what it saw, each time it looks
-ALWAYS = (r"/choices: (app\.pushes|beszel\.standing|devbox\.health|firewall\.standing|homepage\.cards|house|monitors\.(given|standing|synced)|routes) ",)
+ALWAYS = (r"/choices: ([\w.]*\.(standing|stacks|held|synced|given|pushed|pushed_at|pushes|health|cards|seen|looked)|house|routes) ",)
 
 
 # ---- who is there
@@ -151,6 +162,13 @@ def do(chat, p, line, secrets=None, answers=None):
     elif said.get("state") == "waiting":
         said = chat.wait(said["id"])
     return said
+
+
+def ready(how):
+    """What a command needs is made at the terminal; its line, with what that printed last in place of {}."""
+    said = sh(how.first).strip().splitlines() if how.first else []
+    assert "{}" not in how.line or said, f"nothing was made for `moi {how.line}`"
+    return how.line.replace("{}", said[-1] if said else "")
 
 
 def main(checks):

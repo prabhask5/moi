@@ -7,7 +7,7 @@ table of `moi mcp commands` says, and the server as it was after each of them.
 import time
 
 from chat import LEVELS
-from testserver import chats, commands, main, moved, no, phone, server
+from testserver import chats, commands, main, moved, no, phone, ready, server, sh
 from tries import TRIES
 
 TABLE = commands()
@@ -46,10 +46,10 @@ def a_grant_sees_the_tools_of_its_level():
         assert all(listed[p]["tier"] == TABLE[p]["tier"] for p in may)
 
 
-def one(path):
+def one(path, line):
     """What each grant gets for one command. Yields what is wrong."""
     row, how = TABLE[path], TRIES[path]
-    line, tier = how.line, how.tier or row["tier"]
+    tier = how.tier or row["tier"]
     for n, level in enumerate(LEVELS):
         chat = CHATS[level]
         about = chat.call("moi_commands", command=path)
@@ -95,15 +95,23 @@ def one(path):
 
 def every_command_with_every_grant():
     wrong, before = [], server(quick=True)
-    for path in sorted(TABLE):
-        if path not in TRIES:
-            continue
+    for path in sorted(set(TABLE) & set(TRIES)):
+        how, found = TRIES[path], []
         started = time.time()
-        found = list(one(path))
-        took = time.time() - started
+        try:
+            line = ready(how)
+            if how.first:
+                before = server(quick=True)
+            found = list(one(path, line))
+        except AssertionError as e:
+            found = [str(e)[:900]]
         after = server(quick=True)
-        found += [f"the server moved: {line}" for line in moved(before, after)]
+        found += [f"the server moved: {what}" for what in moved(before, after)]
         before = after
+        if how.last:
+            sh(how.last, check=False)
+            before = server(quick=True)
+        took = time.time() - started
         print(f"  {'FAIL' if found else 'ok  '}  moi {TRIES[path].line}{f' ({took:.0f} s)' if took > 5 else ''}", flush=True)
         for line in found:
             print(f"          {line}", flush=True)

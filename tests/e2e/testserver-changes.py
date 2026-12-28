@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Every command that changes something, made and undone through the connector (testserver.toml): with a write
+grant and with an exec one, approved by the user where it waits; `moi log` has it under the chat's name, its
+undo is run as a chat runs it, and the server is then compared with what it was.
+
+    testserver-changes.py [a command's path, such as `route add` …]
+"""
+import json
+import re
+import sys
+import time
+
+from testserver import chats, commands, do, moi, moved, phone, ready, server, settled, sh
+from tries import TRIES
+
+TABLE = commands()
+P = phone()
+CHATS = chats(P)
+MADE = [path for path, row in sorted(TABLE.items()) if row["tier"] in ("write", "waits")]
+
+
+def undos(said):
+    """The commands that take the changes back, the last change first; what says that there is none."""
+    back, none = [], []
+    for text in reversed(said.get("undo") or []):
+        command = re.search(r"`moi ([^`]+)`", text)
+        if text.startswith("none needed"):
+            continue
+        if text.startswith("none") or not command:
+            none.append(text)
+        elif command[1] not in back:
+            back.append(command[1])
+    return back, none
+
+
+def one(path, level):
+    """One command, there and back. Yields what is wrong."""
+    how, chat = TRIES[path], CHATS[level]
+    line = ready(how)
+    before = server()
+    plan = chat.plan(line)
+    answers = {q["id"]: how.typed for q in (plan.get("plan") or {}).get("asked", []) if how.typed and q["kind"] == "line"}
+    said = do(chat, P, line, answers=answers)
+    if said.get("state") != "done" and not (how.says and how.says in str(said.get("output"))):
+        yield f"it ended with {said.words[:600]}"
+        return
+    made = server()
+    back, none = undos(said)
+    changes = said.get("changes") or []
+    if how.stays:
+        if back and path != "undo":
+            yield f"it has an undo after all: {back}"
+    elif not changes:
+        yield f"it changed nothing: {said.get('output', '')[-300:]}"
+    elif none:
+        yield f"no undo, and tries.py does not say why: {none}"
+    if changes and chat.name not in moi("log -n 15"):
+        yield "`moi log` does not have it under the chat's name"
+    for code in back:
+        undone = do(chat, P, code if not code.startswith("undo ") or "--yes" in code else f"{code} --yes")
+        if undone.get("state") != "done":
+            yield f"its undo `moi {code}` ended with {undone.words[:600]}"
+    if not how.stays:
+        if changes and not moved(before, made):
+            yield f"it said {[c['what'] for c in changes]}, and nothing of the server moved"
+        for what in settled(before, how.apart):
+            yield f"after its undo {back}: {what}"
+
+
+def main():
+    wrong, only = [], sys.argv[1:]
+    for path in only or MADE:
+        how = TRIES[path]
+        if how.never:
+            print(f"  --    moi {how.line}: not made here: {how.never}", flush=True)
+            continue
+        for level in ("write", "exec"):
+            started, found = time.time(), []
+            try:
+                found = list(one(path, level))
+            except Exception as e:  # what goes wrong with one says nothing of the next
+                found.append(f"{type(e).__name__}: {str(e)[:900]}")
+            if how.last:
+                sh(how.last, check=False)
+            print(f"  {'FAIL' if found else 'ok  '}  moi {how.line} ({level}, {time.time() - started:.0f} s){f': {how.stays}' if how.stays and not found else ''}", flush=True)
+            for what in found:
+                print(f"          {what}", flush=True)
+            wrong += [f"{path} ({level})"] * bool(found)
+    if wrong:
+        raise SystemExit(f"{len(wrong)} went wrong: {', '.join(wrong)}")
+
+
+main()

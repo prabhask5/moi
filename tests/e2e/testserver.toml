@@ -2,7 +2,7 @@
 # connector (the suite `testserver`; ARCHITECTURE.md § The connector, Testing). `standards machine up
 # testserver` leaves it up for a session that uses it by hand (testserver-hand.py).
 install = "moi"
-files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py"]
+files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
 
 [[step]]
 on = "server"

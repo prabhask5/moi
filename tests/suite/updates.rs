@@ -465,6 +465,27 @@ fn a_newer_image_is_taken_after_a_copy_of_what_the_app_keeps_and_can_be_undone()
     assert_eq!(home.night().updated.len(), 1);
 }
 
+/// A chat's update: its plan cannot look at an image that nobody pulled yet, and shows the change that the
+/// apply then makes.
+#[test]
+fn an_update_is_planned_whole_and_then_made() {
+    use cestmoi::mcp::plan::{self, Applied};
+    let home = library_stack("updates-planned");
+    home.registry.has("example/reader:latest", "reader 1.5", Some("1.5.0"), &[]);
+    let words = ["updates", "now", "reader"].map(str::to_string);
+    let made = plan::make(&home.server.host, &words, &BTreeMap::new()).unwrap();
+    assert_eq!((made.error.as_deref(), made.changes.len()), (None, 1), "{}", made.output);
+    assert!(home.runs("reader", "reader 1.4") && home.ran("docker pull") == 0);
+    let Applied::Done { changes, error, .. } =
+        plan::apply(&home.server.host, &made, &BTreeMap::new(), "Claude", None).unwrap()
+    else {
+        panic!("nothing moved since the plan");
+    };
+    assert_eq!((error, &changes[0].what), (None, &made.changes[0].what));
+    assert_eq!((&changes[0].before, &changes[0].after), (&made.changes[0].before, &made.changes[0].after));
+    assert!(home.runs("reader", "reader 1.5"));
+}
+
 /// An app's logs are in no copy of what it keeps, however large, and go on where they were when the
 /// app is put back.
 #[test]

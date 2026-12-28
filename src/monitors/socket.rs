@@ -104,6 +104,12 @@ impl Session {
         Err(problem("the server did not accept the connection"))
     }
 
+    /// The host it goes through.
+    #[must_use]
+    pub fn host(&self) -> &dyn Host {
+        self.host.as_ref()
+    }
+
     fn url(&self) -> String {
         // `t` only defeats caches; it need not be unpredictable
         let t: String = self.host.random_bytes(6).unwrap_or_default().iter().map(|b| format!("{b:02x}")).collect();
