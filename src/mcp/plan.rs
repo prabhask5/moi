@@ -289,9 +289,10 @@ fn amounts_aside(text: &str) -> String {
     (0..words.len()).map(|i| if counts(i) { "#" } else { words[i] }).collect::<Vec<_>>().join(" ")
 }
 
-/// Whether this only writes into moi's own state directory.
+/// Whether this only writes what moi keeps for itself: its state directory, and what its screen reads.
 fn own(e: &Effect, state: &str) -> bool {
-    matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state))
+    matches!(e, Effect::Write { path, .. } | Effect::Dir { path }
+        if Path::new(path).starts_with(state) || Path::new(path).starts_with("/run/moi"))
 }
 
 /// Where moi writes down what it keeps for itself.

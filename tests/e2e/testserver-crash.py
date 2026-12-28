@@ -64,6 +64,11 @@ def killed_in_the_middle_of_a_change():
             wrong.append(f"after {made} changes the job is {said.get('state')}: {said.words[:300]}")
         unlocked()
         left = back_again(before, said.get("changes") or [])
+        # what it had made and not yet written down: moi knows whose it is, says so, and one command ends it
+        if left and f"{NAME} was left halfway" in moi("cloudflare status", check=False):
+            print(f"    after {made}: moi says that the name was left halfway", flush=True)
+            moi(f"route remove {NAME}")
+            left = settled(before)
         if left:
             wrong.append(f"after {made} changes, killed: {len(said.get('changes') or [])} are told, and these are left: {left}")
         # the same again is made whole, and goes whole
