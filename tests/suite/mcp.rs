@@ -19,6 +19,22 @@ fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }
 
+/// The test server tries every command with every grant: one that nobody gave a line to try is found here,
+/// and not there half an hour later.
+#[test]
+fn the_test_server_has_something_to_try_for_every_command() {
+    let tries = include_str!("../e2e/tries.py");
+    let named: Vec<&str> = tries
+        .lines()
+        .filter_map(|l| l.strip_prefix("    \"")?.split_once("\": Try("))
+        .map(|(command, _)| command)
+        .collect();
+    let missing: Vec<&str> = tiers::TABLE.iter().map(|r| r.path).filter(|p| !named.contains(p)).collect();
+    assert!(missing.is_empty(), "tests/e2e/tries.py has nothing to try for {missing:?}");
+    let gone: Vec<&&str> = named.iter().filter(|n| !tiers::TABLE.iter().any(|r| r.path == **n)).collect();
+    assert!(gone.is_empty(), "tests/e2e/tries.py names what is no command: {gone:?}");
+}
+
 #[test]
 fn every_command_has_a_tier_and_every_tier_a_command() {
     let mut all = Vec::new();
