@@ -38,9 +38,16 @@ impl std::fmt::Debug for Jobs {
 pub const EXEC_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// What the scope of a root command begins with: `moi-exec-<job>.scope`.
 pub const SCOPE: &str = "moi-exec-";
-/// What ends a root command that moi did not stop.
-const ENDED: &str =
-    "something ended it from outside: the server going down, or more than the 2 GB of memory a command may take";
+/// The most memory a root command may take, in MB.
+const MEMORY: u64 = 2048;
+
+/// What this one may take: a quarter of what is free stays free, or the kernel would look for something to
+/// end on the whole server, and could end an app of the user's, before the command met a limit of its own.
+fn memory(host: &dyn Host) -> u64 {
+    let free = crate::checks::resources::memory_available(host);
+    free.map_or(MEMORY, |mb| (mb / 4 * 3).clamp(256, MEMORY))
+}
+
 /// How often, and how many times, the end of a job is written down again where there was no room: a day.
 const ENDS_AGAIN: Duration = Duration::from_secs(5);
 const ENDS_TRIED: usize = 24 * 60 * 12;
@@ -187,8 +194,10 @@ impl Jobs {
         let me = Arc::clone(self);
         let limit = limit.min(EXEC_LIMIT);
         let unit = format!("{SCOPE}{}", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
+        let memory = memory(self.host.as_ref());
+        let most = format!("MemoryMax={memory}M");
         let cmd = Cmd::new("systemd-run")
-            .args(["--scope", "--quiet", "--collect", "-p", "MemoryMax=2G", "--unit", &unit, "--", "sh", "-c", command])
+            .args(["--scope", "--quiet", "--collect", "-p", &most, "--unit", &unit, "--", "sh", "-c", command])
             .timeout(limit);
         std::thread::spawn(move || {
             let out = me.host.run(&cmd);
@@ -209,7 +218,11 @@ impl Jobs {
                 // out of memory is ended by the same signal as one the shutdown ends
                 Ok(o) if matches!(o.status, 137 | 143) => (
                     "stopped",
-                    format!("{}{}\nstopped: {ENDED}", o.stdout_str(), o.stderr_str()),
+                    format!(
+                        "{}{}\nstopped: something ended it from outside: the server going down, or more than the {memory} MB of memory it could take",
+                        o.stdout_str(),
+                        o.stderr_str()
+                    ),
                     Some(i64::from(o.status)),
                 ),
                 Ok(o) => (

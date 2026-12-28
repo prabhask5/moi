@@ -797,7 +797,7 @@ fn root_on_the_real_server_waits_outside_a_window() {
     let (mut s, mut phone) = signed_in("connector-root");
     let app = granted(&mut s, &mut phone, "exec");
     s.fixture.add_command(
-        "systemd-run --scope --quiet --collect -p MemoryMax=2G --unit moi-exec-x -- sh -c uptime",
+        "systemd-run --scope --quiet --collect -p MemoryMax=2048M --unit moi-exec-x -- sh -c uptime",
         0,
         "up 3 days\n",
     );
@@ -838,7 +838,8 @@ fn root_on_the_real_server_waits_outside_a_window() {
 fn a_root_command_ended_from_outside_says_that_it_was_stopped() {
     let (mut s, mut phone) = signed_in("connector-ended-outside");
     let app = granted(&mut s, &mut phone, "exec");
-    for (status, state, says) in [(143, "stopped", "going down"), (137, "stopped", "2 GB of memory"), (3, "failed", "")]
+    for (status, state, says) in
+        [(143, "stopped", "going down"), (137, "stopped", "the 2048 MB of memory it could take"), (3, "failed", "")]
     {
         s.fixture.add_command("systemd-run --scope...", status, "so far\n");
         let waiting = call(&s, &app, "moi_exec", json!({ "command": "sleep 1700" }));
@@ -848,6 +849,24 @@ fn a_root_command_ended_from_outside_says_that_it_was_stopped() {
         assert_eq!((&said["state"], &said["exit"]), (&json!(state), &json!(status)), "{said}");
         let output = said["output"].as_str().unwrap();
         assert!(output.starts_with("so far") && output.contains(says), "{output}");
+    }
+}
+
+/// On a server that has less free, a command is held to less: the rest of the server keeps what it needs.
+#[test]
+fn a_root_command_leaves_the_server_its_memory() {
+    for (free, most) in [(9_876_540, 2048), (1_909_760, 1398), (204_800, 256)] {
+        let (mut s, mut phone) = signed_in(&format!("connector-memory-{most}"));
+        let app = granted(&mut s, &mut phone, "exec");
+        let text = format!("MemTotal:       16163412 kB\nMemAvailable:    {free} kB\n");
+        s.fixture.write(std::path::Path::new("/proc/meminfo"), text.as_bytes(), 0o644).unwrap();
+        s.fixture.add_command("systemd-run --scope...", 0, "");
+        let waiting = call(&s, &app, "moi_exec", json!({ "command": "true" }));
+        let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
+        assert_eq!(s.approve(&mut phone, &id, json!({})).0, 200);
+        until_done(&s, &app, &id);
+        let ran = s.fixture.commands_run();
+        assert!(ran.iter().any(|c| c.contains(&format!("-p MemoryMax={most}M "))), "{ran:?}");
     }
 }
 

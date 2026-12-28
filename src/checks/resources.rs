@@ -31,19 +31,29 @@ pub(crate) fn cpu_percent(before: (u64, u64), now: (u64, u64)) -> Option<u64> {
     Some(100 * (dt - di) / dt)
 }
 
-/// Memory and swap in use, in percent; `None` for what the machine does not have or say.
-pub(crate) fn memory_percent(host: &dyn Host) -> (Option<u64>, Option<u64>) {
-    let meminfo = host.read_to_string(Path::new("/proc/meminfo")).unwrap_or_default();
-    let kb = |key: &str| -> u64 {
-        meminfo
-            .lines()
+/// A line of `/proc/meminfo`, in kB; 0 where the machine does not say.
+fn meminfo(host: &dyn Host) -> impl Fn(&str) -> u64 {
+    let text = host.read_to_string(Path::new("/proc/meminfo")).unwrap_or_default();
+    move |key: &str| {
+        text.lines()
             .find_map(|l| l.strip_prefix(key))
             .and_then(|rest| rest.split_whitespace().next())
             .and_then(|n| n.parse().ok())
             .unwrap_or(0)
-    };
+    }
+}
+
+/// Memory and swap in use, in percent; `None` for what the machine does not have or say.
+pub(crate) fn memory_percent(host: &dyn Host) -> (Option<u64>, Option<u64>) {
+    let kb = meminfo(host);
     let used = |total: u64, free: u64| (100 * total.saturating_sub(free)).checked_div(total);
     (used(kb("MemTotal:"), kb("MemAvailable:")), used(kb("SwapTotal:"), kb("SwapFree:")))
+}
+
+/// The memory a program could take now without anything else giving way, in MB; `None` where the machine
+/// does not say.
+pub(crate) fn memory_available(host: &dyn Host) -> Option<u64> {
+    Some(meminfo(host)("MemAvailable:") / 1024).filter(|mb| *mb > 0)
 }
 
 /// From how much read back from swap a second the server is held up by it, in MB.
