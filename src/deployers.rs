@@ -305,13 +305,22 @@ impl Deployers {
 #[must_use]
 pub fn previews(services: &[Value]) -> BTreeMap<String, String> {
     let named: Vec<String> = services.iter().filter(|s| is_service(s)).map(|s| Item::of(s).name).collect();
-    let names: Vec<&str> = named.iter().map(String::as_str).collect();
+    previews_among(&named, services)
+}
+
+/// The previews among these names, which need not be services: a deployer gives a preview its address
+/// before it builds it, so until the build is done (and for a moment after the preview is taken away)
+/// the reverse proxy leads to a service that is not there.
+#[must_use]
+pub fn previews_among(names: &[String], services: &[Value]) -> BTreeMap<String, String> {
+    let running: Vec<String> = services.iter().filter(|s| is_service(s)).map(|s| Item::of(s).name).collect();
+    let running: Vec<&str> = running.iter().map(String::as_str).collect();
     let mut out = BTreeMap::new();
     for deployer in services.iter().filter(|s| is_service(s)) {
         let Some(rule) = crate::apps::lookup(image_of(deployer)).and_then(|app| app.previews) else { continue };
-        for name in &names {
-            if let Some(app) = rule.of(name, &names) {
-                out.insert((*name).to_string(), app.to_string());
+        for name in names {
+            if let Some(app) = rule.of(name, &running) {
+                out.insert(name.clone(), app.to_string());
             }
         }
     }

@@ -91,7 +91,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `checks.edge` | `paths` | nothing by default; no question yet | another path than `/` for a site |
 | `checks.edge` | `proxy_container` | found on the machine (server) |  |
 | `checks.edge` | `public_urls` | found on the machine (server) | `traefik`: read from its routers |
-| `checks.resources` | `cpu_limit`, `interval`, `mem_limit`, `oom_window`, `sustain_runs`, `swap_limit`, `temp_limit`, `timeout` | default |  |
+| `checks.resources` | `cpu_limit`, `cpu_sustain_runs`, `interval`, `mem_limit`, `oom_window`, `sustain_runs`, `swap_limit`, `temp_limit`, `timeout` | default |  |
 | `checks.resources` | `enabled` | found on the machine (server) | on with the section, always written |
 | `checks.services` | `enabled` | found on the machine (server) | on where Docker runs |
 | `checks.services.exec[]` | `cmd`, `container`, `expect`, `name` | found on the machine (server) | the probes of what runs here |
@@ -127,7 +127,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `heal[].action` | `reset_network`, `restart`, `then_restart`, `wait_healthy` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
 | `heal[]` | `check`, `report`, `report_cooldown`, `report_failed`, `report_stdout` | nothing by default; no question yet | a rule of another kind |
 | `heal[]` | `cooldown`, `name` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
-| `heal[]` | `tell` | asked (server) | when the phone hears of a repair: every time, or only when it does not fix it |
+| `heal[]` | `tell` | nothing by default; no question yet | read and without effect: only a repair that does not fix it is an alert |
 | `heal[].when` | `docker_event`, `path_changed` | nothing by default; no question yet | a rule of another kind |
 | `heal[].when` | `failing`, `network_hang` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
 | `homepage` | `enabled` | asked (homepage) | whether moi keeps a card in Homepage for every name at home |

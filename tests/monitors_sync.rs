@@ -1360,8 +1360,7 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     let before = s.fixture.asked().len();
     // atlas's uptime.home, answered by a file of another's, is asked first (no), then what its
     // Watchtower updates (no), then its leftovers
-    // (Enter keeps each), then its three heal rules (Enter: as they are), then its two stacks of the
-    // boot list that are stopped, known as stopped since a snapshot renews that record (Enter: each
+    // (Enter keeps each), then its two stacks of the boot list that are stopped, known as stopped since a snapshot renews that record (Enter: each
     // stays on the list)
     s.fixture.answer("n");
     s.fixture.answer("n");
@@ -1371,7 +1370,7 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     for _ in 0..leftovers {
         s.fixture.answer("");
     }
-    for answer in ["", "", "", "", "", "y"] {
+    for answer in ["", "", "y"] {
         s.fixture.answer(answer);
     }
     s.moi(&["doctor"]);

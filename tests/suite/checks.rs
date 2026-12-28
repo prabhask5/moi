@@ -113,14 +113,17 @@ fn a_recorded_run_stores_its_memory_and_result_and_a_dry_run_stores_nothing() {
         assert_eq!(dry.message, "OK: CPU 95%, RAM 38%, swap 2%, CPU 48C");
     }
     assert_eq!(Memory::load(&db, "resources").unwrap().sustained.get("cpu"), None);
-    // recorded runs count: hot once is not an alert, hot twice is
+    // recorded runs count: half an hour of it is an alert, less is a build
+    let mut memory = Memory::load(&db, "resources").unwrap();
+    memory.sustained.insert("cpu".into(), 4);
+    memory.save(&db, "resources", 0).unwrap();
     let first = checks::run(&s.host, &config, &db, &resources, Mode::Record).unwrap();
     assert_eq!(first.status, Status::Up);
     s.host.write(Path::new("/proc/stat"), b"cpu  1057000 2000 300000 8002000 51000 0 10000 0 0 0\n", 0o644).unwrap();
     let second = checks::run(&s.host, &config, &db, &resources, Mode::Record).unwrap();
     assert_eq!(
         (second.status, second.message.as_str()),
-        (Status::Down, "Problem: CPU 95% for 10+ min | CPU 95%, RAM 38%, swap 2%, CPU 48C")
+        (Status::Down, "Problem: CPU 95% for 30+ min | CPU 95%, RAM 38%, swap 2%, CPU 48C")
     );
     // it cools down: the condition is forgotten
     s.host.write(Path::new("/proc/stat"), b"cpu  1058000 2000 300000 8030000 52000 0 10000 0 0 0\n", 0o644).unwrap();
@@ -134,7 +137,9 @@ fn a_recorded_run_stores_its_memory_and_result_and_a_dry_run_stores_nothing() {
 #[test]
 fn the_sustain_text_follows_the_configured_runs_and_interval() {
     let s = server("checks-sustain-text");
-    s.edit_config(|t| t.replace("[checks.resources]\n", "[checks.resources]\ninterval = \"2m\"\nsustain_runs = 3\n"));
+    s.edit_config(|t| {
+        t.replace("[checks.resources]\n", "[checks.resources]\ninterval = \"2m\"\ncpu_sustain_runs = 3\n")
+    });
     let (config, db, resources) = (s.config(), s.db(), s.check("resources"));
     let mut memory = Memory::default();
     memory.values.insert("cpu".into(), "9332000 8048500".into());
@@ -519,17 +524,17 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
             0o644,
         )
         .unwrap();
-    // read back at 2 MB/s since the run five minutes ago
+    // read back at 2 MB/s since the run five minutes ago, and busy for ten minutes before it
     s.host.write(Path::new("/proc/vmstat"), b"pswpin 1146485\n", 0o644).unwrap();
     let mut memory = Memory::default();
     let before = cestmoi::host::unix_seconds(s.host.now()) - 300;
-    memory.values.insert("swap_in".to_string(), format!("{before} {} 0", 1_000_000_u64 * 4096));
+    memory.values.insert("swap_in".to_string(), format!("{before} {} {}", 1_000_000_u64 * 4096, before - 600));
     memory.save(&s.db(), "resources", 0).unwrap();
     let (code, out) = s.moi(&["check"]);
     assert_eq!(code, 1);
     assert!(
         out.starts_with(
-            "[resources] down: Problem: swap read back at 2 MB/s for 5+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n[storage] up: "
+            "[resources] down: Problem: swap read back at 2 MB/s for 15+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n[storage] up: "
         ),
         "{out}"
     );
@@ -537,7 +542,7 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
     let (code, out) = s.moi(&["check", "resources"]);
     assert_eq!(
         (code, out.as_str()),
-        (1, "down: Problem: swap read back at 2 MB/s for 5+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n")
+        (1, "down: Problem: swap read back at 2 MB/s for 15+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n")
     );
 
     let (code, out) = s.moi(&["check", "--json"]);
@@ -611,11 +616,6 @@ const VPN_DOWN: &str = "Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (n
 const VPN_FOUND: &str =
     "the services check found gluetun (exited), qbittorrent (no IP), sabnzbd (no IP), gluetun-portforward (no IP)";
 
-/// The user chose to hear of every repair of the VPN stack.
-fn told_every_time(s: &Server) {
-    s.edit_config(|t| t.replace("name = \"vpn-stack\"\n", "name = \"vpn-stack\"\ntell = \"always\"\n"));
-}
-
 /// Restarting Gluetun fixes it: it runs again, with its addresses.
 fn restart_fixes_gluetun(s: &Server) {
     let (id, gluetun) = container("gluetun");
@@ -638,14 +638,12 @@ fn a_manual_check_reports_what_is_failing_and_heals_nothing() {
 fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_cooldown() {
     let s = server("checks-services-heal");
     gluetun_down(&s);
-    told_every_time(&s);
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let (config, db, services) = (s.config(), s.db(), s.check("services"));
     let first = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
-    assert_eq!(
-        first.message,
-        format!("{VPN_DOWN}[auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix] ")
-    );
+    // what it restarted has until the next look to be well
+    assert_eq!(first.status, Status::Up, "{}", first.message);
+    assert!(first.message.ends_with("; being repaired: gluetun"), "{}", first.message);
     assert_eq!(
         heal_requests(&s),
         [
@@ -683,7 +681,9 @@ fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_coold
     s.fixture.advance(Duration::from_secs(1500));
     let third = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
     assert!(
-        third.message.ends_with("[auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix] "),
+        third.message.ends_with(
+            "[vpn-stack: restarted gluetun with qbittorrent and sabnzbd; gluetun (exited) still fails, needs a look] "
+        ),
         "{}",
         third.message
     );
@@ -735,45 +735,51 @@ fn a_repair_that_works_is_checked_again_and_sends_nothing_but_is_kept_with_why()
     );
 }
 
+/// The restarted VPN runs at once, and its forwarded port takes a moment more: no alert, and it is
+/// kept as a repair that worked. One that is still not well at the next look is told.
 #[test]
-fn a_repair_that_does_not_fix_it_sends_the_down_with_what_was_tried() {
-    let s = server("checks-services-not-repaired");
-    gluetun_down(&s);
-    let (config, db, services) = (s.config(), s.db(), s.check("services"));
-    let result = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
-    assert_eq!(
-        result.message,
-        format!(
-            "{VPN_DOWN}[vpn-stack: restarted gluetun with qbittorrent and sabnzbd; gluetun (exited) still fails, needs a look] "
-        )
-    );
-    assert!(cestmoi::heal::unseen(&db).is_empty(), "nothing for `moi status`: the down said it");
-    assert_eq!(cestmoi::heal::needing_a_look(&db).len(), 1);
+fn what_a_repair_restarted_has_until_the_next_look_to_be_well() {
+    let run = |s: &Server| checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Record).unwrap();
+    for works in [true, false] {
+        let s = server(&format!("checks-services-repair-takes-a-moment-{works}"));
+        gluetun_down(&s);
+        let first = run(&s);
+        assert_eq!(first.status, Status::Up, "{}", first.message);
+        assert!(first.message.ends_with("; being repaired: gluetun"), "{}", first.message);
+        assert!(cestmoi::heal::unseen(&s.db()).is_empty(), "not known yet whether it worked");
+        s.fixture.advance(Duration::from_secs(300));
+        if works {
+            let (id, gluetun) = container("gluetun");
+            for path in [format!("/containers/{id}/json"), "/containers/gluetun/json".to_string()] {
+                s.fixture.set_docker(&path, &gluetun.to_string());
+            }
+            let next = run(&s);
+            assert!(next.status == Status::Up && next.message.ends_with(" checks OK"), "{}", next.message);
+            assert_eq!(cestmoi::heal::unseen(&s.db()).len(), 1, "for `moi status`");
+        } else {
+            let next = run(&s);
+            assert_eq!(
+                next.message,
+                format!("{VPN_DOWN}[auto-restart already tried in the last 30 min, needs a look] ")
+            );
+            assert_eq!(cestmoi::heal::needing_a_look(&s.db()).len(), 1);
+            // tried again after its cooldown while the "down" is out: that takes nothing back
+            s.fixture.advance(Duration::from_secs(1800));
+            assert_eq!(run(&s).status, Status::Down);
+        }
+    }
 }
 
+/// A file may say `tell = "always"`: it loads, and a repair that worked is no alert all the same.
 #[test]
-fn moi_init_asks_at_a_terminal_how_the_owner_hears_of_each_rules_repairs_and_writes_it_under_the_rule() {
-    let s = server("checks-services-tell-asked");
-    // nobody at a terminal: nothing asked, nothing written
-    s.moi(&["init", "server"]);
-    assert!(s.config().heal.iter().all(|rule| rule.tell.is_none()));
-    // the user answers yes to each of the three rules
-    for _ in 0..3 {
-        s.fixture.answer("y");
-    }
-    s.moi(&["init", "server"]);
-    let asked = s.fixture.asked().join("\n");
-    for rule in ["traefik-homelab", "traefik-config-guard", "vpn-stack"] {
-        assert!(asked.contains(&format!("The repairs of the rule {rule}")), "{asked}");
-    }
-    assert!(asked.contains("Tell you of every one?"), "{asked}");
-    assert!(s.config().heal.iter().all(|rule| rule.tell == Some(config::Tell::Always)), "{:?}", s.config().heal);
-    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    assert!(text.contains("name = \"vpn-stack\"\ntell = \"always\"\n"), "{text}");
-    // asked once: the next run has nothing to ask about them
-    let before = s.fixture.asked().len();
-    s.moi(&["init", "server"]);
-    assert!(!s.fixture.asked()[before..].iter().any(|q| q.contains("The repairs of the rule")));
+fn a_repair_that_works_is_no_alert_whatever_the_file_says_of_telling() {
+    let s = server("checks-services-tell-always");
+    s.edit_config(|t| t.replace("name = \"vpn-stack\"\n", "name = \"vpn-stack\"\ntell = \"always\"\n"));
+    gluetun_down(&s);
+    restart_fixes_gluetun(&s);
+    let result = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Record).unwrap();
+    assert_eq!(result.status, Status::Up, "{}", result.message);
+    assert_eq!(heal_requests(&s).len(), 3);
 }
 
 #[test]
@@ -783,7 +789,7 @@ fn a_rule_without_reports_gets_plain_ones_and_a_failed_action_says_why() {
     s.edit_config(|t| {
         let start = t.find("[[heal]]\nname = \"vpn-stack\"").unwrap();
         let end = t[start..].find("\n\n").unwrap() + start;
-        format!("{}[[heal]]\nname = \"vpn\"\ntell = \"always\"\nwhen = {{ failing = [\"gluetun\"] }}\naction = {{ run = \"/usr/local/bin/fix-vpn --now\" }}\ncooldown = \"10m\"{}", &t[..start], &t[end..])
+        format!("{}[[heal]]\nname = \"vpn\"\nwhen = {{ failing = [\"gluetun\"] }}\naction = {{ run = \"/usr/local/bin/fix-vpn --now\" }}\ncooldown = \"10m\"{}", &t[..start], &t[end..])
     });
     let (config, db, services) = (s.config(), s.db(), s.check("services"));
     // the script is not there
@@ -799,7 +805,10 @@ fn a_rule_without_reports_gets_plain_ones_and_a_failed_action_says_why() {
     s.fixture.advance(Duration::from_secs(600));
     s.fixture.add_command("/usr/local/bin/fix-vpn --now", 0, "restarted\n");
     let healed = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
-    assert_eq!(healed.message, format!("{VPN_DOWN}[vpn: healed; next check confirms] "));
+    assert_eq!(
+        healed.message,
+        format!("{VPN_DOWN}[vpn: ran `/usr/local/bin/fix-vpn --now`; gluetun (exited) still fails, needs a look] ")
+    );
 }
 
 #[test]
@@ -926,6 +935,45 @@ fn a_preview_deployment_is_neither_counted_nor_judged_by_the_services_check() {
     // an app somebody called "preview-…" is an app
     with_previews(&s, &[("preview-gallery-x7k2", 0)], &[]);
     assert_eq!(run(&s).message, "Failing: preview-gallery-x7k2 (swarm 0/1) ");
+}
+
+/// The atlas services with this one at so many of its one task, last changed at `updated`.
+fn deployed(s: &Server, name: &str, running: u64, updated: &str) {
+    let file = common::fixture_dir("atlas").join("docker/services.json");
+    let mut list: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let service = list.as_array_mut().unwrap().iter_mut().find(|x| x["Spec"]["Name"] == name).unwrap();
+    service["ServiceStatus"] = serde_json::json!({ "RunningTasks": running, "DesiredTasks": 1 });
+    service["UpdatedAt"] = updated.into();
+    s.fixture.set_docker("/services", &list.to_string());
+}
+
+/// A deploy starts the new task beside the old one, or stops the old one first: neither is a failure
+/// while it is going on, and a deploy that never ends is one.
+#[test]
+fn a_service_that_is_being_deployed_is_told_only_when_it_does_not_come_up() {
+    let run = |s: &Server| checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Record).unwrap();
+    let (app, just_now) = ("shelfmark-app-p9q1", "2026-11-26T16:59:00Z");
+    let s = server("checks-services-deploying");
+    let whole = run(&s).message;
+    for running in [2, 0] {
+        deployed(&s, app, running, just_now);
+        let during = run(&s);
+        assert_eq!(during.status, Status::Up, "{}", during.message);
+        assert!(during.message.ends_with(&format!("; being deployed: {app}")), "{}", during.message);
+        deployed(&s, app, 1, just_now);
+        assert_eq!(run(&s).message, whole, "over, and forgotten");
+    }
+
+    // it does not come up: told at the third look, though it is deployed again and again
+    deployed(&s, app, 0, just_now);
+    assert_eq!((run(&s).status, run(&s).status), (Status::Up, Status::Up));
+    let down = run(&s);
+    assert_eq!((down.status, down.message.as_str()), (Status::Down, "Failing: shelfmark-app-p9q1 (swarm 0/1) "));
+
+    // nobody deployed it: told at once, and what else is being deployed does not hide it
+    let s = server("checks-services-not-deploying");
+    deployed(&s, app, 0, "2026-11-26T16:49:00Z");
+    assert_eq!(run(&s).message, "Failing: shelfmark-app-p9q1 (swarm 0/1) ");
 }
 
 /// A preview that does not start is said once in the screen's "lately", and is no problem there.

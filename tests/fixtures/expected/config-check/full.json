@@ -168,6 +168,7 @@
       },
       "resources": {
         "cpu_limit": 90,
+        "cpu_sustain_runs": 6,
         "enabled": true,
         "interval": "5m",
         "mem_limit": 90,

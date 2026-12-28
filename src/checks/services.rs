@@ -6,13 +6,12 @@
 //! they matter most — the network is down and every one of them runs into its timeout — is the moment
 //! a sequential run would take longer than the check may. Results are reported in configured order.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::thread;
 use std::time::Duration;
 
 use super::{Check, Cx, Memory, Mode, Outcome};
-use crate::config::{Config, EdgeCheck, ExecCheck, HealCheck, HttpCheck, PublicUrls, When};
-use crate::config::{HealRule, Tell};
+use crate::config::{Action, Config, EdgeCheck, ExecCheck, HealCheck, HealRule, HttpCheck, PublicUrls, When};
 use crate::docker::{ExecOptions, LogOptions};
 use crate::heal::{Fired, Heal, Healer, Settled, on_network as address};
 use crate::host::{self, Cmd, Host};
@@ -85,21 +84,80 @@ impl Failing {
     }
 }
 
-/// What a rule that fired adds to the message, as the user chose to be told of it
-/// (ARCHITECTURE.md § Daemon (Heal rules)): a repair that worked, of a rule that tells only of what
-/// it does not fix, adds nothing, and is kept for `moi status` and the screen instead.
+/// How many looks in a row something may fail while it is being deployed before it is told: a deploy
+/// that is not over by the third look is one that did not work.
+const DEPLOY_LOOKS: u32 = 3;
+/// What the memory calls a failure held back for a deploy: this and the entry's name.
+const DEPLOYING: &str = "deploying:";
+
+/// Take out of `bad` what fails while it is being deployed (`fresh`: the entries' names), until it has
+/// failed for [`DEPLOY_LOOKS`] looks in a row; returns the names held back, for the message's note.
+/// Being replaced, a second task beside the first and a proxy with nothing behind it yet are what a
+/// deploy looks like, and it is over by the next look.
+fn hold(bad: &mut Failing, memory: &mut Memory, fresh: &BTreeSet<String>) -> Option<String> {
+    let failing: BTreeSet<String> =
+        bad.0.iter().map(|(name, _)| name).filter(|n| fresh.contains(*n)).cloned().collect();
+    memory.sustained.retain(|key, _| key.strip_prefix(DEPLOYING).is_none_or(|name| failing.contains(name)));
+    let held: Vec<String> =
+        failing.into_iter().filter(|name| !memory.sustain(&format!("{DEPLOYING}{name}"), true, DEPLOY_LOOKS)).collect();
+    bad.forget(&held);
+    (!held.is_empty()).then(|| format!("being deployed: {}", held.join(", ")))
+}
+
+/// The names under which what was deployed lately can be failing: containers, swarm services, and the
+/// apps and databases that run in one.
+fn deployed_lately(cx: &Cx) -> BTreeSet<String> {
+    let now = host::unix_seconds(cx.host.now());
+    let mut fresh: BTreeSet<String> = cx
+        .docker
+        .containers(true)
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| !crate::docker::is_task(c) && crate::docker::container_deployed_lately(c, now))
+        .filter_map(|c| Some(c["Names"][0].as_str()?.trim_start_matches('/').to_string()))
+        .collect();
+    fresh.extend(
+        cx.docker
+            .services()
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| crate::docker::service_deployed_lately(s, now))
+            .filter_map(|s| s["Spec"]["Name"].as_str().map(str::to_string)),
+    );
+    let settings = &cx.config.checks.services;
+    let http = settings.http.iter().map(|check| (&check.target, &check.name));
+    let exec = settings.exec.iter().map(|check| (&check.container, &check.name));
+    let apps: Vec<String> = http.chain(exec).filter(|(on, _)| fresh.contains(*on)).map(|(_, n)| n.clone()).collect();
+    fresh.extend(apps);
+    fresh
+}
+
+/// What a rule that fired adds to the message (ARCHITECTURE.md § Daemon (Heal rules)): a repair that
+/// worked adds nothing, and is kept for `moi status` and the screen instead.
 fn told(healer: &Healer, rule: &HealRule, heal: Heal) -> Option<String> {
-    match (heal.fired, rule.tells()) {
-        (Fired::Ran, Tell::Unfixed) => {
-            healer.settle(&rule.name, Settled::Fixed);
-            None
-        }
-        (Fired::Ran, Tell::Always) => {
-            healer.settle(&rule.name, Settled::Told);
-            heal.report
-        }
-        _ => heal.report,
+    if heal.fired == Fired::Ran {
+        healer.settle(&rule.name, Settled::Fixed);
+        return None;
     }
+    heal.report
+}
+
+/// What the memory calls a heal rule whose names are failing: this and the rule's name.
+const REPAIRING: &str = "repairing:";
+
+/// The names that can be failing until a rule's repair is over: the ones it watches, the containers it
+/// restarts, and the apps and databases that run in one of those.
+fn repairs(config: &Config, rule: &HealRule, names: &[String]) -> Vec<String> {
+    let mut all = names.to_vec();
+    if let Action::Restart { restart, then_restart, .. } = &rule.action {
+        let on: Vec<&String> = restart.iter().chain(then_restart).collect();
+        let settings = &config.checks.services;
+        let http = settings.http.iter().map(|check| (&check.target, &check.name));
+        let exec = settings.exec.iter().map(|check| (&check.container, &check.name));
+        all.extend(http.chain(exec).filter(|(target, _)| on.contains(target)).map(|(_, name)| name.clone()));
+        all.extend(on.into_iter().cloned());
+    }
+    all
 }
 
 /// Why a rule fired, for `moi log`: what the check found, and for how long it has: "the services check
@@ -108,9 +166,10 @@ fn found(cx: &Cx, check: &str, said: &str) -> String {
     let host = cx.host.as_ref();
     let found = format!("the {check} check found {said}");
     let Ok(db) = cx.state.open_db(host) else { return found };
-    let runs: Vec<(i64, String)> = db
+    // a look that left something to its repair did not find it well
+    let runs: Vec<(i64, bool)> = db
         .conn()
-        .prepare("SELECT at, status FROM check_results WHERE check_name = ?1 ORDER BY id DESC LIMIT 500")
+        .prepare("SELECT at, status = 'up' AND message NOT LIKE '%; being repaired: %' FROM check_results WHERE check_name = ?1 ORDER BY id DESC LIMIT 500")
         .and_then(|mut stmt| {
             stmt.query_map([check], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()
         })
@@ -118,11 +177,11 @@ fn found(cx: &Cx, check: &str, said: &str) -> String {
     let zone = crate::daemon::zone::load(host);
     match runs.first() {
         None => found,
-        Some((at, status)) if status == "up" => {
+        Some((at, true)) => {
             format!("{found}; at {} it found it well", crate::monitors::clock(&zone, *at))
         }
         Some(_) => {
-            let since = runs.iter().take_while(|(_, status)| status != "up").last().map_or(0, |(at, _)| *at);
+            let since = runs.iter().take_while(|(_, well)| !well).last().map_or(0, |(at, _)| *at);
             format!("{found}; it has found something failing since {}", crate::monitors::clock(&zone, since))
         }
     }
@@ -187,9 +246,15 @@ fn exec_check(cx: &Cx, check: &ExecCheck) -> bool {
     }
 }
 
+/// What a proxy answers when nothing (yet) takes the request behind it.
+fn nothing_behind(code: &str) -> bool {
+    matches!(code, "502" | "503" | "504")
+}
+
 /// One public URL: probe it, and if that fails say where, try once more and note what DNS says now.
-/// Returns the entry for the log and whether it counts as failing (the retry failed too).
-fn public_check(host: &std::sync::Arc<dyn Host>, edge: &EdgeCheck, url: &str) -> Option<(String, bool)> {
+/// Returns the entry for the log and, where it counts as failing (the retry failed too), the last status
+/// (`000`: no answer).
+fn public_check(host: &std::sync::Arc<dyn Host>, edge: &EdgeCheck, url: &str) -> Option<(String, Option<String>)> {
     let ok = |probe: &net::Probe| probe.status.is_some_and(|code| status_ok(&edge.ok_status, &code.to_string()));
     let first = net::probe(host, url, PROBE_TIMEOUT);
     if ok(&first) {
@@ -206,7 +271,8 @@ fn public_check(host: &std::sync::Arc<dyn Host>, edge: &EdgeCheck, url: &str) ->
     let now = host.resolve(&name, DNS_TIMEOUT).ok().and_then(|found| found.into_iter().find(std::net::IpAddr::is_ipv4));
     let now = now.map_or_else(|| "NOT RESOLVING".to_string(), |ip| ip.to_string());
     let shown = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
-    Some((format!("public:{shown} ({}; {again}; DNS now: {now})", first.message()), !ok(&second)))
+    let failing = (!ok(&second)).then(|| second.status.map_or_else(|| "000".to_string(), |code| code.to_string()));
+    Some((format!("public:{shown} ({}; {again}; DNS now: {now})", first.message()), failing))
 }
 
 /// A container that is in trouble, as opposed to one that is not running because someone stopped it.
@@ -460,7 +526,7 @@ impl Services {
                 let heal = healer.heal(rule, &why, &want.container);
                 // a repair that worked is one that holds: the container is on the network now
                 let holds = address(&cx.docker, &want.container, Some(&want.network)).is_some();
-                if heal.fired == Fired::Ran && rule.tells() == Tell::Unfixed && !holds {
+                if heal.fired == Fired::Ran && !holds {
                     healer.settle(&rule.name, Settled::NeedsLook);
                     bad.report(Some(format!(
                         "[{}: {}; {} is still not on {}, needs a look]",
@@ -481,9 +547,11 @@ impl Services {
 
     /// The edge's entries; returns how many it checked and the note naming the hosts whose backends are
     /// paused (with `public_urls = "traefik"`) or gone.
-    fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, usize, Option<String>) {
+    /// The entries that lead to something being deployed go into `fresh`.
+    fn edge(cx: &Cx, bad: &mut Failing, fresh: &mut BTreeSet<String>, tag: &str) -> (usize, usize, Option<String>) {
         let edge = &cx.config.checks.edge;
         let mut lan: Vec<(String, String)> = edge.lan_hosts.iter().map(|h| (h.clone(), "/".to_string())).collect();
+        let mut deploying = BTreeSet::new();
         let (public_urls, mut paused) = match &edge.public_urls {
             PublicUrls::List(urls) => (urls.clone(), Vec::new()),
             PublicUrls::Traefik => {
@@ -491,6 +559,7 @@ impl Services {
                 lan.extend(
                     derived.lan.into_iter().filter(|(h, _)| !edge.lan_hosts.iter().any(|l| l.eq_ignore_ascii_case(h))),
                 );
+                deploying = derived.deploying;
                 (derived.urls, derived.paused)
             }
         };
@@ -538,19 +607,26 @@ impl Services {
                     })
                     .flatten();
                 let said = why.map_or_else(|| format!("HTTP {code}"), |why| format!("HTTP 400: {why}"));
-                bad.entry(&format!("traefik-lan:{site}"), &said);
+                let name = format!("traefik-lan:{site}");
+                bad.entry(&name, &said);
+                if nothing_behind(&code) && deploying.contains(&site.to_lowercase()) {
+                    fresh.insert(name);
+                }
             }
         }
         // 4c. public routing end to end
-        let entries: Vec<(String, bool)> =
-            side_by_side(&public_urls, |url| public_check(&cx.host, edge, url)).into_iter().flatten().collect();
+        let entries: Vec<_> = side_by_side(&public_urls, |url| public_check(&cx.host, edge, url));
         // every probe that failed first is in the journal, also when the retry worked
         let log = Logger::new(cx.host.clone(), &super::journal_tag(tag));
-        for (entry, failing) in &entries {
+        for (url, found) in public_urls.iter().zip(&entries) {
+            let Some((entry, failing)) = found else { continue };
             log.warn(entry, &[("check", tag)]);
-            if *failing {
+            if let Some(code) = failing {
                 let name = entry.split(" (").next().unwrap_or(entry);
                 bad.add(name, format!("{entry} "));
+                if nothing_behind(code) && Url::parse(url).is_ok_and(|u| deploying.contains(&u.host.to_lowercase())) {
+                    fresh.insert(name.to_string());
+                }
             }
         }
         // 4d. errors the proxy logged lately
@@ -614,14 +690,17 @@ impl Check for Services {
         let mut counted = Vec::new();
         let mut restarts = BTreeMap::new();
         let mut previews = BTreeMap::new();
+        let mut fresh = BTreeSet::new();
         if self.part != Part::Edge {
+            fresh = deployed_lately(cx);
             previews = crate::deployers::previews(&cx.docker.services_status().unwrap_or_default());
             restarts = restarted(cx, memory, &previews);
             counted.push(Self::internal(cx, &mut bad, &healer, &restarts, &previews));
         }
         let mut paused = None;
+        let mut repairing: Vec<String> = Vec::new();
         if self.part != Part::Internal && edge.enabled {
-            let (checked, owned, note) = Self::edge(cx, &mut bad, &self.name());
+            let (checked, owned, note) = Self::edge(cx, &mut bad, &mut fresh, &self.name());
             counted.push(format!("{checked} edge"));
             paused = note;
             if owned > 0 {
@@ -644,17 +723,19 @@ impl Check for Services {
                 }
             }
             // 5. rules for named things failing (restart the VPN stack, …), in configured order; a
-            // repair that ran is checked again before anybody is told, unless the user wants to hear
-            // of every one
+            // repair that ran is checked again before anybody is told, and what it restarted has until the
+            // next look to be well (a VPN is up before its forwarded port is)
             let mut again: Vec<(&HealRule, &[String], String)> = Vec::new();
             for rule in &cx.config.heal {
-                if let When::Failing(names) = &rule.when
-                    && let Some(name) = bad.any(names)
-                {
+                let When::Failing(names) = &rule.when else { continue };
+                let name = bad.any(names);
+                // counted at every look, so that one that goes on failing is not taken for a new one
+                memory.sustain(&format!("{REPAIRING}{}", rule.name), name.is_some(), 1);
+                if let Some(name) = name {
                     let name = name.to_string();
                     let why = found(cx, &self.name(), &bad.said(names));
                     let heal = healer.heal(rule, &why, &name);
-                    if heal.fired == Fired::Ran && rule.tells() == Tell::Unfixed {
+                    if heal.fired == Fired::Ran {
                         again.push((rule, names, heal.did));
                     } else {
                         bad.report(told(&healer, rule, heal));
@@ -670,7 +751,15 @@ impl Check for Services {
                     match now.any(names) {
                         None => {
                             healer.settle(&rule.name, Settled::Fixed);
-                            bad.forget(names);
+                            let well: Vec<String> = repairs(&cx.config, rule, names)
+                                .into_iter()
+                                .filter(|name| now.any(std::slice::from_ref(name)).is_none())
+                                .collect();
+                            bad.forget(&well);
+                        }
+                        Some(still) if memory.sustained.get(&format!("{REPAIRING}{}", rule.name)) == Some(&1) => {
+                            repairing.push(still.to_string());
+                            bad.forget(&repairs(&cx.config, rule, names));
                         }
                         Some(still) => {
                             healer.settle(&rule.name, Settled::NeedsLook);
@@ -681,12 +770,23 @@ impl Check for Services {
                 }
             }
         }
+        // 6. what fails only because it is being deployed waits for the next looks
+        if let Some(note) = hold(&mut bad, memory, &fresh) {
+            paused = Some(paused.map_or(note.clone(), |p| format!("{p}; {note}")));
+        }
+        if !repairing.is_empty() {
+            let note = format!("being repaired: {}", repairing.join(", "));
+            paused = Some(paused.map_or(note.clone(), |p| format!("{p}; {note}")));
+        }
         if bad.0.is_empty() {
             // only with `public_urls = "traefik"`: with a list the message has no such part
             let paused = paused.map(|note| format!("; {note}")).unwrap_or_default();
             // the "up" that closes a "down" a repair went out with says what fixed it
-            let again =
-                if cx.mode == Mode::Record && self.part != Part::Edge { healer.healthy_again() } else { Vec::new() };
+            let again = if cx.mode == Mode::Record && self.part != Part::Edge && repairing.is_empty() {
+                healer.healthy_again()
+            } else {
+                Vec::new()
+            };
             let again: String = again.iter().map(|said| format!("; {said}")).collect();
             Outcome::up(format!("All {} checks OK{paused}{again}", counted.join(", ")))
         } else {

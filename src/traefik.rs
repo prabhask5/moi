@@ -408,20 +408,39 @@ pub fn container_of(docker: &Docker, image: &str) -> Option<Value> {
     docker.container(&id).ok()
 }
 
+/// The containers a router's backend can mean by this name: the container's own, its Compose
+/// service's or its swarm service's.
+fn containers_of<'a>(name: &str, containers: &'a [Value]) -> Vec<&'a Value> {
+    containers
+        .iter()
+        .filter(|c| {
+            c["Names"].as_array().is_some_and(|n| n.iter().any(|n| n == format!("/{name}").as_str()))
+                || c["Labels"]["com.docker.compose.service"] == name
+                || crate::docker::service_of(c) == name
+        })
+        .collect()
+}
+
+/// Whether what a router leads to is being deployed: its service or container is only just there, or
+/// it is not there (yet), as while an app that has its address already is built for the first time.
+/// A name with a dot, or `localhost`, is a machine's, and says nothing about a container.
+fn deploying(backend: &Backend, containers: &[Value], services: &[Value], now: i64) -> bool {
+    let (Backend::Service(name) | Backend::Container(name) | Backend::Named(name)) = backend else { return false };
+    if let Some(service) = services.iter().find(|s| s["Spec"]["Name"] == name.as_str()) {
+        return crate::docker::service_deployed_lately(service, now);
+    }
+    let found = containers_of(name, containers);
+    if found.is_empty() {
+        return !name.contains(['.', ':']) && name != "localhost";
+    }
+    found.iter().any(|c| crate::docker::container_deployed_lately(c, now))
+}
+
 /// Why a backend is paused (`0 replicas`, `stopped`), or `None` when it runs or cannot be judged.
 pub fn paused(backend: &Backend, containers: &[Value], services: &[Value]) -> Option<String> {
     let replicas = |s: &Value| s["Spec"]["Mode"]["Replicated"]["Replicas"].as_u64();
     let service_named = |name: &str| services.iter().find(|s| s["Spec"]["Name"] == name);
-    let containers_of = |name: &str| -> Vec<&Value> {
-        containers
-            .iter()
-            .filter(|c| {
-                c["Names"].as_array().is_some_and(|n| n.iter().any(|n| n == format!("/{name}").as_str()))
-                    || c["Labels"]["com.docker.compose.service"] == name
-                    || crate::docker::service_of(c) == name
-            })
-            .collect()
-    };
+    let containers_of = |name: &str| containers_of(name, containers);
     let stopped = |found: &[&Value]| !found.is_empty() && found.iter().all(|c| c["State"] != "running");
     match backend {
         Backend::Service(name) => {
@@ -447,6 +466,8 @@ pub struct Public {
     pub lan: Vec<(String, String)>,
     /// Hosts all of whose routers have a paused backend, with why.
     pub paused: Vec<(String, String)>,
+    /// The hosts among `urls` and `lan` that lead to something being deployed ([`derive`] only).
+    pub deploying: BTreeSet<String>,
 }
 
 /// Settings of the derivation (`[checks.edge]` `entrypoints`, `paths`, `exclude`).
@@ -468,7 +489,14 @@ pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how:
     // host → (https?, live?, reasons it is paused)
     let mut hosts: BTreeMap<String, (bool, bool, BTreeSet<String>)> = BTreeMap::new();
     // the address of a pull request's preview is the pull request's to watch
-    let previews = crate::deployers::previews(services);
+    let named: Vec<String> = routers
+        .iter()
+        .filter_map(|r| match &r.backend {
+            Backend::Service(name) | Backend::Named(name) => Some(name.clone()),
+            Backend::Container(_) | Backend::Unknown => None,
+        })
+        .collect();
+    let previews = crate::deployers::previews_among(&named, services);
     let preview = |r: &Router| match &r.backend {
         Backend::Service(name) | Backend::Named(name) => previews.contains_key(name),
         Backend::Container(_) | Backend::Unknown => false,
@@ -527,6 +555,12 @@ pub fn derive(host: &Arc<dyn Host>, docker: &Docker, edge: &EdgeCheck, ending: &
     let services = docker.services().unwrap_or_default();
     let how = Derive { entrypoints: &edge.entrypoints, paths: &edge.paths, exclude: &edge.exclude, ending };
     let mut found = public(&routers, &containers, &services, &how);
+    let now = crate::host::unix_seconds(host.now());
+    found.deploying = routers
+        .iter()
+        .filter(|r| deploying(&r.backend, &containers, &services, now))
+        .flat_map(|r| r.hosts.iter().map(|h| h.to_lowercase()))
+        .collect();
     // served outside Traefik, probed all the same (`also`)
     for url in &edge.also {
         if !found.urls.contains(url) {

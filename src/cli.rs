@@ -4149,15 +4149,6 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
         }
-        // how the user hears of the repairs of a heal rule they have not chosen for yet: asked here too,
-        // where the user looks when something was off; last, after what doctor itself puts right
-        if let Some(config) = &config
-            && host.at_terminal()
-            && config.heal.iter().any(|rule| rule.tell.is_none())
-        {
-            let _ = writeln!(out);
-            crate::init::groups::ask_tell(&host, &paths, &config.heal, false, crate::init::groups::AskedIn::Doctor)?;
-        }
         // a stack of the boot list the user stopped: whether to take it off, asked once
         if let Some(config) = &config
             && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())

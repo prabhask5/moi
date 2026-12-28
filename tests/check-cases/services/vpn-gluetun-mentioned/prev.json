@@ -1,5 +1,5 @@
 {
- "tell": {
-  "vpn-stack": "always"
+ "sustained": {
+  "repairing:vpn-stack": 1
  }
 }

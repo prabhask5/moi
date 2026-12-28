@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::config::{Action, HealCheck, HealRule, Tell, When};
+use crate::config::{Action, HealCheck, HealRule, When};
 use crate::daemon::zone::Zone;
 use crate::docker::Docker;
 use crate::host::{self, Cmd, Host};
@@ -61,7 +61,7 @@ pub struct Healer {
 impl Healer {
     /// A rule's trigger fired because `failed` failed (the names of the services check, a container,
     /// a network card): act, record what changed with why, and keep the repair ([`Repair`]) so that the
-    /// user is told of it as the rule says ([`crate::config::Tell`]).
+    /// user can see it.
     pub fn heal(&self, rule: &HealRule, why: &str, failed: &str) -> Heal {
         let name = &rule.name;
         let did = did(&rule.action);
@@ -87,6 +87,7 @@ impl Healer {
                 // a repair that ran and did not fix it needs a look
                 self.update_repairs(|repairs| {
                     if let Some(open) = repairs.iter_mut().rev().find(|r| r.rule == *name && r.fixed.is_none()) {
+                        open.told = true;
                         open.needs_look = true;
                     }
                 });
@@ -142,7 +143,6 @@ impl Healer {
             let Some(open) = repairs.iter_mut().rev().find(|r| r.rule == rule && r.fixed.is_none()) else { return };
             match settled {
                 Settled::Fixed => open.fixed = Some(now),
-                Settled::Told => open.told = true,
                 Settled::NeedsLook => {
                     open.told = true;
                     open.needs_look = true;
@@ -151,15 +151,18 @@ impl Healer {
         });
     }
 
-    /// The "up" of the repairs a "down" told of, now that the check passes: each is fixed, and says what
-    /// fixed it.
+    /// The "up" of the repairs a "down" told of, now that the check passes: each says that the repair was
+    /// not what fixed it.
     pub fn healthy_again(&self) -> Vec<String> {
         let now = host::unix_seconds(self.host.now());
         let zone = crate::daemon::zone::load(self.host.as_ref());
         let mut said = Vec::new();
         self.update_repairs(|repairs| {
-            for open in repairs.iter_mut().filter(|r| r.told && r.fixed.is_none()) {
-                said.push(open.healthy_again(&zone, now));
+            for open in repairs.iter_mut().filter(|r| r.fixed.is_none()) {
+                // one that no "down" told of had until this look, and fixed it
+                if open.told {
+                    said.push(open.healthy_again(&zone));
+                }
                 open.fixed = Some(now);
             }
         });
@@ -400,9 +403,8 @@ impl Healer {
     pub fn fire_and_queue(&self, rule: &HealRule, why: &str) -> Option<String> {
         let heal = self.heal(rule, why, &subject(rule));
         let report = heal.report?;
-        // a repair that worked, of a rule that tells only of what it does not fix, makes no "down": the
-        // services check finds whether it holds
-        let report = if heal.fired == Fired::Ran && rule.tells() == Tell::Unfixed {
+        // a repair that worked is no alert: the services check finds whether it lasts
+        let report = if heal.fired == Fired::Ran {
             // a rule with a precondition holds when it holds no more (the container is on its network);
             // the other actions say themselves whether they worked (a card that sends again)
             if rule.check.is_none() || !self.needed(rule) {
@@ -412,9 +414,6 @@ impl Healer {
             self.settle(&rule.name, Settled::NeedsLook);
             format!("[{}: {}; it did not hold, needs a look]", rule.name, heal.did)
         } else {
-            if heal.fired == Fired::Ran {
-                self.settle(&rule.name, Settled::Told);
-            }
             report
         };
         if let Ok(db) = self.state.open_db(self.host.as_ref()) {
@@ -444,15 +443,13 @@ impl Healer {
 pub enum Settled {
     /// It fixed what failed.
     Fixed,
-    /// A "down" told of it: the "up" says what fixed it.
-    Told,
     /// What failed still fails after it: the "down" says so.
     NeedsLook,
 }
 
-/// A repair a heal rule made by itself, kept until the user was told of it as the rule says: when
-/// it failed, the "down" that went out with it and the "up" that says what fixed it; when it fixed
-/// it at once, the screen's lately list and `moi status` until `moi log` showed it.
+/// A repair a heal rule made by itself, kept until the user was told of it: when it did not fix what
+/// failed, by the "down" that says so and the "up" after it; when it did, by the screen's lately list
+/// and `moi status` until `moi log` showed it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Repair {
     pub rule: String,
@@ -462,7 +459,7 @@ pub struct Repair {
     pub failed: String,
     /// What moi did: "restarted vpn with downloader and indexer".
     pub did: String,
-    /// A "down" went out with it: its "up" says what fixed it.
+    /// A "down" went out with it.
     pub told: bool,
     /// What failed still failed after it.
     pub needs_look: bool,
@@ -473,16 +470,11 @@ pub struct Repair {
 }
 
 impl Repair {
-    /// What the "up" after a "down" says: "vpn healthy again, 1 min after moi restarted vpn
-    /// with downloader and indexer at 02:02 (07:02 UTC)"; after a repair that did not fix it, that it
-    /// did not.
-    pub fn healthy_again(&self, zone: &Zone, now: i64) -> String {
+    /// What the "up" after a "down" says: "vpn healthy again; moi restarted vpn with downloader and indexer
+    /// at 02:02 (07:02 UTC) and that did not fix it".
+    pub fn healthy_again(&self, zone: &Zone) -> String {
         let at = crate::monitors::clock(zone, self.at);
-        if self.needs_look {
-            format!("{} healthy again; moi {} at {at} and that did not fix it", self.failed, self.did)
-        } else {
-            format!("{} healthy again, {} after moi {} at {at}", self.failed, minutes(now - self.at), self.did)
-        }
+        format!("{} healthy again; moi {} at {at} and that did not fix it", self.failed, self.did)
     }
 
     /// "vpn at 02:02 (07:02 UTC): moi restarted vpn with downloader and indexer".
@@ -582,16 +574,6 @@ fn and(items: &[String]) -> String {
         [] => String::new(),
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-/// "1 min", "12 min", "2 h".
-fn minutes(seconds: i64) -> String {
-    let minutes = (seconds.max(0) + 30) / 60;
-    match minutes {
-        0 | 1 => "1 min".to_string(),
-        m if m < 120 => format!("{m} min"),
-        m => format!("{} h", m / 60),
     }
 }
 

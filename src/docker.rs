@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::host::Host;
+use crate::host::{self, Host};
 use crate::net::http1 as http;
 
 /// Where the engine listens unless told otherwise.
@@ -732,6 +732,25 @@ pub fn labels(c: &Value) -> &Value {
 /// a task goes by its service, whose name outlives the task.
 pub fn service_of(c: &Value) -> &str {
     labels(c)["com.docker.swarm.service.name"].as_str().unwrap_or_default()
+}
+
+/// How long after a container or a service was made or changed it counts as being deployed, in seconds.
+const DEPLOY: i64 = 10 * 60;
+
+/// Whether a time of Docker's is within the last [`DEPLOY`] seconds.
+fn lately(at: Option<i64>, now: i64) -> bool {
+    at.is_some_and(|at| now - at < DEPLOY)
+}
+
+/// Whether a container (as Docker lists them) was made a moment ago: a deploy makes a new one, while a
+/// restart, a crash's too, keeps the one that is there.
+pub fn container_deployed_lately(container: &Value, now: i64) -> bool {
+    lately(container["Created"].as_i64(), now)
+}
+
+/// Whether a Swarm service was made or changed a moment ago; every deploy changes it.
+pub fn service_deployed_lately(service: &Value, now: i64) -> bool {
+    lately(service["UpdatedAt"].as_str().and_then(host::parse_rfc3339).map(host::unix_seconds), now)
 }
 
 /// Whether a container is a Swarm task.
