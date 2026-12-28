@@ -77,7 +77,7 @@ needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
 # The same server: every change made and undone by a chat, and compared with before. Names and the ways in,
-# the apps with their updates and monitors, and all the rest, each on a server of its own.
+# the apps with their updates, and all the rest, each on a server of its own.
 [suite.testserver-changes]
 machines = "tests/e2e/testserver-changes.toml"
 needs = ["release"]

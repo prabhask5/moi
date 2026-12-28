@@ -20,7 +20,7 @@ P = phone()
 CHATS = chats(P)
 PARTS = {
     "names": {"route", "firewall", "ssh", "cloudflare", "certificate", "app", "mcp", "secret"},
-    "apps": {"apps", "updates", "monitors", "adguard"},
+    "apps": {"apps", "updates", "adguard"},
 }
 MADE = [path for path, row in sorted(TABLE.items()) if row["tier"] in ("write", "waits")]
 

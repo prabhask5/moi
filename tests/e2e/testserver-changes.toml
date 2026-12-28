@@ -1,5 +1,5 @@
 # The test server (testserver.toml), where every change that is not in testserver-changes-names.toml or
-# -apps.toml (data, backups, the cleanup, the boot) is made and undone through the connector, and the server
+# -apps.toml (data, backups, monitors, the cleanup, the boot) is made and undone through the connector, and the server
 # compared with what it was.
 install = "moi"
 files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
