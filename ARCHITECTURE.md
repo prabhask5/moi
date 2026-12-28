@@ -225,7 +225,7 @@ Reading a CI failure: `standards wait` after a push, or `standards why <run>`: e
 CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)). It finds by itself what every Rust repository has: the tests (nextest), rustfmt, clippy with warnings as errors, the oldest Rust that `Cargo.toml` promises, unused dependencies, licenses and advisories, secrets, links and the sections this file is cited by, and the hygiene of the tree, with moi's own words in `[hygiene]` of `tests/ci.toml`. That file also names the suites it cannot see:
 
 - `integration` and `budgets` on every pull request, beside what is found.
-- `restore`, `whole`, the three of `testserver`, `systems` and `packages` on every push to `main` with their first system, and at night and for a release with all of them; `ssh-client` at night. *Not on pull requests:* a virtual machine takes 20 to 35 minutes, and every pull request that touched `src/` waited for the slowest. What such a run finds on `main` opens an issue.
+- `restore`, `whole`, the six of `testserver`, `systems` and `packages` on every push to `main` with their first system, and at night and for a release with all of them; `ssh-client` at night. *Not on pull requests:* a virtual machine takes 20 to 35 minutes, and every pull request that touched `src/` waited for the slowest. What such a run finds on `main` opens an issue.
 
 They run the static x86_64 binary a release would have (`needs = ["release"]`). The machines, their firewall and SELinux, the reboots, the way out they test with and the mirrors they download through are standards'; what is in `tests/e2e` is only what is asked of moi. `standards run restore --on ci --system fedora` runs one from a checkout.
 
