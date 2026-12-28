@@ -143,7 +143,7 @@ const DEV_HEALTH: &str = "/api/v1/health";
 const HEALTH: &str = "/__devbox/health";
 
 /// What of DevRex's public name is open to everybody, with no sign-in of Cloudflare's in front: its
-/// API, which has a sign-in of its own (GitHub's machines and computers that are set up call it, and
+/// API, which has a sign-in of its own (computers that are set up call it, and
 /// cannot sign in at Cloudflare), and the demo, which holds nothing of the user's.
 pub const OPEN: &str = "/api /demo";
 
