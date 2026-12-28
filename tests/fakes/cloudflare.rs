@@ -69,6 +69,8 @@ pub struct State {
     pub fail_after: usize,
     /// So many changes are made, and from then on every change is answered with a 500.
     pub fail_from: Option<usize>,
+    /// The next change that starts like this is made, and its answer is lost on the way: a 500, once.
+    pub lose: Option<String>,
     /// Whether a second application may be made on a domain that has one. Not known of the real API,
     /// so both are played: `false` answers a conflict.
     pub two_on_a_domain: bool,
@@ -157,6 +159,7 @@ impl FakeCloudflare {
             overwrite: None,
             fail_after: 0,
             fail_from: None,
+            lose: None,
             two_on_a_domain: false,
             watch: None,
             workers: Vec::new(),
@@ -269,8 +272,13 @@ impl FakeCloudflare {
     }
 
     fn answer(&self, raw: &[u8]) -> Vec<u8> {
-        let answer = self.handle(raw);
-        let state = self.state();
+        let mut answer = self.handle(raw);
+        let mut state = self.state();
+        let last = state.requests.last().filter(|r| !r.ends_with(" {}")).cloned().unwrap_or_default();
+        if state.lose.as_ref().is_some_and(|prefix| last.starts_with(prefix.as_str())) {
+            state.lose = None;
+            answer = error(500, 1, "Internal error");
+        }
         if let (Some(watch), Some(last)) = (&state.watch, state.requests.last())
             && !last.starts_with("GET ")
         {

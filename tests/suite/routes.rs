@@ -1119,6 +1119,39 @@ fn a_removal_that_stops_halfway_never_brings_the_name_back() {
     }
 }
 
+/// Cloudflare made a piece and the answer was lost, or moi was killed before it noted it: what takes the
+/// name away finds the piece by its mark.
+#[test]
+fn a_piece_moi_never_noted_goes_with_the_name() {
+    for piece in ["dns_records", "access/apps"] {
+        let of_it = |request: &str| request.starts_with("POST ") && request.ends_with(piece);
+        let s = Server::open(&format!("routes-unnoted-{}", piece.replace('/', "-")));
+        s.public();
+        assert_eq!(s.add().0, 0);
+        let made = s.api.changes().into_iter().find(|c| of_it(c)).unwrap();
+        // killed right after it was made
+        let db = s.db();
+        let mut pieces = cestmoi::cloudflare::pieces::Pieces::load(&db);
+        let route = pieces.route_mut(NAME);
+        if piece == "dns_records" {
+            route.record = None;
+        } else {
+            route.app = None;
+            route.open.clear();
+        }
+        pieces.save(&db);
+        let (code, out) = s.moi(&["route", "remove", NAME]);
+        assert_eq!(code, 0, "{out}");
+        assert!(s.api.records_of(NAME).is_empty() && s.api.state().apps.is_empty(), "{piece}: {out}");
+        // the answer lost while the name is made: the step fails, and its piece is taken back
+        s.api.state().lose = Some(made);
+        let (code, out) = s.add();
+        assert_eq!(code, 2, "{out}");
+        assert!(!out.contains("NOT undone"), "{out}");
+        assert!(s.api.records_of(NAME).is_empty() && s.api.state().apps.is_empty(), "{piece}: {out}");
+    }
+}
+
 /// A route of moi's for a public name moi has no record of (its database is an older one): it is said, and
 /// the command it names takes it away.
 #[test]

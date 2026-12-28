@@ -1233,6 +1233,19 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
         pieces::because(format!("a later step of making {} failed ({why}), so it is taken back", plan.entry.name));
     let mut undone = Vec::new();
     let name = plan.entry.name.as_str();
+    // a step whose answer was lost may have made its piece all the same: it is taken back too
+    if let Some(noted) = pieces.route(name).cloned() {
+        let mut route = noted.clone();
+        if account.find_unnoted(&mut route).is_ok() {
+            let apps = route.app.iter().chain(route.open.iter().filter_map(|o| o.id.as_ref()));
+            let known =
+                |id: &String| noted.app.as_ref() == Some(id) || noted.open.iter().any(|o| o.id.as_ref() == Some(id));
+            made.extend(apps.filter(|id| !known(id)).cloned().map(Made::App));
+            if noted.record.is_none() {
+                made.extend(route.record.map(|id| Made::Record { id, was: None }));
+            }
+        }
+    }
     for step in made.into_iter().rev() {
         let (what, back): (String, Result<(), String>) = match step {
             Made::Proxy => (
@@ -1671,7 +1684,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         book.note(unix(host.as_ref()), name, false);
         book.save(cx.db);
     }
-    if let Some(route) = pieces.route(name).cloned() {
+    if let Some(mut route) = pieces.route(name).cloned() {
         let secret = match token::stored(host.as_ref(), cx.loaded) {
             Some(secret) => secret,
             None => {
@@ -1703,6 +1716,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                     .undo(format!("{} makes the name again, with its sign-in and record", again.as_str())),
             );
         };
+        account.find_unnoted(&mut route).map_err(usage)?;
         if let Some(id) = &route.record {
             gone(api.delete_record(&route.zone, id)).map_err(usage)?;
             deleted(

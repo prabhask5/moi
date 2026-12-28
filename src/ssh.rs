@@ -1243,7 +1243,10 @@ fn remove_route(
     let api = account.api;
     let dry_run = say.dry_run;
     let _because = pieces::because(why);
-    let route = pieces.route(hostname).cloned().unwrap_or_default();
+    let mut route = pieces.route(hostname).cloned().unwrap_or_default();
+    if !route.hostname.is_empty() {
+        account.find_unnoted(&mut route)?;
+    }
     let tunnel_name = pieces::tunnel_name(cx.server());
     if let Some(id) = &route.record {
         let change = Change::new(Place::Cloudflare, format!("DNS record {hostname}"), why)
