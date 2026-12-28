@@ -85,6 +85,9 @@ Uptime Kuma monitors
 moi\-backup(1)
 Back up databases and identity data locally and off\-site
 .TP
+moi\-update(1)
+Install the newest release of moi: the daemon, the app and the connector start again on it, and the release before comes back by itself if they are not well. moi does this each night by itself. (The images of your containers are `moi updates`.)
+.TP
 moi\-updates(1)
 The images of your containers: which ones moi keeps up to date, and what is newer. moi updates each night, after the backup: it copies what an app keeps, waits until the app is well on its new image, and puts everything back if it is not
 .TP

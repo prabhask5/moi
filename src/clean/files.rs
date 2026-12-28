@@ -245,12 +245,14 @@ impl Look<'_> {
         let first = text.lines().next().unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or_default();
         let devbox = name.starts_with("devbox-") && self.host.exists(Path::new(crate::devbox::CONFIG));
-        const UNITS: [&str; 5] = [
+        const UNITS: [&str; 7] = [
             crate::init::UNIT_PATH,
             crate::init::app::UNIT_FILE,
             crate::init::app::SHELL_SOCKET_FILE,
             crate::init::app::SHELL_FILE,
             crate::cloudflare::tunnel::UNIT,
+            crate::update::SERVICE_FILE,
+            crate::update::TIMER_FILE,
         ];
         if UNITS.contains(&path)
             || first.starts_with("# Installed by `moi")

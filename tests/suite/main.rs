@@ -81,6 +81,7 @@ mod systems;
 mod talk;
 mod terminal;
 mod uninstall;
+mod update;
 mod updates;
 mod upnp;
 mod verify;

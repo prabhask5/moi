@@ -141,6 +141,26 @@ pub enum Command {
     Monitors(MonitorsCommand),
     /// Back up databases and identity data locally and off-site
     Backup(BackupArgs),
+    /// Install the newest release of moi: the daemon, the app and the connector start again on it, and the
+    /// release before comes back by itself if they are not well. moi does this each night by itself. (The
+    /// images of your containers are `moi updates`.)
+    Update {
+        /// This release instead of the newest; also an older one, to go back to it
+        #[arg(long, value_name = "VERSION", conflicts_with = "auto")]
+        release: Option<String>,
+        /// Say what would be done, and change nothing
+        #[arg(long, conflicts_with = "auto")]
+        dry_run: bool,
+        /// Ask nothing: install it
+        #[arg(long, conflicts_with = "auto")]
+        yes: bool,
+        /// Whether moi updates itself each night, between 04:00 and 05:00 [default: on]
+        #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
+        auto: Option<String>,
+        /// Tell the monitor how the last update went
+        #[arg(long, hide = true, conflicts_with_all = ["auto", "release", "dry_run", "yes"])]
+        report: bool,
+    },
     /// The images of your containers: which ones moi keeps up to date, and what is newer. moi updates
     /// each night, after the backup: it copies what an app keeps, waits until the app is well on its
     /// new image, and puts everything back if it is not
@@ -1332,6 +1352,11 @@ impl Command {
                 ("Restoring the latest backup into a scratch directory", Some("Proving the backup can be restored"))
             }
             Command::Backup(_) => ("Backing up", None),
+            Command::Update { auto: Some(_), .. } | Command::Update { report: true, .. } => return None,
+            Command::Update { .. } => (
+                "Updating moi",
+                Some("The newest release is downloaded, checked and tried; then moi starts again on it"),
+            ),
             Command::Updates { action: Some(UpdatesCommand::Watch { .. } | UpdatesCommand::Unwatch { .. }) } => {
                 return None;
             }
@@ -1506,6 +1531,45 @@ pub fn parses(words: &[String]) -> Result<(), String> {
 
 /// `moi undo`: what can be undone, or one change undone (ARCHITECTURE.md § How moi talks).
 /// `moi archive` and `moi archive clean`.
+/// `moi update`: moi itself (ARCHITECTURE.md § Distribution, moi updates itself).
+fn update(
+    cli: &Cli,
+    ask: &crate::update::Ask,
+    auto: Option<&str>,
+    report: bool,
+    host: &Arc<dyn Host>,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    use crate::update::{self, Outcome};
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    if report {
+        update::push(host, &loaded);
+        return Ok(());
+    }
+    if let Some(auto) = auto {
+        let said = update::auto(host.as_ref(), &loaded, auto == "on")?;
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "auto": auto == "on" }));
+        } else {
+            let _ = writeln!(out, "{said}");
+        }
+        keep_changes(cli, host.as_ref(), &format!("moi update --auto {auto}"), out);
+        return Ok(());
+    }
+    let went = update::run(host, &loaded, ask)?;
+    if matches!(went.outcome, Outcome::Failed | Outcome::Unknown) {
+        return Err(Error::Usage(went.message));
+    }
+    if cli.json {
+        let mut doc = json!(went);
+        doc["ok"] = json!(went.ok());
+        print_json(out, &doc);
+    } else {
+        let _ = writeln!(out, "{}.", loaded.masker.mask(&went.message));
+    }
+    if went.outcome == Outcome::PutBack { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
 /// `moi updates`: the list, what is on it, and an update by hand (ARCHITECTURE.md § Updates).
 fn updates(cli: &Cli, action: Option<&UpdatesCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::updates::{self, Kept};
@@ -1816,6 +1880,10 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
         Command::Undo { code, yes } => undo(cli, code.as_deref(), *yes, host, out),
+        Command::Update { release, dry_run, yes, auto, report } => {
+            let ask = crate::update::Ask { release: release.clone(), dry_run: *dry_run, yes: *yes };
+            update(cli, &ask, auto.as_deref(), *report, &host, out)
+        }
         Command::Updates { action } => updates(cli, action.as_ref(), host, out),
         Command::Archive { action } => archive(cli, action.as_ref(), host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
@@ -3790,6 +3858,11 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     }
     if let Some(line) = archive_line(&host, config.as_ref()) {
         let _ = writeln!(out, "{line}");
+    }
+    let state = config.as_ref().map(|config| StateDir::new(PathBuf::from(&config.state.dir)));
+    if let Some(last) = state.and_then(|state| crate::update::last(host.as_ref(), &state)) {
+        let zone = crate::daemon::zone::load(host.as_ref());
+        let _ = writeln!(out, "moi's last update, {}: {}", zone.stamp(last.at), last.message);
     }
     if down > 0 || !fights.is_empty() { Err(Error::ProblemsFound) } else { Ok(()) }
 }

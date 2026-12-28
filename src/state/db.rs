@@ -390,6 +390,24 @@ fn db_err(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
 }
 
+/// The whole database at `from`, copied to `to` as it is now, what its write-ahead log holds included.
+///
+/// # Errors
+/// When either cannot be opened or written.
+pub fn copy(host: &dyn Host, from: &Path, to: &Path) -> Result<(), Error> {
+    // the file is there first, so that nobody else can read it while it is written
+    host.write(to, b"", 0o600).map_err(|e| Error::host(format!("cannot write {}", to.display()), e))?;
+    let real = |path: &Path| {
+        host.real_path(path).map_err(|e| Error::host(format!("cannot open state database {}", path.display()), e))
+    };
+    let source = Connection::open(real(from)?).map_err(db_err)?;
+    source.busy_timeout(Duration::from_secs(5)).map_err(db_err)?;
+    let mut target = Connection::open(real(to)?).map_err(db_err)?;
+    rusqlite::backup::Backup::new(&source, &mut target)
+        .and_then(|b| b.run_to_completion(256, Duration::from_millis(50), None))
+        .map_err(db_err)
+}
+
 impl Db {
     /// Open (creating or migrating) the database at a host path with the shipped [`MIGRATIONS`].
     pub fn open(host: &dyn Host, path: &Path) -> Result<Self, Error> {

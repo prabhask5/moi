@@ -114,32 +114,6 @@ impl Pinned {
         let _ = host.remove_dir(dir);
     }
 
-    /// The release file at `path` is an archive whose checksum was right: put the program in its place.
-    fn unpack(&self, host: &dyn Host, path: &Path, member: &str) -> Result<(), String> {
-        let archive = path.with_extension("tar.gz");
-        let moved = host.read(path).and_then(|bytes| host.write(&archive, &bytes, 0o600));
-        moved.map_err(|e| format!("cannot keep the release file: {e}"))?;
-        let unpacked = (|| -> std::io::Result<bool> {
-            let mut files = tar::Archive::new(flate2::read::GzDecoder::new(host.open(&archive)?));
-            for file in files.entries()? {
-                let mut file = file?;
-                if file.path()?.as_os_str() == member {
-                    let mut out = host.create(path, 0o600)?;
-                    std::io::copy(&mut file, &mut out)?;
-                    out.flush()?;
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })();
-        let _ = host.remove_file(&archive);
-        match unpacked {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(format!("the release file holds no `{member}`")),
-            Err(e) => Err(format!("the release file cannot be unpacked: {e}")),
-        }
-    }
-
     /// Download this version for the machine's CPU and put it in place, unless it is there. The file
     /// may be run only once its checksum is the one written here; any other file is taken away again.
     pub fn install(&self, host: &Arc<dyn Host>) -> Result<(), String> {
@@ -167,35 +141,74 @@ impl Pinned {
                 (self.url.replace("{version}", self.version).replace("{cpu}", build), *sum, self.member)
             }
         };
-        let path = self.path();
-        let fail = |why: String| {
-            let _ = host.remove_file(&path);
-            format!("{} {} was not installed: {why}", self.name, self.version)
-        };
-        host.create_dir_all(&self.dir(), 0o755)
-            .map_err(|e| fail(format!("cannot create {}: {e}", self.dir().display())))?;
-        let file = host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
+        fetch(host, &url, sum, member, &self.path())
+            .map_err(|why| format!("{} {} was not installed: {why}", self.name, self.version))?;
+        Ok(())
+    }
+}
+
+/// The file at `path` is an archive whose checksum was right: put its `member` in its place.
+fn unpack(host: &dyn Host, path: &Path, member: &str) -> Result<(), String> {
+    let archive = path.with_extension("tar.gz");
+    let moved = host.read(path).and_then(|bytes| host.write(&archive, &bytes, 0o600));
+    moved.map_err(|e| format!("cannot keep the release file: {e}"))?;
+    let unpacked = (|| -> std::io::Result<bool> {
+        let mut files = tar::Archive::new(flate2::read::GzDecoder::new(host.open(&archive)?));
+        for file in files.entries()? {
+            let mut file = file?;
+            if file.path()?.as_os_str() == member {
+                let mut out = host.create(path, 0o600)?;
+                std::io::copy(&mut file, &mut out)?;
+                out.flush()?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })();
+    let _ = host.remove_file(&archive);
+    match unpacked {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("the release file holds no `{member}`")),
+        Err(e) => Err(format!("the release file cannot be unpacked: {e}")),
+    }
+}
+
+/// Download the release file at `url` and put the program in it at `path`: the file itself, or this
+/// `member` of the `.tar.gz` it is. It may be run only once the file's checksum is `sum`; any other file is
+/// taken away again.
+///
+/// # Errors
+/// Why there is no program at `path` now, in words that go on after "was not installed: ".
+pub fn fetch(host: &Arc<dyn Host>, url: &str, sum: &str, member: Option<&str>, path: &Path) -> Result<(), String> {
+    let got = (|| {
+        let dir = path.parent().unwrap_or(Path::new(DIR));
+        host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        let file = host.create(path, 0o600).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         let mut sink = Hashing(file, Sha256::new());
         let status = Client::new(Arc::clone(host))
             .with_timeout(Duration::from_secs(60))
-            .download(&url, &mut sink)
+            .download(url, &mut sink)
             .and_then(|status| sink.flush().map(|()| status))
-            .map_err(|e| fail(format!("{url} cannot be downloaded: {e}")))?;
+            .map_err(|e| format!("{url} cannot be downloaded: {e}"))?;
         if !(200..300).contains(&status) {
-            return Err(fail(format!("{url} answered HTTP {status}")));
+            return Err(format!("{url} answered HTTP {status}"));
         }
         let have: String = sink.1.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if have != *sum {
-            return Err(fail(format!(
+            return Err(format!(
                 "the file at {url} is not the one moi knows (sha256 {have}, expected {sum}); nothing of it was kept"
-            )));
+            ));
         }
         if let Some(member) = member {
-            self.unpack(host.as_ref(), &path, member).map_err(fail)?;
+            unpack(host.as_ref(), path, member)?;
         }
-        host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))?;
-        // a program, not a library, whatever SELinux makes of the directory it is in
-        crate::selinux::program(host.as_ref(), &path);
-        Ok(())
+        host.set_mode(path, 0o755).map_err(|e| format!("cannot make {} runnable: {e}", path.display()))
+    })();
+    if got.is_err() {
+        let _ = host.remove_file(path);
+        return got;
     }
+    // a program, not a library, whatever SELinux makes of the directory it is in
+    crate::selinux::program(host.as_ref(), path);
+    Ok(())
 }

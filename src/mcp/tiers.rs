@@ -144,6 +144,7 @@ pub const TABLE: &[Row] = &[
     row("monitors managed", Write, ""),
     row("monitors rename", Write, ""),
     row("backup", Write, ""),
+    row("update", NotATool("it replaces the connector itself"), ""),
     row("updates", Read, "the list"),
     row("updates watch", Write, ""),
     row("updates unwatch", Write, ""),

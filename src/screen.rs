@@ -904,6 +904,10 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     for (what, command) in crate::updates::waiting(config, db) {
         add(what, &command);
     }
+    // a release of moi that was put back
+    if let Some((what, command)) = crate::update::waiting(host, state) {
+        add(what, &command);
+    }
     // a reverse proxy that came after moi's own: only one can have the ports
     if let Some(other) = crate::proxy::own::standing(db) {
         add(format!("two reverse proxies, moi's Traefik and {other}: say which carries the names with"), "moi doctor");

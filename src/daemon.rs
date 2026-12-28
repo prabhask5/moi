@@ -381,9 +381,14 @@ impl Daemon {
     /// so that an update shows in `moi log`.
     fn note_update(&self) {
         const KEY: &str = "moi.version";
+        const SCHEMA: &str = "moi.schema";
         let host = self.core.host.as_ref();
         let Ok(db) = self.core.state.open_db(host) else { return };
         let now = env!("CARGO_PKG_VERSION");
+        // a release reads what the ones before it kept, never what a later one changed the form of
+        let schema = db.schema_version().map(|v| v.to_string()).unwrap_or_default();
+        let same = db.setting(SCHEMA).is_some_and(|before| before == schema);
+        db.set_setting(SCHEMA, &schema);
         match db.setting(KEY) {
             Some(before) if before != now => {
                 const BY: &str = "the daemon, as it started";
@@ -397,7 +402,11 @@ impl Daemon {
                     )
                     .before(format!("moi {before}"))
                     .after(format!("moi {now}"))
-                    .undo(format!("none from moi itself: a release is installed by moi's installer or your package manager, and the installer takes the release before (install.sh --version {before})")),
+                    .undo(if same {
+                        format!("`moi update --release {before}`")
+                    } else {
+                        format!("none: what moi keeps has a new form that {before} does not read")
+                    }),
                 );
                 drop(by);
                 jobs::keep_changes(&self.core, BY);
@@ -405,6 +414,25 @@ impl Daemon {
             }
             Some(_) => {}
             None => db.set_setting(KEY, now),
+        }
+    }
+
+    /// The timer of moi's own updates is as `moi.toml` has it, from the first start on.
+    fn updates_itself(&self, log: &Logger) {
+        let core = Arc::clone(&self.core);
+        let spawned = thread::Builder::new().name("moi-update-timer".into()).spawn(move || {
+            const BY: &str = "the daemon, as it started";
+            let by = crate::talk::by(BY.to_string());
+            let kept = crate::update::keep(core.host.as_ref(), &core.config, "moi keeps itself up to date");
+            drop(by);
+            jobs::keep_changes(&core, BY);
+            if let Err(why) = kept {
+                Logger::new(Arc::clone(&core.host), "moi")
+                    .warn(&format!("moi's own updates are not in order: {why}"), &[]);
+            }
+        });
+        if let Err(e) = spawned {
+            log.warn(&format!("moi's own updates could not be looked at: {e}"), &[]);
         }
     }
 
@@ -707,7 +735,10 @@ impl Daemon {
         if path == self.paths.config || path == self.paths.secrets {
             let log = Logger::new(Arc::clone(&self.core.host), "moi").with_masker(self.core.masker.clone());
             match self.reload() {
-                Ok(()) => log.info("configuration reloaded", &[]),
+                Ok(()) => {
+                    log.info("configuration reloaded", &[]);
+                    self.updates_itself(&log);
+                }
                 Err(e) => log.warn(&format!("configuration not reloaded, keeping the one in use: {e}"), &[]),
             }
         }
@@ -1026,6 +1057,7 @@ impl Daemon {
             log.warn(&format!("screen: {e}"), &[]);
         }
         self.watchers(&events, &log);
+        self.updates_itself(&log);
         // systemd's watchdog: pinged at half the interval it allows, by this loop only — if the loop
         // hangs, the pings stop and systemd restarts the service
         let watchdog = host

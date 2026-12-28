@@ -57,6 +57,7 @@ pub const KEYS: &[Key] = &[
     key("adguard.username", Asked("adguard"), "tried with the password"),
     key("audit.placement.bulk", Default, "names that mean bulk data"),
     key("audit.placement.hot", Default, "names that mean data in constant use"),
+    key("updates.moi", Command("moi update --auto"), "on by itself"),
     key("updates.time", Default, ""),
     key("updates.major", Default, ""),
     key("updates.watch", Command("moi updates watch"), ""),
