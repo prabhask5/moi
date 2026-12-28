@@ -251,9 +251,19 @@ impl<W: std::io::Write> std::io::Write for Counting<W> {
     }
 }
 
+/// What a plan does in place of a command in a container: it is written down, not run.
+fn would_exec(host: &dyn Host, container: &str, command: &[&str]) -> Result<(), String> {
+    let words = ["exec", container].into_iter().chain(command.iter().copied());
+    host.run(&crate::host::Cmd::new("docker").args(words)).map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Dump one database through `docker exec`, compressing as it streams.
 fn dump(host: &dyn Host, docker: &Docker, job: &Dump, target: &Path) -> Result<u64, String> {
     let container = job.container.as_deref().ok_or("its container is not running")?;
+    if host.planning() {
+        let program = if job.engine == "postgres" { "pg_dumpall" } else { "mysqldump" };
+        return would_exec(host, container, &[program]).map(|()| 0);
+    }
     let command: Vec<String> = if job.engine == "postgres" {
         ["pg_dumpall", "-h", "127.0.0.1", "-U", job.user.as_str()].map(str::to_string).to_vec()
     } else {
@@ -316,6 +326,10 @@ fn save_redis(host: &dyn Host, docker: &Docker) -> Vec<String> {
         }
         let Some(id) = container["Id"].as_str() else { continue };
         let name = container["Name"].as_str().unwrap_or_default().trim_start_matches('/');
+        if host.planning() {
+            let _ = would_exec(host, name, &["redis-cli", "BGSAVE"]);
+            continue;
+        }
         let ask = |command: &[&str]| {
             docker
                 .exec(id, &[&["redis-cli"], command].concat(), &ExecOptions::default())

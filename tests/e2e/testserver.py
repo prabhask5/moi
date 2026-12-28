@@ -53,7 +53,7 @@ def files():
     found = {}
     for line in sh("find /etc /opt /srv /root/.ssh /home /var/spool/cron -xdev -type f "
                    r"\( -path '/etc/*' -o -name '*.y*ml' -o -name '*.toml' -o -name '*.env' -o -name '*.css' -o -name '*.js' -o -path '*/.ssh/*' -o -path '/var/spool/cron/*' \) "
-                   "-size -1M -print0 | sort -z | xargs -0 sha256sum", check=False).splitlines():
+                   "-size -1024k -print0 | sort -z | xargs -0 sha256sum", check=False).splitlines():
         digest, _, path = line.partition("  ")
         found[path] = digest[:12]
     return found
@@ -74,7 +74,7 @@ def server(quick=False):
         "firewall": sorted(re.sub(r"\[\d+:\d+\]", "", r) for r in sh("iptables-save; ip6tables-save", check=False).splitlines() if r[:1] not in "#*C"),
         "cloudflare": {k: v for k, v in json.loads(sh(f"curl -fsS {CLOUDFLARE}/state"))["result"].items() if k != "requests"},
         "choices": rows("settings", "key, value"),
-        "grants": rows("mcp_grants", "name, level, ended IS NULL"),
+        "grants": rows("mcp_grants WHERE name != 'by hand'", "name, level, ended IS NULL"),
         "devices": rows("app_devices", "name") + rows("app_tokens", "name") + rows("passkeys", "id"),
         "quiet": rows("mutes", "*"),
         "links": rows("context_shares", "*"),

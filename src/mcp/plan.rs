@@ -182,6 +182,12 @@ fn make_at(
         partial = Some("The plan goes as far as the secret it asks for: you type it on your approval page, and the command goes on from there.".to_string());
         error = None;
     }
+    // it does its work and ends with a problem it names, as at the terminal: a backup whose copy cannot leave
+    // the server is still made here
+    if found && partial.is_none() && !changes.is_empty() {
+        partial = Some("It ends with problems found: its output says which.".to_string());
+        error = None;
+    }
     // one that looks whether its change took finds none of it: a plan makes nothing
     if let Some(it) = error.as_ref().filter(|_| !found && partial.is_none() && !done.effects.is_empty()) {
         partial = Some(format!(
@@ -234,13 +240,17 @@ fn make_at(
 /// The digest of what a plan would do: the same when it is made again on a server that has not
 /// changed, different when anything it would change is not as it was. What moi writes down for itself
 /// in its state directory (`state`: what it saw of the server, which moves all the time) counts by its
-/// path only, and the order does not count: a snapshot's parts run side by side.
+/// path only, and the order does not count: a snapshot's parts run side by side. How large something new
+/// comes out does not count either; how much is taken away does.
 fn digest(plan: &Plan, state: &str) -> String {
     let mut effects: Vec<String> = plan
         .effects
         .iter()
         .map(|e| match e {
             Effect::Write { path, .. } if Path::new(path).starts_with(state) => format!("writes {path}"),
+            Effect::Write { path, before: None, after } => {
+                format!("makes {path}: {}", amounts_aside(after.as_deref().unwrap_or_default()))
+            }
             other => serde_json::to_string(other).unwrap_or_default(),
         })
         .collect();
@@ -248,7 +258,14 @@ fn digest(plan: &Plan, state: &str) -> String {
     let mut hash = sha2::Sha256::new();
     let part = serde_json::json!({
         "words": plan.words,
-        "changes": plan.changes.iter().map(|c| (c.place.key(), &c.what, &c.before, &c.after)).collect::<Vec<_>>(),
+        "changes": plan.changes.iter().map(|c| {
+            // of what is made anew: a backup is larger a second later, and is the same backup
+            let after = match (&c.before, &c.after) {
+                (Some(before), Some(after)) if before.starts_with("none") => Some(amounts_aside(after)),
+                (_, after) => after.clone(),
+            };
+            (c.place.key(), &c.what, &c.before, after)
+        }).collect::<Vec<_>>(),
         "effects": effects,
         "asked": plan.asked.iter().map(|q| (&q.id, &q.answer)).collect::<Vec<_>>(),
         "error": plan.error,
@@ -256,6 +273,20 @@ fn digest(plan: &Plan, state: &str) -> String {
     });
     hash.update(part.to_string().as_bytes());
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A text without the amounts in it: "1091 files, 2.6 MB" is "# files, # MB".
+fn amounts_aside(text: &str) -> String {
+    const OF: [&str; 11] = ["files", "bytes", "B", "KB", "MB", "GB", "TB", "KiB", "MiB", "GiB", "TiB"];
+    let words: Vec<&str> = text.split(' ').collect();
+    let counts = |i: usize| {
+        let number = words[i].trim_start_matches('(');
+        let unit = words.get(i + 1).map_or("", |next| next.trim_end_matches([',', ')', '.', ';']));
+        number.starts_with(|c: char| c.is_ascii_digit())
+            && number.chars().all(|c| c.is_ascii_digit() || ".,".contains(c))
+            && OF.contains(&unit)
+    };
+    (0..words.len()).map(|i| if counts(i) { "#" } else { words[i] }).collect::<Vec<_>>().join(" ")
 }
 
 /// Where moi writes down what it keeps for itself.

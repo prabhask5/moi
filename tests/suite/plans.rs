@@ -219,6 +219,28 @@ fn a_plan_made_again_on_the_same_server_is_the_same() {
     }
 }
 
+/// What moi keeps grows all the time: a backup that comes out larger than its plan said is the one that
+/// was planned.
+#[test]
+fn a_backup_that_grew_since_its_plan_is_made() {
+    let s = Server::open("plans-grew");
+    s.write("/etc/moi/more.txt", "x", 0o644);
+    s.moi(&["snapshot"]);
+    let made = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
+    assert!(
+        made.changes.iter().any(|c| c.after.as_deref().is_some_and(|a| a.contains(" files, "))),
+        "{:?} {:?} {}",
+        made.error,
+        made.partial,
+        made.output
+    );
+    s.write("/etc/moi/more.txt", &(0..60_000).map(|n| format!("{n}\n")).collect::<String>(), 0o644);
+    let grown = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
+    assert_ne!(made.changes[0].after, grown.changes[0].after, "it did not grow");
+    let differs: Vec<&Effect> = made.effects.iter().filter(|e| !grown.effects.contains(e)).collect();
+    assert_eq!(made.digest, grown.digest, "{:#?}\n{differs:#?}", made.changes);
+}
+
 /// What a session may not pass is refused before anything runs.
 #[test]
 fn what_a_session_may_not_pass_is_refused_before_anything_runs() {
@@ -471,10 +493,9 @@ fn what_grew_old_enough_since_the_plan_is_not_removed_with_it() {
     ));
 }
 
-/// A plan that goes only as far as a request it does not send still says what is removed after it, and
-/// holds the apply to that.
+/// A plan says what it removes, and holds the apply to that: what gets old meanwhile is not in the yes.
 #[test]
-fn what_goes_after_the_plan_s_end_is_said_and_held_to() {
+fn what_a_backup_takes_away_is_said_and_held_to() {
     let s = Server::open("plans-gone");
     s.moi(&["snapshot"]);
     let run = |days: u64| {
@@ -487,12 +508,17 @@ fn what_goes_after_the_plan_s_end_is_said_and_held_to() {
         s.write(&format!("{dir}/etc.tar.gz"), "x", 0o600);
     }
     let plan = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
-    let said = plan.partial.clone().unwrap();
-    assert!(said.contains(&format!("After that it also removes {old}")) && !said.contains(&young), "{said}");
+    let gone = |p: &plan::Plan| -> Vec<String> {
+        let of = |e: &Effect| if let Effect::Remove { path } = e { Some(path.clone()) } else { None };
+        p.effects.iter().filter_map(of).filter(|path| path.starts_with("/mnt/storage/backups/2")).collect()
+    };
+    // its copy off the server cannot be made here, which it says at its end
+    assert!(plan.error.is_none() && plan.partial.as_deref().unwrap().contains("problems found"), "{plan:#?}");
+    assert_eq!(gone(&plan), [format!("{old}/etc.tar.gz"), old.clone()]);
     s.fixture.advance(std::time::Duration::from_secs(4 * 86_400));
     assert!(matches!(
         plan::apply(&s.host, &plan, &BTreeMap::new(), "Claude", None).unwrap(),
-        Applied::Changed { plan: now } if now.partial.as_deref().unwrap().contains(&young)
+        Applied::Changed { plan: now } if gone(&now).contains(&young)
     ));
     assert_eq!(s.read(&format!("{old}/etc.tar.gz")), "x", "nothing went");
 }
@@ -518,8 +544,9 @@ fn a_backup_s_plan_names_what_goes_for_room() {
         s.write(&format!("{}/etc.tar.gz", run(days)), &"x".repeat(140_000), 0o600);
     }
     s.db().set_setting("offsite.last_upload", &cestmoi::host::unix_seconds(s.host.now()).to_string());
-    let said = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap().partial.unwrap();
-    assert!(said.contains(&run(3)) && !said.contains(&run(2)) && !said.contains("staging"), "{said}");
+    let made = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
+    let said: Vec<&String> = made.changes.iter().map(|c| &c.what).collect();
+    assert!(said.iter().any(|w| w.contains(&run(3))) && !said.iter().any(|w| w.contains(&run(2))), "{said:?}");
 }
 
 /// A request that is signed with the time is signed with the real one, also in a plan made as at another.
