@@ -36,6 +36,9 @@ impl std::fmt::Debug for Jobs {
 
 /// The most an exec command may run.
 pub const EXEC_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// What ends a root command that moi did not stop.
+const ENDED: &str =
+    "something ended it from outside: the server going down, or more than the 2 GB of memory a command may take";
 /// How often, and how many times, the end of a job is written down again where there was no room: a day.
 const ENDS_AGAIN: Duration = Duration::from_secs(5);
 const ENDS_TRIED: usize = 24 * 60 * 12;
@@ -200,19 +203,11 @@ impl Jobs {
                     format!("{}{}\nstopped: the window or the grant ended", o.stdout_str(), o.stderr_str()),
                     Some(i64::from(o.status)),
                 ),
-                // 128 and the signal: what ends a command from outside is no failure of its own
+                // 128 and the signal: what ends a command from outside is no failure of its own. A scope that is
+                // out of memory is ended by the same signal as one the shutdown ends
                 Ok(o) if matches!(o.status, 137 | 143) => (
                     "stopped",
-                    format!(
-                        "{}{}\nstopped: {}",
-                        o.stdout_str(),
-                        o.stderr_str(),
-                        if o.status == 137 {
-                            "it was killed, as a command is that takes more than 2 GB of memory"
-                        } else {
-                            "something ended it from outside, such as the server going down"
-                        }
-                    ),
+                    format!("{}{}\nstopped: {ENDED}", o.stdout_str(), o.stderr_str()),
                     Some(i64::from(o.status)),
                 ),
                 Ok(o) => (

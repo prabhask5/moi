@@ -174,7 +174,7 @@ def root_waits_and_a_root_window_opens_it():
     # a command cannot take the server's memory with it
     done = EXEC.call("moi_exec", command="python3 -c 'x = bytearray(2300 * 1024 * 1024); print(len(x))'", seconds=50)
     done = EXEC.wait(done["id"]) if done.get("state") == "waiting" else done
-    assert done["state"] == "failed", done.words
+    assert done["state"] == "stopped" and "memory" in done["output"], done.words
     # the end of the window stops what runs
     running = EXEC.call("moi_exec", command="echo $$ > /root/long-pid; sleep 300", seconds=1800)
     assert running["state"] == "waiting", running.words

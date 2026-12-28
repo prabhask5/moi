@@ -838,7 +838,8 @@ fn root_on_the_real_server_waits_outside_a_window() {
 fn a_root_command_ended_from_outside_says_that_it_was_stopped() {
     let (mut s, mut phone) = signed_in("connector-ended-outside");
     let app = granted(&mut s, &mut phone, "exec");
-    for (status, state, says) in [(143, "stopped", "going down"), (137, "stopped", "2 GB"), (3, "failed", "")] {
+    for (status, state, says) in [(143, "stopped", "going down"), (137, "stopped", "2 GB of memory"), (3, "failed", "")]
+    {
         s.fixture.add_command("systemd-run --scope...", status, "so far\n");
         let waiting = call(&s, &app, "moi_exec", json!({ "command": "sleep 1700" }));
         let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
