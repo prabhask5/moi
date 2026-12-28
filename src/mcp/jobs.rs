@@ -36,6 +36,8 @@ impl std::fmt::Debug for Jobs {
 
 /// The most an exec command may run.
 pub const EXEC_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// What the scope of a root command begins with: `moi-exec-<job>.scope`.
+pub const SCOPE: &str = "moi-exec-";
 /// What ends a root command that moi did not stop.
 const ENDED: &str =
     "something ended it from outside: the server going down, or more than the 2 GB of memory a command may take";
@@ -184,7 +186,7 @@ impl Jobs {
         self.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Arc::clone(&stop));
         let me = Arc::clone(self);
         let limit = limit.min(EXEC_LIMIT);
-        let unit = format!("moi-exec-{}", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
+        let unit = format!("{SCOPE}{}", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
         let cmd = Cmd::new("systemd-run")
             .args(["--scope", "--quiet", "--collect", "-p", "MemoryMax=2G", "--unit", &unit, "--", "sh", "-c", command])
             .timeout(limit);
@@ -230,7 +232,7 @@ impl Jobs {
             if let Some(flag) = flag {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 let unit =
-                    format!("moi-exec-{}.scope", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
+                    format!("{SCOPE}{}.scope", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>());
                 let _ = self.host.run(&Cmd::new("systemctl").args(["stop", &unit]));
             }
         }

@@ -5,6 +5,8 @@ phone (phone.py) through the app's own pages; time passes by moving the clock of
 
     testserver-answers.py [a check's name …]
 """
+import json
+import shlex
 import time
 
 from chat import Chat
@@ -175,6 +177,8 @@ def root_waits_and_a_root_window_opens_it():
     done = EXEC.call("moi_exec", command="python3 -c 'x = bytearray(2300 * 1024 * 1024); print(len(x))'", seconds=50)
     done = EXEC.wait(done["id"]) if done.get("state") == "waiting" else done
     assert done["state"] == "stopped" and "memory" in done["output"], done.words
+    # that was its own limit: nobody is alerted that the server has no memory left
+    assert "lack of memory" not in sh("moi check", check=False)
     # the end of the window stops what runs
     running = EXEC.call("moi_exec", command="echo $$ > /root/long-pid; sleep 300", seconds=1800)
     assert running["state"] == "waiting", running.words
@@ -239,6 +243,31 @@ def the_pin_does_what_a_passkey_does_and_locks():
     assert good(pin("402711"))["ok"]
 
 
+def a_session_answers_by_hand():
+    def hand(*said):
+        out = sh(shlex.join(["python3", "/root/testserver-hand.py", *said])).strip().splitlines()
+        return [json.loads(line) for line in out]
+
+    approval = asked(WRITE, PORT)
+    assert approval in [a["id"] for a in hand("waiting")]
+    hand("no", approval, "not", "by hand")
+    said = WRITE.wait(approval)
+    assert "not by hand" in said.words and not is_open() and approval not in [a["id"] for a in hand("waiting")], said.words
+    approval = asked(WRITE, PORT)
+    hand("yes", approval)
+    assert WRITE.wait(approval)["state"] == "done" and is_open()
+    closed()
+    # a token for a grant, and root for it
+    given = hand("token", "exec")[0]
+    ask = lambda: json.loads(sh(shlex.join([
+        "curl", "-sS", given["at"], "-H", f"Host: {given['host']}", "-H", f"Authorization: Bearer {given['token']}", "-H", "Content-Type: application/json",
+        "-d", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "moi_exec", "arguments": {"command": "id -u"}}})])))["result"]["structuredContent"]
+    waits = ask()["waiting"]
+    hand("no", waits)
+    hand("root", "1")
+    assert ask()["output"].strip() == "0"
+
+
 def what_a_chat_did_is_written_down():
     calls = [row[0] for row in db("SELECT outcome FROM mcp_calls ORDER BY at DESC LIMIT 400")]
     for outcome in ("approved by you", "denied by you: ports stay closed today", "ran out unanswered", "you opened root for 1 h", "waits for the user"):
@@ -247,4 +276,4 @@ def what_a_chat_did_is_written_down():
 
 main([a_yes_makes_exactly_the_plan_once, a_no_is_told_with_its_reason, no_answer_in_time_is_a_no, a_server_that_changed_is_asked_about_anew,
       one_chat_has_nothing_of_another, a_write_window_lets_through_what_the_table_says, root_waits_and_a_root_window_opens_it,
-      a_grant_that_ended_is_worth_nothing, the_pin_does_what_a_passkey_does_and_locks, what_a_chat_did_is_written_down])
+      a_grant_that_ended_is_worth_nothing, the_pin_does_what_a_passkey_does_and_locks, a_session_answers_by_hand, what_a_chat_did_is_written_down])

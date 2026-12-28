@@ -129,6 +129,8 @@ fn resources_messages() {
             "no-cpu-sensor",
             "other-sensors-ignored",
             "oom",
+            "oom-of-a-command",
+            "oom-beside-a-command",
             "everything",
         ],
     );

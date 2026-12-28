@@ -81,7 +81,13 @@ fn parse(words: &[String]) -> Result<crate::cli::Cli, String> {
     let argv = std::iter::once("moi".to_string()).chain(words.iter().cloned());
     crate::cli::Cli::try_parse_from(argv).map_err(|e| {
         let text = e.render().to_string();
-        text.lines().next().unwrap_or("not a moi command line").trim_start_matches("error: ").to_string()
+        // what is wrong, with the arguments it names on lines of their own; the usage after it is left out
+        let said: Vec<&str> = text.lines().map(str::trim).take_while(|l| !l.is_empty()).collect();
+        if said.is_empty() {
+            "not a moi command line".into()
+        } else {
+            said.join(" ").trim_start_matches("error: ").into()
+        }
     })
 }
 

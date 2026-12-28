@@ -1,0 +1,3 @@
+Nov 26 11:58:01 atlas kernel: python3 invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0
+Nov 26 11:58:01 atlas kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=moi-exec-Ab12.scope,mems_allowed=0,oom_memcg=/system.slice/moi-exec-Ab12.scope,task_memcg=/system.slice/moi-exec-Ab12.scope,task=python3,pid=8679,uid=0
+Nov 26 11:58:01 atlas kernel: Memory cgroup out of memory: Killed process 8679 (python3) total-vm:2375532kB, anon-rss:2092744kB
