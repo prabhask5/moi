@@ -239,15 +239,15 @@ fn make_at(
 
 /// The digest of what a plan would do: the same when it is made again on a server that has not
 /// changed, different when anything it would change is not as it was. What moi writes down for itself
-/// in its state directory (`state`: what it saw of the server, which moves all the time) counts by its
-/// path only, and the order does not count: a snapshot's parts run side by side. How large something new
+/// in its state directory (`state`: what it saw of the server, which moves all the time) does not count: it
+/// takes nothing from anybody. The order does not count either: a snapshot's parts run side by side. How large something new
 /// comes out does not count either; how much is taken away does.
 fn digest(plan: &Plan, state: &str) -> String {
     let mut effects: Vec<String> = plan
         .effects
         .iter()
+        .filter(|e| !own(e, state))
         .map(|e| match e {
-            Effect::Write { path, .. } if Path::new(path).starts_with(state) => format!("writes {path}"),
             Effect::Write { path, before: None, after } => {
                 format!("makes {path}: {}", amounts_aside(after.as_deref().unwrap_or_default()))
             }
@@ -289,6 +289,11 @@ fn amounts_aside(text: &str) -> String {
     (0..words.len()).map(|i| if counts(i) { "#" } else { words[i] }).collect::<Vec<_>>().join(" ")
 }
 
+/// Whether this only writes into moi's own state directory.
+fn own(e: &Effect, state: &str) -> bool {
+    matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state))
+}
+
 /// Where moi writes down what it keeps for itself.
 fn state_dir(host: &dyn Host, cli: &crate::cli::Cli) -> String {
     crate::config::load(host, &cli.paths())
@@ -324,8 +329,7 @@ fn shape(plan: &Plan, state: &str) -> Vec<String> {
         out
     };
     let made = made(plan.effects.iter());
-    let own = |e: &&Effect| matches!(e, Effect::Write { path, .. } | Effect::Dir { path } if Path::new(path).starts_with(state));
-    let effects = plan.effects.iter().filter(|e| !own(e)).map(|e| match e {
+    let effects = plan.effects.iter().filter(|e| !own(e, state)).map(|e| match e {
         Effect::Remove { path } if !made.contains(path.as_str()) => format!("removes {path}"),
         Effect::Write { path, .. } => numbers_aside(&format!("writes {path}")),
         other => numbers_aside(&serde_json::to_string(other).unwrap_or_default()),
