@@ -482,13 +482,15 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     std::thread::spawn(move || daemon.run());
     let asked = (0..200).find_map(|_| {
         std::thread::sleep(Duration::from_millis(25));
-        daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
-            // jobs run on threads of their own: wait for all three checks and systemd's two notices
-            // (what a job did before the daemon started is remembered, message and all)
-            .filter(|status| {
-                (0..3).all(|job| status["jobs"][job]["last"].is_object() && status["jobs"][job]["running"] == false)
-                    && s.fixture.notifications().len() >= 2
-            })
+        // systemd's two notices first: before the second, the status is of no job started yet, and what a
+        // job did before the daemon started is remembered, message and all
+        if s.fixture.notifications().len() < 2 {
+            return None;
+        }
+        // jobs run on threads of their own: wait for all three checks
+        daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" })).filter(|status| {
+            (0..3).all(|job| status["jobs"][job]["last"].is_object() && status["jobs"][job]["running"] == false)
+        })
     });
     let status = asked.expect("the daemon answers on its socket and has run its checks");
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
@@ -1630,11 +1632,11 @@ fn a_full_disk_stops_neither_the_daemon_nor_its_alerts() {
         daemon.tick().unwrap();
         pushes.lock().unwrap().iter().rfind(|p| p.starts_with("FAKEresources")).unwrap().clone()
     };
-    let told: Vec<String> = (0..4).map(|_| hard(&mut daemon)).collect();
+    let told: Vec<String> = (0..8).map(|_| hard(&mut daemon)).collect();
     assert!(told[0].starts_with("FAKEresourcesTok01 up"), "{told:#?}");
     assert!(told.last().unwrap().starts_with("FAKEresourcesTok01 down"), "{told:#?}");
     assert_eq!(Memory::load(&db, "resources").unwrap().sustained.get("cpu"), None);
     room(true);
     hard(&mut daemon);
-    assert!(Memory::load(&db, "resources").unwrap().sustained["cpu"] >= 3);
+    assert!(Memory::load(&db, "resources").unwrap().sustained["cpu"] >= 6);
 }

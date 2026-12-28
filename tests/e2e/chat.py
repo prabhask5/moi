@@ -28,7 +28,7 @@ class Chat:
         client = good(phone.ask("POST", "/oauth/register", {"client_name": self.name, "redirect_uris": [BACK]}, signed_in=False), 201)["client_id"]
         verifier = b64(os.urandom(48))
         form = {"client_id": client, "redirect_uri": BACK, "response_type": "code", "code_challenge_method": "S256", "state": "e2e",
-                "code_challenge": b64(hashlib.sha256(verifier.encode()).digest()), "level": level, "server": "real", "days": "1", "name": self.name}
+                "code_challenge": b64(hashlib.sha256(verifier.encode()).digest()), "level": level, "days": "1", "name": self.name}
         go = phone.let_in({**phone.proof(f"grant:{client}"), "form": form})["go"]
         code = urllib.parse.parse_qs(go.split("?", 1)[1])["code"][0]
         self.client = client

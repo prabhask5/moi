@@ -121,7 +121,7 @@ export const GROUPS = [
     s("mcp", "MCP", "One print for each session.", "/mcp-sessions"),
     s("mcp-acts", "Activity", "Every call, newest first.", "/mcp-sessions", { play: async (h) => (await h.rest(900), h.tap("Activity")) }),
     s("mcp-end", "A session ends", "The dots shrink away from your finger, the others close up.", "/mcp-sessions", { play: async (h) => (await h.rest(1100), h.press('[data-do="end:grant"][data-on="checks"]')) }),
-    s("mcp-begins", "A session begins", "The prints make room.", "/mcp-sessions", { play: async (h) => (await h.rest(1300), h.change((W) => W.mcp.grants.push({ id: "new", name: "Claude, tablet", level: "plan", server: "real", until: START + 30 * 86400 }))) }),
+    s("mcp-begins", "A session begins", "The prints make room.", "/mcp-sessions", { play: async (h) => (await h.rest(1300), h.change((W) => W.mcp.grants.push({ id: "new", name: "Claude, tablet", level: "plan", until: START + 30 * 86400 }))) }),
     s("mcp-root", "Root is turned on", "1, 4 or 12 hours, with your passkey.", "/mcp-sessions", { set: (W) => ((W.mcp.windows = []), (W.mcp.grants[0].level = "exec")), play: async (h) => (await h.rest(900), h.scroll(320), await h.rest(600), h.tap("Turn it on")) }),
     s("root", "A root window", "Each command types itself out, its code pops, a swell goes through the match.", "/mcp-sessions/laptop/root", { set: rootOn, play: (h) => h.commands() }),
     s("root-end", "It is ended", "", "/mcp-sessions/laptop/root", { set: rootOn, play: async (h) => (await h.rest(1200), h.tap("End it now")) }),
@@ -178,7 +178,6 @@ export const GROUPS = [
     s("pairing", "An app asks to be let in", "The same six signs on both.", "/pair"),
     s("pairing-yes", "It is let in", "", "/pair", { play: async (h) => (await h.rest(1200), h.tap("They are the same")) }),
     s("wrong", "Something did not work", "A note says why.", "/apps", { set: (W) => (W.refuses = "Another change is running: a backup, for 40 s more."), play: async (h) => (await h.rest(1000), h.press('[data-do="update"]')) }),
-    s("tested", "On a test server", "A strip says so on every page.", "/", { set: (W) => (W.test = "Test server 1") }),
   ]],
 ];
 export const SCENES = GROUPS.flatMap(([, a]) => a);

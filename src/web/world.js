@@ -90,14 +90,14 @@ export const fresh = () => ({
   mcp: {
     address: `moi.${DOMAIN}/mcp`,
     grants: [
-      { id: "laptop", name: "Claude, laptop", level: "write", server: "real", until: START + 6 * 86400 + 7200 },
-      { id: "checks", name: "Claude, checks", level: "exec", server: "test server 1", until: START + 2 * 86400 + 7200 },
-      { id: "phone", name: "ChatGPT, phone", level: "read", server: "real", until: START + 28 * 86400 + 7200 },
+      { id: "laptop", name: "Claude, laptop", level: "write", until: START + 6 * 86400 + 7200 },
+      { id: "checks", name: "Claude, checks", level: "exec", until: START + 2 * 86400 + 7200 },
+      { id: "phone", name: "ChatGPT, phone", level: "read", until: START + 28 * 86400 + 7200 },
     ],
     windows: [{ grant: "laptop", kind: "write", name: "Claude, laptop", from: START - 2880, until: START + 11550, changes: 2, why: "when you approved the removal of albums" }],
     calls: [
-      ["tag", "a", "route remove albums", when(9, 22), "Claude, laptop", "you said yes"], ["tag", "c", "route add notes", when(9, 12), "Claude, laptop", "4 changes"], ["loupe", "h", "status", when(8, 55), "ChatGPT, phone", "read"], ["match", "g", "incus list", when(8, 31), "Claude, checks", "root, test server 1"],
-      ["computer", "d", "testbed reset", when(8, 30), "Claude, checks", "write"], ["bell", "e", "monitors sync", when(8, 12), "Claude, laptop", ""], ["safe", "a", "backup", when(8, 2), "Claude, laptop", ""], ["door", "g", "route edit notes", when(7, 58), "Claude, laptop", "1 change"], ["loupe", "f", "audit", when(7, 40), "ChatGPT, phone", "read"], ["box", "c", "updates now", when(7, 31), "Claude, laptop", "1 change"],
+      ["tag", "a", "route remove albums", when(9, 22), "Claude, laptop", "you said yes"], ["tag", "c", "route add notes", when(9, 12), "Claude, laptop", "4 changes"], ["loupe", "h", "status", when(8, 55), "ChatGPT, phone", "read"], ["match", "g", "incus list", when(8, 31), "Claude, checks", "root"],
+      ["computer", "d", "clean", when(8, 30), "Claude, checks", "write"], ["bell", "e", "monitors sync", when(8, 12), "Claude, laptop", ""], ["safe", "a", "backup", when(8, 2), "Claude, laptop", ""], ["door", "g", "route edit notes", when(7, 58), "Claude, laptop", "1 change"], ["loupe", "f", "audit", when(7, 40), "ChatGPT, phone", "read"], ["box", "c", "updates now", when(7, 31), "Claude, laptop", "1 change"],
     ].map(([icon, inks, command, at, who, note], i) => ({ id: `c${i}`, icon, inks, command, at, who, note })),
   },
   metrics: {

@@ -96,7 +96,7 @@ export const rings = async () => {
 export const grant = async (g) => {
   if (!g) return app.go("/mcp-sessions");
   W.in = true;
-  W.mcp.grants.unshift({ id: "added", name: g.name, level: g.level, server: g.server === "real" ? "real" : g.server, until: seconds() + g.days * 86400 + 60 });
+  W.mcp.grants.unshift({ id: "added", name: g.name, level: g.level, until: seconds() + g.days * 86400 + 60 });
   tell ??= app;
   app.ui.byPin = false;
   await app.start("/mcp-sessions");
@@ -106,7 +106,7 @@ export const shell = async (how) => new Shell(how, W);
 /** What a page needs that nobody is signed in for. */
 export const before = async (to, ui) => {
   if (to.name === "setup") ui.setup = { step: 2, until: START + 710, ...(W.setup || {}) };
-  if (to.name === "adding") ui.grant = { app: "Claude", name: "Claude, laptop", level: 2, servers: ["real", "Test server 1"], server: 0, days: [1, 7, 30], first: [2, 2, 1, 1], until: 1 };
+  if (to.name === "adding") ui.grant = { app: "Claude", name: "Claude, laptop", level: 2, days: [1, 7, 30], first: [2, 2, 1, 1], until: 1 };
   if (to.name === "pin") ui.pin.locked = W.locked;
 };
 /** A metric's readings, and a new one every second while it is shown. */

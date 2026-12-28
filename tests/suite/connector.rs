@@ -293,7 +293,7 @@ impl App {
     pub(crate) fn fields(&self, level: &str) -> Value {
         json!({
             "client_id": self.client, "redirect_uri": self.redirect, "response_type": "code", "code_challenge": self.challenge,
-            "code_challenge_method": "S256", "state": "st8", "level": level, "server": "real", "days": "7", "name": "Claude, laptop"
+            "code_challenge_method": "S256", "state": "st8", "level": level, "days": "7", "name": "Claude, laptop"
         })
     }
 }
