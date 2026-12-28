@@ -183,7 +183,10 @@ def do(chat, p, line, secrets=None, answers=None):
     if "waiting" in said:
         typed = {q["id"]: value for q in plan["plan"]["secrets_asked"] for value in [secrets or "FAKE-typed-value"]}
         yes(p, said["waiting"], **({"secrets": typed} if typed else {}))
-        said = chat.wait(said["waiting"])
+        approval = said["waiting"]
+        while (said := chat.wait(approval, 0)).get("state") == "waiting":
+            again = db("SELECT answer FROM mcp_approvals WHERE id = ?1", approval) == [(None,)]
+            assert not again, f"`moi {line}` was approved, and waits again: the server is not as the plan has it"
     elif said.get("state") == "waiting":
         said = chat.wait(said["id"])
     return said

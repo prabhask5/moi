@@ -523,6 +523,19 @@ fn what_a_backup_takes_away_is_said_and_held_to() {
     assert_eq!(s.read(&format!("{old}/etc.tar.gz")), "x", "nothing went");
 }
 
+/// A backup is named by its minute: one planned in the minute of the last and approved in the next is the
+/// same backup.
+#[test]
+fn a_backup_planned_in_the_minute_of_another_is_made() {
+    let s = Server::open("plans-same-minute");
+    s.moi(&["snapshot"]);
+    s.moi(&["backup"]);
+    let made = plan::make(&s.host, &words("backup"), &BTreeMap::new()).unwrap();
+    s.fixture.advance(std::time::Duration::from_secs(60));
+    let applied = plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap();
+    assert!(matches!(applied, Applied::Done { .. }), "{applied:#?}");
+}
+
 /// A backup that needs room takes the oldest away: the plan, whose dumps are empty, takes its run to be
 /// as big as the last one, and names none of the folders it makes for itself.
 #[test]

@@ -330,7 +330,9 @@ fn shape(plan: &Plan, state: &str) -> Vec<String> {
         out
     };
     let made = made(plan.effects.iter());
-    let effects = plan.effects.iter().filter(|e| !own(e, state)).map(|e| match e {
+    // a directory that is made takes nothing from anybody, and the one a backup is named for may be there
+    let moves = plan.effects.iter().filter(|e| !own(e, state) && !matches!(e, Effect::Dir { .. }));
+    let effects = moves.map(|e| match e {
         Effect::Remove { path } if !made.contains(path.as_str()) => format!("removes {path}"),
         Effect::Write { path, .. } => numbers_aside(&format!("writes {path}")),
         other => numbers_aside(&serde_json::to_string(other).unwrap_or_default()),
