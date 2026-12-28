@@ -90,7 +90,7 @@ TRIES = {
     "monitors managed": Try("monitors managed 'AdGuard DNS'", first="moi monitors manual 'AdGuard DNS'", last="moi monitors managed 'AdGuard DNS'"),
     "monitors rename": Try("monitors rename Journal 'My notes'"),
     # ---- backups
-    "backup": Try("backup", stays=MAKES_NONE),
+    "backup": Try("backup", first="sleep 60  # a backup is named by its minute", stays=MAKES_NONE),
     "push": Try("push", stays=MAKES_NONE),
     "pull": Try("pull --repository /srv/repo", stays="it downloads a copy beside the others"),
     "restore": Try("restore --bundle {} --only cron --yes", first="moi pull --repository /srv/repo | sed -n 's/^the moi state of .* is downloaded to \\(.*\\)$/\\1/p'"),

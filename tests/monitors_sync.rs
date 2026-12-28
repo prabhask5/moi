@@ -1605,6 +1605,28 @@ fn a_plan_reads_kuma_and_changes_nothing_there() {
     }
 }
 
+/// What moi's screen shows changes with every look, and no plan is held to it.
+#[test]
+fn a_plan_is_not_held_to_what_mois_screen_shows() {
+    use cestmoi::host::dry::Effect;
+    use cestmoi::mcp::plan::{self, Plan};
+    let s = server("monitors-screen", "2.5.13");
+    assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
+    s.host.create_dir_all(Path::new("/run/moi"), 0o755).unwrap();
+    s.host.write(Path::new(cestmoi::screen::FACTS), b"{}", 0o644).unwrap();
+    let words = ["monitors", "sync"].map(str::to_string);
+    let plan = || plan::make(&s.host, &words, &std::collections::BTreeMap::new()).unwrap();
+    let screen = |p: &Plan| {
+        let of = |e: &&Effect| matches!(e, Effect::Write { path, .. } if path == cestmoi::screen::FACTS);
+        p.effects.iter().find(of).cloned().expect("the screen is written")
+    };
+    let first = plan();
+    s.fixture.advance(std::time::Duration::from_secs(5));
+    let second = plan();
+    assert_ne!(screen(&first), screen(&second));
+    assert_eq!(first.digest, second.digest);
+}
+
 /// Kuma lets 20 in a minute sign in: a change that comes after others waits for its turn, planned or made.
 #[test]
 fn a_kuma_that_has_let_in_enough_is_asked_again() {

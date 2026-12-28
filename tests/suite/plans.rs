@@ -241,22 +241,6 @@ fn a_backup_that_grew_since_its_plan_is_made() {
     assert_eq!(made.digest, grown.digest, "{:#?}\n{differs:#?}", made.changes);
 }
 
-/// What moi's screen shows changes with every look, and no plan is held to it.
-#[test]
-fn a_plan_is_not_held_to_what_mois_screen_shows() {
-    let s = Server::open("plans-screen");
-    s.write(cestmoi::screen::FACTS, "{}", 0o644);
-    let first = plan::make(&s.host, &words("verify"), &BTreeMap::new()).unwrap();
-    s.fixture.advance(std::time::Duration::from_secs(5));
-    let second = plan::make(&s.host, &words("verify"), &BTreeMap::new()).unwrap();
-    let screen = |p: &plan::Plan| {
-        let of = |e: &&Effect| matches!(e, Effect::Write { path, .. } if path == cestmoi::screen::FACTS);
-        p.effects.iter().find(of).cloned().expect("the screen is written")
-    };
-    assert_ne!(screen(&first), screen(&second));
-    assert_eq!(first.digest, second.digest);
-}
-
 /// What a session may not pass is refused before anything runs.
 #[test]
 fn what_a_session_may_not_pass_is_refused_before_anything_runs() {
