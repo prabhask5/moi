@@ -62,7 +62,7 @@ pub fn check_monitors(config: &Config) -> Vec<(String, Option<String>)> {
 }
 
 /// The names moi gives: fixed, and not the user's to set.
-const NAMES: [(&str, &str); 13] = [
+const NAMES: [(&str, &str); 14] = [
     ("check:resources", "Server Resources"),
     ("check:storage", "Server Storage"),
     ("check:services", "Server Internal Services"),
@@ -70,6 +70,7 @@ const NAMES: [(&str, &str); 13] = [
     ("backup:drill", "Server Backup Drill"),
     ("freshness:snapshot", "Server Snapshot"),
     (crate::updates::MONITOR, "App Updates"),
+    (crate::update::MONITOR, "Moi Updates"),
     ("check:ssh", "SSH Tunnel"),
     ("devbox", "Devbox"),
     (DEVBOX_UPDATES, "Devbox Updates"),
@@ -436,6 +437,10 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     if !config.updates.watch.is_empty() {
         // once a night, whenever the backup before it is done
         out.push(Desired::push(crate::updates::MONITOR, "App Updates", 28 * 3600));
+    }
+    if crate::update::nightly(host, config) {
+        // each night, or for as long as it waits for a quiet moment
+        out.push(Desired::push(crate::update::MONITOR, "Moi Updates", 48 * 3600));
     }
     if let Some(monitor) = &config.boot.verify_monitor {
         // pushed once per boot: no heartbeat is expected in between

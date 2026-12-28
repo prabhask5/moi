@@ -1,4 +1,5 @@
-# The test server (testserver.toml) in trouble: moi killed in the middle of a change, a full disk, no Docker, no
+# The test server (testserver.toml) in trouble: moi updates itself to a release that does not start, and to one that
+# does; moi killed in the middle of a change, a full disk, no Docker, no
 # Cloudflare, no network, and a reboot while a command runs and an approval waits.
 install = "moi"
 files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.py", "phone.py", "chat.py", "tries.py", "testserver.py", "testserver-hand.py"]
@@ -6,6 +7,10 @@ files = ["lib.sh", "whole-lib.sh", "fake-cloudflare.py", "stand-in-cloudflared.p
 [[step]]
 on = "server"
 run = "testserver-make.sh"
+
+[[step]]
+on = "server"
+run = "testserver-update.py"
 
 [[step]]
 on = "server"

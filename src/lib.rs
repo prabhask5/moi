@@ -62,6 +62,7 @@ pub mod traefik;
 pub mod typed;
 pub mod undo;
 pub mod uninstall;
+pub mod update;
 pub mod updates;
 pub mod upnp;
 pub mod web;

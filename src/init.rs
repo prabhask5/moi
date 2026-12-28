@@ -859,6 +859,9 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
             format!("stopped and removed {file}"),
         );
     }
+    if crate::update::remove(host, why) {
+        done.removed.push(format!("stopped and removed {}", crate::update::TIMER_FILE));
+    }
     let user = crate::mcp::serve::USER;
     if host.read_to_string(Path::new("/etc/passwd")).is_ok_and(|p| p.lines().any(|l| l.split(':').next() == Some(user)))
         && host.run(&Cmd::new("userdel").arg(user)).is_ok_and(|o| o.success())

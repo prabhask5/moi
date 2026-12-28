@@ -50,6 +50,7 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "terminal" -d 'The shell of 
 complete -c moi -n "__fish_moi_needs_command" -f -a "check" -d 'Run health checks'
 complete -c moi -n "__fish_moi_needs_command" -f -a "monitors" -d 'Uptime Kuma monitors'
 complete -c moi -n "__fish_moi_needs_command" -f -a "backup" -d 'Back up databases and identity data locally and off-site'
+complete -c moi -n "__fish_moi_needs_command" -f -a "update" -d 'Install the newest release of moi: the daemon, the app and the connector start again on it, and the release before comes back by itself if they are not well. moi does this each night by itself. (The images of your containers are `moi updates`.)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "updates" -d 'The images of your containers: which ones moi keeps up to date, and what is newer. moi updates each night, after the backup: it copies what an app keeps, waits until the app is well on its new image, and puts everything back if it is not'
 complete -c moi -n "__fish_moi_needs_command" -f -a "push" -d 'Upload the encrypted state bundle off-site'
 complete -c moi -n "__fish_moi_needs_command" -f -a "pull" -d 'Download the latest state bundle (on a new machine)'
@@ -446,6 +447,18 @@ complete -c moi -n "__fish_moi_using_subcommand backup" -l json -d 'Machine-read
 complete -c moi -n "__fish_moi_using_subcommand backup" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand backup" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand backup" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand update" -l release -d 'This release instead of the newest; also an older one, to go back to it' -r
+complete -c moi -n "__fish_moi_using_subcommand update" -l auto -d 'Whether moi updates itself each night, between 04:00 and 05:00 [default: on]' -r -f -a "on\t''
+off\t''"
+complete -c moi -n "__fish_moi_using_subcommand update" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand update" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand update" -l dry-run -d 'Say what would be done, and change nothing'
+complete -c moi -n "__fish_moi_using_subcommand update" -l yes -d 'Ask nothing: install it'
+complete -c moi -n "__fish_moi_using_subcommand update" -l report -d 'Tell the monitor how the last update went'
+complete -c moi -n "__fish_moi_using_subcommand update" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand update" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand update" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand update" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand updates; and not __fish_seen_subcommand_from watch unwatch now bump" -l json -d 'Machine-readable JSON output where supported'

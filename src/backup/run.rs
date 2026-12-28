@@ -24,7 +24,7 @@ use crate::state::StateDir;
 use crate::state::db::Db;
 use crate::talk::{self, Change, Place};
 
-const LOCK: &str = "/run/moi-backup.lock";
+pub const LOCK: &str = "/run/moi-backup.lock";
 const GB: u64 = 1 << 30;
 
 /// What a run did.

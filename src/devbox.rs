@@ -189,12 +189,8 @@ fn newest(host: &Arc<dyn Host>, db: &Db) -> Option<(String, i64)> {
     if kept["at"].as_i64().is_some_and(|at| (0..NEWEST_FOR).contains(&(now - at))) {
         return of(&kept);
     }
-    let url = format!("https://github.com/{}/releases/latest", devbox_core::setup::update::REPOSITORY);
-    let answer = crate::net::Client::new(Arc::clone(host)).with_timeout(HEALTH_TIMEOUT).send("GET", &url, &[], None);
-    let version = answer.ok().and_then(|a| {
-        let to = a.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("location"))?.1.clone();
-        Some(to.rsplit("/tag/v").next().filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))?.to_string())
-    });
+    let releases = format!("https://github.com/{}/releases", devbox_core::setup::update::REPOSITORY);
+    let version = crate::update::newest_of(host, &releases, HEALTH_TIMEOUT);
     let version = version.or_else(|| of(&kept).map(|(v, _)| v));
     let same = version.is_some() && version.as_deref() == kept["version"].as_str();
     let since = if same { kept["since"].as_i64().unwrap_or(now) } else { now };

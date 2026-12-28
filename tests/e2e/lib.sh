@@ -54,3 +54,8 @@ verify_or_say_why() {
   journalctl -k -b --no-pager | grep -iE 'i/o error|ext4-fs error|buffer i/o|blk_update_request|medium error|uas_eh|reset superspeed|device offline|xfs ' | tail -n 40 || true
   return 1
 }
+
+# A machine that is up between 04:00 and 05:00 tries the moi that was built here, not the one that is
+# released: its night never comes. testserver-update.py makes it come by hand.
+mkdir -p /etc/systemd/system/moi-update.timer.d
+printf '[Timer]\nOnCalendar=\nOnCalendar=2099-01-01\n' > /etc/systemd/system/moi-update.timer.d/e2e.conf

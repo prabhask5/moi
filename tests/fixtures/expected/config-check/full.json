@@ -302,6 +302,7 @@
     },
     "updates": {
       "major": "ask",
+      "moi": true,
       "time": "",
       "watch": []
     }

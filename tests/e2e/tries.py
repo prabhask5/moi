@@ -183,6 +183,7 @@ TRIES = {
     "apps restart": Try("apps restart notes", stays="it runs again"),
     "apps start": Try("apps start notes", first=f"moi apps stop notes; {WATCHED % '&&'}", last=f"moi apps start notes; {WATCHED % '||'}"),
     "apps stop": Try("apps stop notes"),
+    "update": Try("update --yes"),
     "updates": Try("updates"),
     "updates watch": Try("updates watch notes"),
     "updates unwatch": Try("updates unwatch homepage"),

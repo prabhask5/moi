@@ -216,6 +216,7 @@ const CHECKS: &[(&str, &str, &str, &str)] = &[
     ("check:ssh", "metrics", "SSH", "from your computers"),
     ("check:backup", "backups", "Backup", "made every night"),
     ("backup:drill", "backups", "Restore test", "a part is brought back, every week"),
+    (crate::update::MONITOR, "metrics", "Moi Updates", "looked for every night"),
     (crate::monitors::ADGUARD, "adguard", "AdGuard DNS", "asked every minute"),
     ("devbox", "devbox", "Devbox", "answers when it is asked"),
     (crate::monitors::DEVBOX_UPDATES, "devbox", "Devbox Updates", "looked for every day"),

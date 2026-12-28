@@ -1450,6 +1450,8 @@ impl Routes {
 /// The images of containers, kept up to date (ARCHITECTURE.md § Updates).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Updates {
+    /// moi itself, each night: its newest release. `moi update --auto on|off`.
+    pub moi: bool,
     /// When, as the backup's `schedule`; empty: right after the nightly backup, at 03:30 where there
     /// is none.
     pub time: String,
@@ -1469,6 +1471,7 @@ impl Updates {
             _ => Err("must be \"ask\" or \"take\"".to_string()),
         };
         let this = Self {
+            moi: t.bool_or(cx, "moi", true),
             time: t.checked(cx, "time", time).unwrap_or_default(),
             major: t.checked(cx, "major", major).unwrap_or_else(|| "ask".to_string()),
             watch: t.strings_or(cx, "watch", &[]),
