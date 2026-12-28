@@ -56,18 +56,18 @@ def archive(version):
     return out.getvalue()
 
 
-class Releases(http.server.BaseHTTPRequestHandler):
-    newest = BAD
-    made = {}
+NEWEST, MADE = [BAD], {v: archive(v) for v in (HERE, GOOD, BAD)}
 
+
+class Releases(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/releases/latest":
             self.send_response(302)
-            self.send_header("Location", f"http://127.0.0.1:8099/releases/tag/v{self.newest}")
+            self.send_header("Location", f"http://127.0.0.1:8099/releases/tag/v{NEWEST[-1]}")
             self.send_header("Content-Length", "0")
             return self.end_headers()
         _, _, version, file = self.path.rsplit("/", 3)
-        body = self.made.get(version.lstrip("v"))
+        body = MADE.get(version.lstrip("v"))
         if body and file == "SHA256SUMS":
             body = f"{hashlib.sha256(body).hexdigest()}  moi-{version.lstrip('v')}-{CPU}-unknown-linux-musl.tar.gz\n".encode()
         self.send_response(200 if body else 404)
@@ -79,7 +79,6 @@ class Releases(http.server.BaseHTTPRequestHandler):
         pass
 
 
-Releases.made = {v: archive(v) for v in (HERE, GOOD, BAD)}
 threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8099), Releases).serve_forever, daemon=True).start()
 os.environ["MOI_RELEASES_URL"] = "http://127.0.0.1:8099/releases"
 os.makedirs("/etc/systemd/system/moi-update.service.d", exist_ok=True)
@@ -139,7 +138,7 @@ def a_release_that_ends_as_it_starts_goes_back():
 
 
 def the_next_release_is_taken():
-    Releases.newest = GOOD
+    NEWEST.append(GOOD)
     said = night()
     assert said["outcome"] == "updated" and said["refused"] is None, said
     runs(GOOD)

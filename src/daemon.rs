@@ -417,7 +417,8 @@ impl Daemon {
         }
     }
 
-    /// The timer of moi's own updates is as `moi.toml` has it, from the first start on.
+    /// The timer of moi's own updates is as `moi.toml` has it, from the first start on
+    /// (`moi update --auto` changes both by itself).
     fn updates_itself(&self, log: &Logger) {
         let core = Arc::clone(&self.core);
         let spawned = thread::Builder::new().name("moi-update-timer".into()).spawn(move || {
@@ -735,10 +736,7 @@ impl Daemon {
         if path == self.paths.config || path == self.paths.secrets {
             let log = Logger::new(Arc::clone(&self.core.host), "moi").with_masker(self.core.masker.clone());
             match self.reload() {
-                Ok(()) => {
-                    log.info("configuration reloaded", &[]);
-                    self.updates_itself(&log);
-                }
+                Ok(()) => log.info("configuration reloaded", &[]),
                 Err(e) => log.warn(&format!("configuration not reloaded, keeping the one in use: {e}"), &[]),
             }
         }

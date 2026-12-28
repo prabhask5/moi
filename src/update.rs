@@ -576,15 +576,14 @@ fn swap(
                 return Err(not_begun(format!("moi.db could not be copied: {e}")));
             }
         };
-    let start = |version: &str| -> Result<(), String> {
-        if !daemon {
-            return Ok(());
-        }
-        systemctl(h, &["start", "moi.service"])?;
-        well(host, loaded, version, app)
-    };
     let went = h.write(binary, &new, 0o755).map_err(|e| format!("cannot write {}: {e}", binary.display()));
-    let result = match went.and_then(|()| start(to)) {
+    let result = match went.and_then(|()| {
+        if daemon {
+            systemctl(h, &["start", "moi.service"])?;
+            well(host, loaded, to, app)?;
+        }
+        Ok(())
+    }) {
         Ok(()) => Ok(()),
         Err(why) => {
             let why = with_the_journal(h, why, daemon);
@@ -602,7 +601,17 @@ fn swap(
             });
             // a unit that failed too often is not started again until it is told to forget it
             let _ = systemctl(h, &["reset-failed", "moi.service"]);
-            match back.and_then(|()| start(RUNNING)) {
+            // the app runs the program that was just replaced, whichever it is, and the daemon cannot tell: by
+            // its own records nothing changed
+            let again = back.and_then(|()| {
+                if daemon {
+                    systemctl(h, &["start", "moi.service"])?;
+                    systemctl(h, &["try-restart", crate::init::app::UNIT, crate::init::app::SHELL])?;
+                    well(host, loaded, RUNNING, app)?;
+                }
+                Ok(())
+            });
+            match again {
                 Ok(()) => Err(Swap::PutBack(why)),
                 Err(again) => {
                     return Err(Swap::Broken(format!(

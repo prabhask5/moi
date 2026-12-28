@@ -184,14 +184,16 @@ fn server(test: &str, newest: &str) -> Server {
                     if w.sick == Some("it ends") {
                         return said(1, "", "Job for moi.service failed.");
                     }
-                } else if w.app.is_some() {
-                    w.app = Some("200 OK");
-                    fixture.remove_file(Path::new("/proc/77/exe")).unwrap();
-                    fixture.symlink(Path::new(BINARY), Path::new("/proc/77/exe")).unwrap();
                 }
                 w.runs = true;
             }
             "systemctl show -p MainPID --value moi-app.service" => return said(0, "77\n", ""),
+            // only this makes the app run the program that is there now
+            "systemctl try-restart moi-app.service moi-terminal.service" if w.app.is_some() => {
+                w.app = Some("200 OK");
+                fixture.remove_file(Path::new("/proc/77/exe")).unwrap();
+                fixture.symlink(Path::new(BINARY), Path::new("/proc/77/exe")).unwrap();
+            }
             _ if line.starts_with("systemctl") => {}
             _ if line.starts_with("journalctl -u moi.service") => return said(0, "cannot read the moon\n", ""),
             _ => return None,
