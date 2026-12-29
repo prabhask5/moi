@@ -1387,6 +1387,11 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     // taken away, nothing leads to it: not the tunnel, not a record, not an application
     let (code, out) = s.moi(&["route", "remove", "server.example.com"]);
     assert_eq!(code, 0, "{out}");
+    let (_, log) = s.moi(&["log", "--json"]);
+    let log: Value = serde_json::from_str(&log).unwrap();
+    let rule = |c: &&Value| c["what"].to_string().contains("rule for server.example.com") && c["after"].is_null();
+    let gone = log["changes"].as_array().unwrap().iter().find(rule).unwrap_or_else(|| panic!("{log}"));
+    assert_eq!(gone["undo"], "`moi init app` makes it again");
     assert!(tunnel_sends(&s, "server.example.com").starts_with("https://"));
     assert!(s.api.records_of("server.example.com").is_empty());
     assert!(!s.api.state().apps.iter().any(|a| a.to_string().contains("server.example.com")));

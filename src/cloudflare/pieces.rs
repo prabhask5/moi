@@ -78,6 +78,17 @@ const SHARED: &str = "`moi uninstall` takes it away once nothing of moi's uses i
 /// The undo of a piece of moi's put back as moi made it.
 const PUT_RIGHT: &str = "none needed: moi keeps its own pieces at Cloudflare as it made them, and would put it right again at its next look";
 
+/// The undo of a rule that went: the command that makes it, by where it led.
+fn rule_back(service: &str, ours: bool) -> String {
+    match service.split_once("://").map(|(how, _)| how) {
+        _ if !ours => "none: a copy of it is in moi's archive, to be added again at Cloudflare by hand",
+        Some("ssh") => "`moi ssh up` makes it again",
+        Some("http") => "`moi init app` makes it again",
+        _ => "none needed: the next `moi route add` makes it again",
+    }
+    .to_string()
+}
+
 /// What a `want` that was found `Wrong` makes the reason say.
 fn wrong_reason(how: &str) -> String {
     reason(&format!("it was not as moi made it ({how}), and moi puts its own pieces right"))
@@ -415,10 +426,11 @@ impl Account<'_> {
                     change.after(if same { format!("{is}, with the settings moi gives the connection") } else { is });
             }
             let ssh = before.iter().chain(after.iter()).any(|r| text(&r["service"]).starts_with("ssh://"));
-            change = change.undo(match (&before, name.is_empty()) {
-                (_, true) => SHARED.to_string(),
-                (Some(_), false) => PUT_RIGHT.to_string(),
-                (None, false) => away(&name, ssh),
+            change = change.undo(match (&before, &after) {
+                _ if name.is_empty() => SHARED.to_string(),
+                (Some(gone), None) => rule_back(text(&gone["service"]), tunnel == tunnel_name(self.server)),
+                (Some(_), Some(_)) => PUT_RIGHT.to_string(),
+                (None, _) => away(&name, ssh),
             });
             self.changed(change);
         }
