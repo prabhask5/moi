@@ -38,6 +38,8 @@ pub struct Report {
     pub bytes: u64,
     /// Every log line, as written to the log file.
     pub lines: Vec<String>,
+    /// The copy off this server: `ok`, `failed`, `off`, or `not reached` when the run failed before it.
+    pub offsite: String,
     /// The last error, shortened: what the monitor is told.
     pub error: Option<String>,
 }
@@ -396,7 +398,8 @@ pub fn run(
         last_error: None,
         echo,
     };
-    let mut report = Report::default();
+    let mut report =
+        Report { offsite: if backup.offsite.enabled { "not reached" } else { "off" }.into(), ..Report::default() };
     let mut fail = false;
 
     // an app that is away for its update (`crate::updates`) has nothing to dump: a moment later it has
@@ -584,11 +587,15 @@ pub fn run(
         {
             log.line("ERROR: off-site backup failed");
             fail = true;
-        } else if total > limit {
-            // the copy off this server holds this run now: what was kept for it may go
-            let left = make_room(host.as_ref(), db, backup, local_dir, &zone, &this_run, total, &allowed);
-            if left < total {
-                log.line(&format!("All backups: {} (limit {allowed})", sized(left)));
+            report.offsite = "failed".into();
+        } else {
+            report.offsite = "ok".into();
+            if total > limit {
+                // the copy off this server holds this run now: what was kept for it may go
+                let left = make_room(host.as_ref(), db, backup, local_dir, &zone, &this_run, total, &allowed);
+                if left < total {
+                    log.line(&format!("All backups: {} (limit {allowed})", sized(left)));
+                }
             }
         }
     }
@@ -645,13 +652,16 @@ fn finish(
     let now = host::unix_seconds(host.now());
     db.conn()
         .execute(
-            "INSERT INTO backup_runs (at, status, bytes, duration_s, message) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO backup_runs (at, status, bytes, duration_s, message, offsite, files, dumps) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             (
                 now,
                 if fail { "failed" } else { "ok" },
                 i64::try_from(report.bytes).unwrap_or(i64::MAX),
                 now - started,
                 if fail { message } else { dir },
+                &report.offsite,
+                i64::try_from(report.files).unwrap_or(i64::MAX),
+                serde_json::to_string(&report.dumps).unwrap_or_default(),
             ),
         )
         .map_err(|e| Error::Db(e.to_string()))?;

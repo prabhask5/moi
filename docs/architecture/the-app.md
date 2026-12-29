@@ -68,6 +68,8 @@ Everything the demo needs is under `/demo`, files, manifest and service worker t
 
 A bar at the top shows what is played. Its list holds a scene for every screen, state, message and movement (`scenes.js`): a scene starts from the same fresh server, changes it (`set`), goes to a page (`at`) and does what a person or the server would do next (`play`). **A new state of the app gets its scene in the change that brings it.** Again plays a scene once more, slow motion and less motion change how, Night turns the page.
 
+**What the commands say of an app** (`src/cli/app.rs`). `moi apps` and `moi apps show` print what the pages draw, and three things in words of their own. `updates` is whether moi keeps the app up to date, as `moi updates` has it (`can_update`: whether it could). The devbox is `asleep` while its machine sleeps, and has no backup of its own: its disk is in none. Of a Swarm service only the tasks that run count, not those it replaced. The version is the image's tag where that is a version; a label counts where it says the same version longer, since it can be the one of the system the image is built on. `show` reads the last day of the containers' logs for lines that name an error, ten for each, with secrets masked.
+
 ## Limits
 
 | What | At most |

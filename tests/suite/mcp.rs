@@ -325,7 +325,8 @@ fn what_reads_reads_with_every_flag() {
             look(sub, &path, out);
         }
     }
-    let only_reads = ["check --push", "route list --all", "devbox status --why", "devbox status --all"];
+    let only_reads =
+        ["check --push", "route list --all", "devbox status --why", "devbox status --all", "log --only", "apps --only"];
     let mut cmd = Cli::command();
     cmd.build();
     let mut all = Vec::new();

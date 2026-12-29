@@ -404,6 +404,15 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     let v: serde_json::Value = serde_json::from_slice(&log.stdout).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(v["commits"].as_array().map(Vec::len), Some(1));
 
+    // `-n` is of all entries together, and one kind can be asked for
+    let kinds = |args: &[&str]| -> Vec<usize> {
+        let log = moi_with_overlay(&overlay, &[&["--json", "log"], args].concat());
+        let v: serde_json::Value = serde_json::from_slice(&log.stdout).unwrap_or_else(|e| panic!("{e}"));
+        ["commits", "changes", "devbox_changes"].iter().map(|k| v[k].as_array().map_or(0, Vec::len)).collect()
+    };
+    assert_eq!(kinds(&["--only", "snapshots"]), [2, 0, 0]);
+    assert_eq!(kinds(&["--only", "changes"])[0], 0);
+
     // the diff shows what changed without showing the secrets
     let diff = moi_with_overlay(&overlay, &["diff"]);
     assert_eq!(diff.status.code(), Some(0), "{}", text(&diff.stderr));

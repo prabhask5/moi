@@ -118,13 +118,16 @@ _arguments "${_arguments_options[@]}" : \
 (log)
 _arguments "${_arguments_options[@]}" : \
 '-n+[Number of entries]:COUNT:_default' \
+'--only=[Only one kind of entry]:ONLY:((changes\:"What moi changed"
+snapshots\:"What the snapshots found changed on the server"
+devbox\:"What devbox changed by itself"))' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
 '--version[Print version]' \
 '::what -- Only the entries that mention this (a name, a container, a monitor), from all that are kept:_default' \
@@ -367,6 +370,7 @@ esac
 ;;
 (apps)
 _arguments "${_arguments_options[@]}" : \
+'--only=[Only the apps that are in this state\: up, down, starting, updating, stopped, unwatched, asleep]:STATE:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \
@@ -386,7 +390,21 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:moi-apps-command-$line[1]:"
         case $line[1] in
-            (restart)
+            (show)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':app -- The app, as `moi apps` lists it:_default' \
+&& ret=0
+;;
+(restart)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
@@ -431,6 +449,19 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(exposure)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
 ;;
 (metrics)
 _arguments "${_arguments_options[@]}" : \
@@ -818,6 +849,7 @@ _arguments "${_arguments_options[@]}" : \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Show what would be backed up (paths, dumps, sizes, why) and run every guard, without writing]' \
 '--drill[Restore-test the latest backup into throwaway containers]' \
+'(--dry-run --drill)--history[The backups that were made\: size, time, the copy off this server, and what each restore test brought back]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2026,7 +2058,8 @@ _moi_commands() {
 'keep:Keep something that is left over as yours\: the cleanup leaves it from then on' \
 'data:The data that can be had again\: list it, declare a path, keep one in the backup, take either back' \
 'apps:Your apps, everything that has a name\: whether each is up, its last day, its version; restart, stop or start one' \
-'metrics:The server'\''s memory, processor and heat, now and over the last day' \
+'exposure:What of this server is reached from outside\: public names, open ports, the firewall'\''s rules' \
+'metrics:The server'\''s memory, processor, heat, swap and disks, now and over the last day' \
 'adguard:AdGuard Home, as moi reads it' \
 'app:moi'\''s app on your phone and in your browser\: who is signed in and what rings (\`moi init app\`)' \
 'terminal:The shell of moi'\''s app (run by systemd as the server'\''s user)' \
@@ -2111,6 +2144,7 @@ _moi__subcmd__app__subcmd__serve_commands() {
 (( $+functions[_moi__subcmd__apps_commands] )) ||
 _moi__subcmd__apps_commands() {
     local commands; commands=(
+'show:One app in full\: its containers, what it uses, its last errors, its names, its updates' \
 'restart:Stop an app'\''s containers and start them again' \
 'stop:Stop an app\: it stays off, also after a reboot, until it is started; nothing rings for it' \
 'start:Start an app that was stopped' \
@@ -2121,6 +2155,11 @@ _moi__subcmd__apps_commands() {
 _moi__subcmd__apps__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'moi apps restart commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__apps__subcmd__show_commands] )) ||
+_moi__subcmd__apps__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi apps show commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__apps__subcmd__start_commands] )) ||
 _moi__subcmd__apps__subcmd__start_commands() {
@@ -2370,6 +2409,11 @@ _moi__subcmd__diff_commands() {
 _moi__subcmd__doctor_commands() {
     local commands; commands=()
     _describe -t commands 'moi doctor commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__exposure_commands] )) ||
+_moi__subcmd__exposure_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi exposure commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__firewall_commands] )) ||
 _moi__subcmd__firewall_commands() {

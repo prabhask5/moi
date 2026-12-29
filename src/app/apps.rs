@@ -76,6 +76,10 @@ pub struct App {
     pub next: Option<String>,
     /// Whether moi can update it.
     pub updates: bool,
+    /// Whether moi keeps it up to date by itself.
+    pub watched: bool,
+    /// When its registry was last asked what is newer.
+    pub looked: Option<i64>,
     /// Who gave it its name, where that was not moi.
     pub by: String,
     pub containers: usize,
@@ -153,6 +157,9 @@ pub fn overlay(list: &mut Value) {
         let Some(fields) = app.as_object_mut() else { continue };
         fields.remove("parts");
         fields.remove("service");
+        // for the terminal and the chats: a page shows what is ready, and asks no more
+        fields.remove("watched");
+        fields.remove("looked");
         if let Some(w) = work {
             fields.insert("state".into(), json!(w.state));
             fields.insert("work".into(), json!(w));
@@ -311,7 +318,11 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
     for (owner, (called, mut names)) in names(host, &docker, db, &containers) {
         // the public name first, the shortest of several
         names.sort_by_key(|n| (!n.public, n.host.len(), n.host.clone()));
-        let behind: Vec<&Value> = containers.iter().filter(|c| routes::lan::is_container(&owner, c)).collect();
+        let mut behind: Vec<&Value> = containers.iter().filter(|c| routes::lan::is_container(&owner, c)).collect();
+        // Docker keeps the tasks a Swarm service replaced: they are not the app any more
+        if behind.iter().any(|c| c["State"]["Running"] == true) {
+            behind.retain(|c| service_of(c).is_empty() || c["State"]["Running"] == true);
+        }
         let Some(first) = names.first() else { continue };
         if behind.is_empty() && !owner.starts_with("name:") && !stopped.contains_key(&owner) {
             // its container is gone, and the name goes with it at the next look
@@ -343,6 +354,8 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
             version: String::new(),
             next: None,
             updates: false,
+            watched: false,
+            looked: None,
             by: first.by.clone(),
             containers: parts.len(),
             day: vec![None; 24],
@@ -372,6 +385,11 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
         };
         stand(&mut app, &behind, monitor, &paused, stopped.contains_key(&owner), now);
         version(&mut app, &behind, &updates);
+        app.watched = behind.iter().any(|c| loaded.config.updates.watch.contains(&crate::updates::key_of(c)));
+        // the devbox is a virtual machine whose disk no backup holds: what of it is kept is moi's own
+        if names.iter().any(|n| devbox.contains(&n.host)) {
+            app.backed_up = None;
+        }
         if monitor.is_none() {
             app.no.push("ping");
         }
@@ -549,11 +567,20 @@ fn version(app: &mut App, behind: &[&Value], updates: &crate::updates::Kept) {
     app.busy_words = ["jellyfin", "plex", "pms-docker", "emby", "navidrome"].into_iter().any(plays).then_some(
         if plays("navidrome") { "Whoever is listening is cut off." } else { "Whoever is watching is cut off." },
     );
+    // the label can be the one of the image it was built on (an Ubuntu), and says nothing of the app then:
+    // a tag that is a version is the app's, and the label counts where it is the same one, said longer
+    let base = labels["org.opencontainers.image.ref.name"]
+        .as_str()
+        .is_some_and(|name| ["ubuntu", "debian", "alpine", "fedora", "rocky"].contains(&name) && !plays(name));
+    let bare_tag = tag.trim_start_matches('v');
+    let numbered = bare_tag.starts_with(|c: char| c.is_ascii_digit()) && bare_tag.contains('.');
+    let label = label.filter(|l| !base && (!numbered || l.trim_start_matches('v').starts_with(bare_tag)));
     app.version = label.unwrap_or(tag).trim_start_matches('v').to_string();
     let service = service_of(c);
     let key = if service.is_empty() { crate::updates::key_of(c) } else { service.to_string() };
     if let Some(kept) = updates.apps.get(&key) {
         app.updates = kept.problem.is_none();
+        app.looked = (kept.looked > 0).then_some(kept.looked);
         let newer = kept.newer.as_ref().or(kept.release.as_ref());
         app.next = newer
             .map(|n| n.version.clone().unwrap_or_else(|| "a new build".into()).trim_start_matches('v').to_string());
