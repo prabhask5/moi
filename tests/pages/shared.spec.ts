@@ -269,6 +269,9 @@ test("a message never covers a question, and is there again after it", async ({ 
   await expect(says).toBeHidden();
   await page.getByRole("dialog").getByRole("button", { name: "Stay" }).click();
   await expect(says).toBeVisible();
+  // on Home they all stand themselves
+  await page.locator('[data-go="/"]').last().click();
+  await expect(says).toHaveCount(0);
 });
 
 test("messages come one at a time, and a page that is long to come shows the prints that turn", async ({ page, context }) => {

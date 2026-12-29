@@ -59,7 +59,7 @@ export const JOURNEYS = [
       { says: "Once more, and a slip of the finger.", does: (h) => h.keys("4829136") },
       { says: "So it starts again.", does: async (h) => (await h.keys(CODE), await h.rest(900), await h.keys(CODE)) },
       { part: "A passkey", says: "A passkey opens moi with your face.", does: async (h) => (await h.there(".offer"), await h.rest(900), await h.tap("Add a passkey")) },
-      { part: "It rings", says: "moi tries whether this phone can ring.", does: async (h) => (h.change((W) => (W.deaf = "Notifications are off for moi. In Settings, Notifications, moi, turn them on, then try again.")), await h.tap("Allow pushes")) },
+      { part: "It rings", says: "moi tries whether this device can ring.", does: async (h) => (h.change((W) => (W.deaf = "Notifications are off for moi. In Settings, Notifications, moi, turn them on, then try again.")), await h.tap("Allow pushes")) },
       { says: "They were off. Now they are on.", does: async (h) => (h.change((W) => (W.deaf = null)), await h.tap("Allow pushes"), await h.says("It rang")), hold: 2600 },
       { says: "And moi opens.", does: (h) => h.tap("Open moi") },
       { says: "A computer may as well stay quiet.", wide: true, does: async (h) => (await h.open("/setup/demo", (W) => (W.setup = { step: 3 })), await h.rest(900), await h.press('[data-do="setup:later"]'), await h.rest(1700), await h.tap("Open moi")) },
