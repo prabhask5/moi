@@ -48,7 +48,7 @@ export const act = async (what, about) => {
   return here(act_()(what, about));
 };
 /** Face ID, as the phone takes for it. */
-export const prove = () => here(pause(calm() ? 0 : 1780).then(() => ({ demo: true })));
+export const prove = async () => () => here(pause(calm() ? 0 : 1780).then(() => ({ demo: true })));
 export const approval = async (id) => {
   if (scene?.slow) await here(pause(scene.slow));
   if (id !== "photos") throw new Error("moi has no such question");

@@ -1,6 +1,6 @@
 [package]
 name = "cestmoi"
-version = "3.0.0"
+version = "2.3.0"
 edition = "2024"
 rust-version = "1.89"
 description = "moi — one binary that runs a Linux server: state capture, AI context, health checks, Uptime Kuma sync, backups and one-command rebuilds"
@@ -68,7 +68,7 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 clap_complete = "4"
 clap_mangen = "0.3"
-devbox-core = "3.0.0"
+devbox-core = "2.9.0"
 flate2 = "1"
 md-5 = "0.11"
 gix = { version = "0.90", default-features = false, features = ["sha1", "revision"] }

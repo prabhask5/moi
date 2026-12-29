@@ -22,7 +22,7 @@ use devbox_core::system::{self as dsys, System};
 const HEALTH_OK: &str =
     r#"{"v":1,"status":"ok","problems":[],"vm":"running","phase":"idle","checkedAt":1790000000000}"#;
 const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","idle":{"gatewayIdleMs":240000,"idleMs":0,"limitMs":300000,"vmBusy":["claude on pts/3","node vite"],"vmIdleMs":0},"lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14,"yoursBans":0}}"#;
-const VM_FINE: &str = "code_server=active\ndevrexd=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nversion_claude=2.1.332 (Claude Code)\nagent_codex=yes\nversion_codex=codex-cli 0.174.0\nagent_opencode=yes\nversion_opencode=1.4.2\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\ndevbox=devbox 3.0.0\n";
+const VM_FINE: &str = "code_server=active\ndevrexd=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nversion_claude=2.1.332 (Claude Code)\nagent_codex=yes\nversion_codex=codex-cli 0.174.0\nagent_opencode=yes\nversion_opencode=1.4.2\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\ndevbox=devbox 2.9.0\n";
 const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const TRAEFIK_ID: &str = "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8";
@@ -301,16 +301,16 @@ fn server(test: &str) -> Server {
     let s = Server { host: fixture.clone(), fixture, machine };
     s.write("/home/dev/.ssh/authorized_keys", "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey dev@laptop\n# a comment\n", 0o600);
     // the release of devbox that is installed: older than the library, and `up` leaves it as it is
-    s.write("/usr/local/lib/devbox/releases/v3.0.0/devbox", "FAKE devbox binary", 0o755);
-    s.write("/usr/local/lib/devbox/releases/v3.0.0/devbox-gateway", "FAKE gateway binary", 0o755);
-    s.host.symlink(Path::new("releases/v3.0.0"), Path::new("/usr/local/lib/devbox/current")).unwrap();
+    s.write("/usr/local/lib/devbox/releases/v2.9.0/devbox", "FAKE devbox binary", 0o755);
+    s.write("/usr/local/lib/devbox/releases/v2.9.0/devbox-gateway", "FAKE gateway binary", 0o755);
+    s.host.symlink(Path::new("releases/v2.9.0"), Path::new("/usr/local/lib/devbox/current")).unwrap();
     // the release's checksums beside it, as devbox's installer keeps them: `up` sends the devbox
     // only a program that matches them, in the build `uname -m` names
     let sums: String = [("devbox", "FAKE devbox binary"), ("devbox-gateway", "FAKE gateway binary")]
         .iter()
         .map(|(name, content)| format!("{}  {name}-linux-amd64\n", devbox_core::sha256::hex(content.as_bytes())))
         .collect();
-    s.write("/usr/local/lib/devbox/releases/v3.0.0/SHA256SUMS", &sums, 0o644);
+    s.write("/usr/local/lib/devbox/releases/v2.9.0/SHA256SUMS", &sums, 0o644);
     s.machine.prints("uname", "x86_64\n");
     s.write("/etc/dokploy/traefik/dynamic/dokploy.yml", "http: {}\n", 0o644);
     // what devbox's own `moi` manager asks when it only looks (doctor): is moi's firewall in force
@@ -445,7 +445,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
             .filter(|l| !l.contains("the devbox's time zone:") && !l.contains("the new devbox's time zone to"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
             // the release installed on devbox's own test server is another than the one on atlas
-            .map(|l| l.replace("devbox (v1.1.0, as on this server)", "devbox (v3.0.0, as on this server)"))
+            .map(|l| l.replace("devbox (v1.1.0, as on this server)", "devbox (v2.9.0, as on this server)"))
             // the commands it names are the one the user ran: the same but for the program
             .map(|l| l.replace("moi devbox ", "devbox "))
             .collect()
@@ -565,7 +565,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(s.asked_from(asked), [TOKEN_QUESTION.to_string()]);
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string()]);
     // the release that was installed is the one in use: `up` does not update it
-    assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v3.0.0"));
+    assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.9.0"));
 }
 
 #[test]
@@ -640,14 +640,14 @@ fn the_dry_run_shows_the_release_install_the_proxy_s_network_and_the_snapshot() 
     assert!(named.contains("    Traefik network: dokploy-network (172.18.0.1; from --traefik-network)\n"), "{named}");
 
     // devbox not installed on this host: a release is installed first, the newest final one or --release
-    for path in ["releases/v3.0.0/devbox", "releases/v3.0.0/devbox-gateway", "current"] {
+    for path in ["releases/v2.9.0/devbox", "releases/v2.9.0/devbox-gateway", "current"] {
         s.host.remove_file(&Path::new("/usr/local/lib/devbox").join(path)).unwrap();
     }
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
     assert!(plan.contains("\n 2. Release\n    + install devbox v3.0.3: downloaded, checked against its SHA256SUMS (and its build attestations, where gh can), unpacked into /usr/local/lib/devbox/releases/v3.0.3 and made current, with /usr/local/bin/devbox linked to it unless it is there, as install.sh does\n"), "{plan}");
-    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--release", "v3.1.0", "--dry-run"]);
-    assert!(plan.contains("    + install devbox v3.1.0: downloaded,"), "{plan}");
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--release", "v2.10.0", "--dry-run"]);
+    assert!(plan.contains("    + install devbox v2.10.0: downloaded,"), "{plan}");
     // --no-install: devbox stops and says so
     let (code, refused) = s.moi(&["devbox", "up", "--domain", "example.com", "--no-install", "--dry-run"]);
     assert_eq!(code, 2, "{refused}");
@@ -686,7 +686,7 @@ fn update_asks_first_and_says_how_it_went() {
     s.machine.program("curl", |command| {
         let url = command.args.last().map(String::as_str).unwrap_or_default();
         if url.ends_with("/releases?per_page=100") {
-            printed(r#"[{"tag_name": "v3.1.0"}, {"tag_name": "v3.0.0"}]"#)
+            printed(r#"[{"tag_name": "v2.10.0"}, {"tag_name": "v2.9.0"}]"#)
         } else if url.ends_with("/__devbox/health") {
             printed(HEALTH_OK)
         } else {
@@ -706,7 +706,7 @@ fn update_asks_first_and_says_how_it_went() {
     // devbox's own report, in the words of the command typed here
     assert_eq!(out, devbox_core::render::retyped(&devbox_core::render::human(&theirs), "moi devbox"));
     assert_eq!(theirs.outcome, devbox_core::setup::update::UpdateOutcome::Planned, "{out}");
-    assert!(out.contains("v3.1.0"), "{out}");
+    assert!(out.contains("v2.10.0"), "{out}");
     // nobody at the terminal: devbox asks nobody, and nothing changes
     let (code, out) = s.moi(&["devbox", "update"]);
     assert!(code == 0 && out.ends_with("Nothing was changed.\n") && !out.contains("moi:"), "{out}");
@@ -716,7 +716,7 @@ fn update_asks_first_and_says_how_it_went() {
     let (code, out) = s.moi(&["devbox", "update"]);
     assert!(code == 0 && out.ends_with("Nothing was changed.\n") && !out.contains("moi:"), "{out}");
     assert!(s.fixture.asked().iter().any(|q| q.contains("Update devbox?")), "{:?}", s.fixture.asked());
-    assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v3.0.0"));
+    assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.9.0"));
 }
 
 /// devbox's rules as devbox writes them (`devbox_core::setup::files::iptables_line`): the gateway's
@@ -2385,9 +2385,9 @@ fn with_devbox_1(test: &str) -> (Server, cloudflare::FakeCloudflare) {
     s.machine.program("curl", move |command| {
         let url = command.args.last()?;
         if url.contains("/releases?per_page=") {
-            return printed(r#"[{"tag_name": "v3.1.0"}, {"tag_name": "v1.23.0"}]"#);
+            return printed(r#"[{"tag_name": "v2.10.0"}, {"tag_name": "v1.23.0"}]"#);
         }
-        let file = url.strip_prefix("https://github.com/prabhask5/devbox/releases/download/v3.1.0/")?;
+        let file = url.strip_prefix("https://github.com/prabhask5/devbox/releases/download/v2.10.0/")?;
         if file == "SHA256SUMS" { printed(&sums) } else { printed(files.iter().find(|(name, _)| *name == file)?.1) }
     });
     for program in ["rm", "gh"] {
@@ -2446,13 +2446,13 @@ fn an_update_from_devbox_1_makes_devrexs_public_name_first() {
     assert_eq!((api.changes().len(), s.release().as_str()), (changes, "releases/v1.23.0"));
     let question = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(question.contains("If yes: first, moi makes https://dev.example.com a public name, for DevRex, the app devbox 2 brings, behind the sign-in that lets only you in (/api and /demo stay open"), "{question}");
-    assert!(question.contains("Then v3.1.0 is installed and set up"), "{question}");
+    assert!(question.contains("Then v2.10.0 is installed and set up"), "{question}");
 
     // a yes: the name, then the release, then the rest of moi's part
     s.fixture.answer("y");
     let (code, out) = s.moi(&["devbox", "update"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(s.release(), "releases/v3.1.0", "{out}");
+    assert_eq!(s.release(), "releases/v2.10.0", "{out}");
     let dev = s.entry("dev.example.com").expect("DevRex's public name");
     assert_eq!((dev.app.as_str(), dev.health.as_str()), ("DevRex", "/api/v1/health"));
     assert_eq!(open_to_all(&api, "dev.example.com"), ["dev.example.com/api", "dev.example.com/demo"]);
@@ -2478,7 +2478,7 @@ fn up_on_a_server_of_devbox_1_updates_it_first_and_a_name_that_cannot_be_made_ch
     let (code, out) = s.moi(&["devbox", "up", "--yes"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with("devbox v1.23.0 is installed on this server, and this moi sets up devbox "), "{out}");
-    assert_eq!(s.release(), "releases/v3.1.0");
+    assert_eq!(s.release(), "releases/v2.10.0");
     assert!(s.entry("dev.example.com").is_some() && out.contains(" 1. Preflight"), "{out}");
 
     let (s, api) = with_devbox_1("devbox-from-1-refused");

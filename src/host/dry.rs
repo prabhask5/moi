@@ -898,6 +898,17 @@ impl DryConn {
             }
             return Ok(());
         }
+        // a trial of what a token may do: an empty body Cloudflare refuses, or a question of its numbers.
+        // It would change nothing, and nothing of the plan depends on it
+        let trial = site == "api.cloudflare.com" && method == "POST" && {
+            let asked = String::from_utf8_lossy(&self.pending[body..]);
+            asked.trim() == "{}" || path.ends_with("/graphql")
+        };
+        if trial {
+            self.pending.clear();
+            self.answer = Some(Cursor::new(accepted(&self.target, &method, &path)));
+            return Ok(());
+        }
         let to = match &self.target {
             Target::Unix(socket) => format!("{} {path}", socket.display()),
             Target::Tcp(host, port) => {

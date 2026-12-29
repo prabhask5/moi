@@ -1167,7 +1167,7 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     let changes = server.host.changes().take();
     assert_eq!(changes.len(), 1, "{changes:#?}");
     assert_eq!(changes[0].before.as_deref(), Some("paused while the devbox slept"));
-    assert_eq!(changes[0].after.as_deref(), Some("pending: the hub asks it again from its next round"));
+    assert_eq!(changes[0].after.as_deref(), Some("asked again: from the hub's next round"));
     assert_eq!(devbox_status(), "pending");
     // only what moi paused is resumed: a system its owner paused stays paused, and is said while the
     // devbox is awake

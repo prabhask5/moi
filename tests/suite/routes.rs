@@ -1208,12 +1208,13 @@ fn the_daemon_puts_no_name_right_while_a_command_changes_them() {
 const LEFT_TO_THE_TOOL: &str = "maps.example.com is answered by a route of dokploy, which runs in the Swarm with the Docker socket (/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name`";
 
 /// The tool's route for its app compass-ui-a5b6 (a Swarm service), as such a tool writes it.
-fn tool_route(s: &Server) {
+pub(crate) fn tool_route(s: &FixtureHost) {
     s.write(
-        "/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml",
-        "http:\n  routers:\n    compass-ui-a5b6-router-websecure-7:\n      rule: Host(`maps.example.com`)\n      service: compass-ui-a5b6-service-7\n      entryPoints:\n        - websecure\n  services:\n    compass-ui-a5b6-service-7:\n      loadBalancer:\n        servers:\n          - url: http://compass-ui-a5b6:8080\n        passHostHeader: true\n",
+        Path::new("/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml"),
+        "http:\n  routers:\n    compass-ui-a5b6-router-websecure-7:\n      rule: Host(`maps.example.com`)\n      service: compass-ui-a5b6-service-7\n      entryPoints:\n        - websecure\n  services:\n    compass-ui-a5b6-service-7:\n      loadBalancer:\n        servers:\n          - url: http://compass-ui-a5b6:8080\n        passHostHeader: true\n".as_bytes(),
         0o644,
-    );
+    )
+    .unwrap();
 }
 
 /// moi takes no domain off another tool's apps. On a name another tool's route answers, `moi route
@@ -1225,7 +1226,7 @@ fn a_name_another_tools_route_answers_is_left_to_it_with_the_steps_and_taken_onc
     // without a terminal: refused, and nothing made
     let s = Server::open("routes-public-tool-refused");
     s.public();
-    tool_route(&s);
+    tool_route(&s.fixture);
     let (code, out) = s.moi(&add);
     assert_eq!((code, out.as_str()), (2, LEFT_TO_THE_TOOL));
     assert!(!s.file().contains("maps.example.com"));
@@ -1233,7 +1234,7 @@ fn a_name_another_tools_route_answers_is_left_to_it_with_the_steps_and_taken_onc
     // at a terminal: the steps, and `later` makes nothing
     let s = Server::open("routes-public-tool-later");
     s.public();
-    tool_route(&s);
+    tool_route(&s.fixture);
     s.fixture.answer("later");
     let (code, out) = s.moi(&add);
     assert_eq!((code, out.as_str()), (2, LEFT_TO_THE_TOOL));
@@ -1249,7 +1250,7 @@ fn a_name_another_tools_route_answers_is_left_to_it_with_the_steps_and_taken_onc
     // Enter once the user took the domain off in the tool: the name is free, and moi goes on
     let s = Server::open("routes-public-tool-freed");
     s.public();
-    tool_route(&s);
+    tool_route(&s.fixture);
     let host = Arc::clone(&s.host);
     s.fixture.answer_then("", move || {
         host.remove_file(Path::new("/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml")).unwrap();
@@ -1264,7 +1265,7 @@ fn a_name_that_is_taken_is_refused_or_asked_about() {
     let s = Server::open("routes-public-taken");
     s.public();
     // a name another tool's route answers is that tool's
-    tool_route(&s);
+    tool_route(&s.fixture);
     let (code, out) =
         s.moi(&["route", "add", "compass-ui-a5b6", "--name", "maps", "--port", "8080", "--email", EMAIL, "--yes"]);
     assert_eq!((code, out.as_str()), (2, LEFT_TO_THE_TOOL));

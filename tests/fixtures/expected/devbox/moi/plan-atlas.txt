@@ -7,7 +7,7 @@
  3. Incus instance
     + create devbox: images:ubuntu/26.04/cloud, 3 CPU, 5GiB memory, 60GiB disk, 10.77.0.10 on incusbr0, memory saved on sleep (6GiB of disk), not started with the server, user dev
  4. Provision the devbox
-    + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v3.0.0, as on this server) and its timer, agent instructions
+    + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.9.0, as on this server) and its timer, agent instructions
     + set the new devbox's time zone to America/New_York, the server's
     + let the gateway's SSH key into the devbox, from 10.77.0.1 only, and record the devbox's SSH host key
     no GitHub token on this server: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`

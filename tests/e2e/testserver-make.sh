@@ -59,4 +59,6 @@ moi monitors sync
 # a copy off the server, to pull and restore from
 moi backup
 moi push
+# (a job that ran while the setup still wrote its file runs again within two minutes)
+for _ in $(seq 30); do moi status > /dev/null && break; sleep 5; done
 moi status

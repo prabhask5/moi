@@ -73,7 +73,7 @@ export const needing = (name) => NEED[name]();
 export const fresh = () => ({
   pages: "all", host: `moi.${DOMAIN}`, test: null, up_since: START - 41 * 86400, looked: START - 20, boot: null, terminal_lock: 900,
   needs: [NEED.photos(), NEED.media(), NEED.old()],
-  numbers: { mem: last("mem"), mem_max: 16, cpu: last("cpu"), cores: 4, heat: 48 },
+  numbers: { mem: last("mem"), mem_max: 16, cpu: last("cpu"), cores: 4, heat: 48, disk: last("disk") },
   apps: [
     app(0, "media", "Media", "b", `media.${DOMAIN}`, "anyone", 2.4, 7, "10.8", [23], 0.998, 0.9996, { state: "down", since: when(9, 38), why: "Connection refused.", down_note: "Its container stopped by itself at 09:38.", busy_words: "Whoever is watching is cut off." }),
     app(1, "photos", "Photos", "a", `photos.${DOMAIN}`, "you", 1.6, 3, "2.3", [], 1, 0.9999, { home: "photos.home", next: "2.4" }),
@@ -101,14 +101,14 @@ export const fresh = () => ({
     ].map(([icon, inks, command, at, who, note], i) => ({ id: `c${i}`, icon, inks, command, at, who, note })),
   },
   metrics: {
-    source: "beszel", warm: 75, speed: "Media disk", disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
+    source: "beszel", warm: 75, disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
     by_memory: [["Media", 2.4], ["Photos", 1.6], ["Notes", 0.9], ["Code", 0.7], ["Recipes", 0.5], ["Radio", 0.2]], by_cpu: [["Media", 7], ["Photos", 3], ["Code", 2], ["Notes", 1]],
     checks: [CHECK("Resources", "memory, processor, heat"), CHECK("Storage", "every disk, room and health"), CHECK("Services", "34 of 34 run"), CHECK("Tunnel", "names from outside")],
   },
   backups: {
     last: when(3, 30), size: 1.2e9, databases: 4, away: true, kept: "7 days, 4 weeks, 12 months", next: when(3, 30, 25), running: null, failed: null,
     runs: [{ at: when(3, 30), size: 1.2e9, took: 48 }, { at: when(3, 30, 23), size: 1.2e9, took: 51 }, { at: when(3, 30, 22), size: 1.1e9, took: 47 }],
-    checks: [CHECK("Backup", "made every night"), CHECK("Restore test", "every Sunday, last one worked")],
+    checks: [{ ...CHECK("Backup", "made every night"), seldom: true, last: when(3, 30), next: when(3, 30, 25) }, { ...CHECK("Restore test", "a part is brought back, every week"), seldom: true, last: when(5, 30, 20), next: when(5, 30, 27) }],
   },
   adguard: { state: "works", blocked_share: last("dns") / 100, blocked: 4310, questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
   secrets: {
@@ -116,7 +116,14 @@ export const fresh = () => ({
   },
   logs: {
     today: 9, more: true,
-    changes: [["sign", "a", `photos.${DOMAIN} added`, when(9, 22), "Claude, laptop, you said yes", "c41d"], ["ticket", "d", "Notes 1.8 → 1.9", when(3, 12), "moi, every night", "8e02"], ["scissors", "c", "212 MB of old images gone", when(3, 5), "moi, daily cleanup", null], ["bell", "b", "Media muted for 1 hour", when(20, 14, 23), "you, iPhone", "5a90"], ["envelope", "h", "AdGuard's secret shown", when(18, 40, 23), "you, iPhone", null]].map(([icon, inks, what, at, who, undo], id) => ({ id, icon, inks, what, at, who, undo })),
+    changes: [
+      ["sign", "a", `photos.${DOMAIN} added`, "You said yes to the public name.", null, `photos.${DOMAIN} → the container photos, port 2342, behind a sign-in`, when(9, 22), "Claude, laptop, you said yes", "c41d"],
+      ["computer", "e", "Devbox in Beszel: paused", "The devbox sleeps (since 22:40), and the hub would call it down while it does.", "Up: the hub asks it every minute", "Paused: the hub does not ask it", when(22, 41, 23), "moi, by itself", null],
+      ["ticket", "d", "Notes: 1.8 → 1.9", "A new version was there, and Notes updates by itself.", "notes:latest, 1.8", "notes:latest, 1.9", when(3, 12), "moi, by itself", "8e02"],
+      ["scissors", "c", "212 MB of old images removed", "Nothing uses them any more.", "Three images of old versions", null, when(3, 5), "moi, by itself", null],
+      ["bell", "b", "Media: muted for 1 hour", "You asked for it in the app.", "It rings when it is down", "Muted for 1 hour", when(20, 14, 23), "you, iPhone", "5a90"],
+      ["envelope", "h", "The secret adguard_password shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
+    ].sort((a, b) => b[6] - a[6]).map(([icon, inks, what, why, before, after, at, who, undo], id) => ({ id: `c${id}`, icon, inks, what, why, before, after, at, who, undo })),
     jobs: [["Backup", when(3, 30), "48 s", true], ["Updates", when(3, 31), "1 taken, 2 wait for you", true], ["Cleanup", when(3, 5), "212 MB", true], ["Context", when(9, 30), "nothing new", true], ["Certificate", when(4, 0, 21), "61 days left", true], ["Snapshot", when(4, 10, 20), "no answer, worked at the 2nd try", false]].map(([name, at, note, ok]) => ({ name, at, note, ok })),
   },
   devbox: { state: "asleep", since: when(22, 40, 23), version: "1.15.0", next: "1.16.0", next_since: when(6, 0), memory: [3.1 * 1073741824, 8 * 1073741824], disk: [61 * 1073741824, 120 * 1073741824], names: [`code.${DOMAIN}`, `dev.${DOMAIN}`], home: ["code.home", "dev.home"], checks: [CHECK("Devbox", "answers when it is asked"), CHECK("Devbox Updates", "looked for every day")] },
@@ -134,10 +141,10 @@ const fail = (message, more = {}) => Promise.reject(Object.assign(new Error(mess
 /** `W` the server, `sends` what tells the page, `after` a timer that goes at the demo's pace, `now` its clock. */
 export const answers = ({ W, sends, after, now }) => {
   const the = (id) => W().apps.find((a) => a.id === id), drop = (id) => (W().needs = W().needs.filter((n) => n.id !== id));
-  const log = (icon, inks, what, undo) => {
+  const log = (icon, inks, what, undo, why = "You asked for it in the app.") => {
     const L = W().logs;
     L.today++;
-    L.changes.unshift({ id: `n${L.today}`, icon, inks, what, at: now(), who: "you, on this device", undo: undo ? `u${L.today}` : null });
+    L.changes.unshift({ id: `n${L.today}`, icon, inks, what, why, at: now(), who: "you, on this device", undo: undo ? `u${L.today}` : null });
   };
   /** An app goes away and comes back: each step on its card, a line of dots for how far. */
   const work = (a, kind, steps, ms, end) => {

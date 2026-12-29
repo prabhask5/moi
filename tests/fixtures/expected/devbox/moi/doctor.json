@@ -163,7 +163,7 @@
       "title": "The devbox's SSH host key is the one the gateway connects to"
     },
     {
-      "detail": "devbox 3.0.0",
+      "detail": "devbox 2.9.0",
       "id": "vm-devbox",
       "result": "ok",
       "title": "The devbox runs the release of devbox this server runs"

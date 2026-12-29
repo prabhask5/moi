@@ -52,7 +52,7 @@
     "totalBytes": 107374182400,
     "usedBytes": 42949672960
   },
-  "release": "v3.0.0",
+  "release": "v2.9.0",
   "routing": {
     "by": "moi",
     "file": null,

@@ -569,3 +569,20 @@ fn a_plan_keeps_the_real_time_beside_its_own() {
     assert_eq!(planning.now(), then);
     assert_eq!(planning.wall_clock(), s.host.now());
 }
+
+/// Whether the token may do what a run needs is tried with requests Cloudflare refuses: they change
+/// nothing, so a plan neither lists them nor stops at them.
+#[test]
+fn a_plan_is_not_stopped_by_the_trial_of_the_token() {
+    let s = Server::open("plans-token-trial");
+    known(&s);
+    let made = plan::make(&s.host, &words("route add seerr --name media-requests --yes"), &BTreeMap::new()).unwrap();
+    // what it would send first is the tunnel this server has not got yet, and nothing before it
+    let sent: Vec<&str> = made
+        .effects
+        .iter()
+        .filter_map(|e| if let Effect::Send { to, .. } = e { Some(to.as_str()) } else { None })
+        .collect();
+    assert_eq!(sent.len(), 1, "{sent:#?}");
+    assert!(sent[0].ends_with("/cfd_tunnel"), "{sent:#?}");
+}

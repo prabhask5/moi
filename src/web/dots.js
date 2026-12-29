@@ -301,6 +301,18 @@ export const rest = (cv) => {
   const o = shows(cv);
   draw(cv, o.wait ? { ...o, v: "ghost", dev: 0, t: 0 } : o);
 };
+const coming = new IntersectionObserver((seen) => {
+  for (const { target: cv, isIntersecting } of seen) {
+    if (!isIntersecting) continue;
+    coming.unobserve(cv);
+    if (cv.isConnected && !waiting.moving(cv)) rest(cv);
+  }
+}, { rootMargin: "300px" });
+/** Draw prints as they rest: those on the screen now, the others when they are about to be on it. */
+export const restAll = (all) => {
+  const on = all.map((cv) => cv.getBoundingClientRect().top < innerHeight + 160);
+  all.forEach((cv, i) => (on[i] ? rest(cv) : coming.observe(cv)));
+};
 /** Every print under `root`, at rest. */
 export const prints = (root) => [...root.querySelectorAll("canvas[data-p]")];
 dusk.addEventListener("change", () => prints(document).forEach((c) => waiting.moving(c) || rest(c)));

@@ -19,21 +19,26 @@ const places = (root) => {
   };
 };
 const leave = (el, root) => {
+  let over = false;
   const end = () => {
+    if (over) return;
+    over = true;
     const slide = places(root), row = el.parentElement;
     el.remove();
     // a row of prints keeps its places until the one that goes has gone
-    if (row?.matches(".series") && ![...row.children].some((x) => x.leaving)) row.style.setProperty("--n", row.children.length);
+    if (row?.matches(".series") && ![...row.children].some((x) => x.leaving) && row.dataset.n) row.style.setProperty("--n", row.dataset.n);
     slide();
   };
   el.style.pointerEvents = "none";
+  // a movement that something else cut short never says that it has ended
+  setTimeout(end, 1000);
   if (el.matches("canvas[data-p]")) return gone(el, [0.5, 1], end);
   const a = mv(el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-14px)" }], 240, 0, "ease-in", { fill: "forwards" });
   if (a) a.onfinish = end;
   else end();
 };
 /** The attributes a movement or the user's hand keeps. */
-const KEPT = new Set(["data-p", "value", "width", "height"]);
+const KEPT = new Set(["data-p", "value", "width", "height", "aria-busy"]);
 const attributes = (el, to) => {
   for (const { name } of [...el.attributes]) if (!to.hasAttribute(name) && !KEPT.has(name)) el.removeAttribute(name);
   for (const { name, value } of to.attributes) if (!KEPT.has(name) && el.getAttribute(name) !== value) el.setAttribute(name, value);
@@ -50,7 +55,7 @@ const element = (el, to, cx) => {
   }
   const state = el.className, own = el.dataset.own !== undefined && to.dataset.own !== undefined;
   const grew = el.nodeName === "circle" && el.closest(".left") && +to.getAttribute("r") > +el.getAttribute("r") + 1;
-  if (el.matches(".series") && !calm() && el.children.length > to.children.length && to.querySelector(":scope>[data-k]")) to.style.setProperty("--n", el.children.length);
+  const across = el.matches(".series") && to.style.getPropertyValue("--n"), was = across && el.style.getPropertyValue("--n");
   attributes(el, to);
   if (own) return;
   if (el.className !== state && typeof state === "string") {
@@ -62,10 +67,16 @@ const element = (el, to, cx) => {
   }
   if (grew) mv(el, [{ scale: "0" }, { scale: "1" }], 260, 0, "cubic-bezier(.2,1.6,.3,1)");
   children(el, to, cx);
+  // a row of prints keeps its places while one of them goes; `leave` closes it up
+  if (across && +was > +across && [...el.children].some((x) => x.leaving)) {
+    el.dataset.n = across;
+    el.style.setProperty("--n", was);
+  }
 };
 const children = (el, to, cx) => {
   const pool = new Map();
-  for (const n of el.childNodes) {
+  for (const n of [...el.childNodes]) {
+    if (n.leaving && cx.whole) n.remove();
     if (n.leaving || n.beside) continue;
     const k = keyOf(n);
     pool.has(k) ? pool.get(k).push(n) : pool.set(k, [n]);
@@ -74,7 +85,7 @@ const children = (el, to, cx) => {
   // what goes: with a movement where it stands, or at once
   for (const over of pool.values())
     for (const n of over) {
-      if (n.nodeType === 1 && n.dataset.k && el.matches(".list,.grid,.series") && !calm()) {
+      if (n.nodeType === 1 && n.dataset.k && el.matches(".list,.grid,.series") && !calm() && !cx.whole) {
         n.leaving = true;
         cx.left.push(n);
       } else n.remove();
@@ -100,11 +111,11 @@ const children = (el, to, cx) => {
     } else if (same.nodeType === 1) element(same, n, cx);
   }
 };
-/** Make `el` what `html` says. */
-export const patch = (el, html) => {
+/** Make `el` what `html` says; with `whole`, all of it at once, for whoever moves it as one. */
+export const patch = (el, html, { whole = false } = {}) => {
   const to = document.createElement("template");
   to.innerHTML = html;
-  const cx = { turned: [], popped: [], came: [], left: [], moved: false, title: null }, slide = places(el);
+  const cx = { turned: [], popped: [], came: [], left: [], moved: false, title: null, whole }, slide = whole ? () => {} : places(el);
   children(el, to.content, cx);
   slide(cx.moved ? 720 : 380);
   cx.left.forEach((e) => leave(e, el));
@@ -113,11 +124,12 @@ export const patch = (el, html) => {
   for (const n of cx.came) {
     if (n.nodeType !== 1) continue;
     [...(n.matches("canvas[data-p]") ? [n] : []), ...n.querySelectorAll("canvas[data-p]")].forEach(rest);
+    if (whole) continue;
     if (n.matches("s")) mv(n, [{ backgroundSize: "0 1.5px" }, { backgroundSize: "100% 1.5px" }], 420, 100);
     else if (n.matches(".r")) mv(n, [{ opacity: 0, transform: "translate(8px,6px)" }, { opacity: 1, transform: "none" }], 550, 0, SPRING);
     else rows(n);
   }
-  if (cx.title) titles(cx.title.parentElement);
+  if (cx.title && !whole) titles(cx.title.parentElement);
   beats(el);
   return cx;
 };

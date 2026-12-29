@@ -52,6 +52,7 @@ pub fn whole(here: &Here<'_>, who: &Who) -> Value {
     if all {
         wanted.extend([
             ("apps", seconds(2), part_apps as super::live::Make),
+            ("use", seconds(15), part_use),
             ("server", seconds(3), part_server),
             ("checks", seconds(20), part_checks),
             ("backups", seconds(3), part_backups),
@@ -89,7 +90,7 @@ pub fn whole(here: &Here<'_>, who: &Who) -> Value {
         "settings": settings(here, who, &part("links")),
     });
     if all {
-        out["metrics"] = metrics(here, &out["apps"], &server, &checks);
+        out["metrics"] = metrics(here, &part("use"), &server, &checks);
         out["backups"] = part("backups");
         for (name, monitors) in
             [("backups", &checks["backups"]), ("adguard", &checks["adguard"]), ("devbox", &checks["devbox"])]
@@ -116,42 +117,45 @@ fn part_apps(cx: &Cx) -> Value {
         Ok(list) => list,
         Err(_) => return json!([]),
     };
-    usage(cx, &mut list);
+    super::metrics::share_out(&mut list, &cx.live.used(&cx.host, MINUTE));
+    for app in list.iter_mut().filter(|a| a.memory.is_none()) {
+        app.no.extend(["amem", "acpu"]);
+    }
     json!(list)
 }
 
-/// Memory and processor of each app's containers, from their own counters.
-fn usage(cx: &Cx, list: &mut [App]) {
-    let docker = Docker::new(Arc::clone(&cx.host)).with_timeout(seconds(5));
-    let running = docker.containers(false).unwrap_or_default();
-    let cores = cx.live.numbers(cx.host.as_ref()).cores.unwrap_or(1).max(1) as f64;
-    let mut busy = cx.live.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    for app in list {
-        let (mut memory, mut cpu) = (None, None);
-        for c in &running {
-            let id = c["Id"].as_str().unwrap_or_default();
-            let mine = c["Names"].as_array().into_iter().flatten().filter_map(Value::as_str);
-            if !mine.map(|n| n.trim_start_matches('/')).any(|n| app.parts.iter().any(|p| p == n)) {
-                continue;
+/// What uses the most, apps and containers of none: by memory, and by processor.
+fn part_use(cx: &Cx) -> Value {
+    let Some(w) = with(cx) else { return Value::Null };
+    let Ok(mut list) = apps::list(&w.host, &w.loaded, &w.db) else { return Value::Null };
+    let left = super::metrics::share_out(&mut list, &cx.live.used(&cx.host, MINUTE));
+    let docker = Docker::new(Arc::clone(&w.host)).with_timeout(seconds(5));
+    let containers = docker.containers(false).unwrap_or_default();
+    let deployers = crate::deployers::Deployers::on(w.host.as_ref(), &containers);
+    let mut all: Vec<(String, f64, Option<f64>)> =
+        list.into_iter().filter_map(|a| Some((a.name, a.memory?, a.cpu))).collect();
+    for (name, mem, cpu) in super::metrics::rest(&left, &deployers) {
+        match all.iter_mut().find(|(n, ..)| *n == name) {
+            Some(row) => {
+                row.1 += mem;
+                row.2 = row.2.zip(cpu).map(|(a, b)| a + b).or(row.2).or(cpu);
             }
-            let Some((gb, time)) = super::metrics::container(cx.host.as_ref(), id) else { continue };
-            *memory.get_or_insert(0.0) += gb;
-            let now = std::time::Instant::now();
-            if let Some((at, before)) = busy.insert(id.to_string(), (now, time)) {
-                let passed = now.duration_since(at).as_micros().max(1) as f64;
-                *cpu.get_or_insert(0.0) += time.saturating_sub(before) as f64 / passed / cores * 100.0;
-            }
-        }
-        // two digits are what a page shows: a number that differs by less is not another state
-        app.memory = memory.map(|m| (m * 10.0).round() / 10.0);
-        app.cpu = cpu.map(|c| c.round());
-        if app.memory.is_none() {
-            app.no.extend(["amem", "acpu"]);
+            None => all.push((name, mem, cpu)),
         }
     }
-    let there: Vec<&str> = running.iter().filter_map(|c| c["Id"].as_str()).collect();
-    busy.retain(|id, _| there.contains(&id.as_str()));
+    let most = |mut rows: Vec<(String, f64)>| {
+        rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+        rows.truncate(5);
+        rows
+    };
+    json!({
+        "memory": most(all.iter().map(|(n, m, _)| (n.clone(), *m)).collect()),
+        "cpu": most(all.iter().filter_map(|(n, _, c)| Some((n.clone(), (*c)?))).collect()),
+    })
 }
+
+/// How long how busy an app is is looked at over.
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// The server itself: what the daemon wrote for the screen a minute ago at most.
 fn part_server(cx: &Cx) -> Value {
@@ -230,6 +234,7 @@ fn part_checks(cx: &Cx) -> Value {
     let kuma = w.loaded.config.monitors.kuma.enabled;
     let kuma =
         kuma.then(|| crate::monitors::local_inventory(w.host.as_ref(), &w.loaded.config, &docker).ok()).flatten();
+    let zone = crate::daemon::zone::load(w.host.as_ref());
     let mut out = json!({ "metrics": [], "backups": [], "adguard": [], "devbox": [] });
     for (owner, page, name, says) in CHECKS {
         let monitor =
@@ -252,11 +257,38 @@ fn part_checks(cx: &Cx) -> Value {
                 json!({ "name": name, "says": says, "state": if *last { "up" } else { "down" }, "up": up, "why": short(why) })
             }
         };
+        let mut row = row;
+        if let Some((job, schedule)) = occasional(&w.loaded.config, owner) {
+            // what happens once a night has no share of the day: it was well or not, and when
+            let ran = job.and_then(|job| {
+                let one = "SELECT last_run FROM schedule_runs WHERE job = ?1";
+                w.db.conn().query_row(one, [job], |r| r.get::<_, i64>(0)).ok()
+            });
+            let last = ran.or_else(|| monitor.filter(|_| job.is_none()).and_then(|(_, m)| m.last_beat));
+            row["last"] = json!(last);
+            row["next"] = json!(
+                schedule
+                    .and_then(|s| crate::daemon::calendar::Calendar::parse(&s))
+                    .and_then(|c| c.next_after(w.now, &zone))
+            );
+            row["seldom"] = json!(true);
+        }
         if let Some(rows) = out[*page].as_array_mut() {
             rows.push(row);
         }
     }
     out
+}
+
+/// The job behind a monitor that hears of it once a night or a week, and its times.
+fn occasional(config: &crate::config::Config, owner: &str) -> Option<(Option<&'static str>, Option<String>)> {
+    let b = &config.backup;
+    match owner {
+        "check:backup" => Some((Some("backup"), b.enabled.then(|| b.schedule.clone()))),
+        "backup:drill" => Some((Some("drill"), b.drill.clone().filter(|_| b.enabled))),
+        crate::update::MONITOR | crate::monitors::DEVBOX_UPDATES => Some((None, None)),
+        _ => None,
+    }
 }
 
 fn runs(db: &Db, check: &str, from: i64) -> Vec<(bool, String)> {
@@ -288,7 +320,7 @@ fn part_backups(cx: &Cx) -> Value {
     }
     let all: Vec<(i64, bool, i64, i64)> =
         w.db.conn()
-            .prepare("SELECT at, status = 'ok', bytes, duration_s FROM backup_runs ORDER BY id DESC LIMIT 5")
+            .prepare("SELECT at, status = 'ok', bytes, IFNULL(duration_s, 0) FROM backup_runs ORDER BY id DESC LIMIT 5")
             .and_then(|mut s| {
                 s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect())
             })
@@ -298,7 +330,7 @@ fn part_backups(cx: &Cx) -> Value {
     let runs: Vec<Value> = all
         .iter()
         .take(4)
-        .map(|(at, ok, bytes, took)| json!({ "at": at, "ok": ok, "size": if *bytes > 0 { Some(bytes) } else { None }, "took": took }))
+        .map(|(at, ok, bytes, took)| json!({ "at": at - took, "ok": ok, "size": if *bytes > 0 { Some(bytes) } else { None }, "took": took }))
         .collect();
     let away = b.offsite.enabled;
     let day = 86_400;
@@ -323,7 +355,7 @@ fn part_backups(cx: &Cx) -> Value {
     };
     let zone = crate::daemon::zone::load(w.host.as_ref());
     json!({
-        "last": good.map(|r| r.0),
+        "last": good.map(|r| r.0 - r.3),
         "size": good.map(|r| r.2),
         "databases": crate::backup::progress::databases(&w.db),
         "away": away,
@@ -498,6 +530,19 @@ fn link_for(keys: &[String]) -> Option<String> {
     keys.iter().any(|k| k == "cloudflare.api_token").then(crate::cloudflare::token::template_link)
 }
 
+/// A job in the words of the page: `check:tunnel` is "Tunnel check".
+fn job_name(job: &str) -> String {
+    let word = |w: &str| match w {
+        "dns" | "mcp" => w.to_uppercase(),
+        w => w.to_string(),
+    };
+    let words: Vec<String> = match job.split_once(':') {
+        Some(("check", of)) => of.split(['-', '_']).map(word).chain(["check".into()]).collect(),
+        _ => job.split(['-', '_', ':']).map(word).collect(),
+    };
+    capital(&words.join(" "))
+}
+
 /// Who did something, in the words of the page: the name of a session, `you, iPhone`, or moi itself.
 #[must_use]
 pub fn who(by: &str) -> String {
@@ -512,7 +557,9 @@ pub fn who(by: &str) -> String {
     }
     let job = by.trim_start_matches("the job ").trim_start_matches("the daemon's ").trim_matches('`');
     match job {
+        // which job it was says nothing to anybody: why it did it stands beside it
         "" => "moi".into(),
+        j if j.starts_with("job ") => "moi, by itself".into(),
         j => format!("moi, {j}"),
     }
 }
@@ -540,6 +587,9 @@ fn part_logs(cx: &Cx) -> Value {
                 "icon": picture.name(),
                 "inks": of_moment(picture, at),
                 "what": what_changed(c),
+                "why": told(&c.why),
+                "before": c.before.as_deref().map(told),
+                "after": c.after.as_deref().map(told),
                 "at": at,
                 "who": who(&c.by),
                 "undo": code,
@@ -560,10 +610,10 @@ fn part_logs(cx: &Cx) -> Value {
         .unwrap_or_default()
         .into_iter()
         .map(|(job, at, status, message, ms)| {
-            let ok = status.as_deref().is_none_or(|s| s == "ok");
+            let ok = !matches!(status.as_deref(), Some("failed" | "down"));
             let said = message.filter(|m| !m.is_empty()).map(|m| short(&m));
             let took = ms.map(|ms| crate::ui::duration(Duration::from_millis(u64::try_from(ms).unwrap_or(0))));
-            json!({ "name": capital(&job.replace(['-', '_'], " ")), "at": at, "note": said.or(took).unwrap_or_default(), "ok": ok })
+            json!({ "name": job_name(&job), "at": at, "note": said.or(took).unwrap_or_default(), "ok": ok })
         })
         .collect();
     // what ran as root in a session's window is part of the log too
@@ -575,7 +625,7 @@ fn part_logs(cx: &Cx) -> Value {
             .flatten()
             .map_or_else(|| "a session".into(), |g| g.name);
         let line = j.words.lines().next().unwrap_or_default().to_string();
-        changes.push(json!({ "id": j.id, "icon": "match", "inks": "g", "what": line, "at": j.started, "who": format!("{who}, as root"), "undo": null, "undone": null }));
+        changes.push(json!({ "id": j.id, "icon": "match", "inks": "g", "what": line, "why": "", "before": null, "after": null, "at": j.started, "who": format!("{who}, as root"), "undo": null, "undone": null }));
     }
     changes.sort_by_key(|c| -c["at"].as_i64().unwrap_or(0));
     changes.truncate(more);
@@ -583,17 +633,54 @@ fn part_logs(cx: &Cx) -> Value {
     json!({ "today": count, "more": kept.len() > more, "changes": changes, "jobs": jobs })
 }
 
-/// A change on one line.
+/// The numbers of a version in what something was or is: "acme/web:latest, v1.2.3 (c72706ef0535)" has 1.2.3.
+fn version(text: &str) -> Option<&str> {
+    text.split([' ', ',', '(', ')', ':', '@']).map(|w| w.trim_start_matches('v')).find(|w| {
+        w.starts_with(|c: char| c.is_ascii_digit())
+            && w.contains('.')
+            && !w.contains('/')
+            && w.parse::<std::net::IpAddr>().is_err()
+    })
+}
+
+/// The start of what something is now, where that says it in a few words: "paused: the hub does not ask it" says
+/// "paused".
+fn in_short(text: &str) -> Option<&str> {
+    let end = [": ", "; ", ", ", " of ", " ("].iter().filter_map(|at| text.find(at)).min().unwrap_or(text.len());
+    let short = text[..end].trim();
+    (!short.is_empty() && short.chars().count() <= 32).then_some(short)
+}
+
+/// A change on one line: the thing, and what became of it.
 #[must_use]
 pub fn what_changed(c: &crate::talk::Change) -> String {
-    let first = |t: &str| t.lines().next().unwrap_or_default().to_string();
-    let what = capital(&first(&c.what));
-    match (c.before.as_deref().map(first), c.after.as_deref().map(first)) {
+    let first = |t: &str| t.lines().next().unwrap_or_default().trim().to_string();
+    let named = first(&c.what);
+    let what = match (c.place, named.strip_prefix("system ")) {
+        (crate::talk::Place::Beszel, Some(system)) => format!("{} in Beszel", capital(system)),
+        _ => capital(&named),
+    };
+    let nothing = |t: &String| t == "-" || t == "none" || t.starts_with("none:") || t.starts_with("no ");
+    let (before, after) = (c.before.as_deref().map(first), c.after.as_deref().map(first));
+    match (before.filter(|b| !nothing(b)), after) {
         (None, Some(_)) => format!("{what} added"),
-        (Some(_), None) => format!("{what} gone"),
-        (Some(a), Some(b)) if a.chars().count() + b.chars().count() < 40 => format!("{what}: {a} → {b}"),
-        _ => format!("{what} changed"),
+        (_, None) => format!("{what} removed"),
+        (Some(a), Some(b)) => match (version(&a), version(&b)) {
+            (Some(old), Some(new)) if old != new => format!("{what}: {old} → {new}"),
+            _ if b == "shown on this device" => format!("{what} shown"),
+            _ if a.chars().count() + b.chars().count() < 40 => format!("{what}: {a} → {b}"),
+            _ => in_short(&b).map_or_else(|| format!("{what} changed"), |now| format!("{what}: {now}")),
+        },
     }
+}
+
+/// What was and is, and why, for whoever opens a change: a few lines of each.
+fn told(text: &str) -> String {
+    let mut said: String = text.trim().chars().take(400).collect();
+    if said.len() < text.trim().len() {
+        said.push('…');
+    }
+    capital(&said)
 }
 
 /// The devbox, from its gateway; it is never woken for this.
@@ -620,26 +707,14 @@ fn part_links(cx: &Cx) -> Value {
 
 // ------------------------------------------------------------------------- what is put together
 
-fn metrics(here: &Here<'_>, list: &Value, server: &Value, checks: &Value) -> Value {
-    let by = |field: &str| {
-        let mut rows: Vec<(String, f64)> = list
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|a| Some((a["name"].as_str()?.to_string(), a[field].as_f64()?)))
-            .collect();
-        rows.sort_by(|a, b| b.1.total_cmp(&a.1));
-        rows.truncate(5);
-        rows
-    };
+fn metrics(here: &Here<'_>, uses: &Value, server: &Value, checks: &Value) -> Value {
     let beszel = here.loaded.config.beszel.enabled;
     json!({
         "source": if beszel { "beszel" } else { "moi" },
         "warm": server["limits"]["heat"].as_u64().or(server["limits"]["temperature"].as_u64()).unwrap_or(75),
-        "speed": if beszel { json!("Disks") } else { Value::Null },
         "disks": server["disks"],
-        "by_memory": by("memory"),
-        "by_cpu": by("cpu"),
+        "by_memory": uses["memory"],
+        "by_cpu": uses["cpu"],
         "checks": checks["metrics"],
     })
 }

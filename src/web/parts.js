@@ -1,7 +1,7 @@
 /* The pieces every page is made of, as HTML. Whatever comes from the server goes through `esc`. */
 import { print } from "./dots.js";
 import { digits } from "./graph.js";
-import { esc, plural, roughly, span } from "./words.js";
+import { capital, dayAndClock, esc, plural, roughly, soon, span } from "./words.js";
 
 const LINES = {
   home: "M4 8.5Q4 4 12 4T20 8.5V10q0 1-1 1H16.5q-1 0-1-1V9q-3.5-1-7 0v1q0 1-1 1H5q-1 0-1-1ZM7 12.5Q12 10.5 17 12.5L19 19q.2 1-1 1H6q-1.2 0-1-1ZM12 14.6a1.7 1.7 0 1 0 .01 0",
@@ -87,9 +87,24 @@ export const choice = (words, on, name, dis = []) =>
   `<div class="choice" role="group" data-choice="${name}">${words.map((w, i) => `<button class="${i === on ? "on" : ""}"${dis.includes(i) ? " disabled" : ""} aria-pressed="${i === on}">${w}</button>`).join("")}</div>`;
 export const toggle = (on, verb, words) => `<button class="toggle${on ? " on" : ""}" role="switch" aria-checked="${!!on}" aria-label="${esc(words)}" data-do="${verb}"></button>`;
 /** A name, a value and a line of dots. */
+/** An address that can break after a dot, its site darker than what stands before it. */
+export const address = (a) => {
+  const all = a.split("."), site = all.length > 2 && all.at(-1).length === 2 && all.at(-2).length <= 3 ? 3 : 2;
+  // a label no person reads is a key of a machine's: how it begins and ends is enough
+  const label = (w) => esc(w.length > 24 ? `${w.slice(0, 8)}…${w.slice(-6)}` : w);
+  const dotted = (l) => l.map(label).join(".<wbr>"), before = all.slice(0, -site);
+  return `<b class="addr">${before.length ? `<i>${dotted(before)}.</i><wbr>` : ""}${dotted(all.slice(-site))}</b>`;
+};
+/** A list of addresses, each with how often. */
+export const most = (l) => l.map(([a, n], i) => `<div class="most" data-k="${esc(a)}">${address(a)}<b class="serif">${n.toLocaleString("en")}</b>${meter(n / (Math.max(1, l[0][1]) / 0.95), 38)}</div>`).join("");
 export const measure = (a, b, f, dots) => `<div class="mr" data-k="${esc(a)}"><div class="ml"><b>${esc(a)}</b><span class="quiet small">${b}</span></div>${meter(f, dots)}</div>`;
 /** A check of the server, as Uptime Kuma has it. */
-export const check = (c) => row(dot(c.state), esc(c.name), esc(c.state === "down" ? c.why || "it fails" : c.says), `<b class="serif share">${c.up == null ? "–" : `${+(c.up * 100).toFixed(1)} %`}</b>`, { key: `check-${c.name}` });
+export const check = (c, now) => {
+  // what runs once a night has no share of the day: when it last ran, and when it first will
+  const ran = `<span class="quiet small ran">${c.last ? capital(dayAndClock(c.last, now)) : "not yet"}</span>`;
+  const says = c.state === "down" && c.last !== null ? c.why || "it fails" : c.seldom && !c.last && c.next ? `the first ${soon(c.next, now)}` : c.says;
+  return row(dot(c.seldom && !c.last ? "off" : c.state), esc(c.name), esc(says), c.seldom ? ran : `<b class="serif share">${c.up == null ? "–" : `${+(c.up * 100).toFixed(1)} %`}</b>`, { key: `check-${c.name}` });
+};
 
 // ------------------------------------------------------------------ graphs
 /** What each metric is called, its unit, its digits and its second ink. */
@@ -97,11 +112,11 @@ export const METRICS = {
   mem: { title: "Memory", unit: "GB", dec: 1, kind: "a" },
   cpu: { title: "Processor", unit: "%", dec: 0, kind: "c" },
   heat: { title: "Heat", unit: "°C", dec: 0, kind: "a" },
-  disk: { title: "Disk, speed", unit: "MB/s", dec: 0, kind: "c" },
+  disk: { title: "Disks, speed", unit: "MB/s", dec: 0, kind: "c", less: { under: 10, times: 1, unit: "MB/s", dec: 1 } },
   dns: { title: "Blocked", unit: "%", dec: 0, kind: "c" },
   ping: { title: "Answers in", unit: "ms", dec: 0, kind: "c" },
-  amem: { title: "Memory", unit: "GB", dec: 1, kind: "a" },
-  acpu: { title: "Processor", unit: "%", dec: 0, kind: "c" },
+  amem: { title: "Memory", unit: "GB", dec: 1, kind: "a", less: { under: 1, times: 1000, unit: "MB", dec: 0 } },
+  acpu: { title: "Processor", unit: "%", dec: 0, kind: "c", less: { under: 10, times: 1, unit: "%", dec: 1 } },
 };
 export const RANGES = [
   { key: "1h", says: "1 h", axis: ["1 hour ago", "30 min", "now"] },

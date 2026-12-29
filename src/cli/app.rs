@@ -166,7 +166,7 @@ pub(super) fn apps(
 
 pub(super) fn metrics(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let w = with(cli, host.as_ref())?;
-    let mut before = None;
+    let mut before = metrics::Counters::default();
     let _ = metrics::now(host.as_ref(), &mut before);
     host.sleep(std::time::Duration::from_millis(500));
     let now = metrics::now(host.as_ref(), &mut before);

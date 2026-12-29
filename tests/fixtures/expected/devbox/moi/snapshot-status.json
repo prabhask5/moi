@@ -9,7 +9,7 @@
     "dev": "dev.example.com"
   },
   "instance": "devbox",
-  "release": "v3.0.0",
+  "release": "v2.9.0",
   "routing": {
     "file": null,
     "network": "homelab",

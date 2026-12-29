@@ -25,7 +25,7 @@
   ✓ Agents can open and look at web pages — playwright-cli is installed
   ✓ The devbox lets the gateway's SSH key in — from the bridge only
   ✓ The devbox's SSH host key is the one the gateway connects to — recorded in the server's config
-  ✓ The devbox runs the release of devbox this server runs — devbox 3.0.0
+  ✓ The devbox runs the release of devbox this server runs — devbox 2.9.0
   ✓ The repositories have been synced — 10:00 EDT
   ✓ The developer context has been written — 08:00 EDT
   ✓ ~/dotfiles is the dotfiles repository's default branch — on main, as on GitHub

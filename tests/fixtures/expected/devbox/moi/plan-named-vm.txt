@@ -12,14 +12,14 @@
     ~ eth0 ipv4.address: (unset) → 10.77.0.10 (so the address the gateway reaches it at never changes)
  4. Provision the devbox
     the devbox is asleep: applying this wakes it, to install as dev in devbox; let the gateway's SSH key into the devbox, from 10.77.0.1 only, and record the devbox's SSH host key
-    + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v3.0.0, as on this server) and its timer, agent instructions
+    + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.9.0, as on this server) and its timer, agent instructions
     the devbox's time zone: not checked: the devbox is asleep, and devbox has no record of the zone it set; the next moi devbox up while it is awake reads it
     + let the gateway's SSH key into the devbox, from 10.77.0.1 only, and record the devbox's SSH host key
     no GitHub token on this server: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`
  5. Dotfiles
     none given: `moi devbox up --dotfiles` followed by your dotfiles repository's clone URL (GitHub's Code button shows it) brings your shell, editor and agent setup
  6. Server config
-    ~ replace /etc/devbox/devbox.toml: code.example.com → devbox (10.77.0.10); gateway.listen = "172.18.0.1:8080", routing.network = "dokploy-network", routing.provider = "traefik-file", routing.service_url (not shown), vm.devbox = "/usr/local/lib/devbox/releases/v1.1.0/devbox" → gateway.listen = "172.19.0.1:8080", routing.network = "homelab", routing.provider = "none", routing.service_url (not shown), vm.devbox = "/usr/local/lib/devbox/releases/v3.0.0/devbox"
+    ~ replace /etc/devbox/devbox.toml: code.example.com → devbox (10.77.0.10); gateway.listen = "172.18.0.1:8080", routing.network = "dokploy-network", routing.provider = "traefik-file", routing.service_url (not shown), vm.devbox = "/usr/local/lib/devbox/releases/v1.1.0/devbox" → gateway.listen = "172.19.0.1:8080", routing.network = "homelab", routing.provider = "none", routing.service_url (not shown), vm.devbox = "/usr/local/lib/devbox/releases/v2.9.0/devbox"
     + write /etc/devbox/gateway.toml: what the gateway reads of it
     + write /etc/devbox/dev.json: where DevRex and the editor are
  7. Gateway

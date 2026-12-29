@@ -378,6 +378,48 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE mcp_grants DROP COLUMN server;
     ",
     },
+    Migration {
+        version: 18,
+        name: "one list in the chat",
+        sql: "
+        -- what each call of a chat asked and got, for the list the chat shows
+        CREATE TABLE mcp_entries (
+            id       INTEGER PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            chat     TEXT NOT NULL,                    -- the chat, where its app says which; else empty
+            at       INTEGER NOT NULL,
+            rev      INTEGER NOT NULL,                 -- rises with every change of any entry
+            ref      TEXT,                             -- the approval, job or look it waits for
+            state    TEXT NOT NULL,                    -- running, waiting, done, failed, denied, expired
+            data     TEXT NOT NULL
+        );
+        CREATE INDEX mcp_entries_by_rev ON mcp_entries (grant_id, rev);
+        -- a list in a chat: its entries are those from its first on, until the next list of the same chat
+        CREATE TABLE mcp_boards (
+            id       TEXT PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            chat     TEXT NOT NULL,
+            at       INTEGER NOT NULL,
+            first    INTEGER NOT NULL
+        );
+        ",
+    },
+    Migration {
+        version: 19,
+        name: "what each app uses",
+        sql: "
+        ALTER TABLE metrics ADD COLUMN disk REAL;      -- MB a second, read and written, all disks
+        -- every five minutes for a day, an hour's average for a month
+        CREATE TABLE app_metrics (
+            app TEXT NOT NULL,                         -- the app's id
+            at  INTEGER NOT NULL,
+            mem REAL,                                  -- gigabytes
+            cpu REAL,                                  -- percent of all cores
+            up  REAL,                                  -- 1 up, 0 down; NULL while it is stopped on purpose
+            PRIMARY KEY (app, at)
+        ) WITHOUT ROWID;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
@@ -460,7 +502,13 @@ impl Db {
             let failed = |e: rusqlite::Error| {
                 Error::Db(format!("migration {} ({}) failed, nothing of it was applied: {e}", m.version, m.name))
             };
-            let tx = conn.transaction().map_err(failed)?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(failed)?;
+            // the daemon and a command can open it at the same moment: the other one may have applied it
+            // while this one waited for its turn
+            let there: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
+            if there >= m.version {
+                continue;
+            }
             tx.execute_batch(
                 "CREATE TABLE IF NOT EXISTS schema_history (
                     version    INTEGER PRIMARY KEY,
