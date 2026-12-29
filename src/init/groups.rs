@@ -715,7 +715,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
         let names: Vec<String> = pieces
             .routes
             .iter()
-            .filter(|r| r.web() && (r.hostname == *old || r.hostname.ends_with(&format!(".{old}"))))
+            .filter(|r| r.hostname == *old || r.hostname.ends_with(&format!(".{old}")))
             .map(|r| r.hostname.clone())
             .collect();
         if !names.is_empty() {

@@ -32,8 +32,7 @@ pub struct Tunnel {
 pub struct State {
     /// The token that is accepted.
     pub token: String,
-    /// The permissions the token lacks: `zone`, `dns`, `tunnel`, `access`, `access_org`, `r2`, `analytics`,
-    /// `workers_scripts`.
+    /// The permissions the token lacks: `zone`, `dns`, `tunnel`, `access`, `access_org`, `r2`, `analytics`.
     pub lacks: Vec<&'static str>,
     /// `false`: everything under `/zones` is refused.
     pub may_edit_dns: bool,
@@ -46,8 +45,6 @@ pub struct State {
     pub apps: Vec<Value>,
     pub policies: Vec<Value>,
     pub sign_ins: Vec<Value>,
-    /// Certificate authorities: application id and public key.
-    pub cas: Vec<(String, String)>,
     /// R2 is switched on for the account. `false`: every R2 call is answered "Please enable R2".
     pub r2: bool,
     /// The user switches R2 on after this many calls were refused for it.
@@ -77,10 +74,6 @@ pub struct State {
     /// Called after every request that is no question, with the state as it then is: what a test
     /// wants to hold at every moment.
     pub watch: Option<Watch>,
-    /// The account's Workers: name and what was uploaded.
-    pub workers: Vec<(String, String)>,
-    /// The account's workers.dev address (`<it>.workers.dev`); `None`: it has none yet.
-    pub workers_subdomain: Option<String>,
     next: u32,
 }
 
@@ -147,7 +140,6 @@ impl FakeCloudflare {
             apps: Vec::new(),
             policies: Vec::new(),
             sign_ins: vec![json!({ "id": "FAKEpin", "name": "One-time PIN", "type": "onetimepin", "config": {} })],
-            cas: Vec::new(),
             r2: true,
             r2_on_after: None,
             buckets: Vec::new(),
@@ -162,8 +154,6 @@ impl FakeCloudflare {
             lose: None,
             two_on_a_domain: false,
             watch: None,
-            workers: Vec::new(),
-            workers_subdomain: Some("FAKEsub".to_string()),
             next: 0,
         })))
     }
@@ -354,38 +344,6 @@ impl FakeCloudflare {
                 }
             }
 
-            // ------------------------------------------------------------------------------------ Workers
-            (_, ["accounts", _, "workers", ..]) if state.lacks("workers_scripts") => refused(),
-            ("GET", ["accounts", _, "workers", "subdomain"]) => match &state.workers_subdomain {
-                Some(sub) => ok(json!({ "subdomain": sub })),
-                None => error(404, 10007, "This account does not have a workers.dev subdomain"),
-            },
-            ("GET", ["accounts", _, "workers", "scripts"]) => {
-                ok(Value::Array(state.workers.iter().map(|(name, _)| json!({ "id": name })).collect()))
-            }
-            ("PUT", ["accounts", _, "workers", "scripts", name]) => {
-                let name = (*name).to_string();
-                state.workers.retain(|(n, _)| *n != name);
-                state.workers.push((name.clone(), body.to_string()));
-                ok(json!({ "id": name }))
-            }
-            ("POST", ["accounts", _, "workers", "scripts", name, "subdomain"]) => {
-                if state.workers.iter().any(|(n, _)| n == name) {
-                    ok(json!({ "enabled": true }))
-                } else {
-                    error(404, 10007, "workers.api.error.script_not_found")
-                }
-            }
-            ("DELETE", ["accounts", _, "workers", "scripts", name]) => {
-                let before = state.workers.len();
-                state.workers.retain(|(n, _)| n != name);
-                if state.workers.len() == before {
-                    error(404, 10007, "workers.api.error.script_not_found")
-                } else {
-                    ok(Value::Null)
-                }
-            }
-
             // ------------------------------------------------------------------------------------ R2
             // a token without the permission: an empty list, and its writes refused
             ("GET", ["accounts", _, "r2", "buckets"]) if state.lacks("r2") => ok(json!({ "buckets": [] })),
@@ -567,7 +525,6 @@ impl FakeCloudflare {
                     // as measured: an empty list, not a refusal; the rest is refused
                     return if method == "GET" && rest.is_empty() { ok(json!([])) } else { refused() };
                 }
-                let ca = rest.first().and_then(|id| state.cas.iter().position(|c| c.0 == *id));
                 let in_use = |state: &State, id: &str| {
                     state.apps.iter().any(|a| a["policies"].as_array().into_iter().flatten().any(|p| p["id"] == id))
                 };
@@ -606,16 +563,6 @@ impl FakeCloudflare {
                         list.push(made.clone());
                         ok(made)
                     }
-                    (_, [id, "ca"]) if *kind == "apps" && list.iter().any(|a| a["id"] == *id) => match (method, ca) {
-                        ("GET", Some(i)) => ok(json!({ "id": "FAKEca", "public_key": state.cas[i].1 })),
-                        ("POST", None) => {
-                            let key = format!("ecdsa-sha2-nistp256 AAAAFAKEca{id} open-ssh-ca@cloudflareaccess.org");
-                            state.cas.push(((*id).to_string(), key.clone()));
-                            ok(json!({ "id": "FAKEca", "public_key": key }))
-                        }
-                        ("POST", Some(_)) => error(400, 12130, "access.api.error.conflict"),
-                        _ => error(404, 12130, "access.api.error.not_found"),
-                    },
                     (_, [id]) => {
                         let Some(at) = list.iter().position(|a| a["id"] == *id) else {
                             return error(404, 12130, "access.api.error.not_found");
@@ -642,7 +589,6 @@ impl FakeCloudflare {
                                     _ => &mut state.sign_ins,
                                 };
                                 list.remove(at);
-                                state.cas.retain(|c| c.0 != *id);
                                 ok(json!({ "id": id }))
                             }
                             _ => error(404, 7003, "No route for that URI"),
@@ -666,45 +612,4 @@ pub fn serve_metrics(fixture: &FixtureHost, address: &str, connections: u64) {
             .into_bytes()
     });
     fixture.set_http_at(address, handler);
-}
-
-/// The public name answering as a tunnel with an SSH origin does: a WebSocket whose first message is
-/// the server's banner.
-pub fn serve_ssh_over_websocket(fixture: &FixtureHost, hostname: &str, banner: &'static str) {
-    let handler: HttpHandler = Arc::new(move |_authority, raw| {
-        let head = String::from_utf8_lossy(raw).to_lowercase();
-        assert!(
-            head.contains("upgrade: websocket")
-                && head.contains("sec-websocket-key:")
-                && head.contains("sec-websocket-version: 13"),
-            "not a WebSocket handshake:\n{head}"
-        );
-        let mut out = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: unchecked\r\n\r\n".to_vec();
-        out.extend([0x82, u8::try_from(banner.len()).unwrap()]);
-        out.extend(banner.as_bytes());
-        out
-    });
-    fixture.set_http_at(&format!("{hostname}:443"), handler);
-}
-
-/// Be moi's Worker `script` at `<script>.FAKEsub.workers.dev`: what it found when it connected
-/// to the address it was asked for, `Some(banner)` when something answered. A request without moi's
-/// key is refused, as the Worker does.
-pub fn serve_worker(fixture: &FixtureHost, script: &str, reached: Option<&'static str>) {
-    let handler: HttpHandler = Arc::new(move |_authority, raw| {
-        let head = String::from_utf8_lossy(raw).to_lowercase();
-        if !head.lines().any(|l| l.starts_with("x-moi-key: ") && l.len() > "x-moi-key: ".len()) {
-            return respond(403, &json!({ "error": "not moi" }));
-        }
-        let target = head.lines().next().unwrap_or_default().split_whitespace().nth(1).unwrap_or_default().to_string();
-        let address = target.split("host=").nth(1).and_then(|r| r.split('&').next()).unwrap_or("198.51.100.9");
-        match reached {
-            Some(banner) => respond(200, &json!({ "address": address, "port": 22, "reached": true, "banner": banner })),
-            None => respond(
-                200,
-                &json!({ "address": address, "port": 22, "reached": false, "error": "Network connection lost." }),
-            ),
-        }
-    });
-    fixture.set_http_at(&format!("{script}.FAKEsub.workers.dev:443"), handler);
 }

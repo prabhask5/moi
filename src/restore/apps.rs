@@ -1021,143 +1021,79 @@ pub(super) fn devbox(run: &mut Run<'_>) {
     }
 }
 
-/// SSH from anywhere (ARCHITECTURE.md § SSH): this server's tunnel connected from the new machine, from the old
-/// server's `[ssh]`, `[cloudflare]` and secrets. What Cloudflare holds for the name is found again by
-/// its marks (`moi.db` comes back later, with the `moi` phase) and only put right where it is not.
-pub(super) fn ssh(run: &mut Run<'_>) {
+/// This server's tunnel, which its public names come in through (ARCHITECTURE.md § Cloudflare): its
+/// connector on this machine now, as the daemon's daily look would bring it, so that the names lead
+/// here from the start. What moi has at Cloudflare is only put right where it is not.
+pub(super) fn tunnel(run: &mut Run<'_>) {
     use crate::cloudflare::pieces;
+    const NONE: &str = "the old server had no tunnel";
     let Some(old) = run.old.clone() else {
-        run.info("the bundle holds no moi.toml: `moi ssh up` by hand once moi is configured");
+        run.info("the bundle holds no moi.toml: `moi init domain` once moi is configured");
         return;
     };
-    let settings = crate::ssh::settings_of(run.host.as_ref(), &old.config);
     let state = StateDir::new(old.config.state.dir.clone());
-    // without [ssh] only a moi.db that came back with the data says whether there is a tunnel; none is made
-    if settings.is_none() && !run.host.exists(&state.root().join("moi.db")) {
-        run.info("the old server had no [ssh]");
+    // only a moi.db that came back with the data says whether there is a tunnel; none is made
+    if !run.host.exists(&state.root().join("moi.db")) {
+        run.info(NONE);
         return;
     }
     let opened = state.ensure(run.host.as_ref()).and_then(|()| state.open_db(run.host.as_ref()));
-    let db = match opened {
-        Ok(db) => db,
-        Err(e) if settings.is_some() => {
-            run.warn(&format!("SSH from anywhere: {e}"));
-            return;
-        }
-        Err(_) => {
-            run.info("the old server had no [ssh]");
-            return;
-        }
-    };
-    if settings.is_none() && pieces::Pieces::load(&db).tunnel.is_none() {
-        run.info("the old server had no [ssh]");
-        return;
-    }
-    let Some(settings) = settings else {
-        // moi's tunnel for the public names alone: its connector comes back as the daemon's daily
-        // look would bring it, but now, so that the names lead here from the start
-        let name = pieces::tunnel_name(&old.config.server.name);
-        if run.dry() {
-            let program = crate::cloudflare::tunnel::PROGRAM.path();
-            run.step(
-                if run.host.exists(&program) {
-                    format!("{} is on this machine", program.display())
-                } else {
-                    format!("no {} on this machine: it does not serve the tunnel", program.display())
-                },
-                format!(
-                    "the tunnel {name}'s connector here, with its secret and cloudflared {}",
-                    crate::cloudflare::tunnel::PROGRAM.version
-                ),
-                Some("none: nothing of this machine's is replaced; `moi uninstall` asks about the tunnel and its connector, and removes them"),
-            );
-            return;
-        }
-        let report = crate::cloudflare::keep(run.host, &old, &db, true);
-        for line in &report.fixed {
-            run.info(line);
-        }
-        for problem in &report.problems {
-            run.warn(&format!("Cloudflare: {problem}: `moi cloudflare status` once it is solved"));
-        }
-        if report.problems.is_empty() {
-            run.ok(&format!(
-                "the tunnel {name} and its connector {} as on the old server",
-                crate::cloudflare::tunnel::SERVICE
-            ));
-        }
+    let Some(db) = opened.ok().filter(|db| pieces::Pieces::load(db).tunnel.is_some()) else {
+        run.info(NONE);
         return;
     };
-    let cx = crate::ssh::Cx { host: run.host, loaded: &old, state: &state, db: &db };
-    // a rebuild can run while the old server is still on: both would serve the tunnel, and
-    // Cloudflare spreads the visitors over both
-    if let Some(token) = crate::cloudflare::token::stored(run.host.as_ref(), &old) {
-        let api = crate::cloudflare::Api::new(run.host, token);
-        let name = pieces::tunnel_name(&old.config.server.name);
-        let serving = api.zone(&settings.hostname).ok().flatten().and_then(|zone| {
-            let account = pieces::Account { api: &api, id: &zone.account, server: &old.config.server.name };
-            let id = account.find_tunnel(None).ok().flatten()?;
-            api.tunnel_connectors(&zone.account, &id).ok()
-        });
-        for connector in serving.unwrap_or_default() {
-            let from = connector["conns"][0]["origin_ip"].as_str().unwrap_or("an unknown address");
-            run.warn(&format!(
-                "the tunnel {name} is still served from {from} (cloudflared {}): that is the old server. Switch it off, or stop its `moi-tunnel.service`: while both run, Cloudflare sends every other visitor there",
-                connector["version"].as_str().unwrap_or("?")
-            ));
-        }
-    }
-    let plan = match crate::ssh::plan(&cx, Some(&settings.hostname), crate::ssh::Asking::Nobody) {
-        Ok(plan) => plan,
-        Err(e) => {
-            run.warn(&format!("SSH from anywhere: {e}"));
-            return;
-        }
-    };
-    for line in crate::ssh::render(&plan).lines().filter(|l| l.starts_with("  ")) {
-        run.say(&format!("  {line}"));
-    }
-    if let Some(stop) = plan.stopped() {
-        run.warn(&format!("SSH from anywhere was not set up ({}): `moi ssh up` when that is solved", stop.name));
-        return;
-    }
+    old_server_still_serves(run, &old);
+    let name = pieces::tunnel_name(&old.config.server.name);
     if run.dry() {
+        let program = crate::cloudflare::tunnel::PROGRAM.path();
         run.step(
-            "this machine as the plan above found it",
-            "moi ssh up --yes; then the look from outside through the public name",
-            Some("`moi ssh down` removes what moi made for SSH from anywhere"),
+            if run.host.exists(&program) {
+                format!("{} is on this machine", program.display())
+            } else {
+                format!("no {} on this machine: it does not serve the tunnel", program.display())
+            },
+            format!(
+                "the tunnel {name}'s connector here, with its secret and cloudflared {}",
+                crate::cloudflare::tunnel::PROGRAM.version
+            ),
+            Some("none: nothing of this machine's is replaced; `moi uninstall` asks about the tunnel and its connector, and removes them"),
         );
         return;
     }
-    let archive = crate::ssh::new_archive(run.host.as_ref(), &state);
-    let done = crate::ssh::apply_path(&cx, &plan, &archive).and_then(|mut lines| {
-        lines.extend(crate::ssh::close_passwords(&cx, &plan, &archive)?);
-        Ok(lines)
-    });
-    match done {
-        Ok(lines) => {
-            for line in lines {
-                run.info(&line);
-            }
-        }
-        Err(why) => {
-            run.warn(&format!("SSH from anywhere: {why}"));
-            return;
-        }
+    let report = crate::cloudflare::keep(run.host, &old, &db, true);
+    for line in &report.fixed {
+        run.info(line);
     }
-    match crate::ssh::handshake(run.host, &plan.settings.hostname) {
-        Ok(ms) => run.ok(&format!(
-            "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
-            plan.settings.hostname, plan.settings.alias
-        )),
-        Err(e) if e.stage == "access" => run.ok(&format!(
-            "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
-            plan.settings.hostname, plan.settings.alias
-        )),
-        Err(e) => run.warn(&format!(
-            "the look from outside failed ({}: {}): `moi ssh status` after the restore",
-            e.stage, e.error
-        )),
+    for problem in &report.problems {
+        run.warn(&format!("Cloudflare: {problem}: `moi cloudflare status` once it is solved"));
+    }
+    if report.problems.is_empty() {
+        run.ok(&format!(
+            "the tunnel {name} and its connector {} as on the old server",
+            crate::cloudflare::tunnel::SERVICE
+        ));
+    }
+}
+
+/// A rebuild can run while the old server is still on: both would serve the tunnel, and Cloudflare
+/// spreads the visitors over both.
+fn old_server_still_serves(run: &mut Run<'_>, old: &crate::config::Loaded) {
+    use crate::cloudflare::pieces;
+    let Some(token) = crate::cloudflare::token::stored(run.host.as_ref(), old) else { return };
+    let Some(domain) = old.config.cloudflare.domain.as_deref() else { return };
+    let api = crate::cloudflare::Api::new(run.host, token);
+    let name = pieces::tunnel_name(&old.config.server.name);
+    let serving = api.zone(domain).ok().flatten().and_then(|zone| {
+        let account = pieces::Account { api: &api, id: &zone.account, server: &old.config.server.name };
+        let id = account.find_tunnel(None).ok().flatten()?;
+        api.tunnel_connectors(&zone.account, &id).ok()
+    });
+    for connector in serving.unwrap_or_default() {
+        let from = connector["conns"][0]["origin_ip"].as_str().unwrap_or("an unknown address");
+        run.warn(&format!(
+            "the tunnel {name} is still served from {from} (cloudflared {}): that is the old server. Switch it off, or stop its `moi-tunnel.service`: while both run, Cloudflare sends every other visitor there",
+            connector["version"].as_str().unwrap_or("?")
+        ));
     }
 }
 
@@ -1348,16 +1284,6 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
             "  AdGuard Home hands out the addresses in the house again, with its settings from the old server: check on its page (http://{address}) that its gateway and range fit this network; the router's own DHCP stays off."
         )),
         _ => {}
-    }
-    let router = crate::devbox::router::kept(db);
-    if router.made.is_some() {
-        run.info("the router's port for devbox is mapped again over UPnP by the daemon, to this machine");
-    } else if router.agreed == Some(false) {
-        run.say(&format!(
-            "  {}: there, the forwarding of TCP port {} for devbox must now lead to {address}, this machine, at the same port as before.",
-            crate::lan::capital(&crate::lan::router_page(run.host.as_ref())),
-            crate::devbox::router::EXTERNAL
-        ));
     }
 }
 

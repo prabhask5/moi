@@ -22,19 +22,6 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
     outcome
 }
 
-/// Take away what the terminal at `https://ssh.<domain>/` left on this server (ARCHITECTURE.md § SSH).
-pub(crate) fn browser_terminal_gone(core: &Core) -> Result<(), String> {
-    use crate::ssh;
-    if !ssh::terminal_was_here(core.host.as_ref()) {
-        return Ok(());
-    }
-    let loaded = crate::config::load(core.host.as_ref(), &core.paths).map_err(|e| e.to_string())?;
-    let db = core.state.open_db(core.host.as_ref()).map_err(|e| e.to_string())?;
-    let cx = ssh::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
-    let mut said = ssh::Saying { dry_run: false, said: Vec::new() };
-    ssh::terminal_gone(&cx, "a shell in a browser is Terminal in moi's app, and nothing uses this any more", &mut said)
-}
-
 /// Write what the run `by` changed to the journal, and keep it for `moi log`.
 pub(crate) fn keep_changes(core: &Core, by: &str) {
     let changes = crate::undo::taken(core.host.as_ref(), by);
@@ -56,8 +43,7 @@ pub(crate) fn keep_changes(core: &Core, by: &str) {
 fn puts_right(work: &Work) -> bool {
     matches!(
         work,
-        Work::DevboxDns(_)
-            | Work::Cloudflare(_)
+        Work::Cloudflare(_)
             | Work::Records(_)
             | Work::Routes(_)
             | Work::House(_)
@@ -113,30 +99,6 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
         }
         Work::Boot => boot(core),
         Work::SelfTest(kind) => Ok(checks::self_test(core.host.as_ref(), &core.config, kind)),
-        Work::DevboxDns(token) => {
-            let db = core.state.open_db(core.host.as_ref())?;
-            let api = crate::cloudflare::Api::new(&core.host, token.clone());
-            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-            let kept = crate::devbox::dns::keep_current(&core.host, &api, &db);
-            // the monitor exists only while moi keeps a record: without one this push goes nowhere
-            let (status, said) = match &kept {
-                Ok(message) => ("up", message),
-                Err(why) => ("down", why),
-            };
-            let _ = monitors::push(&core.host, &core.config, &db, monitors::DEVBOX_DNS, status, said);
-            Ok(match kept {
-                Ok(message) => {
-                    if message.starts_with("devbox dns: ") {
-                        log.info(&message, &[("job", "devbox:dns")]);
-                    }
-                    ("ok".to_string(), message)
-                }
-                Err(why) => {
-                    log.error(&why, &[("job", "devbox:dns")]);
-                    ("failed".to_string(), why)
-                }
-            })
-        }
         Work::Cloudflare(paths) => {
             let db = core.state.open_db(core.host.as_ref())?;
             let loaded = crate::config::load(core.host.as_ref(), paths)?;

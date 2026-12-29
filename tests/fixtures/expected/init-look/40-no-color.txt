@@ -34,17 +34,15 @@ The Cloudflare API token
   - this server's tunnel and its
     connector (moi-tunnel.service),
     which bring your public names here
-    [domain; also moi route add, moi ssh
-    up]
+    [domain; also moi route add]
   - the DNS records of your public
-    names (the catch-all record, ssh.,
-    devbox.) [domain; also moi route
-    add, moi ssh up, moi devbox up]
+    names (the catch-all record among
+    them) [domain; also moi route add,
+    moi devbox up]
   - the sign-in in front of your
     public names (Cloudflare Access), so
     that only you open what is yours
-    [domain; also moi route add, moi ssh
-    up]
+    [domain; also moi route add]
   - moi's R2 buckets: the copy of the
     backups, and the links for AI chats
     [r2; also moi cloudflare r2]
@@ -368,17 +366,15 @@ The Cloudflare API token
   - this server's tunnel and its
     connector (moi-tunnel.service),
     which bring your public names here
-    [domain; also moi route add, moi ssh
-    up]
+    [domain; also moi route add]
   - the DNS records of your public
-    names (the catch-all record, ssh.,
-    devbox.) [domain; also moi route
-    add, moi ssh up, moi devbox up]
+    names (the catch-all record among
+    them) [domain; also moi route add,
+    moi devbox up]
   - the sign-in in front of your
     public names (Cloudflare Access), so
     that only you open what is yours
-    [domain; also moi route add, moi ssh
-    up]
+    [domain; also moi route add]
   - moi's R2 buckets: the copy of the
     backups, and the links for AI chats
     [r2; also moi cloudflare r2]

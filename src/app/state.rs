@@ -213,7 +213,7 @@ const CHECKS: &[(&str, &str, &str, &str)] = &[
     ("check:resources", "metrics", "Resources", "memory, processor, heat"),
     ("check:storage", "metrics", "Storage", "every disk, its room and its health"),
     ("check:services", "metrics", "Services", "every container that should run"),
-    ("check:ssh", "metrics", "SSH", "from your computers"),
+    ("check:tunnel", "metrics", "Tunnel", "your public names come in through it"),
     ("check:backup", "backups", "Backup", "made every night"),
     ("backup:drill", "backups", "Restore test", "a part is brought back, every week"),
     (crate::update::MONITOR, "metrics", "Moi Updates", "looked for every night"),
@@ -718,7 +718,7 @@ fn problem(what: &str, command: &str) -> Value {
         "resources" => ("The server is short of something", Some("/server/metrics"), Picture::Computer),
         "storage" => ("A disk needs a look", Some("/server/metrics"), Picture::Computer),
         "services" => ("Something does not run", None, Picture::Box),
-        "ssh" => ("SSH needs a look", None, Picture::Door),
+        "tunnel" => ("The tunnel needs a look", None, Picture::Tunnel),
         "Cloudflare" => ("Cloudflare needs a look", None, Picture::Tunnel),
         _ => (head, None, Picture::of_change(head)),
     };

@@ -291,8 +291,7 @@ fn the_names_are_mois_and_the_removed_keys_are_errors() {
 
     assert_eq!(monitors::capital_case("uptime-kuma"), "Uptime Kuma");
     assert_eq!(monitors::capital_case("outline_redis.1"), "Outline Redis 1");
-    assert_eq!(monitors::fixed_name("check:ssh"), Some("SSH Tunnel"));
-    assert_eq!(monitors::fixed_name("devbox:dns"), Some("Devbox DNS Record"));
+    assert_eq!(monitors::fixed_name("check:tunnel"), Some("Cloudflare Tunnel"));
 }
 
 /// The inspect of a container of the fixture, to change and serve again.
@@ -315,17 +314,12 @@ fn inspect_of(name: &str) -> (String, serde_json::Value) {
 #[test]
 fn no_two_of_mois_monitors_have_names_that_read_alike() {
     let s = server("monitors-names-unlike");
-    // devbox's record kept by moi's push monitor
     s.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
     s.host.write(Path::new("/etc/devbox/devbox.toml"), b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
-    s.db().set_setting("devbox.dns", r#"{"zone":"FAKEzone","host":"devbox.example.com","records":[]}"#);
     let wanted = s.wanted();
-    let name =
-        |owner: &str| wanted.rows.iter().find(|d| d.owner == owner).unwrap_or_else(|| panic!("{owner}")).name.clone();
-    assert_eq!(name("devbox:dns"), "Devbox DNS Record");
     // capitals and spaces do not tell two names apart
     assert!(monitors::same_name("Server Internal Services", "server internalSERVICES"));
-    assert!(!monitors::same_name("Server Internal Services", "Devbox DNS Record"));
+    assert!(!monitors::same_name("Server Internal Services", "Devbox Updates"));
     for (i, a) in wanted.rows.iter().enumerate() {
         for b in &wanted.rows[i + 1..] {
             assert!(!monitors::same_name(&a.name, &b.name), "{} ({}) and {} ({})", a.name, a.owner, b.name, b.owner);
@@ -480,16 +474,16 @@ fn a_public_names_monitor_is_paused_while_its_container_is_stopped() {
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![
         row("check:services", "Server Internal Services", Kind::Push, 60),
-        row("devbox:dns", "Devbox DNS Record", Kind::Push, 600),
+        row("devbox:updates", "Devbox Updates", Kind::Push, 600),
     ]);
-    let mut record = mine(3, "Cloudflare DDNS", "push", "devbox:dns");
-    record.interval = Some(600);
-    let plan = case.plan(vec![mine(2, "Services", "push", "check:services"), record]);
+    let mut updates = mine(3, "Devbox", "push", "devbox:updates");
+    updates.interval = Some(600);
+    let plan = case.plan(vec![mine(2, "Services", "push", "check:services"), updates]);
     assert_eq!(
         brief(&plan),
         [
             (Action::Update, "Services", "name Services → Server Internal Services"),
-            (Action::Update, "Cloudflare DDNS", "name Cloudflare DDNS → Devbox DNS Record")
+            (Action::Update, "Devbox", "name Devbox → Devbox Updates")
         ]
     );
     assert_eq!(plan.steps.iter().map(|s| s.kuma_id).collect::<Vec<_>>(), [Some(2), Some(3)], "the same monitors");
@@ -1138,7 +1132,7 @@ fn a_devbox_toml_that_cannot_be_read_is_no_reason_to_delete_the_devbox_monitor()
     let wanted = s.wanted();
     assert_eq!(devbox_rows(&wanted), ["devbox:updates"]);
     assert!(!wanted.judged("devbox"));
-    assert!(wanted.judged("devbox:updates") && wanted.judged("devbox:dns"));
+    assert!(wanted.judged("devbox:updates"));
 
     // not readable at all (here: a directory in its place): the same
     s.host.remove_file(config).unwrap();
@@ -1158,30 +1152,17 @@ fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_pa
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);
     let monitors =
-        vec![resources, mine(2, "Devbox", "http", "devbox"), mine(3, "Devbox DNS Record", "push", "devbox:dns")];
-    case.unjudged = vec!["devbox", "devbox:dns"];
+        vec![resources, mine(2, "Devbox", "http", "devbox"), mine(3, "Devbox Updates", "push", "devbox:updates")];
+    case.unjudged = vec!["devbox", "devbox:updates"];
     assert_eq!(brief(&case.plan(monitors.clone())), []);
     case.unjudged = vec![];
     assert_eq!(
         brief(&case.plan(monitors)),
         [
             (Action::Pause, "Devbox", "the devbox is switched off"),
-            (Action::Pause, "Devbox DNS Record", "the devbox's DNS record is switched off")
+            (Action::Pause, "Devbox Updates", "the daily update of devbox is switched off")
         ]
     );
-}
-
-#[test]
-fn a_record_of_devboxs_dns_that_does_not_read_is_no_reason_to_delete_its_monitor() {
-    let s = server("monitors-devbox-dns-unread");
-    s.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
-    s.host.write(Path::new("/etc/devbox/devbox.toml"), b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
-    let db = s.db();
-    assert!(s.wanted().judged("devbox:dns"), "nothing written down: nothing to keep");
-    db.set_setting("devbox.dns", "{not json");
-    let wanted = s.wanted();
-    assert!(!wanted.rows.iter().any(|d| d.owner == "devbox:dns"));
-    assert!(!wanted.judged("devbox:dns"));
 }
 
 #[test]

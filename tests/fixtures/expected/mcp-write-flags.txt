@@ -20,10 +20,7 @@ devbox up --memory
 devbox up --no-agents
 devbox up --no-install
 devbox up --no-metrics
-devbox up --no-router-port
 devbox up --now
-devbox up --ssh-host
-devbox up --ssh-port
 devbox up --traefik-network
 devbox up --user
 devbox up --yes

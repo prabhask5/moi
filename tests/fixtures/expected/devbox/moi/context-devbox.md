@@ -1,11 +1,11 @@
-The instance **devbox** is a devbox: the user's development machine (coding agents and terminals in DevRex, its app; VS Code in the browser; their repositories), user `dev`. It sleeps when idle and wakes when its user wakes it in DevRex or logs in over SSH; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.
+The instance **devbox** is a devbox: the user's development machine (coding agents and terminals in DevRex, its app; VS Code in the browser; their repositories), user `dev`. It sleeps when idle and wakes when its user wakes it in DevRex; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.
 - **DevRex:** `https://dev.example.com`, the devbox's own app: sessions with coding agents, terminals, docs. Behind a passkey; `moi devbox passkey` gives the link that makes one. It is devbox's, apart from moi's own app.
 - **Editor:** `https://code.example.com`, behind the same sign-in.
-- **SSH:** `ssh devbox` with plain OpenSSH to `devbox.example.com`: the gateway's own SSH server on port 2222 of this server, which wakes the devbox. Keys let in: dev@laptop (ED25519 SHA256:FAKEkeyFAKEkeyFAKEkey). DevRex sets up a computer (Settings, Your Mac); `moi devbox ssh keys` lists the keys, adds and removes one; `moi devbox ssh status` shows the host key computers pin.
 - **Sleep:** after 5m idle, stateful (its memory is saved to disk when it sleeps and restored when it wakes).
 - **Now:** the devbox's VM is running (gateway phase idle); last put to sleep 2026-09-21 07:26 EDT (idle, took 4.2 s).
 - **Health:** ok
-- **Deployed:** release `v2.0.0`, gateway `3f9c2d1`, listening on `172.19.0.1:8080` for Traefik. `moi devbox update` installs a newer release (and goes back if it fails); devbox's daily timer does the same.
+- **Deployed:** release `v3.0.0`, gateway `3f9c2d1`, listening on `172.19.0.1:8080` for Traefik. `moi devbox update` installs a newer release (and goes back if it fails); devbox's daily timer does the same.
 - **The user's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one).
-- **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `moi`.
-- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox ssh keys|status`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).
+- **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's port is let in, from Traefik's network only, by a rule marked `devbox: gateway` in moi's rules file, managed by `moi`.
+- **Rescue** (when the gateway does not reach the devbox): on this server, `sudo incus exec devbox -- su - dev`.
+- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).

@@ -386,7 +386,6 @@ fn only_reads(cmd: &Cmd) -> bool {
         | "id"
         | "iptables-save"
         | "ip6tables-save"
-        | "sshd"
         | "wg"
         | "hostname"
         | "df"
@@ -742,10 +741,6 @@ impl Host for DryHost {
             Arc::clone(&self.shared),
             Target::Tcp(host.to_string(), port),
         )))
-    }
-
-    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
-        self.inner.udp_ask(address, port, payload, wait)
     }
 
     fn dhcp_discover(

@@ -105,12 +105,6 @@ run = "tests/e2e/systems-test.sh target/x86_64-unknown-linux-musl/release/moi {s
 needs = ["release"]
 nightly = { systems = ["debian-13", "ubuntu-24.04", "ubuntu-26.04", "fedora", "rocky-10", "arch", "opensuse-leap"], first = "main" }
 
-# The command `moi ssh connect` prints, run with OpenSSH, cloudflared and a WebSocket origin.
-[suite.ssh-client]
-run = "tests/e2e/ssh-client-test.sh target/x86_64-unknown-linux-musl/release/moi"
-needs = ["release"]
-nightly = "only"
-
 [hygiene]
 # (A fixture host's root/ imitates a server's filesystem, where such files and words are the point; the
 # pages' suite installs its packages next to it, and xterm.js is as its makers ship it: neither is moi's.)

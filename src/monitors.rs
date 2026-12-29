@@ -34,8 +34,6 @@ pub const MANUAL_TAG: &str = "manual";
 
 /// The owner of the push monitor `devbox update` reports to.
 pub const DEVBOX_UPDATES: &str = "devbox:updates";
-/// The owner of the push monitor the daemon's `devbox:dns` job reports to.
-pub const DEVBOX_DNS: &str = "devbox:dns";
 pub const ADGUARD: &str = "adguard:dns";
 /// The owner of the monitor that pings healthchecks.io: the watchdog moi makes (ARCHITECTURE.md § Alerts).
 pub const WATCHDOG: &str = "watchdog";
@@ -62,7 +60,7 @@ pub fn check_monitors(config: &Config) -> Vec<(String, Option<String>)> {
 }
 
 /// The names moi gives: fixed, and not the user's to set.
-const NAMES: [(&str, &str); 14] = [
+const NAMES: [(&str, &str); 13] = [
     ("check:resources", "Server Resources"),
     ("check:storage", "Server Storage"),
     ("check:services", "Server Internal Services"),
@@ -71,10 +69,9 @@ const NAMES: [(&str, &str); 14] = [
     ("freshness:snapshot", "Server Snapshot"),
     (crate::updates::MONITOR, "App Updates"),
     (crate::update::MONITOR, "Moi Updates"),
-    ("check:ssh", "SSH Tunnel"),
+    ("check:tunnel", "Cloudflare Tunnel"),
     ("devbox", "Devbox"),
     (DEVBOX_UPDATES, "Devbox Updates"),
-    (DEVBOX_DNS, "Devbox DNS Record"),
     (ADGUARD, "AdGuard DNS"),
     (WATCHDOG, "Server Watchdog: Healthchecks.io"),
 ];
@@ -294,8 +291,7 @@ pub fn what(owner: &str) -> String {
         Some(("check", name)) => format!("the check {name}"),
         Some(("route", name)) => format!("the public name {name}"),
         _ if owner == ADGUARD => "AdGuard Home".to_string(),
-        _ if owner == DEVBOX_UPDATES => "devbox's updates".to_string(),
-        _ if owner == DEVBOX_DNS => "the devbox's DNS record".to_string(),
+        _ if owner == DEVBOX_UPDATES => "the daily update of devbox".to_string(),
         _ if owner == WATCHDOG => "the watchdog".to_string(),
         _ if owner == "backup:drill" => "the backup drill".to_string(),
         _ if owner == "freshness:snapshot" => "the snapshot".to_string(),
@@ -340,9 +336,6 @@ fn wanted_for(want: &Desired) -> String {
             "AdGuard Home runs here: this monitor asks it for a name every minute and tells you when it does not answer".to_string()
         }
         _ if owner == DEVBOX_UPDATES => "every `devbox update` reports here, once a day".to_string(),
-        _ if owner == DEVBOX_DNS => {
-            "the daemon's job that keeps the devbox's DNS record right reports here every few minutes".to_string()
-        }
         _ if owner == WATCHDOG => "you gave moi a healthchecks.io ping address: Uptime Kuma pings it every minute, and healthchecks.io tells you when the pings stop (this server or Uptime Kuma is down)".to_string(),
         _ if owner == crate::updates::MONITOR => {
             "the nightly run that keeps your apps up to date reports here: it is down when an app was not well on its new image and was put back".to_string()
@@ -459,15 +452,6 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         }
         // every `devbox update` pushes its result here, once a day
         out.push(Desired::push(DEVBOX_UPDATES, "Devbox Updates", 26 * 3600));
-        // the daemon's job runs every five minutes and may miss one run
-        if config.devbox.dns != crate::config::DevboxDns::Off {
-            match crate::devbox::dns::kept(db) {
-                Some(_) => out.push(Desired::push(DEVBOX_DNS, "Devbox DNS Record", 600)),
-                // written down, and not understood: the record may well still be moi's
-                None if crate::devbox::dns::recorded(db) => wanted.unjudged.push(DEVBOX_DNS),
-                None => {}
-            }
-        }
     }
     if let Some(ping) = &config.monitors.healthchecks.ping_url {
         // Kuma pings every minute; when the pings stop, healthchecks.io tells the user

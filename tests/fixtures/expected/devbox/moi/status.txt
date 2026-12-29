@@ -3,11 +3,10 @@ devbox — example.com
   VM          running, 10.77.0.10
   Storage     40.0 GiB used of 100.0 GiB, 60.0 GiB free (pool default, zfs)
   Gateway     version 3f9c2d1
-  Release     v2.0.0
+  Release     v3.0.0
   Health      ok
   DevRex      https://dev.example.com
   Editor      https://code.example.com
-  SSH         devbox.example.com (14 failed logins, 2 addresses banned in 24 h, none of them ever yours; 1 banned now)
   Routing     moi's route
   Sleeps      after 5m idle (its memory is saved)
   Awake       running: claude on pts/3, node vite; it sleeps 5m after that stops

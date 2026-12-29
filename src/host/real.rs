@@ -370,15 +370,6 @@ impl Host for RealHost {
         Err(last)
     }
 
-    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
-        if !self.is_system() {
-            return Err(self.refuse(&format!("send to {address}:{port}")));
-        }
-        let socket = std::net::UdpSocket::bind(("0.0.0.0", 0))?;
-        socket.send_to(payload, (address, port))?;
-        answers(&socket, wait)
-    }
-
     fn dhcp_discover(
         &self,
         broadcast: std::net::Ipv4Addr,

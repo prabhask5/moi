@@ -10,8 +10,8 @@ mod custom;
 mod push;
 pub(crate) mod resources;
 pub(crate) mod services;
-mod ssh;
 pub(crate) mod storage;
+mod tunnel;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -194,9 +194,8 @@ pub fn enabled(config: &Config) -> Vec<Arc<dyn Check>> {
     if own_edge {
         checks.push(Arc::new(services::Services { part: services::Part::Edge }));
     }
-    // the tunnel `ssh <server>` comes in by (ARCHITECTURE.md § SSH); provider `none` has nothing of moi's to watch
-    if config.ssh.enabled && config.ssh.hostname.is_some() {
-        checks.push(Arc::new(ssh::Ssh));
+    if config.cloudflare.domain.is_some() {
+        checks.push(Arc::new(tunnel::Tunnel));
     }
     for (index, custom) in config.checks.custom.iter().enumerate() {
         if custom.common.enabled {

@@ -11,9 +11,9 @@
 /// tries again a minute later (a server that has just started may not reach the internet yet).
 pub const UNREACHABLE: &str = "Cloudflare's API cannot be reached";
 
+pub(crate) mod leave;
 pub mod pieces;
 pub mod r2;
-pub mod reach;
 pub mod rivals;
 pub mod token;
 pub mod tunnel;
@@ -134,32 +134,6 @@ impl Api {
                     if said.is_empty() { "no explanation".to_string() } else { said.join("; ") }
                 )))
             }
-        }
-    }
-
-    /// Upload a Worker as one ES module, with its metadata (Cloudflare's multipart form).
-    pub(crate) fn put_module(&self, path: &str, metadata: &Value, name: &str, script: &str) -> Result<Value, ApiError> {
-        const BOUNDARY: &str = "moi-worker-upload";
-        let body = format!(
-            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n{metadata}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{name}\"\r\nContent-Type: application/javascript+module\r\n\r\n{script}\r\n--{BOUNDARY}--\r\n"
-        );
-        let headers = vec![
-            ("Authorization".to_string(), format!("Bearer {}", self.token.expose())),
-            ("Content-Type".to_string(), format!("multipart/form-data; boundary={BOUNDARY}")),
-        ];
-        let response = self
-            .client
-            .send("PUT", &format!("{}{path}", self.base), &headers, Some(body.as_bytes()))
-            .map_err(|e| ApiError::Unreachable(format!("{UNREACHABLE}: {e}")))?;
-        let answer: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
-        match response.status {
-            200..=299 if answer["success"] != false => Ok(answer["result"].clone()),
-            401 => Err(ApiError::Unauthorized),
-            403 => Err(ApiError::Forbidden),
-            _ if answer["errors"].as_array().into_iter().flatten().any(|e| e["code"] == 10000) => {
-                Err(ApiError::Forbidden)
-            }
-            status => Err(ApiError::Other(format!("Cloudflare answered {status} to the Worker's upload"))),
         }
     }
 
@@ -460,7 +434,7 @@ pub fn keep_records(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &c
 pub fn half_made(db: &crate::state::db::Db) -> Vec<String> {
     let book = crate::routes::Book::load(db);
     let pieces = pieces::Pieces::load(db);
-    pieces.routes.into_iter().filter(|r| r.web() && book.entry(&r.hostname).is_none()).map(|r| r.hostname).collect()
+    pieces.routes.into_iter().filter(|r| book.entry(&r.hostname).is_none()).map(|r| r.hostname).collect()
 }
 
 /// What is said of a name that was left halfway.
@@ -606,8 +580,7 @@ fn tunnel_pieces(
             }
         }
         if !route.app_kind.is_empty() {
-            let ssh = route.service.starts_with("ssh://");
-            let app = account.ensure_app(&name, ssh, &mut route.app, &only_me, &pin, act);
+            let app = account.ensure_app(&name, &mut route.app, &only_me, &pin, act);
             note(report, "application", pieces::app_name(&name), app);
         }
         if !route.open.is_empty() {
@@ -657,7 +630,7 @@ fn tunnel_pieces(
 
 pub fn render(report: &Report) -> String {
     if report.account.is_empty() && report.problems.is_empty() {
-        return "moi has nothing at Cloudflare yet: `moi ssh up` makes this server's tunnel for SSH, `moi route add` a public name for an app, `moi cloudflare r2` the buckets for backups and shared links\n".to_string();
+        return "moi has nothing at Cloudflare yet: `moi route add` makes a public name for an app, and this server's tunnel with the first, `moi cloudflare r2` the buckets for backups and shared links\n".to_string();
     }
     let mut out = format!("What moi has in the Cloudflare account {}\n", report.account);
     for piece in &report.pieces {

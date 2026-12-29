@@ -56,7 +56,6 @@ fn group_words(group: &str) -> &'static str {
         "homepage" => "Homepage's cards and files moi replaced",
         "kuma" => "Uptime Kuma's monitors moi deleted",
         "firewall" => "firewall rules an apply replaced",
-        "ssh" => "SSH files moi replaced",
         "house" => "the house's DNS and DHCP settings moi replaced",
         "clean" => "what `moi clean` removed",
         "undo" => "files a change of moi's rewrote, kept for `moi undo`",

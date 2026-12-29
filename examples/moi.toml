@@ -230,7 +230,6 @@ fungible = []
 [data.fungible_reason]
 
 [devbox]
-dns = "auto"
 
 [firewall]
 chains = [
@@ -283,10 +282,6 @@ ending = "home"
 [server]
 name = "myserver"
 timezone = "Etc/UTC"
-
-[ssh]
-enabled = false
-keys_only = true
 
 [state]
 dir = "/var/lib/moi"

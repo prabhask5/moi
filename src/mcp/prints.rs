@@ -138,7 +138,6 @@ const COMMANDS: &[(&[&str], Picture)] = &[
     (&["updates", "boot"], Picture::Box),
     (&["clean"], Picture::Scissors),
     (&["secret"], Picture::Envelope),
-    (&["ssh"], Picture::Door),
     (&["cloudflare"], Picture::Tunnel),
 ];
 

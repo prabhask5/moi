@@ -380,8 +380,7 @@ pub fn changed_lines(diff: &str) -> String {
 
 /// Whether this command runs for someone connected over SSH: its environment says so (`SSH_CONNECTION`,
 /// kept through moi's own sudo), or one of the processes it was started from is sshd's, which also
-/// holds under a sudo that dropped the environment and through Cloudflare's tunnel, where the
-/// connection comes from 127.0.0.1 (an apply over the tunnel needs its way back as any other does).
+/// holds under a sudo that dropped the environment.
 pub fn over_ssh(host: &dyn Host) -> bool {
     if ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].iter().any(|name| host.env(name).is_some()) {
         return true;

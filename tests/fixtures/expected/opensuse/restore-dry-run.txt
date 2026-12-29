@@ -54,9 +54,9 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
   would change restore phase config: this machine's own files (/etc/myapp.conf, /etc/zypp/needreboot), which the old server's replace; before `sysctl --system` → 2 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: `moi restore --undo config` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did
 
-==> phase: ssh — the tunnel connector for SSH from anywhere, its rule and DNS record confirmed; SSH tried through the public name
-    the old server had no [ssh]
-  restore phase ssh: nothing to change
+==> phase: tunnel — this server's tunnel connected from here, and what its public names have at Cloudflare put right
+    the old server had no tunnel
+  restore phase tunnel: nothing to change
 
 ==> phase: scripts — script directories and every script a unit or cron job refers to
   restore phase scripts: nothing to change

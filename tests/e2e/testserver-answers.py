@@ -131,9 +131,8 @@ def a_write_window_lets_through_what_the_table_says():
         said = WRITE.wait(said["id"]) if said.get("state") == "waiting" else said
         assert said["state"] == "done" and "write window" in said.words + str(said.get("window")) or said.get("window") is True, said.words
         closed()
-        # root, a secret, data, an undo and the user's own answer still ask
-        for line in ("ssh authorize 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK e2e'", "secret set e2e_key",
-                     "archive clean", "data fungible /srv/backups", "boot remove /opt/services/owner"):
+        # a secret, data, an undo and the user's own answer still ask
+        for line in ("secret set e2e_key", "archive clean", "data fungible /srv/backups", "boot remove /opt/services/owner"):
             no(P, asked(WRITE, line))
         # another chat has none
         no(P, asked(EXEC, PORT))

@@ -54,7 +54,6 @@ pub mod secret;
 pub mod selinux;
 pub mod snapshot;
 pub mod sockets;
-pub mod ssh;
 pub mod state;
 pub mod system;
 pub mod talk;
@@ -64,7 +63,6 @@ pub mod undo;
 pub mod uninstall;
 pub mod update;
 pub mod updates;
-pub mod upnp;
 pub mod web;
 /// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look
 /// the same and there is one copy.

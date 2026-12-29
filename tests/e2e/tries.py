@@ -36,7 +36,6 @@ class Try:
 GROUP = "requires a subcommand"
 NO_DEVBOX = "devbox is not set up on this server"
 VM = "a devbox is a virtual machine with 5 GB of memory, and this one has 3: devbox's own suites make one"
-KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK e2e"
 MAKES_NONE = "it makes a copy or a reading of what is there: nothing to take back"
 # another name each time: what was kept or put back once is the user's from then on
 LEFT = """U=e2e-left-$RANDOM.service; printf '[Service]\\nExecStart=/bin/sleep infinity\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/$U
@@ -45,8 +44,6 @@ LEFT_GOES = "cd /etc/systemd/system; for U in e2e-left-*.service; do systemctl d
 # the app is watched again, or not, a moment after it was started or stopped
 WATCHED = "for _ in $(seq 60); do moi monitors list | grep -i journal | grep -q paused %s break; sleep 2; done"
 
-# the name is in no DNS of the internet, so moi's own look at it from outside finds nothing
-OUTSIDE = "the look from outside failed"
 
 TRIES = {
     # ---- the whole
@@ -119,13 +116,6 @@ TRIES = {
     "secret show": Try("secret show kuma_password"),
     "secret unset": Try("secret unset e2e_key", first="printf FAKE-value | moi secret set e2e_key --stdin", last="moi secret unset e2e_key",
                          by_hand="it reads the value back from a file, and a chat never has moi read one"),
-    "ssh": Try("ssh", says=GROUP),
-    "ssh up": Try("ssh up --yes", says=OUTSIDE),
-    "ssh status": Try("ssh status", says="is not set up on this server"),
-    "ssh connect": Try("ssh connect", says="is not set up on this server"),
-    "ssh authorize": Try(f"ssh authorize '{KEY}'"),
-    "ssh confirm": Try("ssh confirm", stays="no change made over SSH waits for it here: moi's own tests make one"),
-    "ssh down": Try("ssh down", first="moi ssh up --yes > /dev/null || true", last="moi ssh down"),
     # ---- names
     "cloudflare": Try("cloudflare", says=GROUP),
     "cloudflare status": Try("cloudflare status"),
@@ -153,12 +143,6 @@ TRIES = {
     "devbox wake": Try("devbox wake", says=NO_DEVBOX, never=VM),
     "devbox doctor": Try("devbox doctor", says=NO_DEVBOX),
     "devbox passkey": Try("devbox passkey"),
-    "devbox ssh": Try("devbox ssh", says=GROUP),
-    "devbox ssh keys": Try("devbox ssh keys", says=NO_DEVBOX),
-    "devbox ssh keys add": Try(f"devbox ssh keys add '{KEY}'", says=NO_DEVBOX, never=VM),
-    "devbox ssh keys remove": Try("devbox ssh keys remove e2e", says=NO_DEVBOX, never=VM),
-    "devbox ssh status": Try("devbox ssh status", says=NO_DEVBOX),
-    "devbox ssh unban": Try("devbox ssh unban 192.0.2.9", says=NO_DEVBOX, never=VM),
     "devbox archive": Try("devbox archive", says=NO_DEVBOX),
     "devbox archive clean": Try("devbox archive clean", says=NO_DEVBOX, never=VM),
     "devbox log": Try("devbox log", says=NO_DEVBOX),

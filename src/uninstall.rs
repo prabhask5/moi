@@ -179,7 +179,6 @@ pub fn outside(host: &Arc<dyn Host>, loaded: Option<&Loaded>, state: &StateDir) 
     beszel(&cx, &mut out);
     homepage_cards(&cx, &docker, &mut out);
     rewrites(&cx, &docker, &mut out);
-    router(&cx, &mut out);
     firewall(&cx, &mut out);
     apps(&cx, &mut out);
     out
@@ -206,7 +205,6 @@ fn anything(cx: &Cx<'_>) -> bool {
         || h.exists(Path::new(crate::beszel::agent::UNIT))
         || crate::beszel::relay::there(h)
         || !crate::homepage::cards::written(cx.db).is_empty()
-        || crate::devbox::router::kept(cx.db).made.is_some()
         || APPS.iter().any(|app| (app.ours)(h))
 }
 
@@ -326,8 +324,8 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     }
 }
 
-/// What is left at Cloudflare after the names: the domain's wildcard record, and SSH from anywhere with
-/// the tunnel, its connector and the policy, which go with the tunnel's last name.
+/// What is left at Cloudflare after the names: the domain's wildcard record, and the tunnel
+/// with its connector and the policies, which go with the last name through it.
 fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
     let h = cx.host.as_ref();
     let pieces = crate::cloudflare::pieces::Pieces::load(cx.db);
@@ -352,67 +350,10 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
             out.kept.push(format!("*.{domain} (the catch-all DNS record)"));
         }
     }
-    if let Some(hostname) = crate::ssh::hostname_of(cx) {
-        let over = crate::firewall::over_ssh(h);
-        let warning =
-            if over { " You are connected over SSH now: if it came through this name, your session ends." } else { "" };
-        let question = Question::yes_no(
-            format!("SSH to this server from anywhere ({hostname})"),
-            "Take it away?",
-            "SSH from anywhere keeps working as it does now; nothing keeps it up to date any more.",
-        )
-        .now(format!(
-            "`ssh {hostname}` reaches this server from anywhere: through moi's Cloudflare Tunnel (its connector {} runs here), after a sign-in with a one-time code sent to your email.",
-            crate::cloudflare::tunnel::SERVICE
-        ))
-        .yes(format!(
-            "moi deletes the tunnel, its connector here, the sign-in page (Access application) and the DNS record {hostname} at Cloudflare. SSH then works only where this server's own address can be reached, such as at home.{warning}"
-        ))
-        .undo("`moi ssh up` makes it again (once moi is installed again).");
-        if ask(h, &question, None) {
-            match crate::ssh::down(cx, crate::cloudflare::token::stored(h, cx.loaded), false) {
-                Ok(lines) => out.did(lines),
-                Err(why) => out.failed(&hostname, why),
-            }
-        } else {
-            out.kept.push(format!("{hostname} (SSH from anywhere, and the tunnel)"));
-        }
-    } else {
-        tunnel(cx, out);
-    }
-    worker(cx, out);
+    tunnel(cx, out);
 }
 
-/// The small Worker that tries devbox's SSH port from outside the home.
-fn worker(cx: &Cx<'_>, out: &mut Outside) {
-    let h = cx.host.as_ref();
-    let Some(worker) = crate::cloudflare::reach::kept(cx.db) else { return };
-    let question = Question::yes_no(
-        format!("The Worker {} at Cloudflare", worker.script),
-        "Delete it?",
-        "it stays in your Cloudflare account and does nothing unless asked with moi's key.",
-    )
-    .now("moi tries the devbox's SSH port from outside your home through it, once a day.")
-    .yes("moi deletes it at Cloudflare.")
-    .undo("`moi devbox up` makes it again (once moi is installed again).");
-    if !ask(h, &question, None) {
-        out.kept.push(format!("the Worker {} at Cloudflare", worker.script));
-        return;
-    }
-    let Some(token) = crate::cloudflare::token::stored(h, cx.loaded) else {
-        out.failed(
-            &worker.script,
-            "moi has no Cloudflare token: delete it under Workers & Pages at Cloudflare".to_string(),
-        );
-        return;
-    };
-    match crate::cloudflare::reach::remove(&crate::cloudflare::Api::new(cx.host, token), cx.db) {
-        Ok(_) => {}
-        Err(why) => out.failed(&worker.script, why.to_string()),
-    }
-}
-
-/// moi's tunnel with no SSH name: made for the public names (`moi init` with a domain), it goes with
+/// moi's tunnel, made for the public names (`moi init` with a domain): it goes with
 /// its connector once nothing of moi's leads through it any more, after a question.
 fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
     use crate::cloudflare::{Api, pieces, tunnel};
@@ -452,14 +393,14 @@ fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
         out.kept.push(format!("the tunnel {name} and its connector {}", tunnel::SERVICE));
         return;
     }
-    let mut say = crate::ssh::Saying { dry_run: false, said: Vec::new() };
+    let mut say = crate::cloudflare::leave::Saying { dry_run: false, said: Vec::new() };
     let left = if pieces.tunnel.is_some() {
         match crate::cloudflare::token::stored(h, cx.loaded) {
             Some(secret) => {
                 let api = Api::new(cx.host, secret);
                 let id = pieces.account.clone();
                 let account = pieces::Account { api: &api, id: &id, server: &server };
-                crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say)
+                crate::cloudflare::leave::leave_tunnel(cx, &account, &mut pieces, &mut say)
             }
             None => Err(format!(
                 "moi has no Cloudflare API token to remove it with (it was never stored, or was removed): `moi secret set {}` stores it, then `moi uninstall` again",
@@ -729,26 +670,6 @@ fn rewrites(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     match crate::house::rewrites_remove(cx, docker) {
         Ok(lines) => out.did(lines),
         Err(why) => out.failed("moi's rewrites in AdGuard Home", why),
-    }
-}
-
-/// The router's port for devbox, which moi mapped over UPnP.
-fn router(cx: &Cx<'_>, out: &mut Outside) {
-    let h = cx.host.as_ref();
-    let Some(made) = crate::devbox::router::kept(cx.db).made else { return };
-    let port = made.port;
-    let question = Question::yes_no(
-        format!("Port {port} on your router"),
-        "Take it away?",
-        format!("the router keeps sending port {port} from the internet to this server, for SSH to the devbox."),
-    )
-    .now(format!("your router sends port {port} from the internet to this server: moi asked it to (over UPnP), for SSH to the devbox."))
-    .yes(format!("moi asks the router to remove it: the devbox can no longer be reached from outside on port {port}."))
-    .undo("`moi devbox up --router-port` asks the router again (once moi is installed again).");
-    if ask(h, &question, None) {
-        out.did(crate::devbox::router::close(cx.host, cx.db, false));
-    } else {
-        out.kept.push(format!("port {port} on the router (UPnP)"));
     }
 }
 

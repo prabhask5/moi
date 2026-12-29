@@ -56,7 +56,6 @@ fn a_command_line_gets_the_tier_of_its_row() {
     assert_eq!(tier("route add photos --port 2342"), Ok(Tier::Write));
     assert_eq!(tier("route remove photos"), Ok(Tier::Waits(Why::Removal)));
     assert_eq!(tier("route proxy remove"), Ok(Tier::Waits(Why::Removal)));
-    assert_eq!(tier("ssh authorize ssh-ed25519 AAAA"), Ok(Tier::Waits(Why::Root)));
     assert_eq!(tier("secret set cloudflare.api_token"), Ok(Tier::Waits(Why::Secret)));
     assert_eq!(tier("archive clean --older-than 30d"), Ok(Tier::Waits(Why::Data)));
 }
@@ -79,7 +78,7 @@ fn flags_change_the_tier() {
     assert_eq!(tier("backup --dry-run"), Ok(Tier::Read));
     assert_eq!(tier("backup --dry-run --drill"), Ok(Tier::Write));
     // only the flag of the command that runs is its dry run: not one of a command above it
-    assert_ne!(tier("devbox ssh keys add --dry-run ssh-ed25519-AAAAFAKE"), Ok(Tier::Read));
+    assert_ne!(tier("backup --dry-run unlock"), Ok(Tier::Read));
     // what can be undone is read; an undo is the user's
     assert_eq!(tier("undo"), Ok(Tier::Read));
     assert_eq!(tier("undo --json"), Ok(Tier::Read));
@@ -110,8 +109,6 @@ fn a_flag_that_opens_something_waits() {
         ("init backup --backup-dir /srv/share", Why::Answer),
         ("data fungible /opt", Why::Data),
         ("route add photos --video public", Why::Answer),
-        ("ssh up --yes", Why::Access),
-        ("ssh up --passwords", Why::Access),
         ("devbox up --metrics-key ssh-ed25519-AAAAFAKE", Why::Access),
         ("devbox up --image images:other", Why::Root),
         ("init monitors --smtp-host mail.example.com", Why::SendsOut),
@@ -172,7 +169,6 @@ fn what_is_never_offered_is_refused_with_its_reason() {
     for line in [
         "init --email-key-file /etc/shadow",
         "devbox up --binaries /tmp/x",
-        "devbox up --ssh-keys /root/.ssh/id_ed25519.pub",
         "devbox up --github-token-from gh",
         "init --watchdog-url-file=/etc/moi/secrets.toml",
         "init mcp",
@@ -218,15 +214,9 @@ fn every_command_that_waits_asks_in_words() {
         // each as it is typed, with the argument it takes
         let line = match r.path {
             "firewall open" => "firewall open 8443".to_string(),
-            "data forget"
-            | "data fungible"
-            | "secret set"
-            | "secret unset"
-            | "route remove"
-            | "devbox ssh keys remove" => {
+            "data forget" | "data fungible" | "secret set" | "secret unset" | "route remove" => {
                 format!("{} photos", r.path)
             }
-            "devbox ssh unban" => format!("{} 10.0.0.7", r.path),
             path => path.to_string(),
         };
         let asks = tiers::asks(&words(&line));
@@ -237,10 +227,8 @@ fn every_command_that_waits_asks_in_words() {
     assert_eq!(tiers::asks(&words("firewall open 8443/tcp --from 10.0.0.0/8")), "Open port 8443/tcp in the firewall");
     // what is named is the argument, never a flag's value, wherever the flag stands
     assert_eq!(tiers::asks(&words("firewall open --from 10.0.0.0/8 8443")), "Open port 8443 in the firewall");
-    assert_eq!(tiers::asks(&words("devbox ssh keys remove laptop")), "Remove the key laptop from the devbox");
-    assert_eq!(tiers::asks(&words("devbox ssh keys add /tmp/key.pub")), "Let a new key into the devbox");
     // one that waits for a flag's sake is its command
-    assert_eq!(tiers::asks(&words("devbox up --router-port")), "Run moi devbox up --router-port");
+    assert_eq!(tiers::asks(&words("devbox up --metrics-key")), "Run moi devbox up --metrics-key");
 }
 
 /// What is particular in a change's name decides its picture before what is general.
@@ -263,7 +251,7 @@ fn a_change_and_a_command_have_their_picture() {
     for (line, picture) in [
         ("route add photos", Picture::Tag),
         ("clean", Picture::Scissors),
-        ("ssh down", Picture::Door),
+        ("route remove photos", Picture::Tag),
         ("devbox up", Picture::Computer),
     ] {
         assert_eq!(Picture::of_command(line), picture, "{line}");
@@ -275,8 +263,7 @@ fn a_change_and_a_command_have_their_picture() {
 fn a_flag_in_between_makes_no_other_command() {
     let tier = |line: &str| tiers::classify(&words(line)).map(|(r, t)| (r.path, t));
     for (line, path) in [
-        ("devbox ssh --json keys add /tmp/key.pub", "devbox ssh keys add"),
-        ("devbox ssh --json keys --quiet remove laptop", "devbox ssh keys remove"),
+        ("route --json proxy --quiet remove", "route proxy remove"),
         ("data --json forget /srv", "data forget"),
         ("archive --json clean", "archive clean"),
         ("firewall --quiet open 8443", "firewall open"),

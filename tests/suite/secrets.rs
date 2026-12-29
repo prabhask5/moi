@@ -273,8 +273,8 @@ fn whichever_command_needs_the_configuration_asks_for_a_missing_secret_and_store
         &["backup"],
         &["push"],
         &["monitors", "sync"],
-        &["ssh", "up", "--hostname", "ssh.example.com"],
-        &["ssh", "down"],
+        &["route", "add", "notes"],
+        &["route", "remove", "notes"],
         &["devbox", "up", "--domain", "example.com"],
         &["devbox", "status"],
     ] {
@@ -328,7 +328,7 @@ fn a_dry_run_never_asks() {
     let host = common::minimal_rw("secrets-ask-dry-run");
     common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
     host.answer("FAKE-typed");
-    let (code, out) = moi(&host, &["ssh", "up", "--hostname", "ssh.example.com", "--dry-run"]);
+    let (code, out) = moi(&host, &["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("secret `kuma_password` is not defined"), "{out}");
     assert!(host.asked().is_empty());

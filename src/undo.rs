@@ -707,8 +707,7 @@ pub fn local(host_arc: &Arc<dyn Host>, archive: &Path, action: &Action) -> Resul
         }
         Action::Reload { unit } => ran(host, Cmd::new("systemctl").args(["reload", unit.as_str()]))?,
         Action::UserGone { user } => {
-            let force = crate::ssh::is_second_name(host, user).then_some("-f");
-            ran(host, Cmd::new("userdel").args(force).arg(user.as_str()))?
+            ran(host, Cmd::new("userdel").arg(user.as_str()))?;
         }
         Action::Unpack { archive } => ran(host, Cmd::new("tar").args(["-xzf", archive.as_str(), "-C", "/"]))?,
         Action::Packages { remove } => {

@@ -840,7 +840,7 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
         .filter(|service| MADE.contains(&service.name.as_str()) && service.state == crate::screen::State::Bad)
         .map(|service| bad(format!("{}: {}", service.name, service.says), "`moi` shows it with the command that helps"))
         .collect();
-    // what is wrong at Cloudflare, with the certificate, the router's port or devbox; a check's own
+    // what is wrong at Cloudflare, with the certificate or devbox; a check's own
     // problem is its line above, what this system lacks (`moi doctor`) is not the rebuild's, the
     // last boot's verification is this one's own, and who reports to a push monitor is nothing a boot
     // brings back or not (it held a boot at "starting after a reboot": the screen says it)

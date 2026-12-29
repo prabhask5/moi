@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::{Book, Cx, Entry, Opened, Who, below, only_paths_of, paths_of, unix};
+use crate::cloudflare::leave::{Saying, gone};
 use crate::cloudflare::pieces::{self, Account, Domain, Foreign, Open, Pieces, Was};
 use crate::cloudflare::{Api, ApiError, Zone, token, tunnel};
 use crate::config::Secret;
@@ -18,7 +19,6 @@ use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::Host;
 use crate::proxy::{Owner, To};
-use crate::ssh::{Saying, gone};
 use crate::talk::{Change, Place, Question, Steps};
 
 /// What a person answers about an app that serves video.
@@ -832,7 +832,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     "Cloudflare's Zero Trust (where the sign-in in front of a name lives) cannot be looked at, and nothing was changed: {e}"
                 ));
             }
-            return stop(crate::ssh::organisation_steps(
+            return stop(crate::cloudflare::leave::organisation_steps(
                 server,
                 "`moi route add` (or with `--who anyone`, for a name without a sign-in)",
             ));
@@ -1337,7 +1337,7 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
                 pieces.routes.retain(|r| r.hostname != name);
                 pieces.save(cx.db);
                 let mut say = Saying { dry_run: false, said: Vec::new() };
-                let left = crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say);
+                let left = crate::cloudflare::leave::leave_tunnel(cx, &account, &mut pieces, &mut say);
                 undone.extend(say.said);
                 ("the name forgotten".to_string(), left)
             }
@@ -1523,7 +1523,7 @@ fn make(
         pieces.save(cx.db);
         let only_me = pieces.only_me.clone().unwrap_or_default();
         let mut app = pieces.route(name).and_then(|r| r.app.clone());
-        let mut was = account.ensure_app(name, false, &mut app, &only_me, &pin, true);
+        let mut was = account.ensure_app(name, &mut app, &only_me, &pin, true);
         // Cloudflare may take one application for a name only. Then moi's cannot stand next to
         // somebody else's, and the name goes off the air instead: the other tunnel's rule first, so
         // that nothing leads to the app, then the old application, then moi's
@@ -1535,7 +1535,7 @@ fn make(
             off_the_air(host.as_ref(), account, plan, &kept, made, done)?;
             off = true;
             foreign_apps(host.as_ref(), account, plan, &kept, made)?;
-            was = account.ensure_app(name, false, &mut app, &only_me, &pin, true);
+            was = account.ensure_app(name, &mut app, &only_me, &pin, true);
         }
         pieces.route_mut(name).app.clone_from(&app);
         pieces.save(cx.db);
@@ -1701,7 +1701,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     let mut book = Book::load(cx.db);
     let mut pieces = Pieces::load(cx.db);
     let known = book.entry(name).is_some_and(|e| e.public)
-        || pieces.route(name).is_some_and(pieces::Route::web)
+        || pieces.route(name).is_some()
         || unrecorded(opened.proxy.as_ref(), &book).iter().any(|n| n == name);
     // what `moi route add` was given is the container: its one public name is meant
     let of_container: Vec<String> =
@@ -1847,7 +1847,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             pieces.domains.retain(|d| d.name != domain);
             pieces.save(cx.db);
         }
-        crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say).map_err(usage)?;
+        crate::cloudflare::leave::leave_tunnel(cx, &account, &mut pieces, &mut say).map_err(usage)?;
         done.extend(say.said);
     }
     Ok(done)

@@ -264,7 +264,7 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool, again: bool) 
     // a CNAME stands alone on a name: the other records that were there go just before it changes
     for other in replaced.iter().skip(1) {
         let id = other["id"].as_str().unwrap_or_default();
-        crate::ssh::gone(api.delete_record(&zone.id, id)).map_err(usage)?;
+        crate::cloudflare::leave::gone(api.delete_record(&zone.id, id)).map_err(usage)?;
         let mut change = Change::new(
             Place::Cloudflare,
             format!("DNS record {wildcard}"),
@@ -337,9 +337,9 @@ pub fn remove(cx: &Cx<'_>, domain: &str) -> Result<Vec<String>, String> {
     };
     let api = Api::new(host, secret);
     let account = Account { api: &api, id: &pieces.account.clone(), server };
-    let mut say = crate::ssh::Saying { dry_run: false, said: Vec::new() };
+    let mut say = crate::cloudflare::leave::Saying { dry_run: false, said: Vec::new() };
     if let Some(id) = &known.record {
-        crate::ssh::gone(api.delete_record(&known.zone, id))?;
+        crate::cloudflare::leave::gone(api.delete_record(&known.zone, id))?;
         let mut change = Change::new(
             Place::Cloudflare,
             format!("DNS record {}", name(domain)),
@@ -373,6 +373,6 @@ pub fn remove(cx: &Cx<'_>, domain: &str) -> Result<Vec<String>, String> {
         pieces.domains.retain(|d| d.name != domain);
         pieces.save(cx.db);
     }
-    crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say)?;
+    crate::cloudflare::leave::leave_tunnel(cx, &account, &mut pieces, &mut say)?;
     Ok(say.said)
 }

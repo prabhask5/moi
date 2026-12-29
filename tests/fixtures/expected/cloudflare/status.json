@@ -29,19 +29,19 @@
       },
       {
         "kind": "application",
-        "name": "ssh.example.com (moi)",
+        "name": "server.example.com (moi)",
         "ok": true,
         "state": "ok"
       },
       {
         "kind": "rule",
-        "name": "ssh.example.com → ssh://localhost:22",
+        "name": "server.example.com → http://127.0.0.1:8471",
         "ok": true,
         "state": "ok"
       },
       {
         "kind": "record",
-        "name": "CNAME ssh.example.com",
+        "name": "CNAME server.example.com",
         "ok": true,
         "state": "ok"
       }

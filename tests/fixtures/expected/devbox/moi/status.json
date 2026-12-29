@@ -31,20 +31,13 @@
     },
     "phase": "idle",
     "problems": [],
-    "ssh": {
-      "banned": 1,
-      "bans": 2,
-      "failures": 14,
-      "yoursBans": 0
-    },
     "version": "3f9c2d1"
   },
   "hosts": {
     "code": "code.example.com",
-    "dev": "dev.example.com",
-    "ssh": "devbox.example.com"
+    "dev": "dev.example.com"
   },
-  "now": 1790000012,
+  "now": 1790000000,
   "passkey": true,
   "pool": {
     "cap": null,
@@ -59,7 +52,7 @@
     "totalBytes": 107374182400,
     "usedBytes": 42949672960
   },
-  "release": "v2.0.0",
+  "release": "v3.0.0",
   "routing": {
     "by": "moi",
     "file": null,

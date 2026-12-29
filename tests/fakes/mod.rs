@@ -4,4 +4,3 @@
 pub mod adguard;
 pub mod beszel;
 pub mod cloudflare;
-pub mod igd;

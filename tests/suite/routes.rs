@@ -1564,7 +1564,7 @@ fn route_test_follows_a_name_from_outside_to_its_container_and_says_where_it_sto
     s.fixture.add_command("systemctl is-active --quiet moi-tunnel.service", 3, "");
     let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("moi-tunnel.service does not run. `moi ssh up` starts it again"), "{out}");
+    assert!(out.contains("moi-tunnel.service does not run. `moi doctor --fix` starts it again"), "{out}");
     // a name on the LAN has two stages
     let (code, out) = s.moi(&["route", "test", "bazarr.home"]);
     assert_eq!(code, 0, "{out}");
@@ -2008,15 +2008,9 @@ fn another_cloudflared_on_the_usual_port_moves_moi_s_connector_to_the_next_free_
             "127.0.0.1:20241 → 127.0.0.1:20242: the next free port".to_string()
         )
     );
-    // what `moi check ssh` reads is that port: the user's connector on 20241 is not taken for moi's
-    let config = format!("{}\n[ssh]\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
-    s.write("/etc/moi/moi.toml", &config, 0o644);
-    let settings = cestmoi::ssh::settings_of(s.host.as_ref(), &s.loaded().config).unwrap();
-    assert_eq!(settings.metrics, "127.0.0.1:20242");
-    assert_eq!(
-        cestmoi::ssh::health(&s.host, &settings, false),
-        (true, "SSH tunnel up: 2 edge connections (ssh.example.com)".to_string())
-    );
+    // what `moi check tunnel` reads is that port: the user's connector on 20241 is not taken for moi's
+    let (code, out) = s.moi(&["check", "tunnel"]);
+    assert_eq!((code, out.contains("Tunnel up: 2 edge connections")), (0, true), "{out}");
     // the overview has nothing to say about it
     assert!(s.domain_standing(&flags(None, None, true)).missing.is_empty());
 }

@@ -609,25 +609,11 @@ fn monitor_without_kuma_is_a_warning_not_an_error() {
 }
 
 #[test]
-fn the_cloudflare_section_holds_the_domain_and_the_one_token_and_ssh_no_token_of_its_own() {
-    let text = "[cloudflare]\ndomain = \"example.com\"\napi_token = \"secret:cloudflare_api_token\"\n\n[ssh]\nhostname = \"ssh.example.com\"\n";
+fn the_cloudflare_section_holds_the_domain_and_the_one_token() {
+    let text = "[cloudflare]\ndomain = \"example.com\"\napi_token = \"secret:cloudflare_api_token\"\n";
     let l = load("cfg-cloudflare", text, Some("[secrets]\ncloudflare_api_token = \"FAKE-token\"\n")).unwrap();
     assert_eq!(l.config.cloudflare.domain.as_deref(), Some("example.com"));
-    assert!(l.config.cloudflare.api_token.is_some() && l.config.ssh.enabled);
-    // `[ssh]` holds no token and no tunnel setting of its own: each is an unknown key like any other
-    for gone in [
-        "provider = \"cloudflare\"",
-        "api_token = \"secret:x\"",
-        "tunnel_token = \"secret:x\"",
-        "client_release = \"v1\"",
-        "metrics = \"127.0.0.1:1\"",
-    ] {
-        let text = format!("[ssh]\nhostname = \"ssh.example.com\"\n{gone}\n");
-        let errors: Vec<String> =
-            diags(load("cfg-cloudflare-gone", &text, None)).iter().map(ToString::to_string).collect();
-        let key = gone.split(' ').next().unwrap();
-        assert!(errors.iter().any(|e| e.contains(&format!("ssh.{key}: unknown key"))), "{gone}: {errors:?}");
-    }
+    assert!(l.config.cloudflare.api_token.is_some());
     assert!(load("cfg-cloudflare-domain", "[cloudflare]\ndomain = \"https://example.com/\"\n", None).is_err());
 }
 

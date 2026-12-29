@@ -232,9 +232,7 @@
       "fungible": [],
       "fungible_reason": {}
     },
-    "devbox": {
-      "dns": "auto"
-    },
+    "devbox": {},
     "firewall": {
       "chains": [
         "INPUT",
@@ -292,10 +290,6 @@
     "server": {
       "name": "full",
       "timezone": "Etc/UTC"
-    },
-    "ssh": {
-      "enabled": false,
-      "keys_only": true
     },
     "state": {
       "dir": "/var/lib/moi"

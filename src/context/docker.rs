@@ -560,7 +560,7 @@ fn devbox(doc: &mut Doc<'_>) {
     let text = |value: &Value| value.as_str().unwrap_or("?").to_string();
     doc.heading(3, "devbox");
     doc.line(format!(
-        "The instance **{instance}** is a devbox: the user's development machine (coding agents and terminals in DevRex, its app; VS Code in the browser; their repositories), user `{}`. It sleeps when idle and wakes when its user wakes it in DevRex or logs in over SSH; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.",
+        "The instance **{instance}** is a devbox: the user's development machine (coding agents and terminals in DevRex, its app; VS Code in the browser; their repositories), user `{}`. It sleeps when idle and wakes when its user wakes it in DevRex; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.",
         text(&status["vm"]["user"])
     ));
     if let Some(dev) = status["hosts"]["dev"].as_str() {
@@ -569,23 +569,6 @@ fn devbox(doc: &mut Doc<'_>) {
         ));
     }
     doc.line(format!("- **Editor:** `https://{}`, behind the same sign-in.", text(&status["hosts"]["code"])));
-    let ssh = &status["ssh"];
-    if let Some(host) = ssh["host"].as_str() {
-        let keys: Vec<String> = ssh["keys"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|key| format!("{} ({} {})", text(&key["name"]), text(&key["kind"]), text(&key["fingerprint"])))
-            .collect();
-        doc.line(format!(
-            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this server, which wakes the devbox. Keys let in: {}. DevRex sets up a computer (Settings, Your Mac); `moi devbox ssh keys` lists the keys, adds and removes one; `moi devbox ssh status` shows the host key computers pin.",
-            text(&status["gateway_ssh"]).trim_start_matches(':'),
-            if keys.is_empty() { "none yet".to_string() } else { keys.join("; ") }
-        ));
-        if ssh["vm_accepts_gateway"] == false {
-            doc.warn("devbox: the devbox does not let the gateway's SSH key in (`moi devbox up`)".to_string());
-        }
-    }
     doc.line(format!(
         "- **Sleep:** after {} idle, {} (its memory is {}).",
         text(&status["sleep"]["idle"]),
@@ -661,8 +644,12 @@ fn devbox(doc: &mut Doc<'_>) {
         None => doc.line("- **The user's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one)."),
     }
     doc.line(format!(
-        "- **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",
+        "- **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's port is let in, from Traefik's network only, by a rule marked `devbox: gateway` in moi's rules file, managed by `{}`.",
         text(&status["firewall"])
     ));
-    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox ssh keys|status`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
+    doc.line(format!(
+        "- **Rescue** (when the gateway does not reach the devbox): on this server, `sudo incus exec {instance} -- su - {}`.",
+        text(&status["vm"]["user"])
+    ));
+    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
 }

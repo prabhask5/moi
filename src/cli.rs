@@ -213,9 +213,6 @@ pub enum Command {
     Daemon,
     /// Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too
     Uninstall,
-    /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox: `moi devbox ssh`)
-    #[command(subcommand)]
-    Ssh(SshCommand),
     /// What moi has at Cloudflare: the tunnel, its rules, records, applications and policies
     #[command(subcommand)]
     Cloudflare(CloudflareCommand),
@@ -298,9 +295,6 @@ pub enum DevboxCommand {
     },
     /// Give the link that makes a passkey, which signs you in to DevRex; once, for 10 minutes
     Passkey,
-    /// The computers that may `ssh devbox`, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)
-    #[command(subcommand)]
-    Ssh(DevboxSshCommand),
     /// What devbox kept before it removed or replaced something, and emptying it
     Archive {
         #[command(subcommand)]
@@ -325,7 +319,6 @@ impl DevboxCommand {
             DevboxCommand::Wake => "wake",
             DevboxCommand::Doctor { .. } => "doctor",
             DevboxCommand::Passkey => "passkey",
-            DevboxCommand::Ssh(_) => "ssh",
             DevboxCommand::Archive { .. } => "archive",
             DevboxCommand::Log { .. } => "log",
         }
@@ -367,40 +360,6 @@ impl ArchiveCommand {
     }
 }
 
-#[derive(Debug, Subcommand)]
-pub enum DevboxSshCommand {
-    /// List the keys that are let in, add one or remove one
-    Keys {
-        #[command(subcommand)]
-        action: Option<DevboxKeysAction>,
-    },
-    /// The SSH host, the gateway's host key and whether the devbox lets the gateway in
-    Status,
-    /// Lift the gateway's SSH ban of an address (`moi devbox status` lists the banned ones)
-    Unban {
-        /// The address, like 203.0.113.7
-        address: String,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-pub enum DevboxKeysAction {
-    /// Let a key in: a public key line, a file that holds one, or - to read it from standard input
-    Add {
-        /// The key, the file, or - for standard input
-        #[arg(allow_hyphen_values = true)]
-        key: String,
-        /// The computer's name [default: the key's comment]
-        #[arg(long)]
-        name: Option<String>,
-    },
-    /// Take a key away, by its name or its fingerprint
-    Remove {
-        /// The name or the fingerprint
-        which: String,
-    },
-}
-
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum DevboxTokenSource {
     Gh,
@@ -412,7 +371,7 @@ pub enum DevboxTokenSource {
 #[allow(clippy::struct_excessive_bools)] // one for each switch of `devbox up`
 #[derive(Debug, Args)]
 pub struct DevboxUpArgs {
-    /// The domain: DevRex is at dev.<domain>, the editor at code.<domain>, SSH at devbox.<domain>
+    /// The domain: DevRex is at dev.<domain>, the editor at code.<domain>
     #[arg(long)]
     pub domain: Option<String>,
     /// DevRex's host, when it is not dev.<domain>
@@ -421,9 +380,6 @@ pub struct DevboxUpArgs {
     /// The editor's host, when it is not code.<domain>
     #[arg(long, value_name = "HOST")]
     pub code_host: Option<String>,
-    /// The SSH host, when it is not devbox.<domain>
-    #[arg(long, value_name = "HOST")]
-    pub ssh_host: Option<String>,
     /// The Incus instance [default: devbox]
     #[arg(long, value_name = "NAME")]
     pub instance: Option<String>,
@@ -464,9 +420,6 @@ pub struct DevboxUpArgs {
     /// Give the devbox this server's GitHub token: from gh, or from the environment
     #[arg(long, value_name = "SOURCE")]
     pub github_token_from: Option<DevboxTokenSource>,
-    /// SSH public keys for a new devbox's user [default: the keys you log in with]
-    #[arg(long, value_name = "FILE")]
-    pub ssh_keys: Option<PathBuf>,
     /// A directory with devbox built for the devbox, instead of a release
     #[arg(long, value_name = "DIR")]
     pub binaries: Option<PathBuf>,
@@ -487,21 +440,12 @@ pub struct DevboxUpArgs {
     /// Remove the metrics agent from the devbox
     #[arg(long)]
     pub no_metrics: bool,
-    /// The port the gateway's SSH server listens on [default: 2222]
-    #[arg(long, value_name = "PORT")]
-    pub ssh_port: Option<u16>,
     /// The port the gateway's HTTP listener takes [default: 8080]
     #[arg(long, value_name = "PORT")]
     pub http_port: Option<u16>,
     /// Remove what closed terminals in the devbox left, automatically [default: as it is; on for a new devbox]
     #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
     pub cleanup: Option<String>,
-    /// Open port 22 on the router through UPnP, where the router offers it, without asking
-    #[arg(long, conflicts_with = "no_router_port")]
-    pub router_port: bool,
-    /// Never open the router's port: forwarding it stays with you
-    #[arg(long)]
-    pub no_router_port: bool,
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -733,57 +677,6 @@ pub enum CloudflareCommand {
         /// Ask nothing: what has no flag is a no, and a bucket moi did not make is kept
         #[arg(long)]
         yes: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-pub enum SshCommand {
-    /// Make this server's tunnel, the sign-in in front of the name, its rule and record (idempotent)
-    Up {
-        /// The public host name that answers SSH (default: `[ssh] hostname`, else `ssh.<your domain>`)
-        #[arg(long)]
-        hostname: Option<String>,
-        /// Print the plan without changing anything
-        #[arg(long)]
-        dry_run: bool,
-        /// Don't ask before applying the plan
-        #[arg(long)]
-        yes: bool,
-        /// Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)
-        #[arg(long)]
-        user: Option<String>,
-        /// Password logins off once a key can log in (the default)
-        #[arg(long, overrides_with = "passwords")]
-        keys_only: bool,
-        /// Password logins stay as they are
-        #[arg(long)]
-        passwords: bool,
-        /// Used by moi itself: apply the way in into this record (the unit behind the rollback timer)
-        #[arg(long, hide = true, value_name = "DIR")]
-        inner: Option<PathBuf>,
-    },
-    /// Connector, rule, record, the look from outside, keys
-    Status,
-    /// Print the one command to run on a computer
-    Connect,
-    /// Allow a computer's key to log in
-    Authorize {
-        /// The public key line, or a file that holds it
-        key: String,
-        /// A name for the key (its comment)
-        #[arg(long)]
-        name: Option<String>,
-    },
-    /// Keep a change made over the tunnel
-    Confirm,
-    /// Remove what `up` made, at Cloudflare and here; nothing is put back
-    Down {
-        /// Print what would be removed without changing anything
-        #[arg(long)]
-        dry_run: bool,
-        /// Used by moi itself: undo this record (the rollback timer)
-        #[arg(long, hide = true, value_name = "DIR")]
-        rollback: Option<PathBuf>,
     },
 }
 
@@ -1385,12 +1278,6 @@ impl Command {
             Command::Firewall(_) => ("Working on the firewall", None),
             Command::Config(ConfigCommand::Check) => ("Checking the configuration and secrets", None),
             Command::Uninstall => ("Uninstalling moi", None),
-            Command::Ssh(SshCommand::Up { .. }) => (
-                "Setting up SSH from anywhere",
-                Some(
-                    "Making this server's tunnel at Cloudflare, connecting it, and putting a sign-in, a rule and a record on the name",
-                ),
-            ),
             Command::Certificate(CertificateCommand::Renew) => (
                 "Asking Let's Encrypt for the certificate",
                 Some("A record at Cloudflare proves the names are yours; Let's Encrypt waits until its servers see it"),
@@ -1414,9 +1301,8 @@ impl Command {
                 ("Taking moi's reverse proxy away", None)
             }
             Command::Route(RouteCommand::List { .. }) => ("Looking at the names", None),
-            Command::Ssh(_) => ("Working on SSH to this server", None),
-            // devbox's own titles for its commands (`commands::HOST_COMMANDS`); `ssh` reads keys from
-            // stdin, `sleep`, `pair` and `password` ask: those have none
+            // devbox's own titles for its commands (`commands::HOST_COMMANDS`); `sleep`
+            // asks: it has none
             Command::Devbox(command) => devbox_core::commands::host_command(command.name())?.activity?,
             // the rest are instant, interactive or data
             Command::Log { .. }
@@ -1941,7 +1827,6 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             Ok(())
         }
         Command::Verify => verify(cli, host, out),
-        Command::Ssh(command) => ssh(cli, command, host, out),
         Command::Certificate(command) => certificate(cli, command, host, out),
         Command::Cloudflare(CloudflareCommand::Status) => {
             let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
@@ -2003,7 +1888,7 @@ impl Command {
     /// Whether the command asks for the secrets `moi.toml` refers to that are defined nowhere, before it
     /// loads it. Every command a person runs that needs the configuration does. Not those that look at
     /// the configuration or the secrets themselves, dry runs (they write nothing), what runs without a
-    /// person (the daemon, `ssh up`'s unit), and those that work without a configuration or fill it
+    /// person (the daemon), and those that work without a configuration or fill it
     /// themselves first (`init`, a rebuild).
     fn asks_for_missing_secrets(&self) -> bool {
         match self {
@@ -2020,12 +1905,6 @@ impl Command {
             | Command::Screen
             | Command::Man
             | Command::Monitors(MonitorsCommand::Sync { dry_run: true, .. })
-            | Command::Ssh(
-                SshCommand::Up { dry_run: true, .. }
-                | SshCommand::Up { inner: Some(_), .. }
-                | SshCommand::Down { dry_run: true, .. }
-                | SshCommand::Down { rollback: Some(_), .. },
-            )
             | Command::Devbox(
                 DevboxCommand::Down { dry_run: true, .. } | DevboxCommand::Update { dry_run: true, .. },
             ) => false,
@@ -2779,16 +2658,9 @@ fn keep(cli: &Cli, name: Option<&str>, list: bool, host: Arc<dyn Host>, out: &mu
         return Ok(());
     };
     let what = crate::clean::keep_named(&host, &loaded.config, &state, &db, name)?;
-    if !name.starts_with("key:") {
-        audit_again(cli, &host);
-    }
+    audit_again(cli, &host);
     if cli.json {
         print_json(out, &json!({ "ok": true, "kept": what }));
-    } else if name.starts_with("key:") {
-        let _ = writeln!(
-            out,
-            "kept as yours: {what}. moi's screen says no more that it was not used, and `moi keep --list` shows it."
-        );
     } else {
         let _ = writeln!(out, "kept as yours: {what}. The cleanup leaves it, and `moi keep --list` shows it.");
     }
@@ -3906,11 +3778,6 @@ fn fought(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Vec<S
         let mut lines: Vec<String> =
             crate::cloudflare::rivals::fights(db, now).into_iter().map(|line| format!("dns: {line}")).collect();
         lines.extend(crate::monitors::foreign(db).into_iter().map(|line| format!("monitors: {line}")));
-        // the router's port, as the last try from outside found it
-        let router = crate::devbox::router::kept(db);
-        if let Some((why, _)) = router.problem {
-            lines.push(format!("router: {why}"));
-        }
         lines
     })
 }
@@ -4056,24 +3923,6 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         {
             let _ = writeln!(out, "\n{}.", crate::monitors::alerts_line(&kuma.version));
         }
-        // the router's port for devbox, tried from outside the home once a day
-        if let Some(config) = &config {
-            let state = StateDir::new(PathBuf::from(&config.state.dir));
-            if host.exists(&state.db())
-                && let Ok(db) = state.open_db(host.as_ref())
-            {
-                let now = crate::routes::unix(host.as_ref());
-                let kept = crate::devbox::router::kept(&db);
-                let zone = crate::daemon::zone::load(host.as_ref());
-                let said = crate::devbox::router::prove_daily(&host, config, &paths, &db, now)
-                    .map(|proved| proved.line())
-                    .or_else(|| kept.problem.clone().map(|(why, _)| why))
-                    .or_else(|| kept.reached_line(&zone));
-                if let Some(said) = said {
-                    let _ = writeln!(out, "\nRouter: {said}.");
-                }
-            }
-        }
         let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
         // moi's tunnel connector: said first, as nothing that leads a name to this server works without it
         if let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(&host) {
@@ -4190,7 +4039,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             && crate::firewall::input::missing(host.as_ref(), config)
         {
             let what = if crate::devbox::enabled(host.as_ref(), config) {
-                "devbox's ports (SSH, DevRex and the editor)"
+                "devbox's port (DevRex and the editor)"
             } else {
                 "the ports moi lets in"
             };
@@ -6242,7 +6091,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     if !matches!(command, DevboxCommand::Up(_)) && !host.exists(Path::new(devbox::CONFIG)) {
         let domain = loaded.config.cloudflare.domain.as_deref().unwrap_or("example.com");
         return Err(Error::Usage(format!(
-            "devbox is not set up on this server (no {}).\nOn this server, moi devbox up --domain {domain} --dry-run shows what setting it up would do{}: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
+            "devbox is not set up on this server (no {}).\nOn this server, moi devbox up --domain {domain} --dry-run shows what setting it up would do{}: an Incus VM that sleeps when idle, DevRex and VS Code in the browser — see https://github.com/prabhask5/devbox",
             devbox::CONFIG,
             if loaded.config.cloudflare.domain.is_some() {
                 ""
@@ -6284,7 +6133,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 domain: args.domain.clone(),
                 dev_host: args.dev_host.clone(),
                 code_host: args.code_host.clone(),
-                ssh_host: args.ssh_host.clone(),
                 instance: args.instance.clone(),
                 cpu: args.cpu,
                 memory: args.memory.clone(),
@@ -6301,7 +6149,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 kuma_updates_url: args.kuma_updates_url.clone(),
                 github_token: args.github_token_from.is_some(),
                 keep_asleep: args.keep_asleep,
-                ssh_keys: args.ssh_keys.clone(),
                 binaries: args.binaries.clone(),
                 release: args.release.clone(),
                 no_install: args.no_install,
@@ -6310,49 +6157,18 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                     (None, true) => Setting::Off,
                     (None, false) => Setting::Keep,
                 },
-                ssh_port: args.ssh_port,
                 http_port: args.http_port,
                 // neither flag: as it is, so that an `up` for something else keeps what was chosen
                 cleanup: args.cleanup.as_deref().map(|on| on == "on"),
                 ..UpOptions::default()
             };
             let flags = devbox_core::commands::UpFlags { dry_run: args.dry_run, yes: args.yes };
-            let up = devbox::UpArgs {
-                options,
-                flags,
-                dns_token: devbox::dns::token(host.as_ref(), &loaded),
-                router_port: match (args.router_port, args.no_router_port) {
-                    (true, _) => Some(true),
-                    (_, true) => Some(false),
-                    _ => None,
-                },
-            };
+            let up = devbox::UpArgs { options, flags };
             devbox::up(&cx, &up, &mut around, out)?
         }
         DevboxCommand::Down { dry_run, yes } => {
             state.ensure(host.as_ref())?;
-            let mut token = devbox::dns::token(host.as_ref(), &loaded);
-            if token.is_none() && !*dry_run && devbox::dns::kept(&state.open_db(host.as_ref())?).is_some() {
-                let key = &crate::cloudflare::token::secret_name(host.as_ref(), &loaded.paths);
-                let question = crate::talk::Question::secret(
-                    "The Cloudflare API token, to delete devbox's DNS record",
-                    "Cloudflare API token",
-                    "nothing is taken down: the record would point at a server without devbox.",
-                )
-                .after_steps(crate::cloudflare::token::new_token_for(
-                    &loaded.config.server.name,
-                    &[crate::cloudflare::token::Scope::Devbox],
-                ))
-                .now("moi made the DNS record of devbox's SSH host at Cloudflare, and has no token stored to delete it with.")
-                .yes(format!("moi keeps the token as the secret {key} and deletes the record with it, with the rest of devbox."))
-                .undo(format!("`moi secret unset {key}` forgets the token; `moi devbox up` makes the record again."));
-                let what = "to delete devbox's DNS record at Cloudflare";
-                token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), (key, what), &question)?;
-                if token.is_some() {
-                    crate::cloudflare::token::kept(host.as_ref(), &cli.paths())?;
-                }
-            }
-            devbox::down(&cx, (*dry_run, *yes), token, out)?
+            devbox::down(&cx, (*dry_run, *yes), out)?
         }
         DevboxCommand::Update { release, dry_run, yes } => {
             state.ensure(host.as_ref())?;
@@ -6394,25 +6210,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             devbox::doctor_fix(&cx, &mut around, out)?
         }
         DevboxCommand::Passkey => devbox::run(host.as_ref(), |front| commands::passkey(front, json, out))?,
-        DevboxCommand::Ssh(DevboxSshCommand::Status) => {
-            devbox::run(host.as_ref(), |front| commands::ssh_status(front, json, out))?
-        }
-        DevboxCommand::Ssh(DevboxSshCommand::Unban { address }) => {
-            devbox::run(host.as_ref(), |front| commands::ssh_unban(front, address, json, out))?
-        }
-        DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
-            let keys = match action {
-                None => devbox::Keys::List,
-                Some(DevboxKeysAction::Add { key, name }) => devbox::Keys::Add { key, name: name.as_deref() },
-                Some(DevboxKeysAction::Remove { which }) => devbox::Keys::Remove(which),
-            };
-            if matches!(keys, devbox::Keys::Add { key: "-", .. }) {
-                // as devbox says it: the prompt is for people, so it goes to stderr
-                eprintln!("Reading the public key from standard input: paste it, then Enter and Ctrl-D.");
-            }
-            state.ensure(host.as_ref())?;
-            devbox::ssh_keys(&cx, keys, json, out)?
-        }
     };
     if let DevboxCommand::Down { dry_run: false, .. } = command
         && done.changed
@@ -6448,275 +6245,6 @@ fn update_options(
         paths: devbox_core::setup::Paths::from_env(&crate::devbox::DevboxHost(host)),
         release: release.cloned(),
         dry_run,
-    }
-}
-
-fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::ssh;
-    let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
-    // what `up`'s flags chose, for this run and, once it is set up, in moi's [ssh] block
-    let mut chose = false;
-    if let SshCommand::Up { user, keys_only, passwords, inner: None, .. } = command {
-        let ssh = &mut loaded.config.ssh;
-        if let Some(user) = user.as_ref().filter(|u| ssh.user.as_ref() != Some(*u)) {
-            ssh.user = Some(user.clone());
-            chose = true;
-        }
-        if (*keys_only || *passwords) && ssh.keys_only == *passwords {
-            ssh.keys_only = !*passwords;
-            chose = true;
-        }
-    }
-    let loaded = loaded;
-    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    state.ensure(host.as_ref())?;
-    let db = state.open_db(host.as_ref())?;
-    let cx = ssh::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
-    let say = |out: &mut dyn Write, line: &str| {
-        let _ = writeln!(out, "{}", loaded.masker.mask(line));
-    };
-    // after a change: the server's description follows it
-    let record = |out: &mut dyn Write| {
-        // the configuration as it is now (an `up` may just have written [ssh])
-        let Ok(now) = crate::config::load(host.as_ref(), &cli.paths()) else { return };
-        let config = Arc::new(now.config);
-        match crate::snapshot::capture(&host, &config, &state, &db, &now.masker)
-            .and_then(|_| crate::context::write(host.as_ref(), &config, &state, &now.masker))
-        {
-            Ok(_) => say(out, "snapshot and CONTEXT.md updated"),
-            Err(e) => say(out, &format!("the snapshot afterwards failed ({e}): run `moi snapshot`")),
-        }
-    };
-    match command {
-        SshCommand::Up { hostname, dry_run, yes, inner, .. } => {
-            // the unit behind the rollback timer: the way in only, into the record it was given
-            if let Some(archive) = inner {
-                let agreed = ssh::load(host.as_ref(), archive).is_some_and(|r| r.agreed);
-                let asking = if agreed { ssh::Asking::Agreed } else { ssh::Asking::Nobody };
-                let plan = ssh::plan(&cx, hostname.as_deref(), asking)?;
-                if let Some(stop) = plan.stopped() {
-                    return Err(Error::Usage(stop.text.clone()));
-                }
-                ssh::apply_path(&cx, &plan, archive).map_err(Error::Usage)?;
-                return Ok(());
-            }
-            let asking = if *dry_run { ssh::Asking::Nobody } else { ssh::Asking::Owner };
-            let mut plan = ssh::plan(&cx, hostname.as_deref(), asking)?;
-            if chose {
-                plan.record_again();
-            }
-            if cli.json && *dry_run {
-                print_json(
-                    out,
-                    &json!({ "ok": plan.stopped().is_none(), "hostname": plan.settings.hostname, "changes": plan.changes(), "steps": plan.steps }),
-                );
-            } else {
-                let _ = write!(out, "{}", loaded.masker.mask(&ssh::render(&plan)));
-            }
-            if plan.stopped().is_some() {
-                return Err(Error::ProblemsFound);
-            }
-            if *dry_run || plan.changes() == 0 {
-                return Ok(());
-            }
-            if !*yes {
-                let name = &plan.settings.hostname;
-                let question = crate::talk::Question::yes_no(
-                    format!("SSH to this server from anywhere, through {name}"),
-                    "Make these changes?",
-                    "nothing changes, on this server or at Cloudflare.",
-                )
-                .now(format!("the plan above: {} lines marked `change` are what moi would do.", plan.changes()))
-                .yes(format!(
-                    "moi makes them in that order: the tunnel first, the sign-in next, the DNS record of {name} last, so the name never leads to this server without its sign-in. Each change is shown as it is made."
-                ))
-                .undo("`moi ssh down` removes what moi made (it puts back nothing it replaced, and asks before turning passwords on again).");
-                if crate::talk::ask_yes_no(host.as_ref(), &question, false) != Some(true) {
-                    say(out, "nothing was changed");
-                    return Ok(());
-                }
-            }
-            let (outcome, archive) = ssh::up(&cx, &plan)?;
-            let (done, waiting) = match outcome {
-                ssh::Outcome::Applied(done) => (done, false),
-                ssh::Outcome::AwaitingConfirmation(done) => (done, true),
-            };
-            for line in &done {
-                say(out, &format!("  {line}"));
-            }
-            ssh::write_records(&cx, &plan).map_err(Error::Usage)?;
-            let mut right = true;
-            match ssh::close_passwords(&cx, &plan, &archive) {
-                Ok(Some(line)) => say(out, &format!("  {line}")),
-                Ok(None) => {}
-                Err(why) => {
-                    right = false;
-                    say(out, &format!("  ✗ {why}"));
-                }
-            }
-            let mut said = ssh::Saying { dry_run: false, said: Vec::new() };
-            let why = "you ran `moi ssh up`: a shell in a browser is Terminal in moi's app";
-            if let Err(why) = ssh::terminal_gone(&cx, why, &mut said) {
-                right = false;
-                say(out, &format!("  ✗ {why}"));
-            }
-            record(out);
-            // the proof: the tunnel answers for the public name
-            let name = &plan.settings.hostname;
-            let task = crate::ui::current()
-                .task(&format!("Connecting to https://{name}/ from outside"))
-                .explain("as a computer would, through Cloudflare and the tunnel")
-                .expect(std::time::Duration::from_secs(5));
-            let looked = ssh::handshake(&host, name);
-            task.end(looked.is_ok() || looked.as_ref().is_err_and(|e| e.stage == "access"), "no answer");
-            let verified = match looked {
-                Ok(ms) => {
-                    say(out, &format!("  ✓ an SSH server answers at https://{name}/ ({ms} ms)"));
-                    true
-                }
-                Err(e) if e.stage == "access" => {
-                    say(
-                        out,
-                        &format!(
-                            "  ✓ the tunnel answers at https://{name}/, behind Cloudflare Access: on your computer, cloudflared signs you in first"
-                        ),
-                    );
-                    true
-                }
-                Err(e) => {
-                    say(
-                        out,
-                        &format!(
-                            "  ✗ the look from outside failed ({}: {}). A new DNS record can take a minute: `moi ssh status` looks again; `moi ssh down` removes everything again",
-                            e.stage, e.error
-                        ),
-                    );
-                    false
-                }
-            };
-            if waiting {
-                say(
-                    out,
-                    &format!(
-                        "Now open a NEW connection (`ssh {}`) and run `moi ssh confirm` within {} minutes.",
-                        plan.settings.alias,
-                        ssh::CONFIRM.as_secs() / 60
-                    ),
-                );
-                say(out, "Without it, everything is put back as it was.");
-            } else {
-                say(out, "next: `moi ssh connect` prints the command that sets up a computer to reach this server");
-            }
-            if verified && right { Ok(()) } else { Err(Error::ProblemsFound) }
-        }
-        // done above, before any of moi's own files is read
-        SshCommand::Status => {
-            let settings = ssh::settings(host.as_ref(), &loaded)?;
-            let status = ssh::status(&cx, &settings);
-            if cli.json {
-                print_json(out, &json!({ "ok": true, "status": status }));
-            } else {
-                let _ = write!(out, "{}", loaded.masker.mask(&ssh::render_status(&status)));
-            }
-            if status.up { Ok(()) } else { Err(Error::ProblemsFound) }
-        }
-        SshCommand::Connect => {
-            let settings = ssh::settings(host.as_ref(), &loaded)?;
-            let text = ssh::connect(host.as_ref(), &settings)?;
-            if cli.json {
-                print_json(
-                    out,
-                    &json!({ "ok": true, "command": text.split("\n\n").next().unwrap_or_default(), "alias": settings.alias, "hostname": settings.hostname }),
-                );
-            } else {
-                let _ = write!(out, "{text}");
-            }
-            Ok(())
-        }
-        SshCommand::Authorize { key, name } => {
-            let user = loaded
-                .config
-                .ssh
-                .user
-                .clone()
-                .or_else(|| host.env("SUDO_USER"))
-                .filter(|u| !u.is_empty())
-                .unwrap_or_else(|| "root".to_string());
-            let done = ssh::authorize(host.as_ref(), &user, key, name.as_deref())?;
-            if let ssh::Authorized::Added(label, undo) = &done {
-                crate::talk::changed(
-                    host.as_ref(),
-                    crate::talk::Change::new(
-                        crate::talk::Place::Server,
-                        format!("the keys that may log in as {user} (~{user}/.ssh/authorized_keys)"),
-                        "you ran `moi ssh authorize`",
-                    )
-                    .before("the keys already there")
-                    .after(format!("the key {label} may log in too"))
-                    .undo(undo.clone()),
-                );
-            }
-            let (added, label) = match &done {
-                ssh::Authorized::Added(label, _) => (true, label),
-                ssh::Authorized::AlreadyThere(label) => (false, label),
-            };
-            if cli.json {
-                print_json(out, &json!({ "ok": true, "added": added, "user": user, "name": label }));
-            } else if !added {
-                say(out, &format!("that key is already allowed to log in as {user}: nothing was changed"));
-            }
-            Ok(())
-        }
-        SshCommand::Confirm => {
-            let said = ssh::confirm(&cx)?;
-            if cli.json {
-                print_json(out, &json!({ "ok": true, "message": said }));
-            } else {
-                say(out, &said);
-            }
-            Ok(())
-        }
-        SshCommand::Down { dry_run, rollback } => {
-            let made_before = host.changes().len();
-            let said = match rollback {
-                // the timer: what an unconfirmed change over the tunnel replaced is put back
-                Some(archive) => ssh::rollback(&cx, archive, *dry_run).map_err(Error::Usage)?,
-                None => {
-                    if ssh::hostname_of(&cx).is_none() {
-                        say(out, "nothing to remove: `moi ssh up` has made nothing on this server");
-                        return Ok(());
-                    }
-                    let mut token = crate::cloudflare::token::stored(host.as_ref(), &loaded);
-                    if token.is_none() && !*dry_run {
-                        let why = "removing what `moi ssh up` made at Cloudflare needs the API token, and this server has none stored";
-                        token = crate::cloudflare::token::request_for(
-                            &host,
-                            &loaded.paths,
-                            &loaded.config.server.name,
-                            ssh::hostname_of(&cx).as_deref(),
-                            why,
-                            &[crate::cloudflare::token::Scope::Ssh],
-                        )?
-                        .map(|(token, _)| token);
-                    }
-                    ssh::down(&cx, token, *dry_run).map_err(Error::Usage)?
-                }
-            };
-            if cli.json {
-                print_json(out, &json!({ "ok": true, "dry_run": dry_run, "removed": said }));
-            } else {
-                for line in &said {
-                    say(out, &format!("  {line}"));
-                }
-                if said.is_empty() && host.changes().len() == made_before {
-                    say(out, "nothing had been made");
-                }
-            }
-            if !*dry_run {
-                record(out);
-            }
-            Ok(())
-        }
     }
 }
 

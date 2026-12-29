@@ -476,9 +476,7 @@ pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Ma
     }
     let live = gather(host, &view, state);
     let identity = Identity::compute(config, &view);
-    // the record of devbox's SSH host, when moi keeps it
     let db = state.open_db(host.as_ref()).ok();
-    let kept_dns = db.as_ref().and_then(crate::devbox::dns::kept);
     // who is told when something breaks, as the last look at Uptime Kuma stored it
     let told = db.as_ref().map(|db| crate::monitors::who_is_told(config, db));
     let mut etc = Vec::new();
@@ -507,8 +505,7 @@ pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Ma
         ]
         .into_iter()
         .chain(misc::system(host.as_ref(), config))
-        .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))
-        .chain(misc::ssh_access(&view))
+        .chain(misc::devbox(&view, &identity))
         .chain(misc::pieces(host.as_ref(), config, &identity, db.as_ref()))
         .chain(leftovers(host, config, state))
         .collect(),

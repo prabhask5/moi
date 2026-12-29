@@ -184,9 +184,6 @@ impl Host for AnsweringHost {
     fn connect_tcp(&self, host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Conn>> {
         self.inner.connect_tcp(host, port, timeout)
     }
-    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
-        self.inner.udp_ask(address, port, payload, wait)
-    }
     fn dhcp_discover(
         &self,
         broadcast: std::net::Ipv4Addr,

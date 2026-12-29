@@ -55,11 +55,7 @@ pub(super) fn system(host: &dyn crate::host::Host, config: &Config) -> Option<Se
 }
 
 /// devbox (ARCHITECTURE.md § devbox): its configuration and the gateway's history are identity; the VM's disk is not.
-pub(super) fn devbox(
-    view: &View<'_>,
-    identity: &crate::backup::Identity,
-    kept_dns: Option<&crate::devbox::dns::Kept>,
-) -> Option<Section> {
+pub(super) fn devbox(view: &View<'_>, identity: &crate::backup::Identity) -> Option<Section> {
     use crate::backup::Coverage;
     view.json("devbox/status.json")["instance"].as_str()?;
     let mut s = Section::new("devbox", "devbox");
@@ -74,47 +70,7 @@ pub(super) fn devbox(
         Coverage::Covered(_) => s.gap("`/var/lib/incus` is in the backup: the disk of the devbox's VM is large and `moi devbox up` rebuilds it — `moi data fungible /var/lib/incus` takes it out".to_string()),
         _ => s.gap("`/var/lib/incus` (the disk of the devbox's VM) is neither backed up nor declared data that can be had again: `moi data fungible /var/lib/incus --why \"the devbox's VM, rebuilt by moi devbox up\"` says that it is rebuilt".to_string()),
     }
-    // moi keeps the SSH host's record (ARCHITECTURE.md § devbox (DNS)): a DDNS tool writing it too fights moi
-    if let Some(kept) = kept_dns {
-        let containers = view.json("docker/containers.json");
-        let writers = crate::devbox::dns::other_writers(
-            containers.as_array().into_iter().flatten().map(|c| {
-                let env = c["env"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                (c["name"].as_str().unwrap_or_default(), c["image"].as_str().unwrap_or_default(), env)
-            }),
-            &kept.host,
-        );
-        for container in writers {
-            s.info(format!("the DDNS container `{container}` also writes `{}`, whose record moi keeps (`[devbox] dns`): two writers fight over it — take the name out of the container's settings, or set `[devbox] dns = \"off\"`", kept.host));
-        }
-    }
     Some(s)
-}
-
-/// sshd behind a public name (ARCHITECTURE.md § SSH): passwords and root logins are worth an entry of their own.
-pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
-    let access = view.json("ssh/access.json");
-    let hostname = access["hostname"].as_str()?;
-    let mut s = Section::new("ssh", "SSH from outside");
-    let sshd = &access["sshd"];
-    if !sshd.is_object() {
-        s.info(format!("`sshd -T` could not be asked: check by hand that passwords and root logins are off — sshd answers at the public name {hostname}"));
-        return Some(s);
-    }
-    if sshd["passwordauthentication"] != "no" || sshd["kbdinteractiveauthentication"] == "yes" {
-        s.gap(format!("sshd accepts passwords, and it answers at the public name {hostname}: `moi ssh up` turns that off, or says why it cannot"));
-    }
-    if sshd["permitrootlogin"] == "yes" {
-        s.gap(format!("sshd lets root log in with a password, and it answers at the public name {hostname}: set `PermitRootLogin prohibit-password` or `no`"));
-    }
-    let keys = access["authorized_keys"].as_array().map_or(0, Vec::len);
-    if keys == 0 {
-        s.gap(format!(
-            "no key may log in as {} yet: `moi ssh connect` prints the lines for your computer; run them there, then run their last line, a `moi ssh authorize '…'`, on this server",
-            access["user"].as_str().unwrap_or("the ssh user")
-        ));
-    }
-    Some(s.or_nothing(&format!("sshd at {hostname} takes public keys only; {keys} keys may log in")))
 }
 
 /// The incus bridge a dnsmasq listens on (`0.0.0.0%incusbr0:67`): incus starts one for each of its
@@ -276,7 +232,7 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
 }
 
 /// What moi made on this server (ARCHITECTURE.md § The whole (Verify and audit)): for each
-/// piece that is here, whether a rebuild has it back, and what a reboot or the router loses. Nothing
+/// piece that is here, whether a rebuild has it back, and what a reboot loses. Nothing
 /// made is no section.
 pub(super) fn pieces(
     host: &dyn crate::host::Host,
@@ -320,9 +276,6 @@ pub(super) fn pieces(
     }
     if !crate::house::kept(db).rewrites.is_empty() {
         s.info("AdGuard Home's rewrites: the daemon gives them this server's address within 5 minutes");
-    }
-    if crate::devbox::router::kept(db).made.is_some() {
-        s.info("the router's port for devbox (UPnP): lost when the router restarts or the lease runs out; the daemon maps it again within 10 minutes");
     }
     if !crate::homepage::cards::written(db).is_empty() {
         s.info("Homepage's cards: written again by the daemon from moi's names");

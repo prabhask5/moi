@@ -76,18 +76,18 @@ const inside = (page: Page) => page.frameLocator("#w");
 test("a plan, then the wait, then the user's yes changes the widget in place", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
   const chatPage = await context.newPage();
-  const plan = await app.call("moi_plan", { command: "ssh down" });
+  const plan = await app.call("moi_plan", { command: "firewall open 8443" });
   await chat(chatPage, app, "I'll plan it first.", plan);
   const w = inside(chatPage);
-  await expect(w.locator("h2")).toHaveText("ssh down");
+  await expect(w.locator("h2")).toHaveText("firewall open 8443");
   const inks = () => w.locator(".series canvas").evaluateAll((c) => c.map((x) => (x as HTMLElement).dataset.v));
   for (const v of await inks()) expect(v).toMatch(/^p[abc]$/);
   await expect(w.locator(".chip")).toHaveText(/^not made yet · 15 min$/);
-  await expect(w.locator(".after")).toContainText("It would wait for you: it removes something");
+  await expect(w.locator(".after")).toContainText("It would wait for you: it can let the internet in, or lock you out");
   const applied = await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
-  const host = await chat(chatPage, app, "Removing it needs your yes, so I've sent it to your phone.", applied);
+  const host = await chat(chatPage, app, "Opening it needs your yes, so I've sent it to your phone.", applied);
   await expect(w.locator(".chip")).toHaveText("waits for you");
-  await expect(w.locator(".q").first()).toHaveText("It waits because it removes something. Answer on your phone, or here.");
+  await expect(w.locator(".q").first()).toHaveText("It waits because it can let the internet in, or lock you out. Answer on your phone, or here.");
   await expect(w.locator(".drain")).toContainText("60 min left");
   await w.locator("button").click();
   await expect.poll(() => host.links).toEqual([`${s.origin}/approve/${applied.structuredContent.waiting}`]);
@@ -105,10 +105,10 @@ test("a plan, then the wait, then the user's yes changes the widget in place", a
 
 test("a no lands as DENIED with the reason, and what moi read shows as status", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
-  const plan = await app.call("moi_plan", { command: "ssh down" });
+  const plan = await app.call("moi_plan", { command: "firewall open 8443" });
   const applied = await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
   const chatPage = await context.newPage();
-  await chat(chatPage, app, "Removing it needs your yes.", applied);
+  await chat(chatPage, app, "Opening it needs your yes.", applied);
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
   await deny(page, "Keep it, I still use it.");
   const w = inside(chatPage);
@@ -142,7 +142,7 @@ const states: [string, string, object][] = [
     { what: "Sign-in in front", before: null, after: "Only me" }, { what: "Uptime Kuma", before: null, after: "Photos monitor" }] } } }],
   ["status", "Here's how the server stands:", { structuredContent: { ok: true, command: "moi status", by, waits_for_you: ["route remove photos"], answer: { running: true, not_working: [],
     jobs: [...[...Array(11)].map((_, i) => ({ name: `check:c${i}`, last: { status: "up" } })), { name: "backup", last: { status: "ok", at: "2026-12-25T02:00:00Z" } }] } } }],
-  ["waiting", "Removing it needs your yes, so I've sent it to your phone.", { structuredContent: { ok: true, waiting: "a1", link: "https://moi.example.com/approve/a1", sent: ["ntfy"], command: "moi route remove photos", why: "it removes something", until: at + 60 + 58 * 60, wanted: photos, by: { ...by, at: at + 60 } } }],
+  ["waiting", "Opening it needs your yes, so I've sent it to your phone.", { structuredContent: { ok: true, waiting: "a1", link: "https://moi.example.com/approve/a1", sent: ["ntfy"], command: "moi route remove photos", why: "it can let the internet in, or lock you out", until: at + 60 + 58 * 60, wanted: photos, by: { ...by, at: at + 60 } } }],
   ["done", "You approved it, and it's done.", { structuredContent: { ok: true, state: "done", approved: true, command: "moi route remove photos", seconds: 2, by, changes: photos } }],
   ["denied", "You said no, so photos stays.", { structuredContent: { ok: true, state: "denied", command: "moi route remove photos", reason: "Keep photos, I still share albums from it.", wanted: photos, by } }],
   ["exec", "Checking the daemon:", { structuredContent: { ok: true, state: "done", kind: "exec", command: "systemctl status moi", exit: 0, seconds: 0, by: { ...by, server: "the real server" },

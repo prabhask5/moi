@@ -23,9 +23,17 @@ use crate::config::Paths;
 use crate::docker::Docker;
 use crate::host::Host;
 use crate::proxy::{self, Found, Kind, Login, Paths as RoutePaths, Proxy, Route, Scheme, To, Write};
-pub use crate::ssh::Cx;
 use crate::state::db::Db;
 use crate::talk::{Change, Place, Question, Steps};
+
+/// What work on the names needs of moi.
+#[derive(Debug)]
+pub struct Cx<'a> {
+    pub host: &'a std::sync::Arc<dyn Host>,
+    pub loaded: &'a crate::config::Loaded,
+    pub state: &'a crate::state::StateDir,
+    pub db: &'a Db,
+}
 
 /// The setting of `moi.db` that holds the [`Book`].
 pub const KEY: &str = "routes";

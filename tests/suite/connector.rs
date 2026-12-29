@@ -648,7 +648,6 @@ fn a_grant_never_does_more_than_it_says() {
         let r = call(&s, &app, "moi_read", json!({ "command": "route add photos --yes" }));
         assert_eq!(r["isError"], true, "{level}: {r}");
         for never in [
-            "devbox ssh keys add /tmp/key.pub",
             "data --json forget /srv",
             "mcp --json passkey",
             "uninstall",
@@ -714,20 +713,20 @@ fn no_answer_holds_a_secret() {
 fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let (mut s, mut phone) = signed_in("connector-window");
     let app = granted(&mut s, &mut phone, "write");
-    // a removal waits; approving it opens a write window of 4 hours
+    // a port to open waits; approving it opens a write window of 4 hours
     let plan = |s: &Server, line: &str| {
         call(s, &app, "moi_plan", json!({ "command": line }))["structuredContent"]["plan"].clone()
     };
-    let p = plan(&s, "ssh down");
-    assert_eq!(p["why"], "removal", "{p}");
+    let p = plan(&s, "firewall open 8443");
+    assert_eq!(p["why"], "firewall", "{p}");
     let waiting = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     let page = s.json(&format!("/api/approval/{id}"));
     assert_eq!((&page["window"], &page["who"]), (&json!(true), &json!("Claude, laptop")), "{page}");
     assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 4 })).0, 200);
     // a window of a length moi does not open is refused
-    let p2 = plan(&s, "ssh down");
-    // inside the window, another removal goes through at once
+    let p2 = plan(&s, "firewall open 8443");
+    // inside the window, another goes through at once
     let through = call(&s, &app, "moi_apply", json!({ "plan": p2["id"] }));
     assert!(through["structuredContent"]["waiting"].is_null(), "{through}");
     assert_eq!(through["structuredContent"]["window"], true, "{through}");
@@ -735,16 +734,16 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let p3 = plan(&s, "data forget /etc/dokploy");
     let waits = call(&s, &app, "moi_apply", json!({ "plan": p3["id"] }));
     assert!(waits["structuredContent"]["waiting"].is_string(), "{waits}");
-    // the window is on MCP, with End; ended, the next removal waits again
+    // the window is on MCP, with End; ended, the next one waits again
     let open = s.json("/api/state")["mcp"]["windows"][0].clone();
     assert_eq!((&open["kind"], &open["changes"]), (&json!("write"), &json!(2)), "{open}");
     let (status, said) = s.act(None, "window end", json!({ "grant": open["grant"], "kind": "write" }));
     assert_eq!(status, 200, "{said}");
     assert_eq!(s.json("/api/state")["mcp"]["windows"], json!([]));
-    let p4 = plan(&s, "ssh down");
+    let p4 = plan(&s, "firewall open 8443");
     assert!(call(&s, &app, "moi_apply", json!({ "plan": p4["id"] }))["structuredContent"]["waiting"].is_string());
     // a window is opened by the user only, never longer than 12 hours
-    let p5 = plan(&s, "ssh down");
+    let p5 = plan(&s, "firewall open 8443");
     let id5 = call(&s, &app, "moi_apply", json!({ "plan": p5["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
@@ -898,7 +897,8 @@ fn an_open_page_hears_at_once_that_what_was_approved_ended() {
 fn a_window_that_ended_still_shows_what_it_let_through() {
     let (mut s, mut phone) = signed_in("connector-ended");
     let app = granted(&mut s, &mut phone, "write");
-    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let plan =
+        call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
@@ -908,7 +908,7 @@ fn a_window_that_ended_still_shows_what_it_let_through() {
     let grant = s.json("/api/state")["mcp"]["grants"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(s.act(None, "window end", json!({ "grant": grant, "kind": "write" })).0, 200);
     let feed = s.json(&format!("/api/feed/{grant}/write"));
-    assert_eq!(feed[0]["command"], "ssh down", "{feed}");
+    assert_eq!(feed[0]["command"], "firewall open 8443", "{feed}");
 }
 
 #[test]
@@ -920,7 +920,7 @@ fn a_yes_is_to_the_plan_its_page_showed() {
         let sc = call(s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"].clone();
         (sc["waiting"].as_str().unwrap().to_string(), plan["id"].as_str().unwrap().to_string())
     };
-    let (id, plan) = ask(&s, "ssh down");
+    let (id, plan) = ask(&s, "firewall open 8443");
     let old = s.shown(&id);
     assert_eq!(old.len(), 32);
     // the plan is made again while the page is open: its yes is to the old one, and is not taken
@@ -1005,7 +1005,12 @@ fn a_line_that_would_not_read_as_it_runs_is_refused() {
             assert_eq!(r["isError"], true, "{tool}: {r}");
         }
     }
-    let r = call(&s, &app, "moi_plan", json!({ "command": "ssh down", "answers": { "0123456789ab": "a\u{202e}b" } }));
+    let r = call(
+        &s,
+        &app,
+        "moi_plan",
+        json!({ "command": "firewall open 8443", "answers": { "0123456789ab": "a\u{202e}b" } }),
+    );
     assert_eq!(r["isError"], true, "{r}");
     let r = call(&s, &app, "moi_exec", json!({ "command": "echo é\necho 日本" }));
     assert!(r["structuredContent"]["waiting"].is_string(), "{r}");
@@ -1015,13 +1020,14 @@ fn a_line_that_would_not_read_as_it_runs_is_refused() {
 fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
     let (mut s, mut phone) = signed_in("connector-nobody");
     let app = granted(&mut s, &mut phone, "write");
-    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let plan =
+        call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }));
-    assert_eq!(s.json("/api/state")["needs"][0]["title"], "Take down SSH from outside");
+    assert_eq!(s.json("/api/state")["needs"][0]["title"], "Open port 8443 in the firewall");
     s.cookie = None;
     for path in ["/", "/mcp-sessions", "/signin", "/nowhere", "/api/state", "/api/live"] {
         let page = String::from_utf8(s.get(path).body).unwrap();
-        assert!(!page.contains("SSH from outside") && !page.contains("Claude, laptop"), "{path}: {page}");
+        assert!(!page.contains("port 8443") && !page.contains("Claude, laptop"), "{path}: {page}");
     }
 }
 
@@ -1029,7 +1035,7 @@ fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
 fn an_approval_nobody_answers_runs_out() {
     let (mut s, mut phone) = signed_in("connector-expiry");
     let app = granted(&mut s, &mut phone, "write");
-    let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let p = call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
@@ -1059,7 +1065,7 @@ fn an_approval_nobody_answers_runs_out() {
 fn denying_tells_the_session_why() {
     let (mut s, mut phone) = signed_in("connector-deny");
     let app = granted(&mut s, &mut phone, "write");
-    let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let p = call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
@@ -1080,7 +1086,7 @@ fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
     cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "246810").unwrap();
     assert!(cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "12345").is_err());
     let app = granted(&mut s, &mut phone, "write");
-    let p = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let p = call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
@@ -1560,7 +1566,8 @@ fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
     let (mut s, mut phone) = signed_in("connector-window-pushes");
     let ring = rings(&mut s, "201 Created");
     let app = granted(&mut s, &mut phone, "write");
-    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let plan =
+        call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
@@ -1568,9 +1575,12 @@ fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
     // the approval's own push: who asks, what, the page; never the plan itself, and nothing readable on
     // its way
     let first = said(&s).last().cloned().unwrap();
-    assert_eq!(first, format!("Claude, laptop asks | Take down SSH from outside. Tap to see it. | /approve/{id}"));
+    assert_eq!(
+        first,
+        format!("Claude, laptop asks | Open port 8443 in the firewall: 1 change. Tap to see it. | /approve/{id}")
+    );
     let on_the_way = String::from_utf8_lossy(ring.sent.lock().unwrap().last().unwrap()).into_owned();
-    assert!(on_the_way.starts_with("POST /FAKEdevice ") && !on_the_way.contains("SSH"), "{on_the_way}");
+    assert!(on_the_way.starts_with("POST /FAKEdevice ") && !on_the_way.contains("8443"), "{on_the_way}");
     assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 1 })).0, 200);
     let before = said(&s).len();
     // nothing is owed while the window has long to go
@@ -1592,7 +1602,8 @@ fn a_window_pushes_10_minutes_before_it_ends_and_when_it_has() {
     assert_eq!(pushes.len(), before + 2, "{pushes:#?}");
     assert!(pushes[before + 1].starts_with("Claude, laptop's write window ended"), "{}", pushes[before + 1]);
     let app = refreshed(&s, app);
-    let again = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let again =
+        call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     assert!(call(&s, &app, "moi_apply", json!({ "plan": again["id"] }))["structuredContent"]["waiting"].is_string());
 }
 
@@ -1723,25 +1734,23 @@ fn the_app_s_services_are_put_back_and_kept_in_step() {
 
 #[test]
 fn the_shell_is_the_one_person_s_or_root_s() {
-    use cestmoi::init::app::shell_user;
+    use cestmoi::init::app::{SHELL_FILE, shell_user};
     let s = server("connector-shell-user", "");
-    let mut config = cestmoi::config::load(s.fixture.as_ref(), &s.cx.paths).unwrap().config;
     let passwd = |text: &str| s.fixture.write(std::path::Path::new("/etc/passwd"), text.as_bytes(), 0o644).unwrap();
     let root = "root:x:0:0:root:/root:/bin/bash\n";
     let web = "www-data:x:33:33::/var/www:/usr/sbin/nologin\nnobody:x:65534:65534::/:/usr/sbin/nologin\n";
     passwd(&format!("{root}{web}"));
-    assert_eq!(shell_user(s.fixture.as_ref(), &config), "root");
+    assert_eq!(shell_user(s.fixture.as_ref()), "root");
     passwd(&format!("{root}{web}alex:x:1000:1000::/home/alex:/bin/bash\n"));
-    assert_eq!(shell_user(s.fixture.as_ref(), &config), "alex");
-    // several: the one who runs moi, or who comes in with ssh
+    assert_eq!(shell_user(s.fixture.as_ref()), "alex");
+    // several: the one who runs moi, or whose shell it was before
     passwd(&format!("{root}{web}alex:x:1000:1000::/home/alex:/bin/bash\nsam:x:1001:1001::/home/sam:/bin/zsh\n"));
-    assert_eq!(shell_user(s.fixture.as_ref(), &config), "root");
+    assert_eq!(shell_user(s.fixture.as_ref()), "root");
     s.fixture.set_env("SUDO_USER", "sam");
-    assert_eq!(shell_user(s.fixture.as_ref(), &config), "sam");
-    config.ssh.user = Some("alex".into());
-    assert_eq!(shell_user(s.fixture.as_ref(), &config), "alex");
-    config.ssh.user = Some("nobody-here".into());
-    assert_eq!(shell_user(s.fixture.as_ref(), &config), "sam");
+    assert_eq!(shell_user(s.fixture.as_ref()), "sam");
+    s.fixture.set_env("SUDO_USER", "nobody-here");
+    s.fixture.write(std::path::Path::new(SHELL_FILE), b"[Service]\nUser=alex\n", 0o644).unwrap();
+    assert_eq!(shell_user(s.fixture.as_ref()), "alex");
 }
 
 #[test]
@@ -1772,7 +1781,7 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
     let (_, missing) = rpc(&s, &app.access, "resources/read", json!({ "uri": "ui://moi/other.html" }));
     assert_eq!(missing["error"]["code"], -32002, "{missing}");
     // each answer names the widget and carries who, where and when for it
-    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }));
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }));
     assert_eq!(plan["_meta"]["ui"]["resourceUri"], uri);
     let by = &plan["structuredContent"]["by"];
     assert_eq!(by["name"], "Claude, laptop");
@@ -1781,24 +1790,25 @@ fn every_tool_shows_its_answer_in_the_chat_with_moi_s_own_widget() {
     assert!(by["at"].is_i64() && plan["structuredContent"]["until"].is_i64());
     let waiting = call(&s, &app, "moi_apply", json!({ "plan": plan["structuredContent"]["plan"]["id"] }));
     let sc = &waiting["structuredContent"];
-    assert_eq!(sc["command"], "moi ssh down", "{sc}");
-    assert!(sc["why"].as_str().unwrap().contains("removes"), "{sc}");
+    assert_eq!(sc["command"], "moi firewall open 8443", "{sc}");
+    assert!(sc["why"].as_str().unwrap().contains("let the internet in"), "{sc}");
     // the status the widget reads lists what waits for this grant's user
     let status = call(&s, &app, "moi_read", json!({ "command": "status" }));
-    assert_eq!(status["structuredContent"]["waits_for_you"], json!(["ssh down"]), "{status}");
+    assert_eq!(status["structuredContent"]["waits_for_you"], json!(["firewall open 8443"]), "{status}");
     // denied: the widget gets the command and the reason
     let id = sc["waiting"].as_str().unwrap().to_string();
     assert_eq!(s.act(None, "deny", json!({ "id": id, "reason": "not now" })).0, 200);
     let denied = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
     assert_eq!(denied["structuredContent"]["state"], "denied", "{denied}");
-    assert_eq!(denied["structuredContent"]["command"], "moi ssh down");
+    assert_eq!(denied["structuredContent"]["command"], "moi firewall open 8443");
 }
 
 #[test]
 fn a_write_window_gets_an_hour_more_up_to_12_hours_with_the_passkey() {
     let (mut s, mut phone) = signed_in("connector-more");
     let app = granted(&mut s, &mut phone, "write");
-    let plan = call(&s, &app, "moi_plan", json!({ "command": "ssh down" }))["structuredContent"]["plan"].clone();
+    let plan =
+        call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()

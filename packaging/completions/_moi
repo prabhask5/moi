@@ -1351,120 +1351,6 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
-(ssh)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-":: :_moi__subcmd__ssh_commands" \
-"*::: :->ssh" \
-&& ret=0
-
-    case $state in
-    (ssh)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-ssh-command-$line[1]:"
-        case $line[1] in
-            (up)
-_arguments "${_arguments_options[@]}" : \
-'--hostname=[The public host name that answers SSH (default\: \`\[ssh\] hostname\`, else \`ssh.<your domain>\`)]:HOSTNAME:_default' \
-'--user=[Who logs in over SSH (default\: \`\[ssh\] user\`, else who ran it through sudo)]:USER:_default' \
-'--inner=[Used by moi itself\: apply the way in into this record (the unit behind the rollback timer)]:DIR:_files' \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--dry-run[Print the plan without changing anything]' \
-'--yes[Don'\''t ask before applying the plan]' \
-'--keys-only[Password logins off once a key can log in (the default)]' \
-'--passwords[Password logins stay as they are]' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(connect)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(authorize)
-_arguments "${_arguments_options[@]}" : \
-'--name=[A name for the key (its comment)]:NAME:_default' \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-':key -- The public key line, or a file that holds it:_default' \
-&& ret=0
-;;
-(confirm)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(down)
-_arguments "${_arguments_options[@]}" : \
-'--rollback=[Used by moi itself\: undo this record (the rollback timer)]:DIR:_files' \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--dry-run[Print what would be removed without changing anything]' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
 (cloudflare)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -1792,10 +1678,9 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (up)
 _arguments "${_arguments_options[@]}" : \
-'--domain=[The domain\: DevRex is at dev.<domain>, the editor at code.<domain>, SSH at devbox.<domain>]:DOMAIN:_default' \
+'--domain=[The domain\: DevRex is at dev.<domain>, the editor at code.<domain>]:DOMAIN:_default' \
 '--dev-host=[DevRex'\''s host, when it is not dev.<domain>]:HOST:_default' \
 '--code-host=[The editor'\''s host, when it is not code.<domain>]:HOST:_default' \
-'--ssh-host=[The SSH host, when it is not devbox.<domain>]:HOST:_default' \
 '--instance=[The Incus instance \[default\: devbox\]]:NAME:_default' \
 '--cpu=[The devbox'\''s vCPUs, of a new one or the one that is there \[default\: 3\]]:CPU:_default' \
 '--memory=[The devbox'\''s memory, of a new one or the one that is there \[default\: 5GiB\]]:MEMORY:_default' \
@@ -1808,11 +1693,9 @@ _arguments "${_arguments_options[@]}" : \
 '--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
 '--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s "Devbox Updates" monitor\]]:URL:_default' \
 '--github-token-from=[Give the devbox this server'\''s GitHub token\: from gh, or from the environment]:SOURCE:(gh env)' \
-'--ssh-keys=[SSH public keys for a new devbox'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
 '--binaries=[A directory with devbox built for the devbox, instead of a release]:DIR:_files' \
 '--release=[The release to install, on this server when it has none and in the devbox \[default\: the newest final release\]]:TAG:_default' \
 '(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the devbox for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
-'--ssh-port=[The port the gateway'\''s SSH server listens on \[default\: 2222\]]:PORT:_default' \
 '--http-port=[The port the gateway'\''s HTTP listener takes \[default\: 8080\]]:PORT:_default' \
 '--cleanup=[Remove what closed terminals in the devbox left, automatically \[default\: as it is; on for a new devbox\]]:on|off:(on off)' \
 '--config=[Config file]:CONFIG:_files' \
@@ -1821,8 +1704,6 @@ _arguments "${_arguments_options[@]}" : \
 '--keep-asleep[Leave a sleeping devbox asleep when all it lacks is this server'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this server, instead of installing a release]' \
 '--no-metrics[Remove the metrics agent from the devbox]' \
-'(--no-router-port)--router-port[Open port 22 on the router through UPnP, where the router offers it, without asking]' \
-'--no-router-port[Never open the router'\''s port\: forwarding it stays with you]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -1934,112 +1815,6 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
-;;
-(ssh)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-":: :_moi__subcmd__devbox__subcmd__ssh_commands" \
-"*::: :->ssh" \
-&& ret=0
-
-    case $state in
-    (ssh)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-ssh-command-$line[1]:"
-        case $line[1] in
-            (keys)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-":: :_moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands" \
-"*::: :->keys" \
-&& ret=0
-
-    case $state in
-    (keys)
-        words=($line[1] "${words[@]}")
-        (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:moi-devbox-ssh-keys-command-$line[1]:"
-        case $line[1] in
-            (add)
-_arguments "${_arguments_options[@]}" : \
-'--name=[The computer'\''s name \[default\: the key'\''s comment\]]:NAME:_default' \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-':key -- The key, the file, or - for standard input:_default' \
-&& ret=0
-;;
-(remove)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-':which -- The name or the fingerprint:_default' \
-&& ret=0
-;;
-        esac
-    ;;
-esac
-;;
-(status)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(unban)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-':address -- The address, like 203.0.113.7:_default' \
-&& ret=0
-;;
-        esac
-    ;;
-esac
 ;;
 (archive)
 _arguments "${_arguments_options[@]}" : \
@@ -2273,7 +2048,6 @@ _moi_commands() {
 'doctor:What this system is, and which parts of moi work on it; offers to install what is missing' \
 'daemon:Run the daemon (used by moi.service)' \
 'uninstall:Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too' \
-'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
 'certificate:The certificate for the names that are answered at home\: what there is, or a new one now' \
@@ -2525,7 +2299,6 @@ _moi__subcmd__devbox_commands() {
 'wake:Wake the devbox now, from the memory it saved when it went to sleep' \
 'doctor:Run every check and print the fix for each failure' \
 'passkey:Give the link that makes a passkey, which signs you in to DevRex; once, for 10 minutes' \
-'ssh:The computers that may \`ssh devbox\`, and how SSH stands\: SSH to the devbox (this server itself\: \`moi ssh\`)' \
 'archive:What devbox kept before it removed or replaced something, and emptying it' \
 'log:Show every change devbox made here, with what made it and why' \
     )
@@ -2567,43 +2340,6 @@ _moi__subcmd__devbox__subcmd__passkey_commands() {
 _moi__subcmd__devbox__subcmd__sleep_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox sleep commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh_commands() {
-    local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
-'status:The SSH host, the gateway'\''s host key and whether the devbox lets the gateway in' \
-'unban:Lift the gateway'\''s SSH ban of an address (\`moi devbox status\` lists the banned ones)' \
-    )
-    _describe -t commands 'moi devbox ssh commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
-    local commands; commands=(
-'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
-'remove:Take a key away, by its name or its fingerprint' \
-    )
-    _describe -t commands 'moi devbox ssh keys commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh keys add commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh keys remove commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__status_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__unban_commands] )) ||
-_moi__subcmd__devbox__subcmd__ssh__subcmd__unban_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox ssh unban commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__status_commands] )) ||
 _moi__subcmd__devbox__subcmd__status_commands() {
@@ -2923,48 +2659,6 @@ _moi__subcmd__secret__subcmd__unset_commands() {
 _moi__subcmd__snapshot_commands() {
     local commands; commands=()
     _describe -t commands 'moi snapshot commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh_commands] )) ||
-_moi__subcmd__ssh_commands() {
-    local commands; commands=(
-'up:Make this server'\''s tunnel, the sign-in in front of the name, its rule and record (idempotent)' \
-'status:Connector, rule, record, the look from outside, keys' \
-'connect:Print the one command to run on a computer' \
-'authorize:Allow a computer'\''s key to log in' \
-'confirm:Keep a change made over the tunnel' \
-'down:Remove what \`up\` made, at Cloudflare and here; nothing is put back' \
-    )
-    _describe -t commands 'moi ssh commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__authorize_commands] )) ||
-_moi__subcmd__ssh__subcmd__authorize_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh authorize commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__confirm_commands] )) ||
-_moi__subcmd__ssh__subcmd__confirm_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh confirm commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__connect_commands] )) ||
-_moi__subcmd__ssh__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh connect commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__down_commands] )) ||
-_moi__subcmd__ssh__subcmd__down_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh down commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__status_commands] )) ||
-_moi__subcmd__ssh__subcmd__status_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh status commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__ssh__subcmd__up_commands] )) ||
-_moi__subcmd__ssh__subcmd__up_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi ssh up commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__status_commands] )) ||
 _moi__subcmd__status_commands() {
