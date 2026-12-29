@@ -1,8 +1,9 @@
 //! The numbers: memory, processor and heat as they are now, and the 97 readings a graph is drawn from.
 //!
 //! Spec: ARCHITECTURE.md § The app (Numbers). moi reads the machine itself, and keeps a reading a
-//! minute for 24 hours; what is older, the disks' speed and each app come from Beszel, where there is
-//! one. A reading nobody took is `None`: a gap in the graph, never a line drawn over it.
+//! minute for 24 hours, and of each app one every five minutes, the hours for a month; what is older
+//! comes from Beszel, where there is one. A reading nobody took is `None`: a gap in the graph, never a
+//! line drawn over it.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -19,6 +20,10 @@ use crate::state::db::Db;
 pub const POINTS: usize = 97;
 /// How long moi keeps its own readings.
 const KEPT: i64 = 24 * 3600 + 900;
+/// How far apart the readings of the apps are, and how long the hours they become are kept.
+const APPS_EVERY: i64 = 300;
+const APPS_KEPT: i64 = 30 * 86_400 + 3600;
+const MB: f64 = 1_048_576.0;
 
 /// The machine now. What it does not say is `None`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -31,10 +36,31 @@ pub struct Numbers {
     pub cores: Option<usize>,
     /// Degrees Celsius.
     pub heat: Option<f64>,
+    /// Megabytes a second, read from all disks and written to them.
+    pub disk: Option<f64>,
 }
 
-/// The processor's counters at a moment: how busy it was is the difference of two.
-pub type Counters = Option<(u64, u64)>;
+/// What the kernel only counts up, at a moment: how busy it was is the difference of two.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Counters {
+    cpu: Option<(u64, u64)>,
+    /// When, in seconds, and the bytes all disks moved until then.
+    disks: Option<(f64, u64)>,
+}
+
+/// The bytes all physical disks have read and written since the boot.
+fn moved(host: &dyn Host) -> Option<u64> {
+    let stat = host.read_to_string(Path::new("/proc/diskstats")).ok()?;
+    let disks = crate::checks::storage::physical(host);
+    stat.lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let sectors = |i: usize| f.get(i)?.parse::<u64>().ok();
+            // a sector is 512 bytes here, whatever the disk's own are
+            disks.iter().any(|d| Some(&d.as_str()) == f.get(2)).then(|| Some((sectors(5)? + sectors(9)?) * 512))?
+        })
+        .reduce(|a, b| a + b)
+}
 
 /// Read the machine; `before` is what the last reading left, and is left for the next.
 pub fn now(host: &dyn Host, before: &mut Counters) -> Numbers {
@@ -44,8 +70,13 @@ pub fn now(host: &dyn Host, before: &mut Counters) -> Numbers {
     let gb = 1_048_576.0;
     let (total, free) = (kb("MemTotal:"), kb("MemAvailable:"));
     let counters = resources::cpu_counters(host);
-    let cpu = before.zip(counters).and_then(|(a, b)| resources::cpu_percent(a, b)).map(|p| p as f64);
-    *before = counters.or(*before);
+    let cpu = before.cpu.zip(counters).and_then(|(a, b)| resources::cpu_percent(a, b)).map(|p| p as f64);
+    before.cpu = counters.or(before.cpu);
+    let time = host.now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+    let disks = moved(host).map(|bytes| (time, bytes));
+    let disk = before.disks.zip(disks).filter(|(a, b)| b.0 > a.0 && b.1 >= a.1);
+    let disk = disk.map(|(a, b)| (b.1 - a.1) as f64 / MB / (b.0 - a.0));
+    before.disks = disks;
     let stat = host.read_to_string(Path::new("/proc/stat")).unwrap_or_default();
     let cores = stat.lines().filter(|l| l.starts_with("cpu") && !l.starts_with("cpu ")).count();
     Numbers {
@@ -54,6 +85,7 @@ pub fn now(host: &dyn Host, before: &mut Counters) -> Numbers {
         cpu,
         cores: (cores > 0).then_some(cores),
         heat: resources::cpu_temperature(host).map(|t| t as f64),
+        disk: disk.map(|d| (d * 10.0).round() / 10.0),
     }
 }
 
@@ -62,8 +94,8 @@ pub fn keep(db: &Db, at: i64, n: &Numbers) {
     let minute = at / 60 * 60;
     let c = db.conn();
     let _ = c.execute(
-        "INSERT OR REPLACE INTO metrics (at, mem, cpu, heat) VALUES (?1, ?2, ?3, ?4)",
-        (minute, n.mem, n.cpu, n.heat),
+        "INSERT OR REPLACE INTO metrics (at, mem, cpu, heat, disk) VALUES (?1, ?2, ?3, ?4, ?5)",
+        (minute, n.mem, n.cpu, n.heat, n.disk),
     );
     let _ = c.execute("DELETE FROM metrics WHERE at < ?1", [minute - KEPT]);
 }
@@ -74,8 +106,198 @@ pub fn keep(db: &Db, at: i64, n: &Numbers) {
 pub fn minute(cx: &crate::mcp::app::Cx, before: &mut Counters) {
     let Ok(loaded) = crate::config::load(cx.host.as_ref(), &cx.paths) else { return };
     let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
-    if let Ok(db) = state.open_db(cx.host.as_ref()) {
-        keep(&db, crate::host::unix_seconds(cx.host.now()), &now(cx.host.as_ref(), before));
+    let Ok(db) = state.open_db(cx.host.as_ref()) else { return };
+    let at = crate::host::unix_seconds(cx.host.now());
+    keep(&db, at, &now(cx.host.as_ref(), before));
+    if loaded.config.app.pages != crate::config::Pages::All {
+        return;
+    }
+    // looked at each minute, so that how busy an app is can be said of the last one at any moment
+    let used = cx.live.used(&cx.host, std::time::Duration::from_secs(APPS_EVERY.unsigned_abs()));
+    let last: i64 =
+        db.conn().query_row("SELECT IFNULL(MAX(at), 0) FROM app_metrics", [], |r| r.get(0)).unwrap_or_default();
+    if at / APPS_EVERY > last / APPS_EVERY
+        && let Ok(mut apps) = super::apps::list(&cx.host, &loaded, &db)
+    {
+        share_out(&mut apps, &used);
+        keep_apps(&db, at, &apps);
+    }
+}
+
+/// Keep a reading of every app, and make hours of what is older than a day.
+pub fn keep_apps(db: &Db, at: i64, apps: &[super::apps::App]) {
+    use super::apps::State;
+    let slot = at / APPS_EVERY * APPS_EVERY;
+    let c = db.conn();
+    let kept = c.unchecked_transaction().and_then(|t| {
+        for app in apps {
+            let up = match app.state {
+                State::Stopped => None,
+                // nothing says whether it is up: it has no container here, and nobody asks it
+                _ if app.parts.is_empty() && !app.monitor => None,
+                State::Down => Some(0.0),
+                _ => Some(1.0),
+            };
+            t.execute(
+                "INSERT OR REPLACE INTO app_metrics (app, at, mem, cpu, up) VALUES (?1, ?2, ?3, ?4, ?5)",
+                (&app.id, slot, app.memory, app.cpu, up),
+            )?;
+        }
+        if slot % 3600 == 0 {
+            let day = days_end(at);
+            t.execute(
+                "INSERT OR REPLACE INTO app_metrics (app, at, mem, cpu, up)
+                 SELECT app, at / 3600 * 3600, AVG(mem), AVG(cpu), AVG(up) FROM app_metrics WHERE at < ?1 GROUP BY app, at / 3600",
+                [day],
+            )?;
+            t.execute(
+                "DELETE FROM app_metrics WHERE (at < ?1 AND at % 3600 <> 0) OR at < ?2",
+                [day, slot - APPS_KEPT],
+            )?;
+        }
+        t.commit()
+    });
+    // a full disk costs the reading and nothing else
+    let _ = kept;
+}
+
+/// Before this moment there are only hours of the apps.
+const fn days_end(now: i64) -> i64 {
+    (now - 25 * 3600) / 3600 * 3600
+}
+
+/// Whether an app was up, as moi's own looks have it: each hour of the last 24, and the share of the
+/// day and of the month. For an app that Uptime Kuma does not ask.
+pub fn own_history(db: &Db, app: &mut super::apps::App, now: i64) {
+    let points = own_app(db, "up", &app.id, now - 30 * 86_400);
+    let hour = |back: i64| (now / 3600 - back) * 3600;
+    for (i, slot) in app.day.iter_mut().enumerate() {
+        let from = hour(23 - i64::try_from(i).unwrap_or(0));
+        let mut of = points.iter().filter(|(at, _)| (from..from + 3600).contains(at)).peekable();
+        *slot = of.peek().is_some().then(|| u8::from(of.all(|(_, up)| *up >= 1.0)));
+    }
+    let share = |from: i64| {
+        // an hour counts as much as the twelve readings it was made of
+        let weight = |at: i64| if at < days_end(now) { 12.0 } else { 1.0 };
+        let of = points.iter().filter(|(at, _)| *at >= from);
+        let (up, all) = of.fold((0.0, 0.0), |(up, all), (at, v)| (up + v * weight(*at), all + weight(*at)));
+        (all > 0.0).then_some(up / all)
+    };
+    app.up24 = share(now - 86_400);
+    app.up30 = share(0);
+}
+
+/// moi's own readings of an app.
+fn own_app(db: &Db, column: &str, app: &str, from: i64) -> Vec<Point> {
+    db.conn()
+        .prepare(&format!(
+            "SELECT at, {column} FROM app_metrics WHERE app = ?1 AND at >= ?2 AND {column} IS NOT NULL ORDER BY at"
+        ))
+        .and_then(|mut s| s.query_map((app, from), |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()))
+        .unwrap_or_default()
+}
+
+/// What a container uses, or a unit of moi's own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Used {
+    pub name: String,
+    /// Docker's own short description of it.
+    pub container: Value,
+    /// Gigabytes, and percent of all cores.
+    pub mem: f64,
+    pub cpu: Option<f64>,
+}
+
+/// Give each app what its containers use, and what the others of its Compose project do where it is the
+/// project's only app; what is left are the containers of no app.
+pub fn share_out(apps: &mut [super::apps::App], used: &[Used]) -> Vec<Used> {
+    let project = |u: &Used| {
+        let labels = crate::docker::labels(&u.container);
+        labels["com.docker.compose.project"].as_str().filter(|p| !p.is_empty()).map(str::to_string)
+    };
+    let mut projects: Vec<(String, usize)> = Vec::new();
+    for (i, app) in apps.iter().enumerate() {
+        projects.extend(used.iter().filter(|u| app.parts.contains(&u.name)).filter_map(project).map(|p| (p, i)));
+    }
+    projects.dedup();
+    let mut of: Vec<(f64, Option<f64>, bool)> = vec![(0.0, None, false); apps.len()];
+    let mut left = Vec::new();
+    for u in used {
+        let is = |a: &super::apps::App| a.parts.contains(&u.name) || a.units.contains(&u.name.as_str());
+        let mut mine: Vec<usize> = (0..apps.len()).filter(|i| is(&apps[*i])).collect();
+        if mine.is_empty()
+            && let Some(p) = project(u)
+        {
+            mine = projects.iter().filter(|(q, _)| *q == p).map(|(_, i)| *i).collect();
+            mine.dedup();
+            if mine.len() > 1 {
+                mine.clear();
+            }
+        }
+        if mine.is_empty() {
+            left.push(u.clone());
+        }
+        for i in mine {
+            of[i].0 += u.mem;
+            of[i].1 = of[i].1.zip(u.cpu).map(|(a, b)| a + b).or(of[i].1).or(u.cpu);
+            of[i].2 = true;
+        }
+    }
+    for (app, (mem, cpu, any)) in apps.iter_mut().zip(of) {
+        app.memory = any.then(|| hundredths(mem));
+        app.cpu = cpu.map(|c| (c * 10.0).round() / 10.0);
+    }
+    left
+}
+
+fn hundredths(n: f64) -> f64 {
+    (n * 100.0).round() / 100.0
+}
+
+/// What the containers of no app use, under a name for people: the app that its image is, else the
+/// container or the service.
+#[must_use]
+pub fn rest(left: &[Used], deployers: &crate::deployers::Deployers) -> Vec<(String, f64, Option<f64>)> {
+    let mut out: Vec<(String, f64, Option<f64>)> = Vec::new();
+    for u in left {
+        let service = crate::routes::lan::service_of(&u.container);
+        let owner = if service.is_empty() { u.name.clone() } else { service.to_string() };
+        let image = u.container["Image"].as_str().unwrap_or_default();
+        let called = crate::apps::called(image, &owner);
+        let called = if called == owner && deployers.by(&u.container).is_some() { untailed(&owner) } else { called };
+        let name = if super::apps::OWN_UNITS.contains(&u.name.as_str()) {
+            "moi".to_string()
+        } else {
+            crate::monitors::capital_case(called)
+        };
+        let cpu = u.cpu;
+        match out.iter_mut().find(|(n, ..)| *n == name) {
+            Some(row) => {
+                row.1 += u.mem;
+                row.2 = row.2.zip(cpu).map(|(a, b)| a + b).or(row.2).or(cpu);
+            }
+            None => out.push((name, u.mem, cpu)),
+        }
+    }
+    for row in &mut out {
+        row.1 = hundredths(row.1);
+        row.2 = row.2.map(|c| (c * 10.0).round() / 10.0);
+    }
+    out
+}
+
+/// A service's name without the six letters a deployer puts after it to make it its own:
+/// `shop-website-k3v9qa` → `shop-website`.
+pub(super) fn untailed(name: &str) -> &str {
+    match name.rsplit_once('-') {
+        Some((bare, tail))
+            if bare.contains('-')
+                && tail.len() == 6
+                && tail.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) =>
+        {
+            bare
+        }
+        _ => name,
     }
 }
 
@@ -173,22 +395,25 @@ pub fn graph(
         "7d" => 7200,
         _ => 28_800,
     };
-    let sum = |stats: &Value, parts: &[String], field: &str| {
+    let sum = |stats: &Value, app: &super::apps::App, field: &str| {
+        // a task of a Swarm service has another name after each start
+        let task = format!("{}.", app.service);
+        let is = |n: &str| app.parts.iter().any(|p| p == n) || (!app.service.is_empty() && n.starts_with(&task));
         let of: Vec<f64> = stats
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|c| c["n"].as_str().is_some_and(|n| parts.iter().any(|p| p == n)))
+            .filter(|c| c["n"].as_str().is_some_and(is))
             .filter_map(|c| c[field].as_f64())
             .collect();
         (!of.is_empty()).then(|| of.iter().sum::<f64>())
     };
     let total = || {
-        let mut c = None;
+        let mut c = Counters::default();
         self::now(host.as_ref(), &mut c).mem_max.unwrap_or(16.0)
     };
     match metric {
-        "mem" | "cpu" | "heat" => {
+        "mem" | "cpu" | "heat" | "disk" => {
             let mut points = Vec::new();
             let mine = if length <= 86_400 { own(db, metric, from) } else { Vec::new() };
             // what moi has not read itself, where Beszel did
@@ -202,25 +427,31 @@ pub fn graph(
             }
             points.extend(mine);
             let values = sampled(&points, now, length, every);
-            let max = if metric == "mem" { total() } else { 100.0 };
+            let max = match metric {
+                "mem" => total(),
+                "disk" => above(&values, 10.0),
+                _ => 100.0,
+            };
             Ok(Graph { values, max })
         }
-        "disk" => {
-            let points: Vec<Point> = beszel(host, config, "system_stats", kind, from)
-                .into_iter()
-                .filter_map(|(at, s)| Some((at, s["dr"].as_f64()? + s["dw"].as_f64()?)))
-                .collect();
-            let values = sampled(&points, now, length, every);
-            Ok(Graph { max: above(&values, 10.0), values })
-        }
         "amem" | "acpu" => {
-            let parts = &app.ok_or("no app has this name")?.parts;
-            let field = if metric == "amem" { "m" } else { "c" };
-            let points: Vec<Point> = beszel(host, config, "container_stats", kind, from)
-                .into_iter()
-                // Beszel counts containers in MB
-                .filter_map(|(at, s)| Some((at, sum(&s, parts, field)? / if metric == "amem" { 1024.0 } else { 1.0 })))
-                .collect();
+            let app = app.ok_or("no app has this name")?;
+            let (column, field) = if metric == "amem" { ("mem", "m") } else { ("cpu", "c") };
+            let mine = own_app(db, column, &app.id, from);
+            let first = mine.first().map_or(now, |p| p.0);
+            let every = every.max(APPS_EVERY);
+            let mut points = Vec::new();
+            if first > from + every * 2 {
+                points = beszel(host, config, "container_stats", kind, from)
+                    .into_iter()
+                    .filter(|(at, _)| *at < first)
+                    // Beszel counts containers in MB
+                    .filter_map(|(at, s)| {
+                        Some((at, sum(&s, app, field)? / if metric == "amem" { 1024.0 } else { 1.0 }))
+                    })
+                    .collect();
+            }
+            points.extend(mine);
             let values = sampled(&points, now, length, every);
             Ok(Graph { max: above(&values, if metric == "amem" { 0.2 } else { 4.0 }), values })
         }
@@ -254,6 +485,13 @@ fn server_value(metric: &str, s: &Value) -> Option<f64> {
     match metric {
         "mem" => s["mu"].as_f64(),
         "cpu" => s["cpu"].as_f64(),
+        "disk" => {
+            let two = |v: &Value| Some(v[0].as_f64()? + v[1].as_f64()?);
+            // the disk of the system, and each other one it was told of
+            let more = s["efs"].as_object().into_iter().flatten();
+            let more: f64 = more.filter_map(|(_, d)| Some(d["rb"].as_f64()? + d["wb"].as_f64()?)).sum();
+            two(&s["dio"]).map(|b| (b + more) / MB).or_else(|| Some(s["dr"].as_f64()? + s["dw"].as_f64()?))
+        }
         _ => {
             let all = s["t"].as_object()?;
             let of = |name: &str| {
@@ -271,7 +509,12 @@ fn server_value(metric: &str, s: &Value) -> Option<f64> {
 /// What each container uses now, from its own counters: gigabytes, and the processor's time so far in
 /// microseconds.
 pub fn container(host: &dyn Host, id: &str) -> Option<(f64, u64)> {
-    let dirs = [format!("/sys/fs/cgroup/system.slice/docker-{id}.scope"), format!("/sys/fs/cgroup/docker/{id}")];
+    let dirs = [
+        format!("/sys/fs/cgroup/system.slice/docker-{id}.scope"),
+        format!("/sys/fs/cgroup/docker/{id}"),
+        // a unit of systemd, by its whole name
+        format!("/sys/fs/cgroup/system.slice/{id}"),
+    ];
     let dir = dirs.iter().find(|d| host.exists(Path::new(&format!("{d}/memory.current"))))?;
     let read = |file: &str| host.read_to_string(Path::new(&format!("{dir}/{file}"))).unwrap_or_default();
     let field =

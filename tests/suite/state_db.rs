@@ -60,6 +60,7 @@ fn a_new_database_gets_the_current_schema() {
         tables(&db),
         [
             "app_devices",
+            "app_metrics",
             "app_pairs",
             "app_sessions",
             "app_tokens",

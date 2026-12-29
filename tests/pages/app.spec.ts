@@ -2,7 +2,7 @@
 // client, and moi's own state behind it. How each page looks and moves is `approved.spec.ts` and
 // `demo.spec.ts`. ARCHITECTURE.md § The app.
 import { expect, test, type Page } from "@playwright/test";
-import { troubles } from "./demo";
+import { open, play, troubles } from "./demo";
 import { App, Server, deny, pin, setUp, signedIn, sql, title, view, waiting } from "./helpers";
 
 let s: Server;
@@ -284,6 +284,54 @@ test("the set-up ends in moi, on the page it was made on", async ({ page, contex
   await expect(view(page)).toContainText("Nothing needs you");
 });
 
+test("a button says at once that it is on its way, and pressed again does nothing twice", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await page.goto(`${s.origin}/apps`);
+  const asked: string[] = [];
+  // a phone far away: every answer takes its time
+  await page.route("**/api/act", async (route) => {
+    asked.push(route.request().postDataJSON().what);
+    await new Promise((ok) => setTimeout(ok, 900));
+    await route.fulfill({ json: { ok: true } });
+  });
+  const restart = view(page).locator('[data-do="restart"]').first();
+  await restart.click();
+  await view(page).locator('[data-do="restart!"]').click();
+  await expect(restart).toHaveAttribute("aria-busy", "true", { timeout: 600 });
+  await restart.evaluate((b: HTMLElement) => [1, 2, 3, 4].forEach(() => b.click()));
+  await expect(view(page).locator('[data-do="restart!"]')).toHaveCount(0);
+  await expect(restart).not.toHaveAttribute("aria-busy", "true", { timeout: 5000 });
+  expect(asked).toEqual(["apps restart"]);
+  // a page is opened once however often its place is pressed, so one step back leaves it
+  const before = await page.evaluate(() => history.length);
+  const to = page.locator('[data-go="/server"]').last();
+  for (let i = 0; i < 3; i++) await to.dispatchEvent("click");
+  await expect(page).toHaveURL(`${s.origin}/server`);
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
+});
+
+test("a passkey that is asked for too late is offered as a button", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await page.goto(`${s.origin}/server/secrets`);
+  await page.evaluate(() => {
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    let first = true;
+    navigator.credentials.get = (o) => (first ? ((first = false), Promise.reject(new DOMException("no gesture", "NotAllowedError"))) : get(o));
+  });
+  await view(page).locator('[data-do="show"]').first().click();
+  await view(page).locator(".sheet").getByRole("button", { name: /^Use / }).click();
+  await expect(view(page).locator(".shown")).toBeVisible();
+});
+
+test("an app that asks to be let in is still there after signing in", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await page.evaluate(() => fetch("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+  await page.goto(`${s.origin}/pair?name=A%20program&challenge=${"A".repeat(43)}`);
+  await expect(title(page)).toHaveText("Welcome back");
+  await does(page, "signin").click();
+  await expect(title(page)).toHaveText("Let A program in?");
+});
+
 test("the last passkey stays, and a link works once", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/settings`);
@@ -324,4 +372,72 @@ test.describe("with its service worker", () => {
     await page.reload();
     await expect(title(page)).toHaveText("moi isn't answering", { timeout: 15_000 });
   });
+});
+
+test("turning to Activity keeps the page where it is, and its picture is never half empty", async ({ page, context }) => {
+  const s = await Server.start("demo = true\n");
+  await setUp(page, context, s);
+  await open(context, page, s, "/");
+  for (const id of ["mcp-few", "mcp-none"]) {
+    await play(page, id);
+    await page.waitForTimeout(1800);
+    const top = () => page.locator("#stage .view").last().locator("h1").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const pick = (name: string) => page.locator("#stage .view").last().getByRole("button", { name, exact: true }).click();
+    await pick("Sessions");
+    await page.waitForTimeout(700);
+    const before = await top();
+    await pick("Activity");
+    await page.waitForTimeout(700);
+    expect(Math.abs((await top()) - before), id).toBeLessThan(3);
+    expect(await page.locator("#stage .view").last().locator(".art canvas").count()).toBe(10);
+  }
+  // back and forth, and while sessions end: the picture is always as wide as the page, its prints alike
+  const whole = () =>
+    page.locator("#stage .view").last().locator(".art").evaluate((art) => {
+      const all = [...art.querySelectorAll("canvas")].map((c) => c.getBoundingClientRect()), wide = art.getBoundingClientRect().width;
+      const rows = new Map<number, number>();
+      for (const b of all) rows.set(Math.round(b.top), (rows.get(Math.round(b.top)) ?? 0) + b.width);
+      return { full: [...rows.values()].every((w) => Math.abs(w - wide) < 3), alike: new Set(all.map((b) => Math.round(b.height))).size === 1 };
+    });
+  await play(page, "mcp-one");
+  await page.waitForTimeout(1800);
+  for (const name of ["Activity", "Sessions", "Activity", "Sessions"]) {
+    await page.locator("#stage .view").last().getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(120);
+    expect(await whole(), name).toEqual({ full: true, alike: true });
+  }
+  await play(page, "mcp");
+  await page.waitForTimeout(1800);
+  await page.locator("#stage .view").last().getByRole("button", { name: "End", exact: true }).first().click();
+  await page.waitForTimeout(3500);
+  expect(await whole()).toEqual({ full: true, alike: true });
+});
+
+test("moi opens over all of the window, with the places at the left too", async ({ page, context }) => {
+  const s = await Server.start("demo = true\n");
+  await setUp(page, context, s);
+  await open(context, page, s, "/");
+  await play(page, "opens");
+  const at = await page.locator(".opening").evaluate((e) => ((b) => [b.left, b.right, b.bottom])(e.getBoundingClientRect()));
+  const size = page.viewportSize()!;
+  expect(at).toEqual([0, size.width, size.height]);
+  await expect(page.locator(".opening")).toHaveCount(0, { timeout: 6000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("what runs once a night says when, never a share of the day", async ({ page, context }) => {
+  const s = await Server.start("demo = true\n");
+  await setUp(page, context, s);
+  await open(context, page, s, "/");
+  await play(page, "backups-new");
+  const row = (name: string) => page.locator("#stage .view").last().locator(`[data-k="check-${name}"]`);
+  await expect(row("Backup")).toContainText("Today, 03:30");
+  await expect(row("Restore test")).toContainText("not yet");
+  await expect(row("Restore test")).toContainText("the first on Sunday, 05:30");
+  await expect(row("Restore test")).not.toContainText("%");
+  await play(page, "devbox-free");
+  await expect(page.locator("#stage .view").last()).not.toContainText("of 0");
+  await play(page, "adguard-long");
+  const cut = await page.locator("#stage .view").last().locator(".addr").evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+  expect(cut).toBe(0);
 });

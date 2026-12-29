@@ -335,7 +335,8 @@ pub fn in_daemon(
     let ticking = cx.clone();
     // real time between ticks, as the daemon's own loop waits: what is due is decided by the host's clock
     crate::daemon::vital("moi-app-tick", move || {
-        let (mut watch, mut counters) = (crate::app::alerts::Watch::default(), None);
+        let (mut watch, mut counters) =
+            (crate::app::alerts::Watch::default(), crate::app::metrics::Counters::default());
         let mut tick = 0_u64;
         loop {
             std::thread::sleep(crate::app::alerts::EVERY);

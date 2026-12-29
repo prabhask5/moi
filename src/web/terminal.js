@@ -17,7 +17,7 @@ const theme = () => {
   const dark = night();
   return {
     background: dark ? "#0F1016" : "#2B3A8F", foreground: dark ? "#E6E3F4" : "#F5F0E6", cursor: "#FF7EB6", cursorAccent: dark ? "#0F1016" : "#2B3A8F", selectionBackground: "rgba(255,126,182,.45)",
-    black: dark ? "#2C3052" : "#1D2869", red: "#FF9C8F", green: "#9CE0BA", yellow: "#FFD98A", blue: "#B9C4F6", magenta: "#FF9DC8", cyan: "#A5DFF0", white: "#F5F0E6",
+    black: dark ? "#2C3052" : "#1D2869", red: "#FF9C8F", green: "#9CE0BA", yellow: "#FFD98A", blue: "#B9C4F6", magenta: "#FF9DC8", cyan: "#A5DFF0", white: "#F5F0E6", scrollbarSliderBackground: "rgba(255,126,182,.45)", scrollbarSliderHoverBackground: "rgba(255,126,182,.7)", scrollbarSliderActiveBackground: "#FF7EB6", overviewRulerBorder: "transparent",
     brightBlack: "#8F9BD8", brightRed: "#FFB8AE", brightGreen: "#B9ECD0", brightYellow: "#FFE6B0", brightBlue: "#D5D8EC", brightMagenta: "#FF7EB6", brightCyan: "#C6ECF7", brightWhite: "#FFFFFF",
   };
 };
@@ -53,10 +53,10 @@ const kept = (v) => {
 
 export class Terminal {
   /** `place` where it is drawn, `keys` where its row of keys stands, `shell` what is behind it. */
-  constructor(place, keys, shell, { wide }) {
+  constructor(place, keys, shell, { wide, locked }) {
     Object.assign(this, { place, shell, ctrl: false, off: new AbortController() });
     const signal = this.off.signal;
-    this.term = new Screen({ fontFamily: getComputedStyle(place).getPropertyValue("--mono"), fontSize: kept() || (wide ? 14 : 13), theme: theme(), cursorBlink: false, cursorStyle: "block", scrollback: 10000, allowProposedApi: true, macOptionIsMeta: true, overviewRuler: { width: 0 } });
+    this.term = new Screen({ fontFamily: getComputedStyle(place).getPropertyValue("--mono"), fontSize: kept() || 14, fontWeight: 500, fontWeightBold: 700, theme: theme(), cursorBlink: false, cursorStyle: "block", scrollback: 10000, allowProposedApi: true, macOptionIsMeta: true, overviewRuler: { width: 4 } });
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
     this.term.loadAddon(new WebLinksAddon((e, address) => window.open(address, "_blank", "noopener,noreferrer")));
@@ -68,10 +68,10 @@ export class Terminal {
     this.size();
     this.term.onData((d) => this.sends(d));
     this.last = 0;
-    shell.on({ data: (d) => ((this.last = performance.now()), this.term.write(d)), anew: () => this.term.reset(), state: (s) => this.says(s), ended: (next) => this.ended(next) });
+    shell.on({ data: (d) => ((this.last = performance.now()), this.term.write(d)), anew: () => this.term.reset(), state: (s) => this.says(s), locked, ended: (next) => this.ended(next) });
     shell.resize(this.term.cols, this.term.rows);
     // in the next frame: a size that changes the place it is measured of would be asked for twice in one
-    this.seen = new ResizeObserver(() => requestAnimationFrame(() => this.size()));
+    this.seen = new ResizeObserver(() => requestAnimationFrame(() => this.settles()));
     this.seen.observe(place);
     if (!wide) this.row(keys);
     this.touches(signal);
@@ -92,6 +92,15 @@ export class Terminal {
     const high = this.inside.querySelector(".xterm-rows>div").getBoundingClientRect().height;
     if (high) this.term.options.lineHeight = Math.max(1, (this.term.options.fontSize * 1.5) / high);
   }
+  /** A keyboard that slides up changes the place ten times on its way: the shell hears of the last. */
+  settles() {
+    clearTimeout(this.settling);
+    this.settling = setTimeout(() => {
+      this.size();
+      if (this.follows) this.term.scrollToBottom();
+      this.follows = false;
+    }, 90);
+  }
   size() {
     this.fit.fit();
     const { cols, rows } = this.term;
@@ -104,8 +113,8 @@ export class Terminal {
     const hidden = innerHeight - visualViewport.height - visualViewport.offsetTop, up = hidden > 120;
     document.body.classList.toggle("typing", up);
     document.documentElement.style.setProperty("--keyboard", `${Math.max(0, hidden)}px`);
-    this.size();
-    this.term.scrollToBottom();
+    this.follows = true;
+    this.settles();
   }
   sends(d) {
     if (this.ctrl && d.length === 1) {
@@ -272,6 +281,7 @@ export class Terminal {
   close() {
     this.off.abort();
     this.seen.disconnect();
+    clearTimeout(this.settling);
     this.shell.close();
     this.term.dispose();
     this.unstyled();

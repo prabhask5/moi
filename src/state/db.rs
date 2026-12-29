@@ -402,6 +402,22 @@ pub const MIGRATIONS: &[Migration] = &[
             at       INTEGER NOT NULL,
             first    INTEGER NOT NULL
         );
+        ",
+    },
+    Migration {
+        version: 19,
+        name: "what each app uses",
+        sql: "
+        ALTER TABLE metrics ADD COLUMN disk REAL;      -- MB a second, read and written, all disks
+        -- every five minutes for a day, an hour's average for a month
+        CREATE TABLE app_metrics (
+            app TEXT NOT NULL,                         -- the app's id
+            at  INTEGER NOT NULL,
+            mem REAL,                                  -- gigabytes
+            cpu REAL,                                  -- percent of all cores
+            up  REAL,                                  -- 1 up, 0 down; NULL while it is stopped on purpose
+            PRIMARY KEY (app, at)
+        ) WITHOUT ROWID;
     ",
     },
 ];

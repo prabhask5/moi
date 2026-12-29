@@ -51,6 +51,29 @@ test("a reload and a lost connection lose nothing, and a job goes on meanwhile",
   await expect(screen(page)).toContainText("back");
 });
 
+test("it opens again after another page, without the passkey, and says so when it can't", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await open(page);
+  await type(page, "kept=here; echo first\n");
+  await expect(screen(page)).toContainText("first");
+  for (let i = 0; i < 2; i++) {
+    await page.locator('[data-go="/server"]').last().click();
+    await expect(title(page)).not.toHaveText("Terminal");
+    await page.locator('[data-go="/terminal"]').last().click();
+    await expect(screen(page)).toContainText("first", { timeout: 10_000 });
+  }
+  await type(page, "echo still $kept\n");
+  await expect(screen(page)).toContainText("still here");
+  // what goes wrong is said where the shell would be, with a way on
+  await page.locator('[data-go="/server"]').last().click();
+  await page.reload();
+  await page.route("**/terminal/open", (r) => r.fulfill({ status: 503, json: { ok: false, error: "tmux is gone" } }), { times: 1 });
+  await page.locator('[data-go="/terminal"]').last().click();
+  await expect(view(page).locator(".closed")).toContainText("did not open", { timeout: 10_000 });
+  await view(page).getByRole("button", { name: "Try again" }).click();
+  await expect(screen(page)).toContainText("still here", { timeout: 15_000 });
+});
+
 test("exit ends the session, and a new one opens at once", async ({ page, context }) => {
   await setUp(page, context, s);
   await open(page);

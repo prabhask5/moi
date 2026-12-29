@@ -97,8 +97,9 @@ const moment = (cv, ms, W, H, size) => {
   }
   x.restore();
 };
-/** Play it over `host`; `page` puts the page behind it, as soon as its stars open or it is tapped. */
-export const opens = (host, page) => {
+/** Play it over all of the window; `page` puts the page behind it, as soon as its stars open or it is tapped. */
+export const opens = (page) => {
+  const host = document.body;
   if (calm() || !tv) return page();
   const cv = document.createElement("canvas");
   cv.className = "opening";
@@ -108,7 +109,6 @@ export const opens = (host, page) => {
     if (there) return;
     there = true;
     page();
-    host.append(cv);
   };
   const end = () => {
     stop(cv);
@@ -122,7 +122,7 @@ export const opens = (host, page) => {
   run(cv, 1, 0, (ms) => {
     if (ms >= END) return end();
     if (ms >= OPENS) home();
-    const W = host.clientWidth, H = host.clientHeight;
+    const W = cv.clientWidth, H = cv.clientHeight;
     moment(cv, ms, W, H, Math.min(330, W * 0.85));
   }, null, true);
 };

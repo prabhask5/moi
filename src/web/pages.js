@@ -1,7 +1,7 @@
 /* Home, Apps, MCP and Server's pages: each a function of how the server stands (`D`, what the server
    sends) and of what is chosen on this device (`ui`). ARCHITECTURE.md § The app (The pages).
    A page is { art, title, sub, end, body, back, right, acts }: app.js lays it out. */
-import { GHOST, METRICS, RANGES, button, card, check, choice, code, crowd, day, dot, facts, gap, graph, h2, left, list, measure, meter, one, row, says, series, small, state, step, timeLeft, toggle } from "./parts.js";
+import { GHOST, METRICS, RANGES, button, card, check, choice, code, crowd, day, dot, facts, gap, graph, h2, left, list, measure, meter, most, one, row, says, series, small, state, step, timeLeft, toggle } from "./parts.js";
 import { capital, clock, count, dayAndClock, dayOf, esc, plural, roughly, share, size, sizes, span, when } from "./words.js";
 
 const grid = (columns, ...a) => `<div class="grid" style="--columns:${columns}">${a.flat().filter(Boolean).join("")}</div>`;
@@ -81,8 +81,10 @@ const busy = (a) => a.state === "starting" || a.state === "updating" || !!a.work
 const MARK = { up: ["up", "up"], down: ["down", "down"], starting: ["wait", "starting"], updating: ["wait", "updating"], stopped: ["off", "stopped"], unwatched: ["off", "not watched"] };
 export const appState = (a) => state(...(MARK[a.state] || MARK.down));
 const box = (a) => ({ ...(a.state === "starting" || a.state === "updating" ? { wait: 1 } : {}), ...(a.state === "down" ? { fell: 1 } : {}) });
-const gb = (n) => (n == null ? "–" : `${n.toFixed(1)} GB`);
+const gb = (n) => (n == null ? "–" : n < 1 ? `${Math.round(n * 1000)} MB` : `${n.toFixed(1)} GB`);
 const percent = (n) => (n == null ? "–" : `${Math.round(n)} %`);
+/** 0.4 %, 12 % */
+const finely = (n) => (n == null ? "–" : `${n < 10 ? +n.toFixed(1) : Math.round(n)} %`);
 /** Down, or on its way back from it. */
 const wasDown = (a) => isDown(a) || (!!a.work && a.since != null);
 const line = (a, now) => {
@@ -131,6 +133,8 @@ export const app = ({ D, wide, now, arg }) => {
 
 // ------------------------------------------------------------------ MCP
 const LEVEL = { read: ["loupe", "c"], plan: ["bulb", "b"], write: ["pencil", "d"], exec: ["match", "g"] };
+/** What stands in the picture of Activity where there are not ten calls yet. */
+const KINDS = ["tag", "loupe", "box", "match", "bell", "safe", "computer", "door", "pencil", "ticket"];
 const openNow = (w, now) => (w.kind === "root" ? row(small("match", "g"), `${esc(w.name)} has root`, `${span(w.until - now)} left`, button("End", { do: "end:root", on: w.grant }), { key: `root-${w.grant}`, go: `/mcp-sessions/${w.grant}/root` }) : row(small("pencil", "d"), `${esc(w.name)} writes without asking`, `${span(w.until - now)} left · ${plural(w.changes, "change", "changes")}`, button("End", { do: "end:writes", on: w.grant }), { key: `writes-${w.grant}`, go: `/mcp-sessions/${w.grant}/writes` }));
 const call = (c, now) => row(small(c.icon, c.inks), esc(c.command), `${when(c.at, now)} · ${esc([c.who, c.note].filter(Boolean).join(" · "))}`, "", { key: `call-${c.id}` });
 export const mcp = ({ D, ui, wide, now }) => {
@@ -143,7 +147,7 @@ export const mcp = ({ D, ui, wide, now }) => {
   const pick = choice(["Sessions", "Activity"], activity ? 1 : 0, "mcp");
   const waits = D.pages === "mcp" && D.needs.length ? list(D.needs.map((n) => need(n, D, now))) + h2("Sessions") : "";
   return {
-    art: activity ? (calls.length ? `<div class="series" style="--n:5">${calls.slice(0, 10).map((c) => one(c.icon, c.inks, 65, { cell: 2.2, fit: 1 })).join("")}</div>` : "") : L.length ? series(L.slice(0, 8).map((g) => [...LEVEL[g.level], { key: esc(g.id) }]), wide ? 190 : 130, wide ? { cell: 5 } : {}) : "",
+    art: activity ? `<div class="series" style="--n:5">${KINDS.map((k, i) => (calls[i] ? [calls[i].icon, calls[i].inks] : [k, GHOST])).map(([n, v]) => one(n, v, wide ? 95 : 65, { cell: wide ? 3 : 2.2, fit: 1 })).join("")}</div>` : !L.length ? series(["read", "write", "exec"].map((l) => [LEVEL[l][0], GHOST]), wide ? 190 : 130, wide ? { cell: 5 } : {}) : series(L.slice(0, 8).map((g) => [...LEVEL[g.level], { key: esc(g.id) }]), wide ? 190 : 130, wide ? { cell: 5 } : {}),
     title: activity ? "What they did" : L.length ? plural(L.length, "session can use moi", "sessions can use moi") : "Nobody can use moi",
     sub: activity ? "Every call, newest first. Changes are in Logs too." : "Claude and ChatGPT, each with what you let it do.",
     end: wide ? `<div class="pick">${pick}</div>` : "",
@@ -210,26 +214,26 @@ export const server = ({ D, wide, now }) => {
   };
 };
 const BACK = ["/server", "Server"];
-const checks = (l, wide) => (l?.length ? h2("Checks") + (wide ? grid(2, l.map(check)) : list(l.map(check))) : "");
-export const metrics = ({ D, ui, wide }) => {
+const checks = (l, now, wide) => (l?.length ? h2("Checks") + (wide ? grid(2, l.map((c) => check(c, now))) : list(l.map((c) => check(c, now)))) : "");
+export const metrics = ({ D, ui, wide, now }) => {
   const m = D.metrics, beszel = m.source === "beszel", r = beszel ? ui.choice.range ?? 1 : 1, own = !beszel;
   const pick = choice(RANGES.map((x) => x.says), r, "range", own ? [0, 2, 3] : []);
-  const need = says("7 and 30 days need Beszel", "moi itself remembers the last 24 hours. Disks' speed and each app come with Beszel too.", terminal("moi init beszel"));
+  const need = says("7 and 30 days need Beszel", "moi itself remembers the last 24 hours of the server.", terminal("moi init beszel"));
   const g = (k, h, of, title) => graph(k, { range: r, h, of, title });
   const disks = card(`<h2>Disks</h2>${m.disks.map((d) => measure(d.name, sizes(d.used, d.size), d.used / d.size, wide ? 34 : 38)).join("")}`, "box");
-  const top = Math.max(0.1, ...(m.by_memory || []).map((x) => x[1])) * 1.75, hot = Math.max(1, ...(m.by_cpu || []).map((x) => x[1])) * 2, k = wide ? 3 : 5;
+  const top = Math.max(0.1, ...(m.by_memory || []).map((x) => x[1])) * 1.75, hot = Math.max(0.5, ...(m.by_cpu || []).map((x) => x[1])) * 2, k = wide ? 3 : 5;
   const byMemory = m.by_memory?.length ? card(`<h2>Memory by app</h2>${m.by_memory.slice(0, k).map(([n, v]) => measure(n, `${gb(v)}`, v / top, wide ? 52 : 38)).join("")}`, "box") : "";
-  const byCpu = m.by_cpu?.length ? card(`<h2>Processor by app</h2>${m.by_cpu.slice(0, wide ? 3 : 4).map(([n, v]) => measure(n, percent(v), v / hot, wide ? 52 : 38)).join("")}`, "box") : "";
+  const byCpu = m.by_cpu?.length ? card(`<h2>Processor by app</h2>${m.by_cpu.slice(0, wide ? 3 : 4).map(([n, v]) => measure(n, finely(v), v / hot, wide ? 52 : 38)).join("")}`, "box") : "";
   const cpu = D.numbers?.cores ? plural(D.numbers.cores, "core", "cores") : "", heat = D.numbers?.heat != null ? g("heat", wide ? 84 : 74, `warm from ${m.warm || 75}`) : "";
-  const speed = beszel && m.speed ? g("disk", wide ? 84 : 74, "read and written", `${m.speed}, speed`) : "";
+  const speed = D.numbers?.disk != null ? g("disk", wide ? 84 : 74, "read and written") : "";
   return {
     top: true,
     title: "Metrics",
     sub: "Live while you look.",
     end: wide ? `<div class="pick far">${pick}</div>` : "",
     body: wide
-      ? `${own ? need + gap : ""}${grid(2, g("mem", 120, memoryOf(D)), g("cpu", 120, cpu))}${gap}${grid(3, heat, speed, disks)}${byMemory ? gap + grid(2, byMemory, byCpu) : ""}${checks(m.checks, wide)}`
-      : `${pick}<div class="under"></div>${list(own && need, g("mem", 104, memoryOf(D)), g("cpu", 104, cpu), heat, disks, speed, byMemory, byCpu)}${checks(m.checks, wide)}`,
+      ? `${own ? need + gap : ""}${grid(2, g("mem", 120, memoryOf(D)), g("cpu", 120, cpu))}${gap}${grid(3, heat, speed, disks)}${byMemory ? gap + grid(2, byMemory, byCpu) : ""}${checks(m.checks, now, wide)}`
+      : `${pick}<div class="under"></div>${list(own && need, g("mem", 104, memoryOf(D)), g("cpu", 104, cpu), heat, disks, speed, byMemory, byCpu)}${checks(m.checks, now, wide)}`,
     back: BACK,
   };
 };
@@ -238,7 +242,7 @@ export const backups = ({ D, wide, now }) => {
   const b = D.backups, run = b.running, f = b.failed;
   const art = series([0, 1, 2, 3].map((i) => ["safe", (run ? i < run.done : f ? i < f.done : b.last) ? STEPS[0][i] : GHOST]), wide ? 150 : 118);
   const old = (b.runs || []).map((r) => row(small("safe", r.ok === false ? GHOST : "h"), capital(dayAndClock(r.at, now)), [size(r.size), r.by ? `by ${esc(r.by)}` : r.took != null && span(r.took)].filter(Boolean).join(" · "), dot(r.ok === false ? "down" : "up"), { key: `run-${r.at}` }));
-  const before = old.length ? h2("Before") + list(old) : "";
+  const before = old.length ? h2("The last ones") + list(old) : "";
   if (run)
     return {
       art,
@@ -253,30 +257,29 @@ export const backups = ({ D, wide, now }) => {
       title: esc(f.title),
       sub: esc(f.says),
       end: button("Try again", { k: 1, do: "backup" }),
-      body: `${list(f.steps.map((s, i) => row(step(i < f.done ? "on" : i === f.done ? "bad" : ""), esc(s.name), esc(s.note), "", { key: `step-${i}` })))}${before}${checks(b.checks, wide)}`,
+      body: `${list(f.steps.map((s, i) => row(step(i < f.done ? "on" : i === f.done ? "bad" : ""), esc(s.name), esc(s.note), "", { key: `step-${i}` })))}${before}${checks(b.checks, now, wide)}`,
       back: BACK,
     };
-  if (!b.last) return { art, title: "No backup yet", sub: "The first one is made tonight.", end: button("Back up now", { k: 1, do: "backup" }), body: checks(b.checks, wide), back: BACK };
+  if (!b.last) return { art, title: "No backup yet", sub: "The first one is made tonight.", end: button("Back up now", { k: 1, do: "backup" }), body: checks(b.checks, now, wide), back: BACK };
   return {
     art,
     title: "Backed up",
     sub: `${now - b.last < 300 ? "Just now" : dayOf(b.last, now) ? `${capital(dayOf(b.last, now))} at ${clock(b.last)}` : `Today at ${clock(b.last)}`}, ${b.away ? "here and away" : "on this server only"}.`,
     end: button("Back up now", { k: 1, do: "backup" }),
-    body: halves(wide, `${facts([["Copied", [size(b.size), b.databases && plural(b.databases, "database", "databases")].filter(Boolean).join(", ")], ["Kept", esc(b.kept)], ["Next", b.next ? `${dayOf(b.next, now) || (new Date(b.next * 1000).getHours() < 6 ? "tonight" : "today")}, ${clock(b.next)}`.replace(/^tomorrow, 0([0-5])/, "tonight, 0$1") : null]])}${wide ? checks(b.checks) : ""}`, `${before}${wide ? "" : checks(b.checks)}`),
+    body: halves(wide, `${facts([["Copied", [size(b.size), b.databases && plural(b.databases, "database", "databases")].filter(Boolean).join(", ")], ["Kept", esc(b.kept)], ["Next", b.next ? dayAndClock(b.next, now) : null]])}${wide ? checks(b.checks, now) : ""}`, `${before}${wide ? "" : checks(b.checks, now)}`),
     back: BACK,
   };
 };
 const doors = (v) => series([["door", v || "d"], ["door", v || "a"], ["door", v || "c"]], 118);
-export const adguard = ({ D, wide }) => {
+export const adguard = ({ D, wide, now }) => {
   const g = D.adguard;
   if (g.state !== "works") return { art: doors(GHOST), title: "AdGuard is set up wrong", sub: esc(g.wrong.says), body: says(esc(g.wrong.title), esc(g.wrong.note), terminal(g.wrong.command)), back: BACK };
-  const top = Math.max(1, ...g.most.map((x) => x[1])) / 0.95;
   return {
     art: doors(),
     title: "AdGuard",
     sub: "Every address your house asks for.",
     end: state("up", "works"),
-    body: halves(wide, `${list(graph("dns", { h: 84, of: `${count(g.blocked)} of ${count(g.questions)} questions today` }), facts([["Answers in", g.answers == null ? null : `${Math.round(g.answers)} ms`], ["Devices", g.devices == null ? null : `${g.devices} today`]]))}`, `${g.most.length ? h2("Blocked most") + card(g.most.slice(0, 6).map(([a, n]) => measure(a, count(n), n / top)).join(""), "box") : ""}${checks(g.checks)}`),
+    body: halves(wide, `${list(graph("dns", { h: 84, of: `${count(g.blocked)} of ${count(g.questions)} questions today` }), facts([["Answers in", g.answers == null ? null : `${Math.round(g.answers)} ms`], ["Devices", g.devices == null ? null : `${g.devices} today`]]))}`, `${g.most.length ? h2("Blocked most") + card(most(g.most.slice(0, 6)), "box") : ""}${checks(g.checks, now)}`),
     back: BACK,
   };
 };
@@ -314,7 +317,11 @@ export const replace = ({ D, arg, ui }) => {
 };
 export const logs = ({ D, ui, wide, now }) => {
   const jobs = ui.choice.logs === 1, L = D.logs;
-  const change = (c) => row(small(c.icon, c.undone || c.undoing ? GHOST : c.inks), c.undone || c.undoing ? `<s>${esc(c.what)}</s>` : esc(c.what), c.undone ? `undone ${now - c.undone < 120 ? "just now" : when(c.undone, now)}, by you` : `${when(c.at, now)} · ${esc(c.who)}`, c.undo && !c.undone ? button("Undo", { do: "undo", on: c.undo, off: c.undoing }) : "", { key: `change-${c.id}` });
+  const change = (c) => {
+    const over = c.undone || c.undoing, open = ui.change === c.id, more = c.before || c.after, tag = more ? "button" : "div";
+    const whole = !open ? "" : `<div class="unfold">${[["Before", c.before], ["Now", c.after || (c.before ? "Gone" : "")], ["Why", c.why]].filter(([, t]) => t).map(([k, t]) => `<div><span class="quiet small">${k}</span><p>${esc(t)}</p></div>`).join("")}</div>`;
+    return `<div class="card r change${open ? " open" : ""}" data-k="change-${esc(c.id)}"${more ? ` data-do="change" data-on="${esc(c.id)}"` : ""}><div class="line">${small(c.icon, over ? GHOST : c.inks)}<${tag} class="grow tell"${more ? ` data-do="change" data-on="${esc(c.id)}" aria-expanded="${open}"` : ""}><b>${over ? `<s>${esc(c.what)}</s>` : esc(c.what)}</b>${c.why && !open ? `<span class="quiet small cause">${esc(c.why)}</span>` : ""}<span class="quiet small">${c.undone ? `undone ${now - c.undone < 120 ? "just now" : when(c.undone, now)}, by you` : `${when(c.at, now)} · ${esc(c.who)}`}</span></${tag}>${c.undo && !c.undone ? button("Undo", { do: "undo", on: c.undo, off: c.undoing }) : ""}</div>${whole}</div>`;
+  };
   const job = (j) => row(dot(j.ok ? "up" : "down"), esc(j.name), `${capital(when(j.at, now))} · ${esc(j.note)}`, "", { key: `job-${j.name}` });
   const all = jobs ? L.jobs.map(job) : L.changes.map(change);
   return {
@@ -333,7 +340,7 @@ export const devbox = ({ D, wide, now }) => {
     title: d.state === "down" ? "devbox doesn't answer" : `devbox is ${awake ? "awake" : "asleep"}`,
     sub: d.state === "down" ? esc(d.why || "") : waking ? "About 10 seconds." : awake ? `Since ${d.since ? when(d.since, now) : "a moment ago"}.` : `Since ${now - d.since < 86400 ? clock(d.since) : when(d.since, now)}. It wakes when you use it.`,
     end: state(awake ? "up" : waking ? "wait" : d.state === "down" ? "down" : "off", waking ? "waking" : d.state === "down" ? "down" : d.state),
-    body: halves(wide, `<div class="two flush lower">${button(awake ? "Put it to sleep" : "Wake it", { b: 1, k: 1, do: awake ? "sleep" : "wake", off: waking })}</div>${d.next || d.updated ? row(small("ticket", d.updating || d.updated ? "a" : "d"), d.next ? `${esc(d.version)} → ${esc(d.next)}` : esc(d.version), d.updating ? "updating, about a minute" : d.updated ? "updated just now" : `ready since ${when(d.next_since, now).replace(/^\d.*/, "today")}`, d.updating || !d.next ? "" : button("Update", { do: "devbox:update" }), { key: "devbox-update" }) + gap : ""}${facts([["Memory", `${G(awake ? d.memory[0] : 0)} of ${G(d.memory[1])} GB`], ["Disk", `${G(d.disk[0])} of ${G(d.disk[1])} GB`], ["Opens at", esc(d.names.join(", "))], ["At home", esc((d.home || []).join(", "))]])}`, checks(d.checks)),
+    body: halves(wide, `<div class="two flush lower">${button(awake ? "Put it to sleep" : "Wake it", { b: 1, k: 1, do: awake ? "sleep" : "wake", off: waking })}</div>${d.next || d.updated ? row(small("ticket", d.updating || d.updated ? "a" : "d"), d.next ? `${esc(d.version)} → ${esc(d.next)}` : esc(d.version), d.updating ? "updating, about a minute" : d.updated ? "updated just now" : `ready since ${when(d.next_since, now).replace(/^\d.*/, "today")}`, d.updating || !d.next ? "" : button("Update", { do: "devbox:update" }), { key: "devbox-update" }) + gap : ""}${facts([["Memory", !awake ? "none while it sleeps" : d.memory[1] ? `${G(d.memory[0])} of ${G(d.memory[1])} GB` : `${G(d.memory[0])} GB`], ["Disk", d.disk[1] ? `${G(d.disk[0])} of ${G(d.disk[1])} GB` : null], ["Opens at", esc(d.names.join(", "))], ["At home", esc((d.home || []).join(", "))]])}`, checks(d.checks, now)),
     back: BACK,
   };
 };

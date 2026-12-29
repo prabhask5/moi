@@ -539,7 +539,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
                                 "the devbox is awake again, and moi was the one who paused it",
                             )
                             .before("paused while the devbox slept")
-                            .after("pending: the hub asks it again from its next round")
+                            .after("asked again: from the hub's next round")
                             .undo("none needed: moi pauses it again when the devbox sleeps"),
                         );
                     }

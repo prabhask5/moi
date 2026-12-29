@@ -29,11 +29,20 @@ export const after = (ms, then) => {
 /** Wait that long. */
 export const pause = (ms) => new Promise((ok) => after(ms, ok));
 
+/** Whether it is on the screen, or a finger's push away: what is further down has nobody to move for. */
+export const near = (el) => {
+  const b = el.getBoundingClientRect();
+  return b.top < innerHeight + 160 && b.bottom > -160;
+};
 // ------------------------------------------------------------------ canvases that move
 const moving = new Map();
 let frame = 0;
+let drew = 0;
 const tick = (now) => {
   frame = 0;
+  // a screen of 120 pictures a second gets 60 of a print
+  if (now - drew < 12) return void (frame = requestAnimationFrame(tick));
+  drew = now;
   for (const [cv, a] of moving) {
     if (!cv.isConnected) {
       // one frame of grace: a page is put in its place before its prints are
@@ -191,7 +200,7 @@ export const turn = (cv, was) => {
 
 // ------------------------------------------------------------------ what arrives on a page
 export const rows = (r, delay = 0) =>
-  $$(".r", r).forEach((e, i) => mv(e, [{ opacity: 0, transform: "translate(8px,6px)" }, { opacity: 1, transform: "none" }], 550, delay + Math.min(i, 6) * 90, SPRING));
+  $$(".r", r).filter(near).forEach((e, i) => mv(e, [{ opacity: 0, transform: "translate(8px,6px)" }, { opacity: 1, transform: "none" }], 550, delay + Math.min(i, 6) * 90, SPRING));
 export const titles = (r, delay = 0) => $$("h1,h2", r).forEach((h) => mv(h, [{ textShadow: "9px 4px 0 var(--mis)" }, { textShadow: "2px 1.5px 0 var(--mis)" }], 900, delay));
 /** A command types itself out. */
 export const types = (el, delay, ms) => mv(el, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }], ms, delay, "steps(26,end)");
@@ -202,9 +211,9 @@ export const beats = (r) => {
 };
 /** The dots of the time left, one after another; a day's dots; the dots of a meter. */
 export const lines = (r, delay = 0) => {
-  $$(".left", r).forEach((b) => $$("circle", b).forEach((c, i) => c.classList.contains("lit") || mv(c, [{ scale: "0" }, { scale: "1" }], 260, delay + i * 9, POP)));
-  $$(".day", r).forEach((s, j) => $$("*", s).forEach((c, i) => mv(c, [{ transform: "scale(0)" }, { transform: "none" }], 260, delay + 60 + Math.min(j, 3) * 110 + i * 14, POP)));
-  $$(".meter", r).forEach((s, j) => $$("circle", s).forEach((c, i) => mv(c, [{ transform: "scale(.22)" }, { transform: c.style.transform }], 320, delay + 100 + Math.min(j, 5) * 80 + i * 12, POP)));
+  $$(".left", r).filter(near).forEach((b) => $$("circle", b).forEach((c, i) => c.classList.contains("lit") || mv(c, [{ scale: "0" }, { scale: "1" }], 260, delay + i * 9, POP)));
+  $$(".day", r).filter(near).forEach((s, j) => $$("*", s).forEach((c, i) => mv(c, [{ transform: "scale(0)" }, { transform: "none" }], 260, delay + 60 + Math.min(j, 3) * 110 + i * 14, POP)));
+  $$(".meter", r).filter(near).forEach((s, j) => $$("circle", s).forEach((c, i) => mv(c, [{ transform: "scale(.22)" }, { transform: c.style.transform }], 320, delay + 100 + Math.min(j, 5) * 80 + i * 12, POP)));
 };
 /** Something small changed its state: it pops. */
 export const pops = (el, from = 0.2) => mv(el, [{ transform: `scale(${from})` }, { transform: "none" }], 380, 0, POP);

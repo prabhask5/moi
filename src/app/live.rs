@@ -6,7 +6,7 @@
 //! never waits for Docker, Beszel or AdGuard. The stream sends the state when it differs from what it
 //! sent, and the numbers every second.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::metrics::{Counters, Numbers};
+use super::metrics::{Counters, Numbers, Used};
 use crate::mcp::app::{Cx, within};
 use crate::mcp::http::Request;
 
@@ -45,8 +45,15 @@ pub struct Live {
     back: Mutex<Option<i64>>,
     /// What went wrong after it was asked for, for the device that asked.
     troubles: Mutex<Vec<(Instant, String, String)>>,
-    /// The processor time of each container at the last look, for how busy it was since.
-    pub(super) busy: Mutex<BTreeMap<String, (Instant, u64)>>,
+    /// What each container uses.
+    used: Mutex<Usage>,
+}
+
+/// The processor time of each container at the last looks, and what was made of them.
+#[derive(Debug, Default)]
+struct Usage {
+    times: BTreeMap<String, VecDeque<(Instant, u64)>>,
+    kept: Option<(Instant, Arc<Vec<Used>>)>,
 }
 
 /// Every open page of this process, for what has no [`Cx`] at hand.
@@ -145,6 +152,56 @@ impl Live {
         *turn
     }
 
+    /// What each running container uses now, and how busy it was for the last while of this length (at
+    /// most five minutes). Asked for a minute's, it is read every 15 seconds, however many look.
+    pub fn used(&self, host: &Arc<dyn crate::host::Host>, over: Duration) -> Arc<Vec<Used>> {
+        const MINUTE: Duration = Duration::from_secs(60);
+        const LONGEST: Duration = Duration::from_secs(330);
+        let cores = self.numbers(host.as_ref()).cores.unwrap_or(1).max(1) as f64;
+        let mut usage = lock(&self.used);
+        if over == MINUTE
+            && let Some((at, kept)) = &usage.kept
+            // how busy it is takes two looks: the second comes soon
+            && at.elapsed() < Duration::from_secs(if kept.iter().any(|u| u.cpu.is_none()) { 2 } else { 15 })
+        {
+            return Arc::clone(kept);
+        }
+        let docker = crate::docker::Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(5));
+        let mut running = docker.containers(false).unwrap_or_default();
+        running.extend(super::apps::OWN_UNITS.map(|unit| serde_json::json!({ "Id": unit, "Names": [unit] })));
+        let mut out = Vec::new();
+        for c in running {
+            let id = c["Id"].as_str().unwrap_or_default().to_string();
+            let Some((mem, time)) = super::metrics::container(host.as_ref(), &id) else { continue };
+            let now = Instant::now();
+            let times = usage.times.entry(id).or_default();
+            // counted from nothing again: it was started anew
+            if times.back().is_some_and(|(_, before)| *before > time) {
+                times.clear();
+            }
+            while times.len() > 1 && times[1].0.elapsed() > LONGEST {
+                times.pop_front();
+            }
+            // the look nearest to the beginning of the while
+            let from = times.iter().rfind(|(at, _)| now.duration_since(*at) >= over).or_else(|| times.front());
+            let cpu = from.map(|(at, before)| {
+                time.saturating_sub(*before) as f64 / now.duration_since(*at).as_micros().max(1) as f64 / cores * 100.0
+            });
+            if times.back().is_none_or(|(at, _)| now.duration_since(*at) > Duration::from_secs(1)) {
+                times.push_back((now, time));
+            }
+            let name = crate::deployers::name_of(&c);
+            out.push(Used { name, mem, cpu, container: c });
+        }
+        let there: Vec<&str> = out.iter().filter_map(|u| u.container["Id"].as_str()).collect();
+        usage.times.retain(|id, _| there.contains(&id.as_str()));
+        let out = Arc::new(out);
+        if over == MINUTE {
+            usage.kept = Some((Instant::now(), Arc::clone(&out)));
+        }
+        out
+    }
+
     /// The machine now: read at most every half second, however many look.
     pub fn numbers(&self, host: &dyn crate::host::Host) -> Numbers {
         let mut kept = lock(&self.counters);
@@ -153,7 +210,7 @@ impl Live {
         {
             return *numbers;
         }
-        let first = kept.0.is_none();
+        let first = kept.1.is_none();
         let mut numbers = super::metrics::now(host, &mut kept.0);
         if first && numbers.cpu.is_none() {
             // how busy it is takes two looks

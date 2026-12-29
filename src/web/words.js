@@ -16,6 +16,11 @@ export const dayOf = (at, now) => {
   const days = Math.round((day(now) - day(at)) / 86400000), d = new Date(at * 1000);
   return days === 0 ? "" : days === 1 ? "yesterday" : days === -1 ? "tomorrow" : days > 1 && days < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 };
+/** What is to come: today, 05:30; on Sunday, 05:30 within the week. */
+export const soon = (at, now) => {
+  const days = Math.round((day(at) - day(now)) / 86400000);
+  return days < 2 ? dayAndClock(at, now) : `on ${days < 7 ? DAYS[new Date(at * 1000).getDay()] : dayOf(at, now)}, ${clock(at)}`;
+};
 /** 09:41 today, else its day. */
 export const when = (at, now) => dayOf(at, now) || clock(at);
 /** today, 03:30 */

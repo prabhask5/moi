@@ -98,6 +98,9 @@ pub struct App {
     pub busy_words: Option<&'static str>,
     /// Its containers, by name; the first is the one that answers.
     pub parts: Vec<String>,
+    /// The units of systemd it is, where no container is.
+    #[serde(skip)]
+    pub units: Vec<&'static str>,
     /// The Swarm service it is, if one.
     pub service: String,
     #[serde(skip)]
@@ -177,6 +180,9 @@ pub fn slug(name: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
+/// moi itself: the daemon, and the two services that answer its app.
+pub const OWN_UNITS: [&str; 3] = ["moi.service", "moi-app.service", "moi-terminal.service"];
+
 fn name_of(c: &Value) -> String {
     c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
 }
@@ -210,6 +216,8 @@ fn names(
         all.entry(key).or_insert_with(|| (e.app.clone(), Vec::new())).1.push(named);
     }
     let mine: BTreeSet<&str> = book.names.iter().map(|e| e.name.as_str()).collect();
+    let deployers = crate::deployers::Deployers::on(host.as_ref(), containers);
+    let mut deployed: Vec<String> = Vec::new();
     // what other tools route: known by the container their label is on, or the one their route leads to
     let found = crate::proxy::find(host, docker);
     let listed = found
@@ -236,10 +244,39 @@ fn names(
         let named = Named { host: n.host.clone(), public, who: if public { "public" } else { "home" }, by };
         let owner = routes::lan::owner_of(c);
         let image = c["Config"]["Image"].as_str().unwrap_or_default();
-        let called = crate::monitors::capital_case(crate::apps::called(image, &owner));
+        let called = crate::apps::called(image, &owner);
+        if called == owner && deployers.by(c).is_some() && !deployed.contains(&owner) {
+            deployed.push(owner.clone());
+        }
+        let called = crate::monitors::capital_case(called);
         all.entry(owner).or_insert_with(|| (called, Vec::new())).1.push(named);
     }
+    for owner in &deployed {
+        let Some((called, names)) = all.get_mut(owner) else { continue };
+        let own = own_name(owner, &deployed);
+        let own = own.or_else(|| names.first()?.host.split('.').find(|l| *l != "www").map(str::to_string));
+        *called = own.map_or_else(|| called.clone(), |own| crate::monitors::capital_case(&own));
+    }
     all
+}
+
+/// The app's own part of the name a tool made for its service, `project-website-k3v9qa`: without the
+/// letters at its end, and without the project, which is how the names of other services begin too.
+/// `None` where nothing tells the two apart.
+#[must_use]
+pub fn own_name(owner: &str, deployed: &[String]) -> Option<String> {
+    let words = |name: &str| super::metrics::untailed(name).split('-').map(str::to_string).collect::<Vec<_>>();
+    let mine = words(owner);
+    // how many words of mine each other one begins with, but for the last, which is always its own
+    let same: Vec<usize> = deployed
+        .iter()
+        .filter(|other| *other != owner)
+        .map(|other| words(other).iter().zip(&mine).take_while(|(a, b)| a == b).count().min(mine.len() - 1))
+        .collect();
+    // a project is what several share: the name of one other may only happen to begin with mine
+    let by = |least: usize| (1..mine.len()).rev().find(|n| same.iter().filter(|s| *s >= n).count() >= least);
+    let project = by(2).or_else(|| by(1))?;
+    Some(mine[project..].join("-"))
 }
 
 /// Every app, as it stands now.
@@ -267,6 +304,9 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
     let stopped = still_stopped(db, &containers);
     let mutes = mutes(db);
     let backed_up = last_backup(db);
+    let lan = kuma.is_some().then(|| crate::lan::look(host.as_ref())).flatten().map(|l| l.address);
+    let own = loaded.config.app.hostname.as_deref();
+    let devbox = crate::devbox::hosts(host.as_ref(), &loaded.config);
     let mut out = Vec::new();
     for (owner, (called, mut names)) in names(host, &docker, db, &containers) {
         // the public name first, the shortest of several
@@ -278,7 +318,13 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
             continue;
         }
         let parts = belong(&behind, &containers);
-        let monitor = kuma.as_ref().and_then(|k| monitor_of(k, &names));
+        let monitor = kuma.as_ref().and_then(|k| {
+            monitor_of(k, &names, &behind, lan).or_else(|| {
+                // devbox answers its names itself, and has one monitor for all of them
+                let its = names.iter().any(|n| devbox.contains(&n.host));
+                k.monitors.iter().find(|m| its && m.owner_key() == Some("devbox"))
+            })
+        });
         let id = slug(&called);
         let id = if out.iter().any(|a: &App| a.id == id) { slug(&format!("{called} {owner}")) } else { id };
         let muted_until = mutes.get(&id).copied().unwrap_or(1);
@@ -316,6 +362,11 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
                 }
                 all
             }),
+            units: if own.is_some_and(|own| names.iter().any(|n| n.host == own)) {
+                OWN_UNITS.to_vec()
+            } else {
+                Vec::new()
+            },
             service: behind.first().map(|c| service_of(c).to_string()).unwrap_or_default(),
             monitor_id: monitor.map(|m| m.id),
         };
@@ -330,6 +381,9 @@ pub fn list(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db) -> Result<Vec<App>, 
     ink(&mut out, db);
     if let Some(k) = &kuma {
         history(host.as_ref(), &k.db, &mut out, now);
+    }
+    for app in out.iter_mut().filter(|a| a.monitor_id.is_none()) {
+        super::metrics::own_history(db, app, now);
     }
     Ok(out)
 }
@@ -373,8 +427,14 @@ fn label_of(c: &Value) -> &str {
     crate::docker::labels(c)["com.docker.compose.service"].as_str().unwrap_or_default()
 }
 
-/// The monitor that watches an app: moi's for one of its names, else one that asks one of them.
-fn monitor_of<'a>(kuma: &'a Inventory, names: &[Named]) -> Option<&'a KumaMonitor> {
+/// The monitor that watches an app: moi's for one of its names, else one that asks one of them, else
+/// one that asks its container, by its name or at a port of this server.
+fn monitor_of<'a>(
+    kuma: &'a Inventory,
+    names: &[Named],
+    behind: &[&Value],
+    lan: Option<std::net::Ipv4Addr>,
+) -> Option<&'a KumaMonitor> {
     let owner = |n: &Named| format!("route:{}", n.host);
     let asks = |m: &KumaMonitor, n: &Named| {
         m.url.as_deref().and_then(|u| u.split("://").nth(1)).and_then(|u| u.split(['/', ':']).next())
@@ -384,6 +444,35 @@ fn monitor_of<'a>(kuma: &'a Inventory, names: &[Named]) -> Option<&'a KumaMonito
         .iter()
         .find_map(|n| kuma.monitors.iter().find(|m| m.owner_key() == Some(owner(n).as_str())))
         .or_else(|| names.iter().find_map(|n| kuma.monitors.iter().find(|m| asks(m, n))))
+        .or_else(|| kuma.monitors.iter().find(|m| behind.iter().any(|c| asks_container(m, c, lan))))
+}
+
+/// Whether a monitor asks a container itself: Docker about it, its name on their network, or a port of
+/// it at an address of this server.
+fn asks_container(m: &KumaMonitor, c: &Value, lan: Option<std::net::Ipv4Addr>) -> bool {
+    let (name, service) = (name_of(c), service_of(c));
+    let is = |n: &str| !n.is_empty() && (n == name || n == service || n == label_of(c));
+    if m.kind == "docker" {
+        return m.docker_container.as_deref().is_some_and(|n| is(n.trim_start_matches('/')));
+    }
+    let (host, port) = match m.url.as_deref().filter(|_| m.kind != "port").and_then(|u| u.split_once("://")) {
+        Some((scheme, rest)) => {
+            let place = rest.split('/').next().unwrap_or_default();
+            let (host, port) = place.rsplit_once(':').unwrap_or((place, ""));
+            (host.to_string(), port.parse().unwrap_or(if scheme == "https" { 443 } else { 80 }))
+        }
+        None => (m.hostname.clone().unwrap_or_default(), m.port.unwrap_or(0)),
+    };
+    if is(&host) {
+        return true;
+    }
+    let here = matches!(host.as_str(), "localhost" | "127.0.0.1" | "host.docker.internal")
+        || lan.is_some_and(|a| a.to_string() == host);
+    here && c["NetworkSettings"]["Ports"]
+        .as_object()
+        .into_iter()
+        .flat_map(|p| p.values().filter_map(Value::as_array).flatten())
+        .any(|b| b["HostPort"].as_str().and_then(|p| p.parse::<i64>().ok()) == Some(port))
 }
 
 /// Whether it is up: its monitor's word, else whether its container runs.
@@ -590,7 +679,11 @@ pub fn plain(message: &str) -> String {
 
 fn last_backup(db: &Db) -> Option<i64> {
     db.conn()
-        .query_row("SELECT at FROM backup_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+        .query_row(
+            "SELECT at - IFNULL(duration_s, 0) FROM backup_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
         .ok()
 }
 

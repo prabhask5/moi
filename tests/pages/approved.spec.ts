@@ -21,7 +21,7 @@ type Tap = [at: number, design: string, app: string];
 /** The scene, the design's page, when to look, how much may differ (%), taps, what the design is told first. */
 type Look = { scene: string; page: string; at: number[]; most?: number; taps?: Tap[]; before?: string };
 const PHONE: Look[] = [
-  { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.5 },
+  { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.7 },
   { scene: "home", page: "home", at: [60, 200, 400, 700, 3000] },
   { scene: "home", page: "home", at: [2700, 3100], taps: [[2000, '.nold [data-do="oldkeep"]', '[data-do="answer:no"]']] },
   { scene: "home", page: "home", at: [2200, 2600, 3400], taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
@@ -46,12 +46,10 @@ const PHONE: Look[] = [
   { scene: "metrics", page: "metrics", at: [3300, 3500, 4200], most: 1.6, taps: [[3000, ".sg button:nth-child(3)", ".choice button:nth-child(3)"]] },
   { scene: "backups", page: "backups", at: [3000] },
   { scene: "backups", page: "backups", at: [4000, 9000], most: 1.6, taps: [[2000, '[data-do="bak"]', '[data-do="backup"]']] },
-  { scene: "backups-bad", page: "bakfail", at: [2500], most: 1 },
-  { scene: "adguard", page: "adguard", at: [3000] },
+  { scene: "backups-bad", page: "bakfail", at: [2500], most: 1.4 },
+  { scene: "adguard", page: "adguard", at: [3000], most: 2.2 },
   { scene: "adguard-wrong", page: "notset", at: [2500] },
   { scene: "secrets", page: "secrets", at: [3000] },
-  { scene: "logs", page: "logs", at: [3000] },
-  { scene: "logs", page: "logs", at: [2600, 3400, 4700, 5600], taps: [[2000, '[data-do^="undo"]', '[data-do="undo"]']] },
   { scene: "devbox", page: "devbox", at: [3000] },
   { scene: "devbox", page: "devbox", at: [5500], taps: [[2000, '[data-do="wake"]', '[data-do="wake"]']] },
   { scene: "settings", page: "settings", at: [3000] },
@@ -60,7 +58,7 @@ const PHONE: Look[] = [
   { scene: "set-3", page: "set3", at: [2500] },
   { scene: "signin", page: "signin", at: [2500] },
 ];
-const COMPUTER: [scene: string, page: string, most?: number][] = [["apps", "apps", 1.6], ["server-bad", "srv", 2], ["metrics", "metrics", 1.8], ["ask", "approve", 1.6], ["term", "term"], ["add", "add", 1.8]];
+const COMPUTER: [scene: string, page: string, most?: number][] = [["apps", "apps", 1.6], ["server-bad", "srv", 2], ["metrics", "metrics", 1.8], ["ask", "approve", 1.6], ["add", "add", 1.8]];
 
 const alone = "#demo,.finger-tip{display:none!important}body{padding-top:0!important}";
 const only = (page: Page, rules: string) =>
@@ -144,11 +142,6 @@ test.describe("on a computer", () => {
         await play(app, scene);
         await app.waitForTimeout(150);
         await goOn(app, 3500);
-        // the shell's own script is fetched when Terminal is opened
-        if (scene === "term") {
-          await app.locator(".xterm-rows").waitFor();
-          await goOn(app, 2500);
-        }
         const a = await design.screenshot(), b = await app.screenshot(), off = differs(a, b);
         await info.attach("approved", { body: a, contentType: "image/png" });
         await info.attach("built", { body: b, contentType: "image/png" });

@@ -43,7 +43,7 @@ for (const part of [0, 1, 2, 3]) {
       await page.waitForTimeout(1500);
       expect(wrong, scene.name).toEqual([]);
       // it shows something: a headline, the shell, the lock screen, or the opening on its way to one
-      await expect(page.locator("#stage h1, #stage .ht, .opening").first(), scene.name).toBeAttached();
+      await expect(page.locator("#stage h1, #stage .screen, #stage .ht, .opening").first(), scene.name).toBeAttached();
       // and nothing of it is wider than the screen
       const wide = await page.evaluate(() => [...document.querySelectorAll("#stage .view:last-of-type *")].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 24 && getComputedStyle(e).position !== "absolute" && !e.closest(".xterm,.series,svg,.over-page")).map((e) => `${e.className} ${e.textContent?.slice(0, 40)}`));
       expect(wide.slice(0, 3), scene.name).toEqual([]);

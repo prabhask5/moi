@@ -2433,10 +2433,29 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
     }
     // by the moment itself, not by how each record writes it
     lines.sort_by_key(|line| std::cmp::Reverse(line.0));
-    for (_, text) in lines.iter().take(count) {
-        let _ = write!(out, "{text}");
+    let width = crate::talk::width();
+    for (n, (_, text)) in lines.iter().take(count).enumerate() {
+        let _ = match width {
+            0..60 => write!(out, "{}{}", if n > 0 { "\n" } else { "" }, narrow(text, width)),
+            _ => write!(out, "{text}"),
+        };
     }
     Ok(())
+}
+
+/// An entry of the log for a phone: the time on a line of its own, and what happened under it, broken
+/// between words, with what goes on set further in.
+fn narrow(entry: &str, width: usize) -> String {
+    let mut text = String::new();
+    let (when, rest) = entry.split_once("  ").unwrap_or(("", entry));
+    text.push_str(when);
+    text.push('\n');
+    for line in rest.lines() {
+        for (n, part) in crate::talk::wrap(line.trim_start(), width.saturating_sub(4).max(16)).iter().enumerate() {
+            text.push_str(&format!("{}{part}\n", if n == 0 { "  " } else { "    " }));
+        }
+    }
+    text
 }
 
 fn diff(cli: &Cli, rev: &str, show_secrets: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
