@@ -88,7 +88,7 @@ export const fresh = () => ({
     { icon: "plug", inks: "c", what: "Recipes started again", at: when(14, 5, 22), note: "it had stopped" },
   ],
   mcp: {
-    address: `moi.${DOMAIN}/mcp`,
+    address: `https://moi.${DOMAIN}/mcp`,
     grants: [
       { id: "laptop", name: "Claude, laptop", level: "write", until: START + 6 * 86400 + 7200 },
       { id: "checks", name: "Claude, checks", level: "exec", until: START + 2 * 86400 + 7200 },

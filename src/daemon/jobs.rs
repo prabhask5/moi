@@ -22,6 +22,19 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
     outcome
 }
 
+/// Take away what the terminal at `https://ssh.<domain>/` left on this server (ARCHITECTURE.md § SSH).
+pub(crate) fn browser_terminal_gone(core: &Core) -> Result<(), String> {
+    use crate::ssh;
+    if !ssh::terminal_was_here(core.host.as_ref()) {
+        return Ok(());
+    }
+    let loaded = crate::config::load(core.host.as_ref(), &core.paths).map_err(|e| e.to_string())?;
+    let db = core.state.open_db(core.host.as_ref()).map_err(|e| e.to_string())?;
+    let cx = ssh::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
+    let mut said = ssh::Saying { dry_run: false, said: Vec::new() };
+    ssh::terminal_gone(&cx, "a shell in a browser is Terminal in moi's app, and nothing uses this any more", &mut said)
+}
+
 /// Write what the run `by` changed to the journal, and keep it for `moi log`.
 pub(crate) fn keep_changes(core: &Core, by: &str) {
     let changes = crate::undo::taken(core.host.as_ref(), by);
