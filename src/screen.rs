@@ -473,7 +473,6 @@ fn services(
         // each problem is a line of its own among the problems, in its own words: this line says how
         // the devbox is, asleep being as fine as awake, and a count of problems is never a failure
         // that nothing names
-        let wrong = wrong + seen.bans.len();
         let how = match wrong {
             0 => how,
             n => format!("{how}; {} below", draw::count(n, "problem", "problems")),
@@ -501,8 +500,7 @@ fn services(
         if ["resources", "storage", "services", "edge"].contains(&name.as_str()) {
             continue;
         }
-        // one line for the tunnel: SSH comes in through it, and whatever else it carries
-        let shown = if name == "ssh" { "tunnel" } else { name.as_str() };
+        let shown = name.as_str();
         match latest.get(&name) {
             Some(run) if starting(run) => {
                 add(shown, State::Unknown, run.message.split(": ").next().unwrap_or_default().to_string(), None);
@@ -791,9 +789,6 @@ fn problems(
             command: "moi certificate renew".to_string(),
         });
     }
-    if let Some((why, since)) = crate::devbox::router::kept(db).problem {
-        out.push(Problem { what: why, since: Some(since), command: "moi devbox up".to_string() });
-    }
     // the other jobs: the command that runs the job again, which says why it fails; the boot's
     // tasks are said in `moi status`
     for (name, what, command) in [
@@ -801,7 +796,6 @@ fn problems(
         ("daily", "the daily snapshot failed", "moi snapshot"),
         ("snapshot", "the last snapshot failed", "moi snapshot"),
         ("boot", "the tasks after the boot failed", "moi status"),
-        ("devbox:dns", "devbox's DNS record could not be kept current", "moi devbox up"),
     ] {
         let on = name != "drill" || (config.backup.enabled && config.backup.drill.is_some());
         if let Some((at, _)) = job(db, name).filter(|(_, status)| on && status == "failed") {
@@ -944,16 +938,6 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
             "moi devbox update",
         );
     }
-    // a key into the devbox that nothing logged in with for weeks: a computer that is gone
-    for (name, weeks) in crate::devbox::unused_keys(host, config, db) {
-        add(
-            format!(
-                "the devbox key {name}, not used for {weeks} weeks (keep it, and say no more: `moi keep {}`): if its device is gone, take it away with",
-                crate::devbox::key_word(&format!("key:{name}"))
-            ),
-            &format!("moi devbox ssh keys remove {}", crate::devbox::key_word(&name)),
-        );
-    }
     // Cloudflare's free limits, as the daily look and the last backup found them: never asked here
     if let Some(view) = crate::cloudflare::r2::standing(db) {
         for (what, left) in view.close() {
@@ -1027,16 +1011,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                     });
                 }
             }
-            // an address the gateway's SSH server has banned: devices behind it cannot get in
             if crate::devbox::enabled(host.as_ref(), config) {
-                let zone = crate::devbox::zone(host.as_ref());
-                for ban in crate::devbox::seen(host, config, db).bans {
-                    all.push(Problem {
-                        what: format!("devbox's SSH has banned {}", ban.sentence(&zone)),
-                        since: None,
-                        command: format!("moi devbox ssh unban {}", ban.address),
-                    });
-                }
                 // the VM's sleeps write its memory to the disk: past what devbox thinks a day may
                 // write, its warning, with the idle time that makes it sleep less often
                 if let Some((what, command)) = crate::devbox::sleeps_warning(host.as_ref(), config, db) {

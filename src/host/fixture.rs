@@ -1140,18 +1140,6 @@ impl Host for FixtureHost {
         }
     }
 
-    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
-        let handler =
-            self.udp.lock().unwrap_or_else(PoisonError::into_inner).get(&format!("{address}:{port}")).cloned();
-        Ok(handler.map_or_else(
-            || {
-                fake_net::spend(wait);
-                Vec::new()
-            },
-            |handler| handler(payload),
-        ))
-    }
-
     /// The handler set for `<broadcast>:67` answers; without one, no DHCP server answers.
     fn dhcp_discover(
         &self,
@@ -1159,7 +1147,14 @@ impl Host for FixtureHost {
         payload: &[u8],
         wait: Duration,
     ) -> io::Result<Vec<(String, Vec<u8>)>> {
-        self.udp_ask(&broadcast.to_string(), 67, payload, wait)
+        let handler = self.udp.lock().unwrap_or_else(PoisonError::into_inner).get(&format!("{broadcast}:67")).cloned();
+        Ok(handler.map_or_else(
+            || {
+                fake_net::spend(wait);
+                Vec::new()
+            },
+            |handler| handler(payload),
+        ))
     }
 
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {

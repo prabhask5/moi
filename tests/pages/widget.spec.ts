@@ -122,15 +122,15 @@ test("one list shows every call as it comes, and only its tool names the widget"
 test("a plan, the wait for the user and their yes are in the list", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
   const chatPage = await context.newPage();
-  const host = await chat(chatPage, app, "Removing it needs your yes.", await app.call("moi_board", {}));
-  const plan = await app.call("moi_plan", { command: "ssh down" });
+  const host = await chat(chatPage, app, "Opening it needs your yes.", await app.call("moi_board", {}));
+  const plan = await app.call("moi_plan", { command: "firewall open 8443" });
   const w = inside(chatPage);
   await expect(w.locator(".how")).toHaveText("Planned");
-  await call(chatPage, "ssh down").locator("button").first().click();
-  await expect(w.locator(".io")).toContainText("It would wait for you, because it removes something.");
+  await call(chatPage, "firewall open 8443").locator("button").first().click();
+  await expect(w.locator(".io")).toContainText("It would wait for you, because it can let the internet in, or lock you out.");
   const applied = await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
   // what waits stands above the list, with the way to answer it
-  await expect(w.locator(".need")).toContainText("It waits because it removes something.");
+  await expect(w.locator(".need")).toContainText("It waits because it can let the internet in, or lock you out.");
   await expect(w.locator(".how").nth(1)).toHaveText("Waits for you");
   await w.getByRole("button", { name: "Open the approval page" }).click();
   await expect.poll(() => host.links).toEqual([`${s.origin}/approve/${applied.structuredContent.waiting}`]);
@@ -153,8 +153,8 @@ test("a plan, the wait for the user and their yes are in the list", async ({ pag
 test("a no lands with the user's words", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
   const chatPage = await context.newPage();
-  await chat(chatPage, app, "Removing it needs your yes.", await app.call("moi_board", {}));
-  const plan = await app.call("moi_plan", { command: "ssh down" });
+  await chat(chatPage, app, "Opening it needs your yes.", await app.call("moi_board", {}));
+  const plan = await app.call("moi_plan", { command: "firewall open 8443" });
   const applied = await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
   await deny(page, "Keep it, I still use it.");
@@ -197,7 +197,7 @@ const every = [
   { tool: "moi_plan", line: "route add photos", state: "done", says: "4 changes.", changes: photos, output: "" },
   { tool: "moi_apply", line: "route add photos", state: "done", says: "Done: 4 changes.", changes: photos, output: "", ms: 2400 },
   { tool: "moi_apply", line: "route remove photos", state: "waiting", says: "It waits for the user's approval.", why: "it removes something", link: "https://moi.example.com/approve/a1", until: at + 60 + 58 * 60, changes: photos },
-  { tool: "moi_apply", line: "ssh down", state: "denied", says: "The user denied it.", reason: "Keep it, I still use it.", changes: photos },
+  { tool: "moi_apply", line: "devbox down", state: "denied", says: "The user denied it.", reason: "Keep it, I still use it.", changes: photos },
   { tool: "moi_exec", line: "systemctl status moi", state: "done", exit: 0, kind: "exec", says: "● moi.service - moi daemon", output: "● moi.service - moi daemon\n  Active: active (running) since 13:58" },
   { tool: "moi_read", line: "audit", state: "running" },
 ].map((e, i) => ({ id: i + 1, at: at + i, ...e }));

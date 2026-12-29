@@ -25,11 +25,11 @@ http://172.19.0.33:3001.
 [bold]The Cloudflare API token[/]
   · not stored: asked for when you say yes to what needs it, from step 4 (domain) on
   - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
-    here [domain; also moi route add, moi ssh up]
-  - the DNS records of your public names (the catch-all record, ssh., devbox.) [domain; also moi
-    route add, moi ssh up, moi devbox up]
+    here [domain; also moi route add]
+  - the DNS records of your public names (the catch-all record among them) [domain; also moi route
+    add, moi devbox up]
   - the sign-in in front of your public names (Cloudflare Access), so that only you open what is
-    yours [domain; also moi route add, moi ssh up]
+    yours [domain; also moi route add]
   - moi's R2 buckets: the copy of the backups, and the links for AI chats [r2; also moi cloudflare
     r2]
   - reading R2's usage, to stay inside Cloudflare's free limits [r2; also moi backup]
@@ -219,11 +219,11 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
 [bold]The Cloudflare API token[/]
   · not stored: asked for when you say yes to what needs it, from step 2 (domain) on
   - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
-    here [domain; also moi route add, moi ssh up]
-  - the DNS records of your public names (the catch-all record, ssh., devbox.) [domain; also moi
-    route add, moi ssh up, moi devbox up]
+    here [domain; also moi route add]
+  - the DNS records of your public names (the catch-all record among them) [domain; also moi route
+    add, moi devbox up]
   - the sign-in in front of your public names (Cloudflare Access), so that only you open what is
-    yours [domain; also moi route add, moi ssh up]
+    yours [domain; also moi route add]
   - moi's R2 buckets: the copy of the backups, and the links for AI chats [r2; also moi cloudflare
     r2]
   - reading R2's usage, to stay inside Cloudflare's free limits [r2; also moi backup]

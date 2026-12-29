@@ -1,6 +1,6 @@
 //! Other programs on this server that keep DNS records at Cloudflare: a DDNS container
 //! (favonia/cloudflare-ddns and the like), ddclient or inadyn on the host, a cron line that runs
-//! `cloudflared tunnel route dns`. Before moi takes a record (the catch-all, `devbox.`, `ssh.`, a
+//! `cloudflared tunnel route dns`. Before moi takes a record (the catch-all, a
 //! route's name), it looks for them: two keepers of one name undo each other all night. The daemon
 //! counts the records of moi's that something else changed, and says who probably did
 //! (ARCHITECTURE.md § Cloudflare, "Another tool that keeps the same records").
@@ -341,8 +341,7 @@ pub fn fights(db: &Db, now: i64) -> Vec<String> {
         .collect()
 }
 
-/// The names moi keeps at Cloudflare: each public name with a record of moi's, the catch-all moi made,
-/// devbox's SSH name.
+/// The names moi keeps at Cloudflare: each public name with a record of moi's, and the catch-all moi made.
 #[must_use]
 pub fn kept_by_moi(db: &Db) -> Vec<String> {
     let pieces = super::pieces::Pieces::load(db);
@@ -350,9 +349,6 @@ pub fn kept_by_moi(db: &Db) -> Vec<String> {
         pieces.routes.iter().filter(|r| r.record.is_some()).map(|r| r.hostname.to_lowercase()).collect();
     names
         .extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| format!("*.{}", w.domain)));
-    if let Some(kept) = crate::devbox::dns::kept(db) {
-        names.push(kept.host.to_lowercase());
-    }
     names.sort();
     names.dedup();
     names

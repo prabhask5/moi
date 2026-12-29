@@ -665,7 +665,7 @@ pub fn publishable(key: &str) -> bool {
     let (Some(_), Some(payload), Some(_), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    crate::ssh::base64_decode(payload)
+    crate::context::share::base64_decode(payload)
         .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
         .is_some_and(|claims| claims["role"] == "anon")
 }

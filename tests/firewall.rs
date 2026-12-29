@@ -327,9 +327,8 @@ fn rules_that_were_put_back_are_told_from_rules_somebody_changed() {
     assert!(out.contains("the rules from before the last apply are in force again"), "{out}");
 }
 
-/// An apply with nothing to change applies nothing and records no change; one over SSH through
-/// Cloudflare's tunnel, under sudo, where the environment says nothing of SSH, still arranges the way
-/// back; and the undo is a command of moi's, never a raw `sudo iptables-restore`.
+/// An apply with nothing to change applies nothing and records no change; one over SSH under a
+/// sudo that dropped the environment still arranges the way back; and the undo is a command of moi's, never a raw `sudo iptables-restore`.
 #[test]
 fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_by_moi() {
     let s = server("firewall-cc");
@@ -372,8 +371,8 @@ fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_b
     assert_eq!(code, 2);
     assert!(err.starts_with("there is no saving 2020-01-01T000000Z of the firewall rules"), "{err}");
 
-    // over the tunnel and under sudo: no SSH variable, but sshd started the shell sudo started moi from
-    let t = server("firewall-cc-tunnel");
+    // under sudo: no SSH variable, but sshd started the shell sudo started moi from
+    let t = server("firewall-cc-sudo");
     t.host.symlink(Path::new("4242"), Path::new("/proc/self")).unwrap();
     t.host.create_dir_all(Path::new("/proc/4242"), 0o755).unwrap();
     t.host.write(Path::new("/proc/4242/stat"), b"4242 (moi) S 4241 4242 4100 34816 0\n", 0o444).unwrap();

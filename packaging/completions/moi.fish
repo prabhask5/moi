@@ -66,7 +66,6 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "status" -d 'Daemon status, 
 complete -c moi -n "__fish_moi_needs_command" -f -a "doctor" -d 'What this system is, and which parts of moi work on it; offers to install what is missing'
 complete -c moi -n "__fish_moi_needs_command" -f -a "daemon" -d 'Run the daemon (used by moi.service)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "uninstall" -d 'Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too'
-complete -c moi -n "__fish_moi_needs_command" -f -a "ssh" -d 'SSH to this server itself from anywhere, through a tunnel (keys for the devbox: `moi devbox ssh`)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "cloudflare" -d 'What moi has at Cloudflare: the tunnel, its rules, records, applications and policies'
 complete -c moi -n "__fish_moi_needs_command" -f -a "route" -d 'Names for the apps: one on the LAN for every container with a page, public ones by `route add`'
 complete -c moi -n "__fish_moi_needs_command" -f -a "certificate" -d 'The certificate for the names that are answered at home: what there is, or a new one now'
@@ -714,64 +713,6 @@ complete -c moi -n "__fish_moi_using_subcommand uninstall" -l json -d 'Machine-r
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand uninstall" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "up" -d 'Make this server\'s tunnel, the sign-in in front of the name, its rule and record (idempotent)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "status" -d 'Connector, rule, record, the look from outside, keys'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "connect" -d 'Print the one command to run on a computer'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "authorize" -d 'Allow a computer\'s key to log in'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l hostname -d 'The public host name that answers SSH (default: `[ssh] hostname`, else `ssh.<your domain>`)' -r
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l user -d 'Who logs in over SSH (default: `[ssh] user`, else who ran it through sudo)' -r
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l inner -d 'Used by moi itself: apply the way in into this record (the unit behind the rollback timer)' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l dry-run -d 'Print the plan without changing anything'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l yes -d 'Don\'t ask before applying the plan'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l keys-only -d 'Password logins off once a key can log in (the default)'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l passwords -d 'Password logins stay as they are'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from status" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from connect" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from connect" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from connect" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from connect" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from connect" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from connect" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -l name -d 'A name for the key (its comment)' -r
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from authorize" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from confirm" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from confirm" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from confirm" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from confirm" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from confirm" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from confirm" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l rollback -d 'Used by moi itself: undo this record (the rollback timer)' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l dry-run -d 'Print what would be removed without changing anything'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2" -l json -d 'Machine-readable JSON output where supported'
@@ -913,27 +854,25 @@ complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "up" -d 'Set up or rebuild everything on this server'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes from DevRex or a terminal'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "wake" -d 'Wake the devbox now, from the memory it saved when it went to sleep'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "passkey" -d 'Give the link that makes a passkey, which signs you in to DevRex; once, for 10 minutes'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "ssh" -d 'The computers that may `ssh devbox`, and how SSH stands: SSH to the devbox (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey ssh archive log" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: DevRex is at dev.<domain>, the editor at code.<domain>, SSH at devbox.<domain>' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "up" -d 'Set up or rebuild everything on this server'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes from DevRex or a terminal'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "wake" -d 'Wake the devbox now, from the memory it saved when it went to sleep'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "passcode" -d 'Give the link where you choose the passcode of DevRex, first or forgotten; once, for 10 minutes'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: DevRex is at dev.<domain>, the editor at code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dev-host -d 'DevRex\'s host, when it is not dev.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l instance -d 'The Incus instance [default: devbox]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cpu -d 'The devbox\'s vCPUs, of a new one or the one that is there [default: 3]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l memory -d 'The devbox\'s memory, of a new one or the one that is there [default: 5GiB]' -r
@@ -947,11 +886,9 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l kuma-updates-url -d 'An Uptime Kuma push monitor\'s URL, which every update reports to [default: moi\'s "Devbox Updates" monitor]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l github-token-from -d 'Give the devbox this server\'s GitHub token: from gh, or from the environment' -r -f -a "gh\t''
 env\t''"
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-keys -d 'SSH public keys for a new devbox\'s user [default: the keys you log in with]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l binaries -d 'A directory with devbox built for the devbox, instead of a release' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l release -d 'The release to install, on this server when it has none and in the devbox [default: the newest final release]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l metrics-key -d 'Install the metrics agent (Beszel\'s) in the devbox for a hub: the hub\'s public key, one `ssh-ed25519 …` line' -r
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-port -d 'The port the gateway\'s SSH server listens on [default: 2222]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l http-port -d 'The port the gateway\'s HTTP listener takes [default: 8080]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cleanup -d 'Remove what closed terminals in the devbox left, automatically [default: as it is; on for a new devbox]' -r -f -a "on\t''
 off\t''"
@@ -961,8 +898,6 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping devbox asleep when all it lacks is this server\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-install -d 'Stop when devbox is not installed on this server, instead of installing a release'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-metrics -d 'Remove the metrics agent from the devbox'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l router-port -d 'Open port 22 on the router through UPnP, where the router offers it, without asking'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-router-port -d 'Never open the router\'s port: forwarding it stays with you'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dry-run -d 'Show what would change and change nothing'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l yes -d 'Do not ask before applying'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l json -d 'Machine-readable JSON output where supported'
@@ -1015,21 +950,12 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one or remove one'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'The SSH host, the gateway\'s host key and whether the devbox lets the gateway in'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "unban" -d 'Lift the gateway\'s SSH ban of an address (`moi devbox status` lists the banned ones)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l json -d 'Machine-readable JSON output where supported'

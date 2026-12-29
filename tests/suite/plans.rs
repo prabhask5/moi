@@ -122,9 +122,6 @@ fn no_plan_of_any_command_changes_the_machine() {
         "firewall close 8080",
         "secret set cloudflare_api_token",
         "secret unset cloudflare_api_token",
-        "ssh up",
-        "ssh down",
-        "ssh authorize ssh-ed25519-AAAAFAKE",
         "certificate renew",
         "cloudflare r2",
         "updates now",
@@ -161,7 +158,7 @@ fn a_plan_says_why_it_waits() {
         ("route remove media-requests.example.com", Some("removal"), true),
         ("archive clean", Some("data"), false),
         ("firewall open 8080", Some("firewall"), true),
-        ("ssh authorize ssh-ed25519-AAAAFAKE", Some("root"), false),
+        ("devbox up --image images:other", Some("root"), false),
         ("route proxy install", None, true),
     ] {
         let made = plan::make(&s.host, &words(line), &BTreeMap::new()).unwrap();

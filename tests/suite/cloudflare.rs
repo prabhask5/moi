@@ -1,6 +1,6 @@
 //! What moi has at Cloudflare and how it looks after it (ARCHITECTURE.md § Cloudflare): the pinned
-//! program, `moi cloudflare status`, and the daemon's daily look. `moi ssh up` and `down` over the same
-//! pieces are `tests/suite/ssh.rs`.
+//! program, `moi cloudflare status`, and the daemon's daily look. The names that use the
+//! pieces are `tests/suite/routes.rs`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::common;
@@ -10,13 +10,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 use cestmoi::cli;
+use cestmoi::cloudflare::pieces::{self, Account};
 use cestmoi::cloudflare::tunnel;
 use cestmoi::host::{FixtureHost, Host, HttpHandler};
 use cestmoi::pinned::Pinned;
 use cloudflare::FakeCloudflare;
 use serde_json::{Value, json};
 
-const HOSTNAME: &str = "ssh.example.com";
+/// A public name of a program on the server itself, with a rule of its own in the tunnel.
+const HOSTNAME: &str = "server.example.com";
+const SERVICE: &str = "http://127.0.0.1:8471";
 const METRICS: &str = "127.0.0.1:20241";
 
 /// A program as moi pins one: the checksum is that of `FAKE program`.
@@ -153,7 +156,11 @@ impl Server {
         state.open_db(self.host.as_ref()).unwrap()
     }
 
-    /// One run of the daemon's `cloudflare` job.
+    /// The name of moi's tunnel for this server.
+    fn tunnel(&self) -> String {
+        pieces::tunnel_name(&self.loaded().config.server.name)
+    }
+
     /// The screen's problems about Cloudflare, and how many of its lines are the tunnel's.
     fn screen(&self) -> (Vec<(String, Option<i64>, String)>, usize) {
         let loaded = self.loaded();
@@ -164,16 +171,17 @@ impl Server {
             .into_iter()
             .filter(|p| p.what.starts_with("Cloudflare: "))
             .map(|p| (p.what, p.since, p.command));
-        let lines = facts.services.iter().filter(|s| s.name == "tunnel" || s.name.contains("ssh")).count();
+        let lines = facts.services.iter().filter(|s| s.name == "tunnel").count();
         (problems.collect(), lines)
     }
 
+    /// One run of the daemon's `cloudflare` job.
     fn job(&self) -> cestmoi::cloudflare::Report {
         cestmoi::cloudflare::keep(&self.host, &self.loaded(), &self.db(), true)
     }
 }
 
-/// A server with an API token and sshd, and everything `moi ssh up` talks to.
+/// A server with an API token, and everything a tunnel's connector talks to.
 fn server(test: &str) -> Server {
     let fixture = Arc::new(common::minimal().with_overlay(&common::scratch(test)).unwrap());
     let api = FakeCloudflare::new();
@@ -188,32 +196,59 @@ fn server(test: &str) -> Server {
         &format!("[secrets]\ncloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN),
         0o600,
     );
+    write(
+        "/etc/moi/moi.toml",
+        &format!(
+            "{}\n[cloudflare]\ndomain = \"example.com\"\n",
+            s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap_or_default()
+        ),
+        0o644,
+    );
     write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nowner:x:1000:1000:Owner:/home/owner:/bin/bash\n", 0o644);
     write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
     s.host.create_dir_all(Path::new("/etc/systemd/system"), 0o755).unwrap();
     s.fixture.set_env("SUDO_USER", "owner");
-    s.fixture.add_command("sshd -T", 0, "passwordauthentication no\n");
     for command in [
         "systemctl daemon-reload",
         "systemctl enable moi-tunnel.service",
         "systemctl restart moi-tunnel.service",
         "systemctl disable --now moi-tunnel.service",
         "systemctl is-active --quiet moi-tunnel.service",
-        "systemctl try-reload-or-restart ssh.service",
-        "sshd -t",
     ] {
         s.fixture.add_command(command, 0, "");
     }
     cloudflare::serve_metrics(&s.fixture, METRICS, 4);
-    cloudflare::serve_ssh_over_websocket(&s.fixture, HOSTNAME, "SSH-2.0-OpenSSH_9.6p1\r\n");
     s
 }
 
+/// moi's settings of [`HOSTNAME`].
+fn book() -> cestmoi::routes::Book {
+    let to = serde_json::to_value(cestmoi::proxy::To::Host { port: 8471 });
+    let entry =
+        json!({ "name": HOSTNAME, "public": true, "to": to.unwrap(), "app": "moi", "who": "me", "direct": true });
+    cestmoi::routes::Book { names: vec![serde_json::from_value(entry).unwrap()], ..Default::default() }
+}
+
+/// [`server`] with one public name, which moi made: its settings, and its pieces at Cloudflare.
 fn set_up(test: &str) -> Server {
     let s = server(test);
-    s.fixture.answer("owner@example.com");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 0, "{out}");
+    let db = s.db();
+    book().save(&db);
+    pieces::Pieces {
+        account: cloudflare::ACCOUNT.to_string(),
+        email: Some("owner@example.com".to_string()),
+        routes: vec![pieces::Route {
+            hostname: HOSTNAME.to_string(),
+            service: SERVICE.to_string(),
+            zone: cloudflare::ZONE.to_string(),
+            app_kind: pieces::SIGN_IN.to_string(),
+            ..pieces::Route::default()
+        }],
+        ..pieces::Pieces::default()
+    }
+    .save(&db);
+    let made = s.job();
+    assert!(made.problems.is_empty(), "{made:?}");
     s
 }
 
@@ -230,7 +265,7 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
         (code, out.as_str()),
         (
             0,
-            "moi has nothing at Cloudflare yet: `moi ssh up` makes this server's tunnel for SSH, `moi route add` a public name for an app, `moi cloudflare r2` the buckets for backups and shared links\n"
+            "moi has nothing at Cloudflare yet: `moi route add` makes a public name for an app, and this server's tunnel with the first, `moi cloudflare r2` the buckets for backups and shared links\n"
         )
     );
     assert!(s.api.changes().is_empty());
@@ -255,8 +290,8 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     assert_eq!(code, 1, "{out}");
     for line in [
         "  ✗ connector    moi-tunnel.service (cloudflared 2026.12.0): it runs, but has no connection to Cloudflare: this server may not reach Cloudflare (outgoing port 7844), or the tunnel's secret is no longer the tunnel's\n",
-        "  ✗ application  ssh.example.com (moi): wrong (session_duration)\n",
-        "  ✗ record       CNAME ssh.example.com: gone\n",
+        "  ✗ application  server.example.com (moi): wrong (session_duration)\n",
+        "  ✗ record       CNAME server.example.com: gone\n",
         "  · the API token will need Account → Workers R2 Storage → Edit (for moi's R2 buckets)\n",
         "  To add a permission and keep the token's value: https://dash.cloudflare.com/profile/api-tokens → ⋯ next to the token → Edit → + Add more → Continue to summary → Update token\n",
         "  ✓ the API token may do what moi needs\n",
@@ -269,9 +304,6 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     let doc: Value = serde_json::from_str(&out).unwrap();
     assert_eq!((&doc["ok"], &doc["cloudflare"]["token_lacks"]), (&json!(false), &json!(["Zone → DNS → Edit"])));
     assert_eq!(s.api.changes().len(), made, "status only looks");
-    // and `moi ssh status` points here
-    let (_, out) = s.moi(&["ssh", "status"]);
-    assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
 }
 
 #[test]
@@ -298,9 +330,9 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
         report.fixed,
         [
             "policy Only me (moi) (owner@example.com) was wrong (it lets in someone else, or for another time): put right",
-            "application ssh.example.com (moi) was wrong (session_duration): put right",
-            "rule ssh.example.com → ssh://localhost:22 was gone: made again",
-            "record CNAME ssh.example.com was gone: made again",
+            "application server.example.com (moi) was wrong (session_duration): put right",
+            "rule server.example.com → http://127.0.0.1:8471 was gone: made again",
+            "record CNAME server.example.com was gone: made again",
         ]
     );
     // each is a change of its own, kept for `moi log`, with what it was before
@@ -310,9 +342,9 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
         what,
         [
             "Access policy \"Only me (moi)\"",
-            "Access application \"ssh.example.com (moi)\"",
-            "rule for ssh.example.com in the tunnel moi-myserver (where the tunnel sends a visitor of that name)",
-            "DNS record ssh.example.com",
+            "Access application \"server.example.com (moi)\"",
+            "rule for server.example.com in the tunnel moi-myserver (where the tunnel sends a visitor of that name)",
+            "DNS record server.example.com",
         ],
         "{changes:#?}"
     );
@@ -344,7 +376,8 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
         record
             .undo
             .as_deref()
-            .is_some_and(|u| u.contains("cannot be kept") && u.contains("`moi ssh down` gives the name up")),
+            .is_some_and(|u| u.contains("cannot be kept")
+                && u.contains(&format!("`moi route remove {HOSTNAME}` gives the name up"))),
         "{record:?}"
     );
 
@@ -365,7 +398,7 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
         report.problems,
         [
             "connector moi-tunnel.service (cloudflared 2026.12.0): it runs, but has no connection to Cloudflare: this server may not reach Cloudflare (outgoing port 7844), or the tunnel's secret is no longer the tunnel's",
-            "record CNAME ssh.example.com: ssh.example.com has a record that is not moi's (A 203.0.113.7)",
+            "record CNAME server.example.com: server.example.com has a record that is not moi's (A 203.0.113.7)",
         ]
     );
     assert_eq!(s.api.changes().len(), changes, "somebody's record is not replaced without a question");
@@ -385,15 +418,181 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
             "moi cloudflare status".to_string()
         )]
     );
-    assert_eq!(tunnel, 1, "one line for the tunnel, and none called ssh");
+    assert_eq!(tunnel, 1, "one line for the tunnel");
     assert_eq!(s.api.state().requests.len(), asked);
-    // `moi ssh down` takes the problem with it
-    s.api.state().lacks = Vec::new();
-    let (code, out) = s.moi(&["ssh", "down"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!((cestmoi::cloudflare::standing(&s.db()), s.screen().0.len()), (None, 0));
     // a server that has nothing at Cloudflare has nothing to look at
     let s = server("cloudflare-daily-nothing");
     assert_eq!(s.job(), cestmoi::cloudflare::Report::default());
     assert!(s.api.state().requests.is_empty());
+}
+
+// -------------------------------------------------------------------------------- the pieces, over one another
+
+#[test]
+fn a_rule_goes_before_the_wildcards_and_the_catch_all_stays_last() {
+    let rules = json!([
+        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001", "originRequest": { "noTLSVerify": true } },
+        { "hostname": "*.example.com", "service": "http://traefik:80" },
+        { "service": "http_status:404" },
+    ]);
+    let rules = rules.as_array().unwrap();
+    let (with, changed) = pieces::with_rule(rules, HOSTNAME, "http://127.0.0.1:8471");
+    assert!(changed);
+    assert_eq!(with.len(), 4);
+    assert_eq!((&with[0], &with[2], &with[3]), (&rules[0], &rules[1], &rules[2]), "every other rule as it was");
+    assert_eq!(with[1], json!({ "hostname": HOSTNAME, "service": "http://127.0.0.1:8471" }));
+    // there and right: nothing to do
+    assert_eq!(pieces::with_rule(&with, HOSTNAME, "http://127.0.0.1:8471"), (with.clone(), false));
+    // a wildcard goes after the exact names, before the catch-all
+    let (wild, _) = pieces::with_rule(&with[..1], "*.example.org", "http://localhost:80");
+    assert_eq!(wild.len(), 3, "a list without a catch-all gets one");
+    assert_eq!((wild[1]["hostname"].as_str(), wild[2].get("hostname")), (Some("*.example.org"), None));
+    // another service: only that changes
+    let mut old = with.clone();
+    old[1] =
+        json!({ "hostname": HOSTNAME, "service": "http://172.17.0.1:8471", "originRequest": { "connectTimeout": 10 } });
+    let (put, changed) = pieces::with_rule(&old, HOSTNAME, "http://127.0.0.1:8471");
+    assert!(changed);
+    assert_eq!(
+        put[1],
+        json!({ "hostname": HOSTNAME, "service": "http://127.0.0.1:8471", "originRequest": { "connectTimeout": 10 } })
+    );
+    // a tunnel without any rule gets the catch-all Cloudflare insists on
+    let (first, _) = pieces::with_rule(&[], HOSTNAME, "http://127.0.0.1:8471");
+    assert_eq!(
+        first,
+        [json!({ "hostname": HOSTNAME, "service": "http://127.0.0.1:8471" }), json!({ "service": "http_status:404" })]
+    );
+    assert_eq!(pieces::without_rule(&with, HOSTNAME), (rules.clone(), true));
+    assert_eq!(pieces::without_rule(rules, HOSTNAME), (rules.clone(), false));
+}
+
+#[test]
+fn an_empty_list_from_access_is_never_taken_for_nothing_there() {
+    // the permission goes once everything is made: Access now answers with empty lists, as it does a token
+    // that may not look
+    let s = set_up("cloudflare-empty-lists");
+    let made = s.api.changes().len();
+    s.api.state().lacks = vec!["access"];
+    let loaded = s.loaded();
+    let api = cestmoi::cloudflare::Api::new(&s.host, cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()));
+    let account = Account { api: &api, id: cloudflare::ACCOUNT, server: &loaded.config.server.name };
+    let mut kept = pieces::Pieces::load(&s.db());
+    for act in [false, true] {
+        let policy = account.ensure_only_me(&mut kept, act).unwrap_err();
+        assert!(
+            policy.contains("Cloudflare shows this token no Access policies, as it does a token that may not see them"),
+            "{policy}"
+        );
+        assert!(account.ensure_app(HOSTNAME, &mut None, "p", "o", act).is_err());
+    }
+    assert_eq!(s.api.changes().len(), made, "no second application, no second policy");
+    // the daily look says so and makes nothing either
+    let report = cestmoi::cloudflare::keep(&s.host, &loaded, &s.db(), true);
+    assert!(report.problems.iter().any(|p| p.contains("no Access policies")), "{report:?}");
+    assert_eq!(s.api.changes().len(), made);
+    let after = s.api.everything();
+    assert_eq!((after["apps"].as_array().unwrap().len(), after["policies"].as_array().unwrap().len()), (1, 1));
+}
+
+fn changes_of(s: &Server, start: &str) -> usize {
+    s.api.changes().iter().filter(|c| c.starts_with(start)).count()
+}
+
+#[test]
+fn two_runs_at_once_take_turns_and_lose_no_rule() {
+    let s = set_up("cloudflare-two-runs");
+    let loaded = s.loaded();
+    let api = cestmoi::cloudflare::Api::new(&s.host, cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()));
+    let account = Account { api: &api, id: cloudflare::ACCOUNT, server: &loaded.config.server.name };
+    let id = s.api.tunnel(&s.tunnel()).unwrap().id;
+    // another moi on this server holds the lock: this one waits, then says so, and writes nothing
+    let writes = changes_of(&s, "PUT ");
+    let held = s.host.lock(Path::new("/run/moi-cloudflare.lock")).unwrap();
+    assert!(held.is_some());
+    let waited = account.put_rule(s.host.as_ref(), &id, "www.example.com", "http://localhost:80", true).unwrap_err();
+    assert_eq!(waited, "another moi is changing the tunnel's rules and did not finish within 30 seconds");
+    assert_eq!(changes_of(&s, "PUT "), writes);
+    drop(held);
+    // a writer elsewhere, who read the rules before this run wrote and writes just after it: its
+    // list has its own new rule and not this run's. The rules are read again, and the rule is put
+    // into what is there now
+    s.api.state().overwrite = Some(json!([
+        { "hostname": HOSTNAME, "service": "http://127.0.0.1:8471" },
+        { "hostname": "notes.example.com", "service": "http://localhost:3000" },
+        { "service": "http_status:404" },
+    ]));
+    assert!(account.put_rule(s.host.as_ref(), &id, "www.example.com", "http://localhost:80", true).unwrap());
+    let names: Vec<String> =
+        s.api.rules(&s.tunnel()).iter().map(|r| r["hostname"].as_str().unwrap_or("*").to_string()).collect();
+    assert_eq!(names, [HOSTNAME, "notes.example.com", "www.example.com", "*"]);
+    assert_eq!(changes_of(&s, "PUT "), writes + 2);
+    // the tunnel goes only with its last rule
+    assert!(account.remove_rule(s.host.as_ref(), &id, "www.example.com", true).unwrap());
+    assert!(!account.remove_rule(s.host.as_ref(), &id, "www.example.com", true).unwrap());
+}
+
+#[test]
+fn a_rebuild_connects_the_tunnel_from_the_new_machine_and_says_when_the_old_one_still_serves_it() {
+    let old = set_up("cloudflare-restore-old");
+    let name = old.tunnel();
+    let text = |s: &Server, path: &str| s.host.read_to_string(Path::new(path)).unwrap();
+    // the new machine: the bundle, and the old moi.db, which came back with the data
+    let s = Server { api: old.api.clone(), ..server("cloudflare-restore") };
+    s.api.serve(&s.fixture);
+    let bundle = "/root/moi-bundle";
+    s.host.create_dir_all(&Path::new(bundle).join("var/lib/moi/state/snapshot"), 0o700).unwrap();
+    s.host.create_dir_all(&Path::new(bundle).join("etc/moi"), 0o700).unwrap();
+    let config = text(&old, "/etc/moi/moi.toml");
+    s.host.write(&Path::new(bundle).join("etc/moi/moi.toml"), config.as_bytes(), 0o644).unwrap();
+    let secrets = text(&old, "/etc/moi/secrets.toml");
+    s.host.write(&Path::new(bundle).join("etc/moi/secrets.toml"), secrets.as_bytes(), 0o600).unwrap();
+    // as a moi.db that came back whole: a record of its own here, not one loaded from another database
+    let kept = serde_json::to_value(pieces::Pieces::load(&old.db())).unwrap();
+    let kept: pieces::Pieces = serde_json::from_value(kept).unwrap();
+    kept.save(&s.db());
+    book().save(&s.db());
+    let made = s.api.changes().len();
+    // the old server is still on
+    s.api.state().tunnels[0].connectors = vec![
+        json!({ "id": "FAKEconnector", "version": "2026.12.0", "conns": [{ "origin_ip": "198.51.100.7", "colo_name": "FRA" }] }),
+    ];
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "tunnel", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("the tunnel {name} is still served from 198.51.100.7 (cloudflared 2026.12.0): that is the old server. Switch it off")), "{out}");
+    assert!(
+        out.contains(&format!("    [dry-run] the tunnel {name}'s connector here, with its secret and cloudflared ")),
+        "{out}"
+    );
+    assert!(!s.host.exists(Path::new(tunnel::UNIT)));
+
+    s.api.state().tunnels[0].connectors.clear();
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "tunnel", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("still served from"), "{out}");
+    assert!(
+        out.contains(&format!("✓ the tunnel {name} and its connector moi-tunnel.service as on the old server")),
+        "{out}"
+    );
+    assert!(s.host.exists(Path::new(tunnel::UNIT)) && tunnel::PROGRAM.installed(s.host.as_ref()), "{out}");
+    assert_eq!(text(&s, tunnel::TOKEN_FILE).trim(), format!("FAKEtunnelsecret-of-{}", kept.tunnel.unwrap()));
+    assert_eq!(s.api.changes().len(), made, "nothing at Cloudflare is made twice: {:?}", s.api.changes());
+    // the phase comes after config and before the stacks: it does not wait for Docker
+    let phases: Vec<&str> = cestmoi::restore::PHASES.iter().map(|(name, _)| *name).collect();
+    let at = |name: &str| phases.iter().position(|p| *p == name).unwrap();
+    assert!(at("config") < at("tunnel") && at("tunnel") < at("docker"));
+}
+
+#[test]
+fn the_tunnel_check_says_whether_the_connector_is_connected() {
+    let s = set_up("cloudflare-check");
+    let check = || {
+        let (code, out) = s.moi(&["check", "tunnel"]);
+        (code, out.lines().find(|line| line.contains("Tunnel")).unwrap_or_default().trim().to_string())
+    };
+    assert_eq!(check(), (0, "up: Tunnel up: 4 edge connections".to_string()));
+    cloudflare::serve_metrics(&s.fixture, METRICS, 0);
+    assert_eq!(check(), (1, "down: Tunnel down: no edge connections".to_string()));
+    s.fixture.add_command("systemctl is-active --quiet moi-tunnel.service", 3, "");
+    assert_eq!(check(), (1, "down: Tunnel down: cloudflared not running".to_string()));
 }

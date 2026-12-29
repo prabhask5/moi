@@ -127,9 +127,6 @@ _moi() {
             moi,snapshot)
                 cmd="moi__subcmd__snapshot"
                 ;;
-            moi,ssh)
-                cmd="moi__subcmd__ssh"
-                ;;
             moi,status)
                 cmd="moi__subcmd__status"
                 ;;
@@ -238,14 +235,11 @@ _moi() {
             moi__subcmd__devbox,log)
                 cmd="moi__subcmd__devbox__subcmd__log"
                 ;;
-            moi__subcmd__devbox,passkey)
-                cmd="moi__subcmd__devbox__subcmd__passkey"
+            moi__subcmd__devbox,passcode)
+                cmd="moi__subcmd__devbox__subcmd__passcode"
                 ;;
             moi__subcmd__devbox,sleep)
                 cmd="moi__subcmd__devbox__subcmd__sleep"
-                ;;
-            moi__subcmd__devbox,ssh)
-                cmd="moi__subcmd__devbox__subcmd__ssh"
                 ;;
             moi__subcmd__devbox,status)
                 cmd="moi__subcmd__devbox__subcmd__status"
@@ -261,21 +255,6 @@ _moi() {
                 ;;
             moi__subcmd__devbox__subcmd__archive,clean)
                 cmd="moi__subcmd__devbox__subcmd__archive__subcmd__clean"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh,keys)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh,status)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__status"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh,unban)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__unban"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys,add)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add"
-                ;;
-            moi__subcmd__devbox__subcmd__ssh__subcmd__keys,remove)
-                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove"
                 ;;
             moi__subcmd__firewall,apply)
                 cmd="moi__subcmd__firewall__subcmd__apply"
@@ -370,24 +349,6 @@ _moi() {
             moi__subcmd__secret,unset)
                 cmd="moi__subcmd__secret__subcmd__unset"
                 ;;
-            moi__subcmd__ssh,authorize)
-                cmd="moi__subcmd__ssh__subcmd__authorize"
-                ;;
-            moi__subcmd__ssh,confirm)
-                cmd="moi__subcmd__ssh__subcmd__confirm"
-                ;;
-            moi__subcmd__ssh,connect)
-                cmd="moi__subcmd__ssh__subcmd__connect"
-                ;;
-            moi__subcmd__ssh,down)
-                cmd="moi__subcmd__ssh__subcmd__down"
-                ;;
-            moi__subcmd__ssh,status)
-                cmd="moi__subcmd__ssh__subcmd__status"
-                ;;
-            moi__subcmd__ssh,up)
-                cmd="moi__subcmd__ssh__subcmd__up"
-                ;;
             moi__subcmd__terminal,serve)
                 cmd="moi__subcmd__terminal__subcmd__serve"
                 ;;
@@ -410,7 +371,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data apps exposure metrics adguard app terminal check monitors backup update updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data apps exposure metrics adguard app terminal check monitors backup update updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall cloudflare route certificate devbox mcp completions screen man"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1382,7 +1343,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep wake doctor passkey ssh archive log"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep wake doctor passcode archive log"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1517,7 +1478,7 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__devbox__subcmd__passkey)
+        moi__subcmd__devbox__subcmd__passcode)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -1561,142 +1522,6 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__devbox__subcmd__ssh)
-            opts="-q -h -V --config --secrets --json --quiet --help --version keys status unban"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys)
-            opts="-q -h -V --config --secrets --json --quiet --help --version add remove"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add)
-            opts="-q -h -V --name --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --name)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__status)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__devbox__subcmd__ssh__subcmd__unban)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
         moi__subcmd__devbox__subcmd__status)
             opts="-q -h -V --why --all --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1720,7 +1545,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__up)
-            opts="-q -h -V --domain --dev-host --code-host --ssh-host --instance --cpu --memory --disk --now --image --user --dotfiles --idle --no-agents --traefik-network --kuma-updates-url --github-token-from --ssh-keys --binaries --keep-asleep --release --no-install --metrics-key --no-metrics --ssh-port --http-port --cleanup --router-port --no-router-port --dry-run --yes --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --domain --dev-host --code-host --instance --cpu --memory --disk --now --image --user --dotfiles --idle --no-agents --traefik-network --kuma-updates-url --github-token-from --binaries --keep-asleep --release --no-install --metrics-key --no-metrics --http-port --cleanup --dry-run --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1735,10 +1560,6 @@ _moi() {
                     return 0
                     ;;
                 --code-host)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --ssh-host)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1790,10 +1611,6 @@ _moi() {
                     COMPREPLY=($(compgen -W "gh env" -- "${cur}"))
                     return 0
                     ;;
-                --ssh-keys)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --binaries)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -1803,10 +1620,6 @@ _moi() {
                     return 0
                     ;;
                 --metrics-key)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --ssh-port)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3261,180 +3074,6 @@ _moi() {
             fi
             case "${prev}" in
                 --state)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up status connect authorize confirm down"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__authorize)
-            opts="-q -h -V --name --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --name)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__confirm)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__connect)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__down)
-            opts="-q -h -V --dry-run --rollback --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --rollback)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__status)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__ssh__subcmd__up)
-            opts="-q -h -V --hostname --dry-run --yes --user --keys-only --passwords --inner --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --hostname)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --user)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --inner)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

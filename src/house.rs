@@ -512,7 +512,7 @@ pub struct Looked {
 }
 
 /// The daemon's job `house`: AdGuard Home answers (written down for the screen), the rewrites and
-/// the certificate are as they should be, and the router's port for devbox is open.
+/// the certificate are as they should be.
 pub fn look(cx: &Cx<'_>, docker: &Docker) -> Looked {
     let now = crate::routes::unix(cx.host.as_ref());
     let mut looked = Looked::default();
@@ -533,18 +533,6 @@ pub fn look(cx: &Cx<'_>, docker: &Docker) -> Looked {
         } else {
             looked.problems.push(dns.1);
         }
-    }
-    match crate::devbox::router::keep_open(cx.host, cx.db, now) {
-        Ok(Some(said)) => looked.said.push(said),
-        Ok(None) => {}
-        Err(why) => looked.problems.push(why),
-    }
-    // once a day the port is tried from outside the home
-    use crate::devbox::router::{Proved, prove_daily};
-    match prove_daily(cx.host, &cx.loaded.config, &cx.loaded.paths, cx.db, now) {
-        Some(proved @ (Proved::Removed { .. } | Proved::Unreached(_))) => looked.problems.push(proved.line()),
-        Some(proved) => looked.said.push(proved.line()),
-        None => {}
     }
     looked
 }

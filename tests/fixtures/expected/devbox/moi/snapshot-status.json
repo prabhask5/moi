@@ -3,15 +3,13 @@
   "dotfiles": null,
   "firewall": "moi",
   "gateway_listen": "172.19.0.1:8080",
-  "gateway_ssh": ":2222",
   "gateway_version": "3f9c2d1",
   "hosts": {
     "code": "code.example.com",
-    "dev": "dev.example.com",
-    "ssh": "devbox.example.com"
+    "dev": "dev.example.com"
   },
   "instance": "devbox",
-  "release": "v2.0.0",
+  "release": "v2.9.0",
   "routing": {
     "file": null,
     "network": "homelab",
@@ -21,20 +19,6 @@
     "idle": "5m",
     "min_up": "10m",
     "mode": "stateful"
-  },
-  "ssh": {
-    "host": "devbox.example.com",
-    "host_key": "SHA256:FAKEGATEWAYHOSTKEY",
-    "keys": [
-      {
-        "fingerprint": "SHA256:FAKEkeyFAKEkeyFAKEkey",
-        "kind": "ED25519",
-        "name": "dev@laptop",
-        "paired": "2026-09-21"
-      }
-    ],
-    "vm_accepts_gateway": true,
-    "vm_host_key_recorded": true
   },
   "vm": {
     "address": "10.77.0.10",

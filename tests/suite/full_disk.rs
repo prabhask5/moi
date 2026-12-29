@@ -46,7 +46,6 @@ fn what_only_shows_still_answers() {
         &["app", "devices"],
         &["cloudflare", "status"],
         &["certificate", "status"],
-        &["ssh", "status"],
         &["devbox", "status"],
         &["adguard", "status"],
     ];

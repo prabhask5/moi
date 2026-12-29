@@ -12,8 +12,7 @@
 # port 5055. For the house: a
 # DHCP server on a bridge of its own (dnsmasq), which moi's AdGuard Home must find and never stand
 # beside; Pebble, Let's Encrypt's test server, with its DNS server (pebble-challtestsrv) that the tests'
-# fake Cloudflare API fills, and lego in the release moi pins, checked against the same checksum; a
-# small UPnP gateway (tests/it/igd.py). And two of Beszel's hubs, each sharing a folder with
+# fake Cloudflare API fills, and lego in the release moi pins, checked against the same checksum. And two of Beszel's hubs, each sharing a folder with
 # this machine: the release moi installs (BESZEL_VERSION, which tests/suite/beszel.rs holds equal to
 # `beszel::install::VERSION`) and an older one, for an agent that is newer than its hub, and a third of
 # the pinned release for an agent of the older one: moi moves its hub on, and the agents of the devbox
@@ -102,7 +101,7 @@ beszel() {
 }
 
 # What the house needs (ARCHITECTURE.md § The house): a DHCP server that answers, Let's Encrypt's test
-# server and its DNS server, lego, a UPnP gateway.
+# server and its DNS server, lego.
 house() {
   rm -rf "$acme_dir"
   mkdir -p "$acme_dir"
@@ -118,16 +117,12 @@ house() {
   docker run -d --name moi-it-pebble --network moi-it-acme -p 127.0.0.1:14000:14000 -p 127.0.0.1:15000:15000 \
     -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 \
     "ghcr.io/letsencrypt/pebble:$pebble_version" -dnsserver moi-it-challtestsrv:8053 >/dev/null
-  docker network create moi-it-upnp >/dev/null
-  docker run -d --name moi-it-igd --network moi-it-upnp -v "$root/tests/it/igd.py:/igd.py:ro" \
-    python:3.13-alpine python3 /igd.py >/dev/null
   curl -fsSL -o "$acme_dir/lego.tar.gz" \
     "https://github.com/go-acme/lego/releases/download/v$lego_version/lego_v${lego_version}_linux_amd64.tar.gz"
   echo "$lego_sha256  $acme_dir/lego.tar.gz" | sha256sum -c --quiet
   tar -xzf "$acme_dir/lego.tar.gz" -C "$acme_dir" lego
   wait_for "Pebble" curl -fsSk -o /dev/null https://127.0.0.1:14000/dir
   wait_for "Pebble's DNS server" curl -fsS -o /dev/null -X POST -d '{"host":"probe.example.com."}' http://127.0.0.1:8055/clear-txt
-  wait_for "the UPnP gateway" docker exec moi-it-igd python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:5000/rootDesc.xml")'
   wait_for "the DHCP server" docker exec moi-it-dhcp pgrep dnsmasq
   # moi asks the bridge itself whether a DHCP server answers, from port 68, as the tests' user: while
   # these services run, ports from 67 up are not privileged; `down` puts the limit back
@@ -275,7 +270,6 @@ VARS
   echo "export MOI_EXE=$root/target/debug/moi"
   echo "export MOI_LEGO=$acme_dir/lego"
   echo "export MOI_ACME_CA=$acme_dir/pebble.minica.pem"
-  echo "export MOI_IT_IGD=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' moi-it-igd)"
   echo "export MOI_IT_HOMEPAGE_DIR=$homepage/first"
   echo "export MOI_IT_HOMEPAGE_FILE=$homepage/services.yaml"
   echo "export MOI_IT_HOMEPAGE_OWNER_DIR=$homepage/owner"
@@ -320,8 +314,8 @@ down() {
   docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-newer moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-agent-behind moi-it-beszel-vm >/dev/null 2>&1 || true
   # the sockets in it are root's, in directories anybody may write to
   rm -rf "$beszel_dir" 2>/dev/null || true
-  docker rm -fv moi-it-dhcp moi-it-challtestsrv moi-it-pebble moi-it-igd >/dev/null 2>&1 || true
-  docker network rm moi-it-proxy moi-it-alerts moi-it-dhcp moi-it-acme moi-it-upnp >/dev/null 2>&1 || true
+  docker rm -fv moi-it-dhcp moi-it-challtestsrv moi-it-pebble >/dev/null 2>&1 || true
+  docker network rm moi-it-proxy moi-it-alerts moi-it-dhcp moi-it-acme >/dev/null 2>&1 || true
   rm -rf "$acme_dir"
   rm -rf "$proxy_dir"
   if [[ -f $port_start ]]; then

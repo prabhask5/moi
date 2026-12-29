@@ -19,7 +19,7 @@ const MB: u64 = 1 << 20;
 const GB: u64 = 1 << 30;
 
 /// Names custom checks may not take.
-const BUILTIN_CHECKS: [&str; 6] = ["resources", "storage", "services", "edge", "backup", "ssh"];
+const BUILTIN_CHECKS: [&str; 6] = ["resources", "storage", "services", "edge", "backup", "tunnel"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Config {
@@ -42,7 +42,6 @@ pub struct Config {
     pub routes: Routes,
     pub homepage: Homepage,
     pub adguard: Adguard,
-    pub ssh: Ssh,
     pub devbox: Devbox,
     pub beszel: Beszel,
     pub monitors: Monitors,
@@ -74,7 +73,6 @@ impl Config {
             routes: Routes::read(root.table(cx, "routes"), cx),
             homepage: Homepage::read(root.table(cx, "homepage"), cx),
             adguard: Adguard::read(root.table(cx, "adguard"), cx),
-            ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             beszel: Beszel::read(root.table(cx, "beszel"), cx),
             monitors,
@@ -1290,37 +1288,11 @@ impl Restore {
 pub struct Devbox {
     /// `None`: auto — on when `/etc/devbox/devbox.toml` exists.
     pub enabled: Option<bool>,
-    /// Who keeps the DNS record of devbox's SSH host (ARCHITECTURE.md § devbox (DNS)).
-    pub dns: DevboxDns,
-}
-
-/// Who keeps the DNS record of devbox's SSH host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DevboxDns {
-    /// moi, through Cloudflare, when there is an API token whose account has the host's zone; else nobody.
-    Auto,
-    /// moi, through Cloudflare: without a token or the zone, `moi devbox up` stops.
-    Cloudflare,
-    /// The user (or their DDNS tool), as devbox leaves it.
-    Off,
 }
 
 impl Devbox {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let this = Self {
-            enabled: t.auto_or_bool(cx, "enabled"),
-            dns: match t.string(cx, "dns") {
-                None => DevboxDns::Auto,
-                Some(s) if s.value == "auto" => DevboxDns::Auto,
-                Some(s) if s.value == "cloudflare" => DevboxDns::Cloudflare,
-                Some(s) if s.value == "off" => DevboxDns::Off,
-                Some(s) => {
-                    cx.err(&s.span, &t.key("dns"), "must be \"auto\", \"cloudflare\" or \"off\"");
-                    DevboxDns::Auto
-                }
-            },
-        };
+        let this = Self { enabled: t.auto_or_bool(cx, "enabled") };
         t.finish(cx);
         this
     }
@@ -1360,7 +1332,7 @@ impl Beszel {
 /// command that needs the token.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Cloudflare {
-    /// The zone moi's names are in: `ssh.<domain>` is where `moi ssh up` goes without a name.
+    /// The zone moi's public names are in.
     pub domain: Option<String>,
     pub api_token: Option<Secret>,
 }
@@ -1499,36 +1471,6 @@ impl Homepage {
     /// Whether moi keeps cards.
     pub fn on(&self) -> bool {
         self.enabled
-    }
-}
-
-/// SSH from anywhere (ARCHITECTURE.md § SSH): on when the section is present; written by `moi ssh up`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Ssh {
-    pub enabled: bool,
-    /// The public name the tunnel answers SSH on.
-    pub hostname: Option<String>,
-    /// What `ssh <alias>` is on a computer; default `server.name`.
-    pub alias: Option<String>,
-    /// The login the printed command uses.
-    pub user: Option<String>,
-    /// `moi ssh up` turns sshd's password logins off once a key may log in.
-    pub keys_only: bool,
-}
-
-impl Ssh {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let enabled = t.bool_or(cx, "enabled", t.present());
-        let hostname = t.checked(cx, "hostname", host_name);
-        let this = Self {
-            enabled,
-            hostname,
-            alias: t.string_opt(cx, "alias"),
-            user: t.string_opt(cx, "user"),
-            keys_only: t.bool_or(cx, "keys_only", true),
-        };
-        t.finish(cx);
-        this
     }
 }
 

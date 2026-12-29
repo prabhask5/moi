@@ -144,10 +144,10 @@ RestartSec=2
     )
 }
 
-/// Whose shell it is: the user who comes in with `ssh`, else the one who runs moi, else the server's only
+/// Whose shell it is: the one who runs moi, else the one it was before, else the server's only
 /// person; root where there is nobody else.
 #[must_use]
-pub fn shell_user(host: &dyn Host, config: &crate::config::Config) -> String {
+pub fn shell_user(host: &dyn Host) -> String {
     let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
     let people: Vec<&str> = passwd
         .lines()
@@ -155,9 +155,8 @@ pub fn shell_user(host: &dyn Host, config: &crate::config::Config) -> String {
             let f: Vec<&str> = l.split(':').collect();
             let id = f.get(2)?.parse::<u32>().ok()?;
             let shell = f.get(6)?;
-            // a second name of somebody's account is not another person
             let person = (1000..60_000).contains(&id) && !shell.ends_with("nologin") && !shell.ends_with("false");
-            (person && !f[4].contains(crate::ssh::ALIAS_MARK)).then_some(f[0])
+            person.then_some(f[0])
         })
         .collect();
     let known = |name: &String| name == "root" || people.contains(&name.as_str());
@@ -165,12 +164,8 @@ pub fn shell_user(host: &dyn Host, config: &crate::config::Config) -> String {
         let unit = host.read_to_string(Path::new(SHELL_FILE)).ok()?;
         unit.lines().find_map(|l| l.strip_prefix("User=")).map(str::to_string)
     };
-    config
-        .ssh
-        .user
-        .clone()
+    host.env("SUDO_USER")
         .filter(known)
-        .or_else(|| host.env("SUDO_USER").filter(known))
         .or_else(|| kept().filter(known))
         .or_else(|| people.first().filter(|_| people.len() == 1).map(ToString::to_string))
         .unwrap_or_else(|| "root".into())
@@ -181,7 +176,7 @@ fn units(host: &dyn Host, config: &crate::config::Config, binary: &str) -> Vec<(
     let mut all = vec![(UNIT_FILE, unit(binary, &config.app.listen))];
     if config.app.pages == Pages::All {
         all.push((SHELL_SOCKET_FILE, shell_socket()));
-        all.push((SHELL_FILE, shell_unit(binary, &shell_user(host, config))));
+        all.push((SHELL_FILE, shell_unit(binary, &shell_user(host))));
     }
     all
 }
@@ -441,7 +436,7 @@ fn services(s: &mut Session<'_>, word: &str) -> Result<(), Error> {
     let binary = s.host.env("MOI_BINARY").unwrap_or_else(|| "/usr/local/bin/moi".into());
     match settle(s.host.as_ref(), &loaded.config, &binary) {
         Ok(done) => {
-            let user = shell_user(s.host.as_ref(), &loaded.config);
+            let user = shell_user(s.host.as_ref());
             for file in done {
                 let (why, after) = match file {
                     UNIT_FILE => (

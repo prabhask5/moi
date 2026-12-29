@@ -152,7 +152,7 @@ const PARTS: [Part; 16] = [
         key: "tunnel",
         title: "Cloudflare Tunnel",
         needs: &[Need::Systemd],
-        used: Use::Config { on: |_, config| config.ssh.enabled || config.cloudflare.domain.is_some(), before: false },
+        used: Use::Config { on: |_, config| config.cloudflare.domain.is_some(), before: false },
     },
     Part { key: "devbox", title: "devbox", needs: &[Need::Virtualization], used: Use::Devbox },
     Part {

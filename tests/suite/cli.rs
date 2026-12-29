@@ -41,7 +41,6 @@ fn help_lists_every_command() {
         "doctor",
         "daemon",
         "uninstall",
-        "ssh",
         "cloudflare",
         "mcp",
         "route",

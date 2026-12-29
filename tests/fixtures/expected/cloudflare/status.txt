@@ -3,7 +3,48 @@ What moi has in the Cloudflare account FAKEaccount0000000000000000000001
   ✓ connector    moi-tunnel.service (cloudflared 2026.12.0)
   ✓ policy       Only me (moi) (owner@example.com)
   ✓ sign-in      one-time PIN
-  ✓ application  ssh.example.com (moi)
-  ✓ rule         ssh.example.com → ssh://localhost:22
-  ✓ record       CNAME ssh.example.com
+  ✓ application  server.example.com (moi)
+  ✓ rule         server.example.com → http://127.0.0.1:8471
+  ✓ record       CNAME server.example.com
   ✓ the API token may do what moi needs
+
+What changed in this run (8 changes):
+  This server
+    - file /etc/moi/tunnel-token: none → the tunnel's secret (root only);
+      because the tunnel's secret, which the connector runs with; undo: `moi
+      uninstall` removes the connector once nothing of moi's uses the tunnel
+    - service moi-tunnel.service (/etc/systemd/system/moi-tunnel.service):
+      none → cloudflared 2026.12.0 enabled at boot and running, 4
+      connections to Cloudflare; because moi's names at Cloudflare reach
+      this server through its tunnel, and this program connects it; undo:
+      `moi uninstall` removes the connector once nothing of moi's uses the
+      tunnel
+  Cloudflare
+    - tunnel moi-myserver: none: this server had no tunnel of moi's → made
+      (id FAKEtunn-moi-0003); Cloudflare keeps its rules, and this server
+      connects to it; because this server had no tunnel of moi's; undo: `moi
+      uninstall` deletes it once nothing of moi's uses it
+    - Access policy "Only me (moi)" (who may pass the sign-in in front of
+      moi's names): none: the account had none → only owner@example.com,
+      signed in for 720h; because moi's names need a sign-in that lets only
+      you in; undo: `moi uninstall` takes it away once nothing of moi's uses
+      it
+    - Access application "server.example.com (moi)" (the sign-in in front of
+      server.example.com): none: the account had none → a visitor of
+      server.example.com signs in first, with a code e-mailed to the allowed
+      address; because server.example.com is to be reached only after a
+      sign-in; undo: `moi route remove server.example.com` takes it away,
+      with the name
+    - rule for server.example.com in the tunnel moi-myserver (where the
+      tunnel sends a visitor of that name): none → server.example.com →
+      http://127.0.0.1:8471; because moi's names need it; undo: `moi route
+      remove server.example.com` takes it away, with the name
+    - rule for every other name in the tunnel moi-myserver (where the tunnel
+      sends a visitor of that name): none → every other name →
+      http_status:404; because moi's names need it; undo: `moi uninstall`
+      takes it away once nothing of moi's uses it
+    - DNS record server.example.com: none: the zone had none → CNAME → the
+      tunnel moi-myserver (proxied through Cloudflare); because
+      server.example.com had no record, and moi serves it; undo: `moi route
+      remove server.example.com` takes it away, with the name
+Every change is kept: `moi log` shows them again, with what made each.

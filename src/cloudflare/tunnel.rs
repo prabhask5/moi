@@ -51,7 +51,7 @@ const JOURNAL_LINES: &str = "15";
 /// of the machine writable. `--no-autoupdate`: the version is moi's to choose.
 pub fn unit(program: &Path, metrics: &str) -> String {
     format!(
-        "# Written by moi (`moi ssh up`); it goes with the tunnel's last rule (`moi ssh down`).\n\
+        "# Written by moi; it goes with the last public name that comes in through it.\n\
          [Unit]\n\
          Description=Cloudflare Tunnel connector of this server (moi)\n\
          After=network-online.target\n\
@@ -113,7 +113,7 @@ pub fn ready(host: &Arc<dyn Host>, metrics: &str) -> Result<u64, String> {
 
 /// The address the connector reports on, read from the one place it is kept: the `--metrics` of its
 /// unit, which is what the running connector was started with, so the two never disagree. Before
-/// there is a unit, the first of [`PORTS`]. `moi check ssh`, `moi cloudflare status` and every wait
+/// there is a unit, the first of [`PORTS`]. `moi check tunnel`, `moi cloudflare status` and every wait
 /// read it here.
 pub fn metrics(host: &dyn Host) -> String {
     address(port(host).unwrap_or(*PORTS.start()))
@@ -255,7 +255,7 @@ fn wait(host: &Arc<dyn Host>) -> Result<u64, String> {
 }
 
 /// Whether moi's connector is connected to Cloudflare, waiting up to a minute for it. Every step that
-/// points a name at the tunnel (the catch-all record, `route add`, `ssh up`) calls it after the
+/// points a name at the tunnel (the catch-all record, `route add`) calls it after the
 /// connector is in place ([`connect`]) and before it changes any record, rule or Access application;
 /// on an error it changes nothing at Cloudflare and returns the text as it is: plain words, why where
 /// this machine shows it, and the connector's last lines in the journal.
@@ -316,7 +316,7 @@ pub fn standing(host: &Arc<dyn Host>) -> Standing {
 
 /// The connector put right for `moi doctor --fix`: a free port, the unit written again, restarted, and
 /// waited for. The tunnel's secret is the one on this server: a connector whose secret is gone needs
-/// the command that made it (`moi init domain`, `moi route add`, `moi ssh up`).
+/// the command that made it (`moi init domain`, `moi route add`).
 pub fn repair(host: &Arc<dyn Host>) -> Result<u64, String> {
     let h = host.as_ref();
     let token = h
@@ -453,7 +453,7 @@ pub fn connect(host: &Arc<dyn Host>, token: &Secret) -> Result<Vec<String>, Stri
                 )
                 .before(address(*was))
                 .after(format!("{}: the next free port", address(choice.port)))
-                .undo("none needed: the port is moi's to choose, and `moi check ssh` reads the new one"),
+                .undo("none needed: the port is moi's to choose, and `moi check tunnel` reads the new one"),
             );
         }
         systemctl(h, &["daemon-reload"])?;
@@ -528,7 +528,7 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
             host,
             Change::new(Place::Server, format!("service {SERVICE} ({UNIT})"), why)
                 .before("running, enabled at boot")
-                .undo("`moi ssh up` (or `moi route add`) runs the connector again when something of moi's goes through the tunnel"),
+                .undo("`moi route add` runs the connector again when something of moi's goes through the tunnel"),
         );
     }
     match host.remove_file(Path::new(TOKEN_FILE)) {
@@ -542,7 +542,7 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
                 host,
                 Change::new(Place::Server, format!("directory {}", dir.display()), why)
                     .before("the program cloudflared")
-                    .undo("`moi ssh up` (or `moi route add`) downloads it again when the tunnel is needed"),
+                    .undo("`moi route add` downloads it again when the tunnel is needed"),
             );
         }
     }

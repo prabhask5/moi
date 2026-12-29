@@ -145,7 +145,7 @@ pub fn keys(host: &dyn Host, text: &str) -> (BTreeSet<String>, BTreeSet<String>)
 }
 
 /// One secret by name, from `secrets.toml` or `MOI_SECRET_<NAME>`: for a command that has to work
-/// before the section that would refer to the secret is written (`moi ssh up`).
+/// before the section that would refer to the secret is written (`moi init domain`).
 pub fn secret_named(host: &dyn Host, paths: &Paths, name: &str) -> Option<Secret> {
     let store = read_secrets(host, &paths.secrets, &mut Vec::new());
     store.file.get(name).cloned().or_else(|| host.env(&SecretStore::env_name(name))).map(Secret::new)

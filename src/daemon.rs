@@ -91,8 +91,6 @@ pub enum Work {
     Firewall,
     /// Start a SMART self-test (`short` or `long`) on every disk.
     SelfTest(&'static str),
-    /// Keep devbox's SSH host record on the public address, with this Cloudflare API token.
-    DevboxDns(crate::config::Secret),
     /// The daily look at what moi has at Cloudflare; what is moi's own is put right.
     Cloudflare(Paths),
     /// moi's DNS records alone, every ten minutes: one something else changed is put back, and who
@@ -103,7 +101,7 @@ pub enum Work {
     /// Keep the names of the apps: on the LAN for every container with a page, and the public ones.
     Routes(Paths),
     /// The house: AdGuard Home answers and holds moi's names, the certificate for the names answered
-    /// at home is current, the router's port for devbox is open.
+    /// at home is current.
     House(Paths),
     /// Keep the proxy and the containers the user named on the shared network.
     Network,
@@ -127,7 +125,6 @@ impl std::fmt::Debug for Work {
             Work::Verify => f.write_str("Verify"),
             Work::Firewall => f.write_str("Firewall"),
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
-            Work::DevboxDns(_) => f.write_str("DevboxDns"),
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
             Work::Records(_) => f.write_str("Records"),
             Work::Monitors => f.write_str("Monitors"),
@@ -189,7 +186,7 @@ const SCREEN: &str = "the daemon's screen";
 impl Core {
     /// What `moi` shows is as fresh as the last job.
     fn screen(&self) {
-        // what gathering the screen changes (the proof that the router's port is reached) is its own
+        // what gathering the screen changes (a problem that is over) is its own
         // run in `moi log`, never the next job's
         {
             let _by = crate::talk::by(SCREEN);
@@ -265,7 +262,6 @@ impl Work {
             Work::Firewall => minutes(5),
             // starting a test takes a moment per disk; the disk tests on its own
             Work::SelfTest(_) => minutes(10),
-            Work::DevboxDns(_) => minutes(2),
             Work::Cloudflare(_) => minutes(10),
             Work::Records(_) => minutes(5),
             Work::Monitors => minutes(10),
@@ -418,21 +414,15 @@ impl Daemon {
     }
 
     /// What a new release puts right by itself as it starts. The timer of moi's own updates is as `moi.toml`
-    /// has it, from the first start on (`moi update --auto` changes both by itself); and what the terminal at
-    /// `https://ssh.<domain>/` left goes, without `moi ssh up` being run again.
+    /// has it, from the first start on (`moi update --auto` changes both by itself).
     fn puts_itself_right(&self, log: &Logger) {
         let core = Arc::clone(&self.core);
         let spawned = thread::Builder::new().name("moi-start".into()).spawn(move || {
             const BY: &str = "the daemon, as it started";
             let by = crate::talk::by(BY.to_string());
             let kept = crate::update::keep(core.host.as_ref(), &core.config, "moi keeps itself up to date");
-            let gone = jobs::browser_terminal_gone(&core);
             drop(by);
             jobs::keep_changes(&core, BY);
-            if let Err(why) = gone {
-                Logger::new(Arc::clone(&core.host), "moi")
-                    .warn(&format!("what the terminal in a browser left is still here: {why}"), &[]);
-            }
             if let Err(why) = kept {
                 Logger::new(Arc::clone(&core.host), "moi")
                     .warn(&format!("moi's own updates are not in order: {why}"), &[]);
@@ -535,25 +525,9 @@ impl Daemon {
                 }
             }
         }
-        // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
-        if crate::devbox::enabled(core.host.as_ref(), &core.config)
-            && core.config.devbox.dns != crate::config::DevboxDns::Off
-            && let Some(token) = crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths)
-        {
-            self.jobs.push(Job {
-                name: "devbox:dns".to_string(),
-                schedule: Schedule::Every(crate::devbox::dns::EVERY),
-                next: self.started,
-                running: false,
-                last: None,
-                work: Work::DevboxDns(token),
-            });
-        }
         // what moi has at Cloudflare, looked at once a day and put right (the job ends at once on a
         // server that has nothing there)
-        if core.config.ssh.enabled
-            || crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths).is_some()
-        {
+        if crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths).is_some() {
             self.jobs.push(Job {
                 name: "cloudflare".to_string(),
                 schedule: Schedule::Every(Duration::from_secs(86_400)),
@@ -584,7 +558,7 @@ impl Daemon {
                 work: Work::Routes(self.paths.clone()),
             });
         }
-        // the house (AdGuard Home's answers, the certificate, the router's port): two minutes after
+        // the house (AdGuard Home's answers, the certificate): two minutes after
         // the start, when the proxy and AdGuard Home have had time to come up, then every five
         if core.host.exists(std::path::Path::new(crate::docker::DEFAULT_SOCKET)) {
             self.jobs.push(Job {

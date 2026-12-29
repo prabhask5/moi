@@ -71,15 +71,15 @@ test("the state of a server has the shape of the demo's, so the demo is the app"
 /** The time, which the demo has a clock of its own for. */
 const MORE = new Set(["state.now"]);
 
-test("a removal waits, and the user's passcode approves it", async ({ page, context }) => {
+test("a port to open waits, and the user's passcode approves it", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
-  const id = await waiting(app, "ssh down");
+  const id = await waiting(app, "firewall open 8443");
   await page.goto(`${s.origin}/`);
   await expect(title(page)).toHaveText("1 thing needs you");
   await expect(page.locator(phone() ? ".tabs em" : "#rail [aria-current] em")).toHaveText("1");
   await view(page).locator(`[data-go="/approve/${id}"]`).click();
   await expect(page).toHaveURL(`${s.origin}/approve/${id}`);
-  await expect(title(page)).toHaveText("Take down SSH from outside?");
+  await expect(title(page)).toHaveText("Open port 8443 in the firewall?");
   await expect(view(page)).toContainText("left to answer");
   await expect(does(page, "approve")).toHaveText("Approve");
   // one print for each change, white: nothing is made yet
@@ -99,7 +99,7 @@ test("a removal waits, and the user's passcode approves it", async ({ page, cont
 
 test("denying sends the reason to the session, and nothing is changed", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
-  const id = await waiting(app, "ssh down");
+  const id = await waiting(app, "firewall open 8443");
   await page.goto(`${s.origin}/approve/${id}`);
   if (phone()) {
     // Back from the step that asks why leaves everything as it was
@@ -120,7 +120,7 @@ test("what waits comes up by itself, and is gone when it is answered elsewhere",
   await page.goto(`${s.origin}/`);
   await expect(title(page)).toBeVisible();
   await page.evaluate(() => Object.assign(window, { kept: true }));
-  const id = await waiting(app, "ssh down");
+  const id = await waiting(app, "firewall open 8443");
   await expect(title(page)).toHaveText("1 thing needs you", { timeout: 5_000 });
   sql(s, `UPDATE mcp_approvals SET until = 1 WHERE id = '${id}'`);
   await expect(title(page)).not.toHaveText("1 thing needs you", { timeout: 8_000 });
@@ -128,15 +128,15 @@ test("what waits comes up by itself, and is gone when it is answered elsewhere",
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
 
-test("a write window lets the next removal through, every page shows it, and End stops it", async ({ page, context }) => {
+test("a write window lets the next one through, every page shows it, and End stops it", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
-  const id = await waiting(app, "ssh down");
+  const id = await waiting(app, "firewall open 8443");
   await page.goto(`${s.origin}/approve/${id}`);
   await view(page).locator(".choice button, .seg button", { hasText: "4 h" }).click();
   await does(page, "approve").click();
   await types(page);
   await expect(title(page)).toHaveText("Done", { timeout: 15_000 });
-  const plan = (await app.call("moi_plan", { command: "ssh down" })).structuredContent.plan;
+  const plan = (await app.call("moi_plan", { command: "firewall open 8443" })).structuredContent.plan;
   const through = await app.call("moi_apply", { plan: plan.id });
   expect(through.structuredContent.waiting).toBeUndefined();
   expect(through.structuredContent.window).toBe(true);
@@ -147,7 +147,7 @@ test("a write window lets the next removal through, every page shows it, and End
   await page.locator(".chip.writes").first().click();
   await does(page, "end:writes").click();
   await expect(page.locator(".chip.writes")).toHaveCount(0, { timeout: 5_000 });
-  expect(await waiting(app, "ssh down")).toBeTruthy();
+  expect(await waiting(app, "firewall open 8443")).toBeTruthy();
 });
 
 test("a root window opens with the passcode, shows each command as it comes, and ends", async ({ page, context }) => {
@@ -164,7 +164,7 @@ test("a root window opens with the passcode, shows each command as it comes, and
 
 test("an open page never approves a plan it did not show", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
-  const id = await waiting(app, "ssh down");
+  const id = await waiting(app, "firewall open 8443");
   await page.goto(`${s.origin}/approve/${id}`);
   await expect(does(page, "approve")).toBeVisible();
   // the plan is another by the time of the yes

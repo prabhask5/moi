@@ -67,7 +67,7 @@ run = "firewall-test.sh"
 on = "new"
 run = "login-test.sh"
 
-# `moi ssh up` with the real cloudflared release and real systemd
+# the tunnel's connector: the real cloudflared release and real systemd
 [[step]]
 on = "new"
-run = "ssh-up-test.sh"
+run = "tunnel-test.sh"

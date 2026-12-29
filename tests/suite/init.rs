@@ -1393,8 +1393,8 @@ fn the_token_is_asked_for_once_with_exactly_what_the_run_needs() {
     // the token to edit is named, Roll is warned about, Enter tests it again; a new one is the other way
     assert!(q.contains("not Roll: Roll makes a new value"), "{q}");
     assert!(q.contains("Enter: test the one moi has again; skip: leave it for now"), "{q}");
-    // a full run of init needs domain and r2, not devbox's Workers: the name says which
-    assert!(q.contains("&name=moi%20%28atlas%29%3A%20domain%2C%20r2 "), "{q}");
+    // a full run of init needs everything moi uses: the name has no use of its own
+    assert!(q.contains("&name=moi%20%28atlas%29 "), "{q}");
     // the section lists every secret with its uses, and what was left out names what stays open
     let flat_out = flat(&out);
     assert!(flat_out.contains("1 of"), "{out}");

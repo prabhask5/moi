@@ -34,10 +34,7 @@ pub const PHASES: [(&str, &str); 21] = [
     ("docker-engine", "install Docker and the compose plugin; /etc/docker and its drop-ins"),
     ("data", "restore the backed-up data from the off-site repository"),
     ("config", "/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone"),
-    (
-        "ssh",
-        "the tunnel connector for SSH from anywhere, its rule and DNS record confirmed; SSH tried through the public name",
-    ),
+    ("tunnel", "this server's tunnel connected from here, and what its public names have at Cloudflare put right"),
     ("scripts", "script directories and every script a unit or cron job refers to"),
     ("incus", "Incus with its storage pools, networks and profiles; instances as declared"),
     ("docker", "networks, databases first with their dumps, then every stack; swarm services"),
@@ -565,7 +562,7 @@ impl<'a> Run<'a> {
     /// In a rehearsal: something the phase would do that is neither a command (`act`) nor a file put
     /// back (`restore_path`), said as its `[dry-run]` line and kept for the phase's change line. `before`
     /// is how this machine is, as read; `undo` where it is not the phase's own `moi restore --undo`.
-    /// The phases that do their work this way (data's restic, dirs, metrics, firewall, moi, ssh,
+    /// The phases that do their work this way (data's restic, dirs, metrics, firewall, moi, tunnel,
     /// devbox) have their change line in the rehearsal from it.
     pub(crate) fn step(&mut self, before: impl Into<String>, what: impl Into<String>, undo: Option<&str>) {
         if !self.dry() {
@@ -791,7 +788,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             "docker-engine" => apps::docker_engine(&mut run),
             "data" => apps::data(&mut run),
             "config" => system::config(&mut run),
-            "ssh" => apps::ssh(&mut run),
+            "tunnel" => apps::tunnel(&mut run),
             "scripts" => system::scripts(&mut run),
             "incus" => apps::incus(&mut run),
             "docker" => apps::docker(&mut run),

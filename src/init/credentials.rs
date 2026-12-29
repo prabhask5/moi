@@ -42,17 +42,17 @@ pub const CREDENTIALS: &[Credential] = &[
             used(
                 "this server's tunnel and its connector (moi-tunnel.service), which bring your public names here",
                 "domain",
-                "moi route add, moi ssh up",
+                "moi route add",
             ),
             used(
-                "the DNS records of your public names (the catch-all record, ssh., devbox.)",
+                "the DNS records of your public names (the catch-all record among them)",
                 "domain",
-                "moi route add, moi ssh up, moi devbox up",
+                "moi route add, moi devbox up",
             ),
             used(
                 "the sign-in in front of your public names (Cloudflare Access), so that only you open what is yours",
                 "domain",
-                "moi route add, moi ssh up",
+                "moi route add",
             ),
             used("moi's R2 buckets: the copy of the backups, and the links for AI chats", "r2", "moi cloudflare r2"),
             used("reading R2's usage, to stay inside Cloudflare's free limits", "r2", "moi backup"),

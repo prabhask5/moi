@@ -5,7 +5,7 @@ use crate::config::{Config, Paths};
 use crate::host::Host;
 
 /// devbox's identity on the host: its configuration and secrets, and the gateway's state — the wake
-/// history and, under `ssh/`, the gateway's SSH host key and the computers paired with it.
+/// history and, under `ssh/`, the key it reaches the VM with.
 pub const IDENTITY: [&str; 2] = ["/etc/devbox", "/var/lib/devbox/gateway"];
 
 /// The identity paths `[backup] paths` does not cover yet.

@@ -103,7 +103,7 @@ export const fresh = () => ({
   metrics: {
     source: "beszel", warm: 75, disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
     by_memory: [["Media", 2.4], ["Photos", 1.6], ["Notes", 0.9], ["Code", 0.7], ["Recipes", 0.5], ["Radio", 0.2]], by_cpu: [["Media", 7], ["Photos", 3], ["Code", 2], ["Notes", 1]],
-    checks: [CHECK("Resources", "memory, processor, heat"), CHECK("Storage", "every disk, room and health"), CHECK("Services", "34 of 34 run"), CHECK("SSH", "from your computers")],
+    checks: [CHECK("Resources", "memory, processor, heat"), CHECK("Storage", "every disk, room and health"), CHECK("Services", "34 of 34 run"), CHECK("Tunnel", "names from outside")],
   },
   backups: {
     last: when(3, 30), size: 1.2e9, databases: 4, away: true, kept: "7 days, 4 weeks, 12 months", next: when(3, 30, 25), running: null, failed: null,

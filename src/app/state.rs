@@ -217,7 +217,7 @@ const CHECKS: &[(&str, &str, &str, &str)] = &[
     ("check:resources", "metrics", "Resources", "memory, processor, heat"),
     ("check:storage", "metrics", "Storage", "every disk, its room and its health"),
     ("check:services", "metrics", "Services", "every container that should run"),
-    ("check:ssh", "metrics", "SSH", "from your computers"),
+    ("check:tunnel", "metrics", "Tunnel", "your public names come in through it"),
     ("check:backup", "backups", "Backup", "made every night"),
     ("backup:drill", "backups", "Restore test", "a part is brought back, every week"),
     (crate::update::MONITOR, "metrics", "Moi Updates", "looked for every night"),
@@ -530,10 +530,10 @@ fn link_for(keys: &[String]) -> Option<String> {
     keys.iter().any(|k| k == "cloudflare.api_token").then(crate::cloudflare::token::template_link)
 }
 
-/// A job in the words of the page: `check:ssh` is "SSH check", `devbox:dns` "Devbox DNS".
+/// A job in the words of the page: `check:tunnel` is "Tunnel check".
 fn job_name(job: &str) -> String {
     let word = |w: &str| match w {
-        "ssh" | "dns" | "mcp" => w.to_uppercase(),
+        "dns" | "mcp" => w.to_uppercase(),
         w => w.to_string(),
     };
     let words: Vec<String> = match job.split_once(':') {
@@ -794,7 +794,7 @@ fn problem(what: &str, command: &str) -> Value {
         "resources" => ("The server is short of something", Some("/server/metrics"), Picture::Computer),
         "storage" => ("A disk needs a look", Some("/server/metrics"), Picture::Computer),
         "services" => ("Something does not run", None, Picture::Box),
-        "ssh" => ("SSH needs a look", None, Picture::Door),
+        "tunnel" => ("The tunnel needs a look", None, Picture::Tunnel),
         "Cloudflare" => ("Cloudflare needs a look", None, Picture::Tunnel),
         _ => (head, None, Picture::of_change(head)),
     };

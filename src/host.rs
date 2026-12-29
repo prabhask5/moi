@@ -346,10 +346,6 @@ pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     /// the connection attempt.
     fn connect_tcp(&self, host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Conn>>;
 
-    /// Send one UDP datagram to `address:port` and collect what comes back within `wait`: each answer
-    /// with the address it came from (finding the router's UPnP service; nothing else speaks UDP).
-    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>>;
-
     /// Send a DHCP discover to `broadcast:67`, the broadcast address of one network, from port 68,
     /// and collect what comes back within `wait`, each with the address it came from: whether another
     /// DHCP server answers there, before AdGuard Home's is switched on (`crate::dhcp`).

@@ -13,13 +13,13 @@ import sys
 import time
 
 from testserver import chats, commands, do, moi, moved, phone, ready, server, settled, sh
-from tries import OUTSIDE, TRIES
+from tries import TRIES
 
 TABLE = commands()
 P = phone()
 CHATS = chats(P)
 PARTS = {
-    "names": {"route", "firewall", "ssh", "cloudflare", "certificate", "app", "mcp", "secret"},
+    "names": {"route", "firewall", "cloudflare", "certificate", "app", "mcp", "secret"},
     "apps": {"apps", "updates", "adguard"},
 }
 MADE = [path for path, row in sorted(TABLE.items()) if row["tier"] in ("write", "waits")]
@@ -44,10 +44,10 @@ def undo(chat, code):
     does nothing. What else it asks (`moi boot remove`: stop the app too?) stays at what moi proposes. What
     went wrong, or nothing."""
     plan = chat.plan(code)
-    if "--yes" not in code and (plan.error or "add --yes" in str(plan["plan"]["error"]) or code.startswith(("undo ", "ssh up"))):
+    if "--yes" not in code and (plan.error or "add --yes" in str(plan["plan"]["error"]) or code.startswith("undo ")):
         code += " --yes"
     said = do(chat, P, code)
-    return "" if said.get("state") == "done" or OUTSIDE in str(said.get("output")) else said.words
+    return "" if said.get("state") == "done" else said.words
 
 
 def one(path, level):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cloudflare's API as `moi ssh up` uses it, for a machine that has no account: one zone, DNS
+"""Cloudflare's API as moi uses it, for a machine that has no account: one zone, DNS
 records, tunnels with their rules, and Access (an organisation, the one-time PIN, applications,
 reusable policies). A write with an empty body is refused as invalid, as the real API refuses it.
 State is kept in memory and printed on request (GET /state), so the test can see what moi sent.
@@ -201,12 +201,6 @@ class Handler(BaseHTTPRequestHandler):
         found = [t for t in things if t["id"] == rest[1]]
         if not found:
             return self.answer(404, error="not found")
-        if rest[2:] == ["ca"]:
-            if self.command == "POST":
-                found[0]["ca"] = "ecdsa-sha2-nistp256 AAAAFAKEe2eca open-ssh-ca@cloudflareaccess.org"
-            if "ca" not in found[0]:
-                return self.answer(404, error="no certificate authority")
-            return self.answer(200, {"public_key": found[0]["ca"]})
         if self.command == "PUT":
             found[0].clear()
             found[0].update(body, id=rest[1])

@@ -21,7 +21,7 @@ pub struct Permission {
     key: &'static str,
     kind: &'static str,
     pub why: &'static str,
-    /// Needed for public names (the group `domain`, `moi route add`, `moi ssh up`); the others only
+    /// Needed for public names (the group `domain`, `moi route add`); the others only
     /// for moi's buckets (the group `r2`).
     pub now: bool,
 }
@@ -45,27 +45,21 @@ pub enum Scope {
     Domain,
     /// `moi route add`: the same as the domain.
     Route,
-    /// `moi ssh up`: the same as the domain.
-    Ssh,
     /// `moi init r2`, `moi cloudflare r2`: the buckets and their usage.
     R2,
-    /// `moi devbox up`: the record of the devbox's name.
-    Devbox,
     /// Everything moi uses.
     All,
 }
 
 const NAMES: [&Permission; 5] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG];
 const BUCKETS: [&Permission; 2] = [&R2, &ANALYTICS];
-const RECORD: [&Permission; 3] = [&ZONE, &DNS, &WORKERS];
 
 impl Scope {
     /// The permissions it needs.
     pub fn permissions(self) -> &'static [&'static Permission] {
         match self {
-            Self::Domain | Self::Route | Self::Ssh => &NAMES,
+            Self::Domain | Self::Route => &NAMES,
             Self::R2 => &BUCKETS,
-            Self::Devbox => &RECORD,
             Self::All => &PERMISSIONS,
         }
     }
@@ -75,9 +69,7 @@ impl Scope {
         match self {
             Self::Domain => Some("domain"),
             Self::Route => Some("route"),
-            Self::Ssh => Some("ssh"),
             Self::R2 => Some("r2"),
-            Self::Devbox => Some("devbox"),
             Self::All => None,
         }
     }
@@ -87,9 +79,7 @@ impl Scope {
         match self {
             Self::Domain => "moi init domain",
             Self::Route => "moi route add",
-            Self::Ssh => "moi ssh up",
             Self::R2 => "moi init r2",
-            Self::Devbox => "moi devbox up",
             Self::All => "moi init",
         }
     }
@@ -102,13 +92,7 @@ pub fn needed(scopes: &[Scope]) -> Vec<&'static Permission> {
 
 /// The group of `moi init` a permission is for: what a lack is marked with.
 pub fn group_of(permission: &Permission) -> &'static str {
-    if permission == &WORKERS {
-        "devbox"
-    } else if permission.now {
-        "domain"
-    } else {
-        "r2"
-    }
+    if permission.now { "domain" } else { "r2" }
 }
 
 /// The name a token for `scopes` gets: `moi (atlas)` for everything, `moi (atlas): r2` for one part.
@@ -153,14 +137,7 @@ pub const ANALYTICS: Permission = permission(
     "R2's usage, to stay inside the free limits",
     false,
 );
-pub const WORKERS: Permission = permission(
-    "Account → Workers Scripts → Edit",
-    "workers_scripts",
-    "edit",
-    "a small Worker that tries devbox's SSH port from outside your home",
-    false,
-);
-pub const PERMISSIONS: [&Permission; 8] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG, &R2, &ANALYTICS, &WORKERS];
+pub const PERMISSIONS: [&Permission; 7] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG, &R2, &ANALYTICS];
 
 /// Cloudflare's "create token" page with what `scopes` need filled in, and the token named after
 /// them (its documented template link:
@@ -478,12 +455,6 @@ pub fn try_it(host: &Arc<dyn Host>, api: &Api, token: &Secret, name: Option<&str
     lacking(&ACCESS, format!("/accounts/{account}/access/policies"))?;
     lacking(&ACCESS_ORG, format!("/accounts/{account}/access/identity_providers"))?;
     lacking(&R2, format!("/accounts/{account}/r2/buckets"))?;
-    // Workers are made with a PUT, which an empty body cannot try: reading the list is the trial
-    match api.call("GET", &format!("/accounts/{account}/workers/scripts"), None) {
-        Err(ApiError::Forbidden) => trial.later.push(WORKERS.name),
-        Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
-        _ => trial.has.push(WORKERS.name),
-    }
     // a read cannot be asked for with a write: the usage query itself is the trial
     if super::r2::usage(host, &account, token.expose()).is_err_and(|why| why.contains("query failed")) {
         trial.later.push(ANALYTICS.name);

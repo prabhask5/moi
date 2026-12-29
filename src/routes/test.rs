@@ -128,7 +128,7 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
                     Err(if runs {
                         "Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: `moi cloudflare status` says what is wrong at Cloudflare".to_string()
                     } else {
-                        "Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. `moi ssh up` starts it again, and says why when it cannot".to_string()
+                        "Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. `moi doctor --fix` starts it again, and says why when it cannot".to_string()
                     })
                 }
                 502..=504

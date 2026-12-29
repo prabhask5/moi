@@ -64,12 +64,8 @@ fn reason(seen: &str) -> String {
 }
 
 /// The undo of a piece moi made for one name: the command that takes the name away.
-fn away(name: &str, ssh: bool) -> String {
-    if ssh {
-        "`moi ssh down` takes it away, with the SSH name".to_string()
-    } else {
-        format!("`moi route remove {name}` takes it away, with the name")
-    }
+fn away(name: &str) -> String {
+    format!("`moi route remove {name}` takes it away, with the name")
 }
 
 /// The undo of a piece every name of moi's shares.
@@ -82,7 +78,6 @@ const PUT_RIGHT: &str = "none needed: moi keeps its own pieces at Cloudflare as 
 fn rule_back(service: &str, ours: bool) -> String {
     match service.split_once("://").map(|(how, _)| how) {
         _ if !ours => "none: a copy of it is in moi's archive, to be added again at Cloudflare by hand",
-        Some("ssh") => "`moi ssh up` makes it again",
         Some("http") => "`moi init app` makes it again",
         _ => "none needed: the next `moi route add` makes it again",
     }
@@ -119,7 +114,7 @@ pub const SIGN_IN: &str = "self_hosted";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
     pub hostname: String,
-    /// Where the tunnel sends it, as cloudflared names it (`ssh://localhost:22`).
+    /// Where the tunnel sends it, as cloudflared names it (`http://127.0.0.1:8471`).
     pub service: String,
     pub zone: String,
     pub record: Option<String>,
@@ -134,14 +129,6 @@ pub struct Route {
     /// The applications that let everybody through to some of its paths.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<Open>,
-}
-
-impl Route {
-    /// A public name of an app, and not the way in for SSH, which `moi ssh` alone makes and takes away.
-    #[must_use]
-    pub fn web(&self) -> bool {
-        !self.service.starts_with("ssh://")
-    }
 }
 
 /// An Access application of moi's that bypasses the sign-in for paths of a name.
@@ -425,12 +412,11 @@ impl Account<'_> {
                 change =
                     change.after(if same { format!("{is}, with the settings moi gives the connection") } else { is });
             }
-            let ssh = before.iter().chain(after.iter()).any(|r| text(&r["service"]).starts_with("ssh://"));
             change = change.undo(match (&before, &after) {
                 _ if name.is_empty() => SHARED.to_string(),
                 (Some(gone), None) => rule_back(text(&gone["service"]), tunnel == tunnel_name(self.server)),
                 (Some(_), Some(_)) => PUT_RIGHT.to_string(),
-                (None, _) => away(&name, ssh),
+                (None, _) => away(&name),
             });
             self.changed(change);
         }
@@ -521,7 +507,7 @@ impl Account<'_> {
                     )
                     .before("none: the zone had none")
                     .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
-                    .undo(away(&route.hostname, route.service.starts_with("ssh://"))),
+                    .undo(away(&route.hostname)),
                 );
             }
             return Ok(Was::Missing);
@@ -544,12 +530,7 @@ impl Account<'_> {
                     .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
                     // there is no keeping a change to it: the name is moi's, or it is given up
                     .undo(format!(
-                        "{} gives the name up, record and all; then it is yours to set. A change made to it on purpose cannot be kept while {} is a name of moi's: moi puts it back",
-                        if route.service.starts_with("ssh://") {
-                            "`moi ssh down`".to_string()
-                        } else {
-                            format!("`moi route remove {}`", route.hostname)
-                        },
+                        "`moi route remove {0}` gives the name up, record and all; then it is yours to set. A change made to it on purpose cannot be kept while {0} is a name of moi's: moi puts it back",
                         route.hostname,
                     )),
             );
@@ -833,11 +814,10 @@ impl Account<'_> {
 
     /// The Access application of a name (or of a path of it, `host/path`): policy "Only me",
     /// sign-in by one-time PIN and straight to it, for a month. Without the policy's or the
-    /// sign-in's id (a look before they exist) only its presence is looked at. `ssh`: it is SSH's name.
+    /// sign-in's id (a look before they exist) only its presence is looked at.
     pub fn ensure_app(
         &self,
         domain: &str,
-        ssh: bool,
         known: &mut Option<String>,
         policy: &str,
         otp: &str,
@@ -874,7 +854,7 @@ impl Account<'_> {
                     )
                     .before("none: the account had none")
                     .after(format!("a visitor of {domain} signs in first, with a code e-mailed to the allowed address"))
-                    .undo(away(domain.split('/').next().unwrap_or(domain), ssh)),
+                    .undo(away(domain.split('/').next().unwrap_or(domain))),
                 );
             }
             return Ok(Was::Missing);
