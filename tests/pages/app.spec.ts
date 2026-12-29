@@ -270,6 +270,20 @@ test("signed out, every address leads to the sign-in and back to where it was go
   await expect(page).toHaveURL(`${s.origin}/server/logs`, { timeout: 10_000 });
 });
 
+test("the set-up ends in moi, on the page it was made on", async ({ page, context }) => {
+  await setUp(page, context, s);
+  // no push reaches a test's browser: a computer goes on without, a phone as if it had rung
+  if (phone()) await page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => { Object.assign(m.ui.setup, { step: 4, rang: 0.6 }); m.refresh(); })`);
+  else await does(page, "setup:later").click();
+  await expect(title(page)).toHaveText(phone() ? "It rang" : "You are in");
+  await does(page, "setup:done").click();
+  await expect(page).toHaveURL(`${s.origin}/`);
+  await expect(view(page)).toContainText("Nothing needs you");
+  // and it goes on from there, as after a start
+  await page.reload();
+  await expect(view(page)).toContainText("Nothing needs you");
+});
+
 test("the last passkey stays, and a link works once", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/settings`);

@@ -264,6 +264,8 @@ const lives = () => {
 export const go = async (to, how = {}) => {
   if (!to.startsWith("/")) return;
   const [bare, query = ""] = to.split("?"), next = find(bare);
+  // from a page that is open to anybody (the setup's last step), where nothing of the server is here yet
+  if (!D && !OPEN.includes(next.name)) return start(to);
   if (!how.stay) history[how.replace ? "replaceState" : "pushState"]({ n: (history.state?.n || 0) + 1 }, "", BASE + bare + (query ? `?${query}` : ""));
   if (next.name === "terminal") {
     // opened by its address, there is no page yet for the passkey's question to stand over: its own, empty
