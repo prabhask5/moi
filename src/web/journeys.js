@@ -84,6 +84,7 @@ export const JOURNEYS = [
       { says: "A touch gives a picture other colours.", does: async (h) => (await h.scroll(0, 900), await h.press(".art canvas"), await h.rest(500), await h.press(".art canvas", { nth: 3 })), hold: 1200 },
       { says: "One of them, with its numbers.", does: async (h) => (await h.press('[data-go="/apps/notes"]'), await h.rest(1500), await h.scroll()) },
       { says: "One that another tool looks after.", does: async (h) => (h.change((W) => Object.assign(the(W, "radio"), { by: "a deploying tool", updates: false, backed_up: null, fungible: true })), await back(h), await h.press('[data-go="/apps/radio"]'), await h.rest(700), await h.scroll()) },
+      { says: "One runs on the server itself, one in devbox.", does: async (h) => (h.change((W) => ["recipes", "code"].forEach((id) => Object.assign(the(W, id), { containers: 0, memory: null, cpu: null, no: ["amem", "acpu"], next: null }))), await back(h), await h.rest(500), await h.scroll(), await h.rest(900), await h.press('[data-go="/server/devbox"]'), await h.rest(900)) },
       { part: "The server", says: "Everything moi looks after.", does: (h) => h.tap("Server") },
       { says: "Its numbers, live while you look.", does: async (h) => (await h.tap("Metrics"), await h.rest(1800)) },
       { says: "The last week, the month, the hour.", does: async (h) => { for (const r of ["7 d", "30 d", "1 h", "24 h"]) (await h.tap(r), await h.rest(1000)); } },

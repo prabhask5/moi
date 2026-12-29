@@ -186,7 +186,7 @@ test("a session that another device ended deletes what this one kept, and says s
 test("a page that breaks takes only itself, and has a way on", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.route("**/api/v1/state", async (r) => {
-    const state = await (await r.fetch()).json();
+    const state = await (await r.fetch({ maxRetries: 3 })).json();
     r.fulfill({ json: { ...state, logs: { today: 1, changes: null, jobs: null } } });
   });
   await page.route("**/api/v1/live", (r) => r.abort());
