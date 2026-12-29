@@ -644,7 +644,14 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
     events
 }
 
-fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now: i64, starting: bool) -> Vec<Problem> {
+fn problems(
+    host: &dyn Host,
+    config: &Config,
+    db: &Db,
+    checked: &BTreeMap<String, Vec<Run>>,
+    now: i64,
+    starting: bool,
+) -> Vec<Problem> {
     let mut out = Vec::new();
     for check in checks::enabled(config) {
         let name = check.name();
@@ -693,6 +700,18 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
                 what: format!("backup: {message}"),
                 since: Some(at),
                 command: "moi backup".to_string(),
+            });
+        }
+        if let Some((at, last)) = crate::backup::progress::late(host, db) {
+            let long = |seconds: i64| crate::ui::duration(Duration::from_secs(u64::try_from(seconds).unwrap_or(0)));
+            let before = last.map_or_else(String::new, |last| format!(", and the last one took {}", long(last)));
+            out.push(Problem {
+                what: format!(
+                    "a backup that does not end: it has been running for {}{before}; an update of moi waits for it",
+                    long(now - at)
+                ),
+                since: Some(at),
+                command: "systemctl restart moi".to_string(),
             });
         }
     }
@@ -986,7 +1005,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         checks: enabled.len(),
         unchecked: checked.values().filter(|runs| runs.is_empty()).count(),
         problems: {
-            let mut all = problems(config, db, &checked, now, verify::settling(h, db).is_some());
+            let mut all = problems(h, config, db, &checked, now, verify::settling(h, db).is_some());
             for problem in all.iter_mut().filter(|problem| problem.what.contains(checks::SWAP_READ_BACK)) {
                 if let Some(helps) = checks::swappiness_helps(h) {
                     problem.what.push_str(&format!("; {helps}"));

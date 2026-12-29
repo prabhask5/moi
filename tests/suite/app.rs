@@ -1124,6 +1124,50 @@ fn the_backup_says_how_far_it_is() {
     assert_eq!((&b["failed"]["title"], &b["failed"]["done"]), (&json!("It didn't get away"), &json!(2)), "{b}");
 }
 
+/// One that goes round and round looks like one that has much to do: how long the last one took tells them apart.
+#[test]
+fn a_backup_that_does_not_end_is_told() {
+    use cestmoi::backup::progress;
+    let (s, _) = signed_in("app-backup-late", "");
+    let (db, host) = (db(&s), s.cx.host.as_ref());
+    let now = cestmoi::host::unix_seconds(host.now());
+    let hours = |n: i64| now - n * 3600;
+    let late = |started: i64| {
+        let running = progress::begin(&db, started, Some("Cloudflare"));
+        let said = (progress::late(host, &db), progress::read(host, &db).unwrap()["left"].clone());
+        drop(running);
+        said
+    };
+    // the first one of all may take a day
+    db.conn().execute("DELETE FROM backup_runs", []).unwrap();
+    assert_eq!((late(hours(7)).0, late(hours(25)).0), (None, Some((hours(25), None))));
+    // after one of two and a half minutes, seven hours are too long, and nobody knows how long it still is
+    db.conn()
+        .execute("INSERT INTO backup_runs (at, status, message, duration_s) VALUES (?1, 'ok', 'x', 150)", [hours(30)])
+        .unwrap();
+    assert_eq!(late(hours(2)).0, None);
+    assert_eq!(late(hours(7)), (Some((hours(7), Some(150))), Value::Null));
+    // after one of two hours they are not
+    db.conn().execute("UPDATE backup_runs SET duration_s = 7200", []).unwrap();
+    assert_eq!(late(hours(7)).0, None);
+    db.conn().execute("UPDATE backup_runs SET duration_s = 150", []).unwrap();
+    let _running = progress::begin(&db, hours(7), Some("Cloudflare"));
+    // (the daemon looks each minute, and writes down what it saw)
+    let loaded = cestmoi::config::load(host, &s.cx.paths).unwrap();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    cestmoi::screen::write(&s.cx.host, &loaded.config, Path::new("/etc/moi/moi.toml"), &state, &loaded.masker, false)
+        .unwrap();
+    s.cx.live.stale(&["server", "backups"]);
+    soon("it is among what needs you", || s.json("/api/v1/state")["needs"].to_string().contains("doesn't end"));
+    let needs = s.json("/api/v1/state")["needs"].clone();
+    let one = needs.as_array().unwrap().iter().find(|n| n["title"] == "The backup doesn't end").unwrap();
+    assert_eq!(one["go"], "/server/backups");
+    assert_eq!(
+        one["note"],
+        "it has been running for 7h 00m, and the last one took 2m 30s; an update of moi waits for it"
+    );
+}
+
 #[test]
 fn the_tick_of_the_daemon_keeps_a_reading_a_minute() {
     let (s, _) = signed_in("app-minute", "");

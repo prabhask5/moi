@@ -790,6 +790,7 @@ fn problem(what: &str, command: &str) -> Value {
     let (head, note) = what.split_once(": ").unwrap_or((what, ""));
     let (title, go, icon) = match head {
         "backup" => ("The backup failed", Some("/server/backups"), Picture::Safe),
+        "a backup that does not end" => ("The backup doesn't end", Some("/server/backups"), Picture::Safe),
         "resources" => ("The server is short of something", Some("/server/metrics"), Picture::Computer),
         "storage" => ("A disk needs a look", Some("/server/metrics"), Picture::Computer),
         "services" => ("Something does not run", None, Picture::Box),
