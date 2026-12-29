@@ -2,8 +2,8 @@
    becomes the next, and what every button does. ARCHITECTURE.md § The app.
    Pages are functions of what the server sends (pages.js, asking.js). Where it comes from is `source`:
    the server (server.js), or in the demo an invented one in this tab (demo.js). */
-import { load, night, print, prints, rest, shows } from "./dots.js";
-import { $, $$, OUT, POP, SPRING, after, back, beats, calm, develop, ink, isMoving, lift, lines, morph, mv, no, pause, puff, put, ring, rows, seal, slip, stop, titles, touch, types, wait } from "./moves.js";
+import { load, night, print, prints, rest, restAll, shows } from "./dots.js";
+import { $, $$, OUT, POP, SPRING, after, back, beats, calm, develop, ink, isMoving, lift, lines, morph, mv, near, no, pause, puff, put, ring, rows, seal, slip, stop, titles, touch, types, wait } from "./moves.js";
 import { Graph, again } from "./graph.js";
 import { GHOST, METRICS, RANGES, button, dot, icon, list, one, row, step } from "./parts.js";
 import * as pages from "./pages.js";
@@ -150,7 +150,7 @@ const listen = (root, how) => {
     g.off = source.graph(m, RANGES[r].key, el.dataset.of || "", (values, max) => {
       g.max = max;
       const ys = values.map((v) => (v == null ? null : Math.max(0.02, Math.min(0.97, v / max))));
-      if (!known && first) how === "quiet" ? g.stands(ys) : g.comes(ys, 260 + Math.min(i, 2) * 160);
+      if (!known && first) how === "quiet" || !near(el) ? g.stands(ys) : g.comes(ys, 260 + Math.min(i, 2) * 160);
       else if (first) g.ranges(ys);
       else g.reads(ys);
       first = false;
@@ -166,16 +166,17 @@ const finish = (v) => {
   if (v.stamps) $$("canvas.stamp", view).forEach((c) => imprint(c));
 };
 /** Draw the page that is shown again: only what changed changes. */
-export const refresh = () => {
+export const refresh = (how) => {
   if (!view || !at || (!D && !OPEN.includes(at.name))) return;
   if (ui.lost) return;
   const v = page(), next = lay(v, at.tab);
   drawRail();
   if (next === html) return;
   html = next;
-  patch(view, next);
+  patch(view, next, how);
   listen(view, "quiet");
   finish(v);
+  marks();
   icons();
 };
 /** Show a page: its prints come out of the ones that were there, its words slide in after them. */
@@ -192,8 +193,9 @@ const show = (to, how = {}) => {
   view.innerHTML = html;
   stage.append(view);
   drawRail();
-  prints(view).forEach(rest);
+  restAll(prints(view));
   finish(v);
+  marks();
   const s = scroller();
   if (s) s.addEventListener("scroll", () => s.parentElement.classList.toggle("under-bar", s.scrollTop > 6), { passive: true });
   const i0 = ORDER.indexOf(last?.name), i1 = ORDER.indexOf(at.name), backward = i1 >= 0 && i0 > i1, P = big(view), hero = how.rect;
@@ -210,7 +212,7 @@ const show = (to, how = {}) => {
     lines(view, 200);
     if (!computer.matches) mv($(".acts", view), [{ transform: "translateY(30px)", opacity: 0 }, { transform: "none", opacity: 1 }], 420, 160);
     $$(".tabs .on .fill,#rail .on .fill").forEach((f) => mv(f, [{ transform: "translate(-7px,-5px)", opacity: 0 }, { transform: "translate(1.8px,1.5px)", opacity: 1 }], 420, 60, POP));
-    $$(".hub canvas,.app canvas", view).forEach((c, i) => develop(c, 60 + Math.min(i, 12) * 70, 700));
+    $$(".hub canvas,.app canvas", view).filter(near).forEach((c, i) => develop(c, 60 + Math.min(i, 12) * 70, 700));
   }
   beats(view);
   listen(view, how.still ? "quiet" : "");
@@ -239,6 +241,8 @@ const focusTitle = () => {
 };
 const PROOF = ["pa", "pb", "pc"];
 const arrive = (v, P, was, last, first, backward) => {
+  // a crowd comes as one: each of them dot by dot is more than a phone draws in time
+  if (P.length > 12) return P.forEach((c, i) => mv(c, [{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }], 340, i * 12));
   // what is applied starts from the white prints that were asked about
   if (at.name === "approval" && ui.approval?.state === "applying") return;
   if (at.name === "approval" && ["denied", "expired"].includes(ui.approval?.state)) P.forEach((c, i) => lift(c, { v: PROOF[i % 3] }, 150 + i * 120));
@@ -266,6 +270,8 @@ export const go = async (to, how = {}) => {
   const [bare, query = ""] = to.split("?"), next = find(bare);
   // from a page that is open to anybody (the setup's last step), where nothing of the server is here yet
   if (!D && !OPEN.includes(next.name)) return start(to);
+  // the page that is there already: its beginning, not the same page once more
+  if (!how.stay && !how.replace && view?.isConnected && at?.path === bare && !query && !ui.lost) return scroller()?.scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
   if (!how.stay) history[how.replace ? "replaceState" : "pushState"]({ n: (history.state?.n || 0) + 1 }, "", BASE + bare + (query ? `?${query}` : ""));
   if (next.name === "terminal") {
     // opened by its address, there is no page yet for the passkey's question to stand over: its own, empty
@@ -277,8 +283,9 @@ export const go = async (to, how = {}) => {
   if (next.name === "pin") ui.pin = { typed: "", left: ui.pin.left ?? 5, setting: bare === "/settings/pin" ? 1 : 0, locked: ui.pin.locked };
   if (next.name === "replace") ui.saved = null;
   if (next.name !== "secrets") hidden(false);
-  if (["root", "writes"].includes(next.name)) await feed(next.arg, next.name);
+  const fed = ["root", "writes"].includes(next.name) && feed(next.arg, next.name, true);
   show(next, how);
+  if (fed) fed.then(() => at === next && refresh());
 };
 addEventListener("popstate", () => go(path() + location.search, { stay: true }));
 computer.addEventListener("change", () => view && show(at, { still: true }));
@@ -361,7 +368,7 @@ export const prove = async (title, words, purpose) => {
     w.onshut = () => no(Object.assign(new Error("closed"), { closed: true }));
   });
   try {
-    const answer = await Promise.race([source.prove(purpose), given]);
+    const answer = await Promise.race([device(w, purpose), given]);
     w.done = true;
     puff(c, 0, [0.4, 0.6], 600);
     await pause(calm() ? 0 : 420);
@@ -375,6 +382,23 @@ export const prove = async (title, words, purpose) => {
     given.catch(() => {});
     throw e;
   }
+};
+/** Ask the device. Safari lets a page ask only for a moment after a tap, and moi's own question comes first:
+ * where that took too long, the sheet offers the tap. */
+const device = async (w, purpose) => {
+  const use = await source.prove(purpose);
+  try {
+    return await use();
+  } catch (e) {
+    if (!e.late) throw e;
+  }
+  const b = document.createElement("div");
+  b.className = "sb now";
+  b.innerHTML = button(`Use ${esc(ui.verifier)}`, { b: 1, k: 1 });
+  $(".sheet", w).append(b);
+  mv(b, [{ opacity: 0 }, { opacity: 1 }], 220);
+  await new Promise((ok) => $("button", b).addEventListener("click", (e) => (e.stopPropagation(), ok()), { once: true }));
+  return use();
 };
 /** What a passkey is asked for: this act, about this one thing. moi works it out the same way. */
 const purpose = (what, about) => {
@@ -421,6 +445,7 @@ const verbs = {
     return act("answer", { id, yes: true }, n.asks && [n.asks, "removing always asks"]);
   },
   "answer:no": (id) => act("answer", { id, yes: false }),
+  "terminal:again": () => openTerminal(),
   terminal: (command) => {
     ui.typed = command;
     return go("/terminal");
@@ -752,7 +777,9 @@ const asked = async (id) => {
   if (!was || was === "waits" || ["done", "denied", "expired", "failed", "ended"].includes(a.state)) return show(at, { from: before });
   refresh();
 };
-const feed = async (grant, kind) => {
+const feed = async (grant, kind, anew) => {
+  // another window's commands are not this one's
+  if (anew) ui.feed = null;
   ui.feed = await source.feed(grant, kind === "root" ? "root" : "write").catch(() => []);
 };
 
@@ -811,12 +838,34 @@ const unlock = async () => {
   }
 };
 const openTerminal = async () => {
-  const here = view, { Terminal } = await import("./terminal.js");
-  if (here !== view) return;
-  term = new Terminal($(".screen", view), $(".keys", view), await source.shell(ui.pass), { wide: computer.matches });
+  const here = view, screen = $(".screen", view), proof = ui.pass;
+  // an answer of the passkey opens one pass, and is worth nothing after that
+  ui.pass = null;
+  let shell;
+  try {
+    const { Terminal } = await import("./terminal.js");
+    shell = await source.shell(proof);
+    if (here !== view) return shell.close();
+    screen.replaceChildren();
+    term = new Terminal(screen, $(".keys", view), shell, { wide: computer.matches, locked });
+  } catch (e) {
+    shell?.close();
+    if (here !== view) return;
+    if (e.locked) return locked();
+    screen.innerHTML = `<div class="closed"><b>Terminal did not open</b><span>${esc(capital(e.message || String(e)))}</span>${button("Try again", { do: "terminal:again" })}</div>`;
+    return;
+  }
   if (ui.typed) term.types(ui.typed);
   ui.typed = null;
   mv($(".screen", view), [{ filter: "blur(5px)", opacity: 0.5 }, { filter: "blur(0)", opacity: 1 }], 420);
+};
+/** The pass is over, or moi-terminal started again: the passkey opens another, on the same page. */
+const locked = async () => {
+  const here = view;
+  closeTerminal();
+  ui.unlocked = false;
+  if (!(await unlock())) return here === view && go("/", { replace: true });
+  if (here === view) await openTerminal();
 };
 const closeTerminal = () => {
   if (!term) return;
@@ -826,6 +875,47 @@ const closeTerminal = () => {
 };
 
 // ------------------------------------------------------------------ taps and keys
+/** What was pressed and is not done yet. Pressed again it is not done again; after a moment its button says
+ * that it is on its way, until the page shows what came of it. */
+const doing = new Map();
+const waiting = [];
+let states = 0;
+const keyOf = (b) => `${b.dataset.do.replace(/!$/, "")} ${b.dataset.on || ""}`;
+const marks = () => {
+  for (const b of $$("button[data-do]", document.body)) {
+    const on = doing.get(keyOf(b)) === "shown";
+    if (on !== b.hasAttribute("aria-busy")) on ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy");
+  }
+};
+const does = async (b) => {
+  const k = keyOf(b), before = states;
+  if (doing.has(k)) return;
+  const going = verbs[b.dataset.do]?.(b.dataset.on, b);
+  if (!going?.then) return;
+  doing.set(k, "");
+  const shows = setTimeout(() => (doing.set(k, "shown"), marks()), 160);
+  try {
+    await going;
+    // it is done when the page has it: the state that tells of it is a moment behind the answer
+    if (states === before) await Promise.race([new Promise((ok) => waiting.push(ok)), pause(1200)]);
+  } finally {
+    clearTimeout(shows);
+    doing.delete(k);
+    marks();
+  }
+};
+let goes = null;
+const goesTo = async (to, how) => {
+  if (goes === to) return;
+  goes = to;
+  try {
+    await go(to, how);
+  } finally {
+    if (goes === to) goes = null;
+  }
+};
+// a finger that goes down is seen at once: Safari shows it only where somebody listens
+document.addEventListener("touchstart", () => {}, { passive: true });
 stage.addEventListener("click", (e) => tapped(e));
 rail.addEventListener("click", (e) => tapped(e));
 const tapped = (e) => {
@@ -836,22 +926,26 @@ const tapped = (e) => {
   if (b.dataset.key) return press(b.dataset.key);
   const pick = b.parentElement?.dataset.choice;
   if (pick) return choose(pick, $$("button", b.parentElement).indexOf(b));
-  if (b.dataset.do) return verbs[b.dataset.do]?.(b.dataset.on, b);
+  if (b.dataset.do) return does(b);
   const to = b.dataset.go;
   if (!to) return;
   const picture = b.matches(".hub,.app") && $("canvas", b);
-  go(to, picture ? { rect: picture.getBoundingClientRect() } : {});
+  goesTo(to, picture ? { rect: picture.getBoundingClientRect() } : {});
+};
+/** The other half of a page: what it lists slides in as one, and what both have stays where it is. */
+const turned = (side) => {
+  const s = scroller();
+  refresh({ whole: true });
+  const pick = $(".body .choice", view), then = pick?.closest(".head") || pick;
+  for (let e = then?.nextElementSibling; e; e = e.nextElementSibling) mv(e, [{ opacity: 0, transform: `translateX(${14 * side}px)` }, { opacity: 1, transform: "none" }], 240);
+  if (s) s.scrollTop = Math.min(s.scrollTop, 0);
 };
 const choose = (name, i) => {
+  if ((ui.grant && name in ui.grant ? ui.grant[name] : ui.choice[name]) === i) return;
   if (["server", "until"].includes(name)) ui.grant[name] = i;
   else ui.choice[name] = i;
-  if (name === "mcp" || name === "logs") {
-    const before = big(view).map(shows);
-    refresh();
-    big(view).forEach((c, j) => before.length && morph(c, before[j % before.length], j * 30, 620, i));
-    rows(view, 60);
-    titles(view);
-  } else refresh();
+  if (name === "mcp" || name === "logs") turned(i ? 1 : -1);
+  else refresh();
 };
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") return shut();
@@ -874,10 +968,12 @@ const icons = () => {
 /** Something is not as it was: what this page shows beyond the state is asked for again. */
 export const moved = () => {
   if (at?.name === "approval") ask(at.arg);
-  if (["root", "writes"].includes(at?.name)) feed(at.arg, at.name).then(refresh);
+  if (["root", "writes"].includes(at?.name)) feed(at.arg, at.name).then(() => refresh());
 };
 /** The server's state came: the page changes where it differs. */
 export const take = (state) => {
+  states++;
+  waiting.splice(0).forEach((ok) => ok());
   const before = D;
   D = state;
   skew = 0;
@@ -989,7 +1085,7 @@ const opened = async (to) => {
   } else await source.before?.(next, ui);
   // a link that was used, on the device it set up: moi itself
   if (next.name === "setup" && ui.setup?.gone && ui.standalone) return start("/");
-  if (next.name === "pairing") ui.pair = await source.pairing();
+  if (next.name === "pairing") ui.pair = await source.pairing(new URLSearchParams(to.split("?")[1]));
   return go(to, { replace: true });
 };
 /** What this device remembers, where its browser lets it. */
@@ -1033,7 +1129,7 @@ export const boot = async () => {
     opens(first);
   }
   document.documentElement.classList.add("ready");
-  setInterval(refresh, 1000);
+  setInterval(() => refresh(), 1000);
   // a tap on a push while moi is open goes to its page
   navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});

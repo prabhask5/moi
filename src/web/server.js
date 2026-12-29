@@ -11,7 +11,8 @@ const failed = (message, more) => Object.assign(new Error(message), more);
 const ask = async (path, body, at = API) => {
   let r;
   try {
-    r = await fetch(at + path, { method: body === undefined ? "GET" : "POST", credentials: "same-origin", redirect: "manual", headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    // a phone that was asleep may still hold a connection nothing comes over any more
+    r = await fetch(at + path, { signal: AbortSignal.timeout(body === undefined ? 12000 : 25000), method: body === undefined ? "GET" : "POST", credentials: "same-origin", redirect: "manual", headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw failed("moi can't be reached", { away: true });
   }
@@ -129,18 +130,24 @@ export const demo = (on) => (location.href = on ? "/demo/start" : "/demo/end");
 // ------------------------------------------------------------------ who is here
 const NO = { NotAllowedError: "closed", AbortError: "closed" };
 const passkey = async (make) => {
+  const began = performance.now();
   try {
     return await make();
   } catch (e) {
-    throw failed(NO[e.name] || e.message, { closed: !!NO[e.name] });
+    // refused before anybody can have seen a question: the tap was too long ago for this browser
+    const late = e.name === "NotAllowedError" && performance.now() - began < 350;
+    throw failed(NO[e.name] || e.message, { closed: !!NO[e.name] && !late, late });
   }
 };
-/** The passkey's answer for one purpose: it is worth nothing for another. */
+/** Get ready to ask for the passkey, for one purpose: its answer is worth nothing for another. What comes
+    back asks the device, as often as it takes. */
 export const prove = async (purpose) => {
   const { get } = purpose === "terminal" ? await ask("/challenge", undefined, "/terminal") : await ask(`/webauthn?purpose=${encodeURIComponent(purpose)}`);
-  const key = await passkey(() => navigator.credentials.get({ publicKey: { ...get, challenge: raw(get.challenge), allowCredentials: get.allowCredentials.map((c) => ({ ...c, id: raw(c.id) })) } }));
-  const r = key.response;
-  return { purpose, challenge: get.challenge, credential: { id: key.id, type: key.type, response: { clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData), signature: b64(r.signature) } } };
+  return async () => {
+    const key = await passkey(() => navigator.credentials.get({ publicKey: { ...get, challenge: raw(get.challenge), allowCredentials: get.allowCredentials.map((c) => ({ ...c, id: raw(c.id) })) } }));
+    const r = key.response;
+    return { purpose, challenge: get.challenge, credential: { id: key.id, type: key.type, response: { clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData), signature: b64(r.signature) } } };
+  };
 };
 export const signin = (proof) => ask("/webauthn", proof);
 export const signout = async () => {
@@ -198,10 +205,10 @@ export const grant = async (g, proof) => {
   const { go } = await ask("/webauthn", { ...(proof?.pin ? { proof } : proof), purpose, form: { ...Object.fromEntries(query()), level: g.level, days: g.days, name: g.name } });
   location.assign(go);
 };
-export const pairing = () => ask(`/pairing${location.search}`).then((p) => ({ ...p, state: p.state === "no" ? "gone" : p.state })).catch(() => ({ state: "gone", signs: [] }));
+export const pairing = (of) => ask(`/pairing?${of}`).then((p) => ({ ...p, state: p.state === "no" ? "gone" : p.state })).catch(() => ({ state: "gone", signs: [] }));
 
 // ------------------------------------------------------------------ graphs
-const drawn = new Set(), LIVE = { mem: "mem", cpu: "cpu", heat: "heat" };
+const drawn = new Set(), LIVE = { mem: "mem", cpu: "cpu", heat: "heat", disk: "disk" };
 /** A metric's readings: asked again when the next one is due, and the last one every second. */
 export const graph = (metric, range, of, then) => {
   let on = true, kept = null, timer = 0;
@@ -232,16 +239,37 @@ export const graph = (metric, range, of, then) => {
 
 // ------------------------------------------------------------------ the shell
 /** A pass opens the shell for as long as Terminal stays unlocked; what comes and goes is the shell's own. */
-let pass = null;
+let pass = null, typed = [];
 export const shell = async (proof) => {
   if (proof) pass = (proof.pin ? await act("terminal", {}, proof) : await ask("/open", proof, "/terminal")).pass;
+  if (!pass) throw failed("the passkey opens it", { locked: true });
   return new Shell(pass);
 };
 class Shell {
   constructor(p) {
     this.pass = p;
     this.ready = new Promise((ok) => (this.is = ok));
-    this.waits = [];
+    // what was typed while the passkey was asked for once more
+    this.waits = typed.splice(0);
+    this.off = new AbortController();
+    // a phone that was put away comes back to a connection that is dead, and says so only after minutes
+    let away = 0;
+    const back = () => {
+      if (document.hidden) return void (away = Date.now());
+      if (away && Date.now() - away > 3000) this.again();
+      away = 0;
+    };
+    document.addEventListener("visibilitychange", back, { signal: this.off.signal });
+    addEventListener("online", () => this.again(), { signal: this.off.signal });
+    this.open();
+  }
+  /** Connect anew, at once. */
+  again() {
+    if (this.closed || !this.size) return;
+    clearTimeout(this.timer);
+    if (this.s) this.s.onclose = this.s.onmessage = this.s.onopen = null;
+    this.s?.close();
+    this.tries = 1;
     this.open();
   }
   on(to) {
@@ -280,7 +308,11 @@ class Shell {
     };
     s.onclose = (e) => {
       if (this.closed) return;
-      if (e.code === 4001) return location.reload();
+      if (e.code === 4001) {
+        pass = null;
+        typed = this.waits;
+        return this.to?.locked();
+      }
       this.to?.state(this.failed ? `${this.failed[0].toUpperCase()}${this.failed.slice(1)}.` : "The connection was lost. It comes back by itself.");
       this.timer = setTimeout(() => this.open(), Math.min(8000, 400 * 2 ** (this.tries = (this.tries || 0) + 1)));
       this.failed = null;
@@ -300,6 +332,7 @@ class Shell {
   }
   close() {
     this.closed = true;
+    this.off.abort();
     clearTimeout(this.timer);
     this.s?.close();
   }

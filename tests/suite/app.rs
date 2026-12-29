@@ -936,7 +936,7 @@ fn the_backup_says_how_far_it_is() {
 #[test]
 fn the_tick_of_the_daemon_keeps_a_reading_a_minute() {
     let (s, _) = signed_in("app-minute", "");
-    metrics::minute(&s.cx, &mut None);
+    metrics::minute(&s.cx, &mut metrics::Counters::default());
     let kept: i64 = db(&s).conn().query_row("SELECT COUNT(*) FROM metrics WHERE mem > 0", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, 1);
     app::tick(&s.cx);
@@ -979,4 +979,154 @@ fn a_daemon_that_is_still_at_it_is_not_said_to_have_stopped() {
     let body: Value = serde_json::from_slice(&said.body).unwrap();
     assert_eq!((said.status, &body["stopped"]), (504, &Value::Null), "{body}");
     assert!(body["error"].as_str().unwrap().contains("still at it"), "{body}");
+}
+
+/// What the disks move is measured by moi itself, all physical disks together and no partition twice.
+#[test]
+fn how_fast_the_disks_are_is_measured() {
+    let (s, _) = signed_in("app-disks", "");
+    let stat = |nvme: u64, sda: u64| {
+        let line = |major: u32, name: &str, read: u64, written: u64| {
+            format!("{major:>4} 0 {name} 10 0 {read} 5 10 0 {written} 5 0 5 10\n")
+        };
+        let text = [
+            line(259, "nvme0n1", nvme, 0),
+            line(259, "nvme0n1p1", nvme, 0),
+            line(8, "sda", 1000, sda),
+            line(8, "sda1", 1000, sda),
+            line(7, "loop0", nvme * 9, 0),
+        ]
+        .concat();
+        s.fixture.write(Path::new("/proc/diskstats"), text.as_bytes(), 0o444).unwrap();
+    };
+    let mut before = metrics::Counters::default();
+    stat(2048, 0);
+    assert_eq!(metrics::now(s.cx.host.as_ref(), &mut before).disk, None, "one look says no speed");
+    // ten seconds later: 10 MB read from one, 5 MB written to the other
+    s.fixture.advance(Duration::from_secs(10));
+    stat(2048 + 20_480, 10_240);
+    assert_eq!(metrics::now(s.cx.host.as_ref(), &mut before).disk, Some(1.5));
+    // the counters start again after a boot: no speed is made up
+    s.fixture.advance(Duration::from_secs(10));
+    stat(0, 0);
+    assert_eq!(metrics::now(s.cx.host.as_ref(), &mut before).disk, None);
+    let n = metrics::Numbers { disk: Some(3.0), ..Default::default() };
+    metrics::keep(&db(&s), cestmoi::host::unix_seconds(s.cx.host.now()), &n);
+    let g = s.json("/api/graph?metric=disk&range=1h");
+    assert_eq!((&g["values"][96], &g["max"]), (&json!(3.0), &json!(15.0)), "{g}");
+}
+
+fn listed(s: &Server) -> Vec<apps::App> {
+    apps::list(&s.cx.host, &cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap(), &db(s)).unwrap()
+}
+
+/// An app Uptime Kuma does not ask has a day and a month all the same, from moi's own looks.
+#[test]
+fn each_app_has_a_month_of_moi_s_own_readings() {
+    let (s, _) = signed_in("app-readings", "");
+    let mut one: Vec<apps::App> = listed(&s).into_iter().filter(|a| !a.monitor).take(1).collect();
+    let db = db(&s);
+    let now = cestmoi::host::unix_seconds(s.cx.host.now());
+    let first = now / 300 * 300 - 32 * 86_400;
+    // written to memory first: nine thousand readings are not what is tested
+    db.conn().execute_batch("PRAGMA synchronous = OFF").unwrap();
+    for n in 0..=(32 * 288) {
+        let at = first + n * 300;
+        one[0].memory = Some(0.5);
+        one[0].cpu = Some(2.0);
+        // down for the hour that began ten hours ago
+        one[0].state = if at / 3600 == now / 3600 - 10 { apps::State::Down } else { apps::State::Up };
+        metrics::keep_apps(&db, at, &one);
+    }
+    let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM app_metrics", [], |r| r.get(0)).unwrap();
+    assert!((29 * 24 + 288..=30 * 24 + 25 * 12 + 24).contains(&count), "{count}");
+    let app = listed(&s).into_iter().find(|a| a.id == one[0].id).unwrap();
+    assert_eq!(app.day[13], Some(0), "{:?}", app.day);
+    assert_eq!(app.day.iter().filter(|d| **d == Some(1)).count(), 23, "{:?}", app.day);
+    let (day, month) = (app.up24.unwrap(), app.up30.unwrap());
+    assert!((0.95..0.97).contains(&day) && month > 0.998 && month < 1.0, "{day} {month}");
+    for range in ["1h", "24h", "7d", "30d"] {
+        let g = s.json(&format!("/api/graph?metric=amem&range={range}&of={}", app.id));
+        let got = g["values"].as_array().unwrap().iter().filter(|v| !v.is_null()).count();
+        assert!(got > 94, "{range}: {got} of 97");
+    }
+    // stopped on purpose is not down
+    one[0].state = apps::State::Stopped;
+    metrics::keep_apps(&db, now, &one);
+    let up: Option<f64> =
+        db.conn().query_row("SELECT up FROM app_metrics ORDER BY at DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(up, None);
+}
+
+fn used(name: &str, image: &str, project: &str, mem: f64, cpu: f64) -> metrics::Used {
+    let container = json!({ "Id": name, "Names": [format!("/{name}")], "Image": image, "State": "running",
+        "Labels": { "com.docker.compose.project": project } });
+    metrics::Used { name: name.into(), mem, cpu: Some(cpu), container }
+}
+
+/// Every container is counted once, with its app or under a name of its own.
+#[test]
+fn what_an_app_uses_is_all_of_its_containers() {
+    let (s, _) = signed_in("app-shares", "");
+    let mut apps: Vec<apps::App> = listed(&s).into_iter().take(1).collect();
+    let part = apps[0].parts[0].clone();
+    let all = [
+        used(&part, "example/a", "books", 0.25, 1.04),
+        used("books-worker", "example/worker", "books", 0.5, 0.52),
+        used("gluetun", "qmcgaw/gluetun", "", 0.125, 0.1),
+        used("lonely", "example/lonely", "", 0.0625, 0.1),
+    ];
+    let left = metrics::share_out(&mut apps, &all);
+    assert_eq!((apps[0].memory, apps[0].cpu), (Some(0.75), Some(1.6)));
+    let names: Vec<String> = metrics::rest(&left, &cestmoi::deployers::Deployers::default())
+        .into_iter()
+        .map(|(name, mem, _)| format!("{name} {mem}"))
+        .collect();
+    assert_eq!(names, ["Gluetun 0.13", "Lonely 0.06"]);
+}
+
+/// A tool names what it deploys for itself (`compass-ui-a5b6`): moi says the address, which a person knows.
+#[test]
+fn what_another_tool_deploys_is_called_by_its_address() {
+    let (s, _) = signed_in("app-named", "");
+    crate::routes::tool_route(&s.fixture);
+    let apps = listed(&s);
+    let maps = apps.iter().find(|a| a.address == "maps.example.com").expect("the deployed app");
+    assert_eq!((maps.id.as_str(), maps.name.as_str()), ("maps", "Maps"));
+    // where several are of one project, what is left without it is the app's own name
+    let names = ["my-shop-website-k3v9qa", "my-shop-orders-a81bcz", "my-shop-orders-next-zz01ab", "my-blog-p0o9i8"];
+    let names: Vec<String> = names.iter().map(ToString::to_string).collect();
+    let own: Vec<Option<String>> = names.iter().map(|n| apps::own_name(n, &names)).collect();
+    let own: Vec<&str> = own.iter().map(|n| n.as_deref().unwrap_or("-")).collect();
+    assert_eq!(own, ["website", "orders", "orders-next", "blog"]);
+    assert_eq!(apps::own_name("my-shop-website-k3v9qa", &names[..1]), None);
+}
+
+#[test]
+fn a_job_is_red_only_when_it_failed_and_a_weekly_check_says_when() {
+    let (s, _) = signed_in("app-jobs", "");
+    let ran = |job: &str, status: &str| {
+        db(&s)
+            .conn()
+            .execute(
+                "INSERT INTO schedule_runs (job, last_run, last_status, last_message, last_duration_ms) VALUES (?1, 1795000000, ?2, 'OK', 5)",
+                (job, status),
+            )
+            .unwrap();
+    };
+    for (job, status) in [("check:storage", "up"), ("a", "ok"), ("b", "skipped"), ("c", "failed"), ("d", "down")] {
+        ran(job, status);
+    }
+    s.cx.live.stale(&["logs", "checks"]);
+    s.json("/api/state");
+    std::thread::sleep(Duration::from_millis(400));
+    let d = s.json("/api/state");
+    let bad: Vec<&str> = d["logs"]["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|j| j["ok"] == false)
+        .map(|j| j["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(bad.len(), 2, "{bad:?}");
 }

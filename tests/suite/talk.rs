@@ -250,6 +250,15 @@ fn a_command_shows_what_it_changed_at_its_end_and_moi_log_keeps_it() {
     let log = String::from_utf8(log).unwrap();
     assert!(log.contains("moi config check changed monitor atlas: dozzle (Uptime Kuma)\n"), "{log}");
     assert!(log.contains("because moi's names have no server name in them\n"), "{log}");
+    // on a phone's terminal no line is longer than it is wide, and no word is broken
+    let mut narrow = Vec::new();
+    {
+        let _phone = talk::look_as(talk::Look { width: 40, color: false });
+        cli::execute(&cli::parse(&["log"]).unwrap(), Arc::clone(&host), &mut narrow).unwrap();
+    }
+    let narrow = String::from_utf8(narrow).unwrap();
+    assert!(narrow.lines().all(|l| l.chars().count() <= 40), "{narrow}");
+    assert!(narrow.contains("\n  because moi's names have no server\n    name in them\n"), "{narrow}");
     let mut json = Vec::new();
     cli::execute(&cli::parse(&["log", "--json"]).unwrap(), Arc::clone(&host), &mut json).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&json).unwrap();

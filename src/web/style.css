@@ -28,7 +28,8 @@
   }
 }
 *, ::before, ::after { box-sizing: border-box; }
-* { margin: 0; padding: 0; }
+/* a finger that taps twice taps twice: it does not zoom, and no tap waits to see whether another comes */
+* { margin: 0; padding: 0; touch-action: manipulation; }
 /* asked for by the device: words of good and bad, and quiet ones, stand out more */
 @media (prefers-contrast: more) and (prefers-color-scheme: light) {
   :root:not(.dark) { --up: #1d6b47; --no: #a92c1d; --ink2: #2b3a8f; }
@@ -129,6 +130,19 @@ p.lower, .lower { margin-bottom: 12px; }
 .big .bar { --t: 1.1px; }
 .big .btn.s { min-height: calc(34 * var(--t)); }
 .btn:disabled { opacity: .4; }
+/* under the finger, at once */
+.btn:active, .choice button:active, .keys button:active, .hb:active, .back:active, .tabs button:active, [data-go]:active, .toggle:active { opacity: .62; }
+/* on its way: three dots swell where its words were, until what it does is on the page */
+[aria-busy] { cursor: default; }
+.btn[aria-busy] { position: relative; }
+.btn[aria-busy]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(46px, 100% - 12px); height: 12px; background: radial-gradient(circle closest-side, currentColor 92%, transparent) 0 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 50% 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 100% 50% / 12px 100% no-repeat; animation: swells 1s infinite; }
+.btn[aria-busy] { -webkit-text-fill-color: transparent; }
+.toggle[aria-busy] { opacity: .5; }
+@keyframes swells {
+  0%, 100% { background-size: 12px 100%, 7px 50%, 5px 34%; }
+  33% { background-size: 5px 34%, 12px 100%, 7px 50%; }
+  66% { background-size: 7px 50%, 5px 34%, 12px 100%; }
+}
 .plain { text-decoration: underline; }
 .two { display: flex; gap: 10px; margin-top: 12px; }
 .two .btn { flex: 1; }
@@ -141,6 +155,7 @@ p.lower, .lower { margin-bottom: 12px; }
 .root .btn { margin-top: 12px; }
 .facts { padding: 4px 16px; }
 .facts div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; }
+.facts div > :first-child { flex: none; max-width: 60%; }
 .facts div + div { border-top: 1.5px dashed color-mix(in srgb, var(--line) 26%, transparent); }
 .facts span:last-child { text-align: right; font-weight: 600; font-size: calc(14 * var(--t)); overflow-wrap: anywhere; }
 .field { border: 1.5px solid var(--line); border-radius: 12px; background: var(--field); padding: 12px 14px; width: 100%; font-size: calc(14 * var(--t)); display: block; resize: none; }
@@ -226,6 +241,12 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
 .ml { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 7px; }
 .ml b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml span { white-space: nowrap; }
+.most { display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; align-items: baseline; }
+.most + .most { margin-top: 20px; }
+.most .addr { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; font-size: calc(16 * var(--t)); }
+.most .addr i { font-style: normal; font-weight: 400; color: var(--ink2); }
+.most .serif { font-size: calc(17 * var(--t)); }
+.most > :last-child { grid-column: 1 / -1; }
 .hubs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--between); }
 .hub { overflow: hidden; }
 .hub .pr { border-bottom: 1.5px solid var(--line); }
@@ -246,6 +267,7 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
 .acts .after { width: 100%; padding-bottom: 6px; }
 .after b, .then { display: block; margin-bottom: 9px; font-size: calc(13.5 * var(--t)); }
 .ht { border-radius: 10px; background-image: radial-gradient(var(--soft) 1.5px, transparent 1.9px), radial-gradient(var(--soft) 1.5px, transparent 1.9px); background-size: 8px 8px; background-position: 0 0, 4px 4px; }
+.now { padding-top: 0 !important; }
 .shade { position: absolute; inset: 0; z-index: 28; background: color-mix(in srgb, var(--paper) 62%, transparent); }
 .sheet { position: absolute; left: 0; right: 0; bottom: 0; border-top: 1.5px solid var(--line); border-radius: 28px 28px 0 0; background: var(--paper) var(--grain); z-index: 30; overflow: hidden; box-shadow: 0 -4px 0 var(--mis); }
 .sheet .sb { padding: 22px 20px max(20px, var(--bottom)); }
@@ -282,7 +304,7 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
 /* the terminal */
 .tty { position: absolute; inset: calc(var(--bar) + 2px) 0 calc(max(14px, var(--bottom) - 12px) + 90px); display: flex; flex-direction: column; }
 .tty h1 { font-size: calc(28 * var(--t)); padding: 2px 20px 19px; }
-.screen { flex: 1; min-height: 0; background: #2b3a8f; color: #f5f0e6; padding: 14px 16px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.screen { flex: 1; min-height: 0; background: #2b3a8f; color: #f5f0e6; padding: 12px 8px 12px 12px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 .keys { display: flex; gap: 6px; padding: 10px 10px 0; }
 .keys button { flex: 1; height: 38px; border: 1.5px solid var(--line); border-radius: 9px; text-align: center; font: 600 calc(13 * var(--t))/1 var(--sans); background: var(--paper); touch-action: manipulation; }
 .keys .wide { flex: 1.7; }
@@ -296,6 +318,8 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
 .xterm .xterm-viewport { background: none !important; }
 .tty-note { position: absolute; right: 16px; top: 12px; background: var(--pink); color: #2b3a8f; border-radius: 9px; padding: 6px 10px; font-size: calc(12.5 * var(--t)); font-weight: 600; }
 .screen { position: relative; }
+.closed { margin: auto; max-width: 320px; display: grid; gap: 8px; justify-items: center; text-align: center; font-size: calc(14 * var(--t)); }
+.closed .btn { margin-top: 8px; }
 .tty-copy { position: absolute; right: 16px; bottom: 14px; z-index: 3; }
 
 /* on a computer: the places at the left, cards side by side */
@@ -355,6 +379,6 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
   .halves, .ask { grid-template-columns: 1fr; gap: 0; }
   .halves > div > h2:first-child { margin-top: 26px; }
 }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } .btn[aria-busy]::after { animation: none; } }
 .switch .body { max-width: 440px; margin: 0 auto; text-align: center; }
 .switch .quiet { margin: 10px 0 22px; }

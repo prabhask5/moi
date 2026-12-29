@@ -33,7 +33,7 @@ const leave = (el, root) => {
   else end();
 };
 /** The attributes a movement or the user's hand keeps. */
-const KEPT = new Set(["data-p", "value", "width", "height"]);
+const KEPT = new Set(["data-p", "value", "width", "height", "aria-busy"]);
 const attributes = (el, to) => {
   for (const { name } of [...el.attributes]) if (!to.hasAttribute(name) && !KEPT.has(name)) el.removeAttribute(name);
   for (const { name, value } of to.attributes) if (!KEPT.has(name) && el.getAttribute(name) !== value) el.setAttribute(name, value);
@@ -74,7 +74,7 @@ const children = (el, to, cx) => {
   // what goes: with a movement where it stands, or at once
   for (const over of pool.values())
     for (const n of over) {
-      if (n.nodeType === 1 && n.dataset.k && el.matches(".list,.grid,.series") && !calm()) {
+      if (n.nodeType === 1 && n.dataset.k && el.matches(".list,.grid,.series") && !calm() && !cx.whole) {
         n.leaving = true;
         cx.left.push(n);
       } else n.remove();
@@ -100,11 +100,11 @@ const children = (el, to, cx) => {
     } else if (same.nodeType === 1) element(same, n, cx);
   }
 };
-/** Make `el` what `html` says. */
-export const patch = (el, html) => {
+/** Make `el` what `html` says; with `whole`, all of it at once, for whoever moves it as one. */
+export const patch = (el, html, { whole = false } = {}) => {
   const to = document.createElement("template");
   to.innerHTML = html;
-  const cx = { turned: [], popped: [], came: [], left: [], moved: false, title: null }, slide = places(el);
+  const cx = { turned: [], popped: [], came: [], left: [], moved: false, title: null, whole }, slide = whole ? () => {} : places(el);
   children(el, to.content, cx);
   slide(cx.moved ? 720 : 380);
   cx.left.forEach((e) => leave(e, el));
@@ -113,11 +113,12 @@ export const patch = (el, html) => {
   for (const n of cx.came) {
     if (n.nodeType !== 1) continue;
     [...(n.matches("canvas[data-p]") ? [n] : []), ...n.querySelectorAll("canvas[data-p]")].forEach(rest);
+    if (whole) continue;
     if (n.matches("s")) mv(n, [{ backgroundSize: "0 1.5px" }, { backgroundSize: "100% 1.5px" }], 420, 100);
     else if (n.matches(".r")) mv(n, [{ opacity: 0, transform: "translate(8px,6px)" }, { opacity: 1, transform: "none" }], 550, 0, SPRING);
     else rows(n);
   }
-  if (cx.title) titles(cx.title.parentElement);
+  if (cx.title && !whole) titles(cx.title.parentElement);
   beats(el);
   return cx;
 };

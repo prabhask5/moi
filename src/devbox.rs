@@ -254,9 +254,7 @@ pub fn for_app(host: &Arc<dyn Host>, config: &Config, db: &Db) -> serde_json::Va
             parts(v) > parts(have)
         })
     });
-    let places = places(host.as_ref(), config);
-    let code = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str).map(str::to_string);
-    let names: Vec<String> = [code, places.map(|p| p.host)].into_iter().flatten().collect();
+    let names = hosts(host.as_ref(), config);
     let kept = crate::house::kept(db);
     let home: Vec<String> = [kept.code, kept.dev].into_iter().flatten().collect();
     let why = match &vm {
@@ -276,6 +274,13 @@ pub fn for_app(host: &Arc<dyn Host>, config: &Config, db: &Db) -> serde_json::Va
         "names": names,
         "home": home,
     })
+}
+
+/// The public names its gateway answers: the editor's, and the device's.
+pub fn hosts(host: &dyn Host, config: &Config) -> Vec<String> {
+    let found = host_config(host, config).unwrap_or_default();
+    let code = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str).map(str::to_string);
+    [code, places(host, config).map(|p| p.host)].into_iter().flatten().collect()
 }
 
 /// Whether this process wakes the devbox now; `Some` says so.

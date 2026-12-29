@@ -73,7 +73,7 @@ export const needing = (name) => NEED[name]();
 export const fresh = () => ({
   pages: "all", host: `moi.${DOMAIN}`, test: null, up_since: START - 41 * 86400, looked: START - 20, boot: null, terminal_lock: 900,
   needs: [NEED.photos(), NEED.media(), NEED.old()],
-  numbers: { mem: last("mem"), mem_max: 16, cpu: last("cpu"), cores: 4, heat: 48 },
+  numbers: { mem: last("mem"), mem_max: 16, cpu: last("cpu"), cores: 4, heat: 48, disk: last("disk") },
   apps: [
     app(0, "media", "Media", "b", `media.${DOMAIN}`, "anyone", 2.4, 7, "10.8", [23], 0.998, 0.9996, { state: "down", since: when(9, 38), why: "Connection refused.", down_note: "Its container stopped by itself at 09:38.", busy_words: "Whoever is watching is cut off." }),
     app(1, "photos", "Photos", "a", `photos.${DOMAIN}`, "you", 1.6, 3, "2.3", [], 1, 0.9999, { home: "photos.home", next: "2.4" }),
@@ -101,14 +101,14 @@ export const fresh = () => ({
     ].map(([icon, inks, command, at, who, note], i) => ({ id: `c${i}`, icon, inks, command, at, who, note })),
   },
   metrics: {
-    source: "beszel", warm: 75, speed: "Media disk", disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
+    source: "beszel", warm: 75, disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
     by_memory: [["Media", 2.4], ["Photos", 1.6], ["Notes", 0.9], ["Code", 0.7], ["Recipes", 0.5], ["Radio", 0.2]], by_cpu: [["Media", 7], ["Photos", 3], ["Code", 2], ["Notes", 1]],
     checks: [CHECK("Resources", "memory, processor, heat"), CHECK("Storage", "every disk, room and health"), CHECK("Services", "34 of 34 run"), CHECK("SSH", "from your computers")],
   },
   backups: {
     last: when(3, 30), size: 1.2e9, databases: 4, away: true, kept: "7 days, 4 weeks, 12 months", next: when(3, 30, 25), running: null, failed: null,
     runs: [{ at: when(3, 30), size: 1.2e9, took: 48 }, { at: when(3, 30, 23), size: 1.2e9, took: 51 }, { at: when(3, 30, 22), size: 1.1e9, took: 47 }],
-    checks: [CHECK("Backup", "made every night"), CHECK("Restore test", "every Sunday, last one worked")],
+    checks: [{ ...CHECK("Backup", "made every night"), seldom: true, last: when(3, 30), next: when(3, 30, 25) }, { ...CHECK("Restore test", "a part is brought back, every week"), seldom: true, last: when(5, 30, 20), next: when(5, 30, 27) }],
   },
   adguard: { state: "works", blocked_share: last("dns") / 100, blocked: 4310, questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
   secrets: {

@@ -44,12 +44,17 @@ const COUNTERS: [(u64, &str); 10] = [
     (201, "soft read errors"),
 ];
 
-/// Physical disks from `/sys/block`, for `disks = "auto"`.
+/// The names of the physical disks, from `/sys/block`.
+pub(crate) fn physical(host: &dyn Host) -> Vec<String> {
+    let mut names = host.read_dir(Path::new("/sys/block")).unwrap_or_default();
+    names.retain(|name| !["loop", "ram", "zram", "dm-", "sr", "md", "fd", "nbd"].iter().any(|p| name.starts_with(p)));
+    names
+}
+
+/// The physical disks, for `disks = "auto"`.
 fn discover(host: &dyn Host) -> Vec<Disk> {
-    host.read_dir(Path::new("/sys/block"))
-        .unwrap_or_default()
+    physical(host)
         .into_iter()
-        .filter(|name| !["loop", "ram", "zram", "dm-", "sr", "md", "fd", "nbd"].iter().any(|p| name.starts_with(p)))
         .map(|name| Disk {
             kind: if name.starts_with("nvme") { "nvme" } else { "auto" }.to_string(),
             device: format!("/dev/{name}"),

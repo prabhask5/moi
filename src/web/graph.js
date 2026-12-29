@@ -149,7 +149,11 @@ export class Graph {
   }
   /** Its number: a dash where nothing could be read. */
   says(v) {
-    roll(this.num, v == null ? "–" : (v * this.max).toFixed(this.dec), (v ?? 0) >= (this.shown ?? 0));
+    // a small number says more in the smaller unit, or with a digit more
+    const n = (v ?? 0) * this.max, less = this.less && n < this.less.under ? this.less : null, how = less || this;
+    roll(this.num, v == null ? "–" : (n * (less ? less.times : 1)).toFixed(how.dec), (v ?? 0) >= (this.shown ?? 0));
+    const unit = this.num.parentElement.querySelector("small");
+    if (unit && unit.textContent !== how.unit) unit.textContent = how.unit;
     this.shown = v;
   }
   /** Draw one moment; whether there is more to come. */
