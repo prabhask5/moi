@@ -302,7 +302,7 @@ What changed in this run (7 changes):
     - the history of this server in
       /var/lib/moi/state: none: no
       snapshot of this server yet → a
-      first snapshot: 155 files of its
+      first snapshot: 154 files of its
       setup; because the first `moi
       init`: every later change of the
       server is told from this one;

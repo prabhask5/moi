@@ -635,7 +635,10 @@ fn a_verification_that_passes_replaces_what_an_older_boot_left() {
     let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
     assert!(!facts.problems.iter().any(|p| p.what.contains("the last boot")), "{:?}", facts.problems);
     let boot = facts.services.iter().find(|s| s.name == "last boot").unwrap();
-    assert_eq!((boot.state, boot.at), (cestmoi::screen::State::Good, Some(start)));
+    // the time beside it is the boot's, whatever was looked at since
+    let booted = cestmoi::boot::booted(s.host.as_ref());
+    assert!(booted.is_some_and(|at| at < start));
+    assert_eq!((boot.state, boot.at), (cestmoi::screen::State::Good, booted));
     assert_eq!(boot.says, format!("{0} of {0} checks", now.total));
     // one that fails still replaces nothing: it only takes off what holds no longer
     s.db().set_setting("verify.result", &left.to_string());

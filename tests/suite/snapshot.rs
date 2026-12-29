@@ -424,7 +424,7 @@ fn systemd_units_owned_by_the_owner() {
     assert_eq!(lines(&s.read("snapshot/systemd/enabled-units.txt"))[..2], ["chrony.service", "cron.service"]);
     assert!(s.read("snapshot/systemd/unit-file-states.txt").contains("ssh.service disabled\n"));
     // socket activation: ssh.service is disabled but started by its socket
-    assert_eq!(s.read("snapshot/systemd/triggered-by.txt"), "ssh.service ssh.socket\n");
+    assert_eq!(s.read("volatile/triggered-by.txt"), "ssh.service ssh.socket\n");
     assert!(s.read("volatile/running-services.txt").contains("docker.service"));
     assert!(!s.has("volatile/failed-units.txt"));
 }

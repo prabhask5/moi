@@ -174,7 +174,7 @@ What changed in this run (7 changes):
     - the shared network (network.shared in /etc/moi/moi.toml): none → homelab; because `--yes`
       takes what moi proposes; undo: `moi init network` chooses again
     - the history of this server in /var/lib/moi/state: none: no snapshot of this server yet → a
-      first snapshot: 155 files of its setup; because the first `moi init`: every later change of
+      first snapshot: 154 files of its setup; because the first `moi init`: every later change of
       the server is told from this one; undo: `moi uninstall` asks whether the history goes too
     - the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running:
       /usr/local/bin/moi daemon; because moi runs as a service: it checks the server every few

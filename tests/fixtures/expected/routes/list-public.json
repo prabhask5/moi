@@ -204,7 +204,7 @@
       "name": "",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
@@ -215,7 +215,7 @@
       "name": "",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
@@ -226,7 +226,7 @@
       "name": "",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
@@ -238,7 +238,7 @@
       "only": [],
       "open": [],
       "port": 3000,
-      "who": "lan",
+      "who": "",
       "why": "dokploy.home is answered already by a route of the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy) (/etc/dokploy/traefik/dynamic/dokploy.yml)"
     },
     {
@@ -298,7 +298,7 @@
       "only": [],
       "open": [],
       "port": 8096,
-      "who": "lan",
+      "who": "",
       "why": "jellyfin.home is answered already by a route moi did not make (label of jellyfin)"
     },
     {
@@ -345,7 +345,7 @@
       "name": "qbittorrent.home",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)"
     },
     {
@@ -368,7 +368,7 @@
       "name": "sabnzbd.home",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)"
     },
     {
@@ -391,7 +391,7 @@
       "name": "",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
@@ -402,7 +402,7 @@
       "name": "",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
@@ -425,7 +425,7 @@
       "name": "",
       "only": [],
       "open": [],
-      "who": "lan",
+      "who": "",
       "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
@@ -449,8 +449,88 @@
       "only": [],
       "open": [],
       "port": 3001,
-      "who": "lan",
+      "who": "",
       "why": "uptime.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/uptime-kuma.yml): `moi route edit uptime.home` at a terminal asks whether moi's route takes its place"
+    },
+    {
+      "blocked": [],
+      "by": "dokploy",
+      "container": "compass-ui-a5b6",
+      "health": "",
+      "kind": "public",
+      "name": "compass.example.com",
+      "only": [],
+      "open": [],
+      "who": "not known"
+    },
+    {
+      "blocked": [],
+      "by": "dokploy",
+      "container": "",
+      "health": "",
+      "kind": "home",
+      "name": "dokploy.home",
+      "only": [],
+      "open": [],
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "by": "somebody else",
+      "container": "jellyfin",
+      "health": "",
+      "kind": "home",
+      "name": "jellyfin.home",
+      "only": [],
+      "open": [],
+      "port": 8096,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "by": "dokploy",
+      "container": "shelfmark-app-p9q1",
+      "health": "",
+      "kind": "public",
+      "name": "shelfmark.example.com",
+      "only": [],
+      "open": [],
+      "who": "not known"
+    },
+    {
+      "blocked": [],
+      "by": "dokploy",
+      "container": "stencil-planner-x7k2",
+      "health": "",
+      "kind": "public",
+      "name": "stencil.example.com",
+      "only": [],
+      "open": [],
+      "who": "not known"
+    },
+    {
+      "blocked": [],
+      "by": "somebody else",
+      "container": "jellyfin",
+      "health": "",
+      "kind": "public",
+      "name": "tv.example.com",
+      "only": [],
+      "open": [],
+      "port": 8096,
+      "who": "not known"
+    },
+    {
+      "blocked": [],
+      "by": "somebody else",
+      "container": "uptime-kuma",
+      "health": "",
+      "kind": "home",
+      "name": "uptime.home",
+      "only": [],
+      "open": [],
+      "port": 3001,
+      "who": "lan"
     }
   ],
   "ok": true,

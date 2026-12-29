@@ -117,6 +117,8 @@ pub(crate) fn to_metadata(md: &fs::Metadata) -> Metadata {
     Metadata {
         kind,
         size: md.len(),
+        // of a small file a file system may count no block of its own
+        on_disk: if md.len() < 1 << 20 { md.len() } else { md.len().min(md.blocks() * 512) },
         mode: md.mode() & 0o7777,
         uid: md.uid(),
         gid: md.gid(),

@@ -143,7 +143,7 @@ pub fn came_back(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
 }
 
 /// When the machine booted, from its uptime; `None` when it cannot be read.
-fn booted(host: &dyn Host) -> Option<i64> {
+pub fn booted(host: &dyn Host) -> Option<i64> {
     Some(crate::host::unix_seconds(host.now()) - crate::clean::files::uptime(host)?)
 }
 
