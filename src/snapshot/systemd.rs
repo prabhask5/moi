@@ -94,7 +94,8 @@ impl Collector for Systemd {
                 }
             }
             triggered.sort();
-            out.stable("systemd/triggered-by.txt", lines(triggered));
+            // of what runs now: a service started on demand comes and goes, and is no change of the setup
+            out.volatile("triggered-by.txt", lines(triggered));
             out.volatile("running-services.txt", running);
         }
         if let Some(failed) =

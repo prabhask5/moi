@@ -131,7 +131,7 @@ pub const TABLE: &[Row] = &[
     row("data fungible", Waits(Data), "what is under the path leaves the backup"),
     row("data keep", Write, ""),
     row("data forget", Waits(Data), "a path leaves the backup"),
-    row("check", Read, "runs checks and sends their results to Kuma, as the daemon does"),
+    row("check", Read, "runs the checks now; with `--push` their results go to Uptime Kuma, as the daemon's do"),
     row("monitors", Read, ""),
     row("monitors sync", Write, "waits when it asks: about monitors moi didn't make"),
     row("monitors list", Read, ""),

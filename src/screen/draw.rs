@@ -303,7 +303,8 @@ fn vitals(facts: &Facts, live: &Live, style: Style, width: usize) -> Vec<Line> {
         vec![if drawn { title.filled(2 + LABEL + long + 2 + VALUE).with(Tone::Dim, "last 24 hours") } else { title }];
     for name in ["processor", "memory", "swap", "heat"] {
         let Some(value) = live.vitals.get(name) else { continue };
-        let limit = facts.limits.get(name).copied().unwrap_or(100);
+        let calm = facts.calm.iter().any(|vital| vital == name);
+        let limit = if calm { 1000 } else { facts.limits.get(name).copied().unwrap_or(100) };
         let unit = if name == "heat" { " °C" } else { "%" };
         let line = Line::default()
             .plain("  ")

@@ -1572,6 +1572,9 @@ fn moi_devbox_log_shows_what_devbox_and_moi_changed_for_it() {
     // only the ones that say the word
     let (_, found) = s.moi(&["devbox", "log", "backup.paths"]);
     assert!(found.contains("backup.paths") && !found.contains("daemon-reload"), "{found}");
+    let found = kept(&["--json", "devbox", "log", "backup.paths"]);
+    assert!(!found.is_empty() && found.iter().all(|change| change["what"].as_str().unwrap().contains("backup.paths")));
+    assert_eq!(kept(&["--json", "devbox", "log", "no such word"]), Vec::<serde_json::Value>::new());
 }
 
 /// devbox's paths on this server.

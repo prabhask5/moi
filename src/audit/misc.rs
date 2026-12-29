@@ -86,9 +86,11 @@ fn incus_bridge<'a>(program: &str, address: &'a str) -> Option<&'a str> {
 
 pub(super) fn listeners(view: &View<'_>) -> Section {
     let mut s = Section::new("listeners", "Programs listening on the server outside Docker");
-    const EXPECTED: [&str; 6] = ["docker-proxy", "systemd-resolve", "sshd", "systemd", "chronyd", "dockerd"];
+    const EXPECTED: [&str; 7] =
+        ["docker-proxy", "systemd-resolve", "sshd", "systemd", "chronyd", "dockerd", "containerd"];
     let containers = view.containers();
-    let units = view.custom_units();
+    // a drop-in changes a unit, and is none: it can name any other unit it starts after
+    let units: Vec<String> = view.custom_units().into_iter().filter(|u| !u.contains(".d/")).collect();
     let mut seen = BTreeSet::new();
     for line in view.volatile_lines("listening.txt") {
         let mut fields = line.splitn(3, ' ');

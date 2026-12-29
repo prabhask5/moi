@@ -199,7 +199,7 @@ pub fn declared(host: &dyn Host, config: &crate::config::Config) -> Vec<Declared
             });
             let bytes = match own {
                 Some(fs) => Some(used(fs)),
-                None if host.exists(at) => Some(crate::backup::run::tree_size(host, at)),
+                None if host.exists(at) => Some(crate::backup::run::size_on_disk(host, at)),
                 None => None,
             };
             Declared {

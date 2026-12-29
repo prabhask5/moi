@@ -8,6 +8,7 @@
 
 pub mod doubles;
 pub mod lan;
+pub mod others;
 pub mod public;
 pub mod recheck;
 pub mod test;
@@ -896,8 +897,12 @@ pub struct Row {
     pub container: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
-    /// `only me`, `anyone`, or `lan` for a name at home.
+    /// `only me`, `anyone`, `lan` for a name at home, `not known` for a public name moi did not make, or
+    /// empty for a container that has no name.
     pub who: &'static str,
+    /// Who made the name, where moi did not (`dokploy`), or where it leads on to another (`moi`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     pub health: String,
     /// Paths open to everybody although the name is behind the sign-in: not protected, not logged.
     pub open: Vec<String>,
@@ -966,6 +971,7 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             container,
             port: port(&entry.to),
             who: entry.who.words(),
+            by: None,
             health: entry.health.clone(),
             open: entry.bypassed(),
             blocked: entry.blocked.clone(),
@@ -997,7 +1003,8 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             // a swarm task by its service, whose name outlives the task
             container: one.owner().to_string(),
             port: one.to.as_ref().and_then(port),
-            who: "lan",
+            who: if named { "lan" } else { "" },
+            by: None,
             health: one.health.unwrap_or_default().to_string(),
             open: Vec::new(),
             blocked: Vec::new(),
@@ -1007,6 +1014,22 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
         });
     }
     if let Ok(opened) = &opened {
+        for other in others::list(cx, docker, opened, &book) {
+            listing.rows.push(Row {
+                name: other.name,
+                kind: if other.public { "public" } else { "home" },
+                container: other.container.unwrap_or(other.to),
+                port: other.port,
+                who: if other.public { "not known" } else { "lan" },
+                by: Some(if other.by.is_empty() { "somebody else".to_string() } else { other.by }),
+                health: String::new(),
+                open: Vec::new(),
+                blocked: Vec::new(),
+                only: Vec::new(),
+                why: None,
+                state: "",
+            });
+        }
         listing.doubles = doubles::look(cx, opened);
     }
     listing
@@ -1022,7 +1045,7 @@ impl Listing {
         let paths = |p: &[String]| if p.is_empty() { "-".to_string() } else { p.join(" ") };
         let header = ["NAME", "STATE", "CONTAINER", "PORT", "WHO", "HEALTH", "OPEN TO ALL", "BLOCKED", "ONLY"];
         let mut table: Vec<[String; 9]> = Vec::new();
-        for row in self.rows.iter().filter(|r| r.kind != "none") {
+        for row in self.rows.iter().filter(|r| r.kind != "none" && r.by.is_none()) {
             table.push([
                 row.name.clone(),
                 row.state.to_string(),
@@ -1080,6 +1103,14 @@ impl Listing {
                 for path in &row.open {
                     let _ = writeln!(out, "  https://{}{path}", row.name);
                 }
+            }
+        }
+        let others: Vec<&Row> = self.rows.iter().filter(|r| r.by.is_some()).collect();
+        if !others.is_empty() {
+            out.push_str("\nnot in moi's book (`moi route test <name>` follows one):\n");
+            for row in others {
+                let to = if row.container.is_empty() { String::new() } else { format!(" to {},", row.container) };
+                let _ = writeln!(out, "  {}:{to} by {}", row.name, row.by.as_deref().unwrap_or("-"));
             }
         }
         let without: Vec<&Row> = self.rows.iter().filter(|r| r.kind == "none").collect();

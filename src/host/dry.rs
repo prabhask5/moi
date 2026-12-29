@@ -514,7 +514,7 @@ fn metadata_of(kept: &Kept) -> io::Result<Metadata> {
         Kept::Link(_) => (FileKind::Symlink, 0, 0o777),
         Kept::Gone => return Err(io::ErrorKind::NotFound.into()),
     };
-    Ok(Metadata { kind, size, mode, uid: 0, gid: 0, mtime: SystemTime::UNIX_EPOCH, inode: 0, dev: 0 })
+    Ok(Metadata { kind, size, on_disk: size, mode, uid: 0, gid: 0, mtime: SystemTime::UNIX_EPOCH, inode: 0, dev: 0 })
 }
 
 impl Host for DryHost {

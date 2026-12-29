@@ -2,6 +2,8 @@
 
 `moi` without a command, and a login after a yes in `moi init`, show the server on one screen: problems first with since when and the command that helps, then vitals with their last 24 hours, disks, services, what happened lately, and what waits for the user.
 
+**What the line "last boot" says.** Its verdict is the latest verification's, and the time beside it is the boot's, from the kernel's uptime: a `moi verify` days later moves the verdict and never the time. **A vital over its limit that is no problem** (`calm`: a full swap nobody reads back) keeps the limit moi.toml gives it, and is drawn without the alarm.
+
 **Two halves.** The daemon writes what only root can know to `/run/moi/screen.json` after every job (`screen::write`, beside the loop). `moi` reads that file as any user and adds what changes by the second: CPU (the kernel's counters against those in the file, so the true average since, without waiting for a sample), memory, swap, temperature, uptime. It asks no socket, no disk and no network. *Chose this over a login message (`/run/motd.d`), because PAM prints that before there is a terminal: it cannot know the width, and its numbers are old. Chose a file over the daemon's socket, because the socket is root's and a login must not wait for a daemon that hangs.*
 
 - **No new history.** The graphs are hourly averages of the numbers in the recorded `resources` messages, which are a contract (§ Checks); an hour without a run is a gap. Events come from the recorded checks, heal rules, backups and `volatile/changes.tsv`.
