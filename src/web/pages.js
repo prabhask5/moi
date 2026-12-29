@@ -317,7 +317,11 @@ export const replace = ({ D, arg, ui }) => {
 };
 export const logs = ({ D, ui, wide, now }) => {
   const jobs = ui.choice.logs === 1, L = D.logs;
-  const change = (c) => row(small(c.icon, c.undone || c.undoing ? GHOST : c.inks), c.undone || c.undoing ? `<s>${esc(c.what)}</s>` : esc(c.what), c.undone ? `undone ${now - c.undone < 120 ? "just now" : when(c.undone, now)}, by you` : `${when(c.at, now)} · ${esc(c.who)}`, c.undo && !c.undone ? button("Undo", { do: "undo", on: c.undo, off: c.undoing }) : "", { key: `change-${c.id}` });
+  const change = (c) => {
+    const over = c.undone || c.undoing, open = ui.change === c.id, more = c.before || c.after;
+    const whole = !open ? "" : `<div class="unfold">${[["Before", c.before], ["Now", c.after || (c.before ? "Gone" : "")], ["Why", c.why]].filter(([, t]) => t).map(([k, t]) => `<div><span class="quiet small">${k}</span><p>${esc(t)}</p></div>`).join("")}</div>`;
+    return `<div class="card r change${open ? " open" : ""}" data-k="change-${esc(c.id)}"${more ? ` data-do="change" data-on="${esc(c.id)}" role="button" tabindex="0" aria-expanded="${open}"` : ""}><div class="line">${small(c.icon, over ? GHOST : c.inks)}<div class="grow"><b>${over ? `<s>${esc(c.what)}</s>` : esc(c.what)}</b>${c.why && !open ? `<span class="quiet small cause">${esc(c.why)}</span>` : ""}<span class="quiet small">${c.undone ? `undone ${now - c.undone < 120 ? "just now" : when(c.undone, now)}, by you` : `${when(c.at, now)} · ${esc(c.who)}`}</span></div>${c.undo && !c.undone ? button("Undo", { do: "undo", on: c.undo, off: c.undoing }) : ""}</div>${whole}</div>`;
+  };
   const job = (j) => row(dot(j.ok ? "up" : "down"), esc(j.name), `${capital(when(j.at, now))} · ${esc(j.note)}`, "", { key: `job-${j.name}` });
   const all = jobs ? L.jobs.map(job) : L.changes.map(change);
   return {

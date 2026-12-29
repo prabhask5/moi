@@ -106,7 +106,7 @@ const tabs = (on) => (all() ? `<nav class="tabs" aria-label="moi">${TABS.map(([k
 /** What a page says, as HTML for this screen. */
 const lay = (v, tab) => {
   const wide = computer.matches;
-  if (v.terminal) return `${wide ? "" : bar(v)}<div class="tty">${`<h1>Terminal</h1>`}<div class="screen" data-own></div><div class="keys" data-own></div></div>${wide ? "" : tabs(tab)}`;
+  if (v.terminal) return `${wide ? "" : bar(v)}<div class="tty" role="region" aria-label="Terminal"><div class="screen" data-own></div><div class="keys" data-own></div></div>${wide ? "" : tabs(tab)}`;
   const title = v.title ? `<h1>${v.title}</h1>` : "", sub = v.sub ? `<p class="quiet">${v.sub}</p>` : "";
   const head = v.end ? `<div class="head"><div>${title}${sub}</div>${v.end}</div>` : title || sub ? `<div class="plain-head">${title}${sub}</div>` : "";
   const acts = v.acts ? `<footer class="acts">${v.acts}</footer>` : "";
@@ -445,6 +445,12 @@ const verbs = {
     return act("answer", { id, yes: true }, n.asks && [n.asks, "removing always asks"]);
   },
   "answer:no": (id) => act("answer", { id, yes: false }),
+  // all of a change: how it was, how it is, and why
+  change: (id) => {
+    ui.change = ui.change === id ? null : id;
+    refresh();
+    mv($(".unfold", view), [{ clipPath: "inset(0 0 100% 0)", opacity: 0 }, { clipPath: "inset(0 0 0 0)", opacity: 1 }], 320, 0, SPRING);
+  },
   "terminal:again": () => openTerminal(),
   terminal: (command) => {
     ui.typed = command;
@@ -953,7 +959,7 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     return press(e.key === "Backspace" ? "⌫" : e.key);
   }
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"]')) {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"],[role="button"]')) {
     e.preventDefault();
     e.target.click();
   }

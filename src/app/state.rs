@@ -530,6 +530,19 @@ fn link_for(keys: &[String]) -> Option<String> {
     keys.iter().any(|k| k == "cloudflare.api_token").then(crate::cloudflare::token::template_link)
 }
 
+/// A job in the words of the page: `check:ssh` is "SSH check", `devbox:dns` "Devbox DNS".
+fn job_name(job: &str) -> String {
+    let word = |w: &str| match w {
+        "ssh" | "dns" | "mcp" => w.to_uppercase(),
+        w => w.to_string(),
+    };
+    let words: Vec<String> = match job.split_once(':') {
+        Some(("check", of)) => of.split(['-', '_']).map(word).chain(["check".into()]).collect(),
+        _ => job.split(['-', '_', ':']).map(word).collect(),
+    };
+    capital(&words.join(" "))
+}
+
 /// Who did something, in the words of the page: the name of a session, `you, iPhone`, or moi itself.
 #[must_use]
 pub fn who(by: &str) -> String {
@@ -544,7 +557,9 @@ pub fn who(by: &str) -> String {
     }
     let job = by.trim_start_matches("the job ").trim_start_matches("the daemon's ").trim_matches('`');
     match job {
+        // which job it was says nothing to anybody: why it did it stands beside it
         "" => "moi".into(),
+        j if j.starts_with("job ") => "moi, by itself".into(),
         j => format!("moi, {j}"),
     }
 }
@@ -572,6 +587,9 @@ fn part_logs(cx: &Cx) -> Value {
                 "icon": picture.name(),
                 "inks": of_moment(picture, at),
                 "what": what_changed(c),
+                "why": told(&c.why),
+                "before": c.before.as_deref().map(told),
+                "after": c.after.as_deref().map(told),
                 "at": at,
                 "who": who(&c.by),
                 "undo": code,
@@ -595,7 +613,7 @@ fn part_logs(cx: &Cx) -> Value {
             let ok = !matches!(status.as_deref(), Some("failed" | "down"));
             let said = message.filter(|m| !m.is_empty()).map(|m| short(&m));
             let took = ms.map(|ms| crate::ui::duration(Duration::from_millis(u64::try_from(ms).unwrap_or(0))));
-            json!({ "name": capital(&job.replace(['-', '_'], " ")), "at": at, "note": said.or(took).unwrap_or_default(), "ok": ok })
+            json!({ "name": job_name(&job), "at": at, "note": said.or(took).unwrap_or_default(), "ok": ok })
         })
         .collect();
     // what ran as root in a session's window is part of the log too
@@ -607,7 +625,7 @@ fn part_logs(cx: &Cx) -> Value {
             .flatten()
             .map_or_else(|| "a session".into(), |g| g.name);
         let line = j.words.lines().next().unwrap_or_default().to_string();
-        changes.push(json!({ "id": j.id, "icon": "match", "inks": "g", "what": line, "at": j.started, "who": format!("{who}, as root"), "undo": null, "undone": null }));
+        changes.push(json!({ "id": j.id, "icon": "match", "inks": "g", "what": line, "why": "", "before": null, "after": null, "at": j.started, "who": format!("{who}, as root"), "undo": null, "undone": null }));
     }
     changes.sort_by_key(|c| -c["at"].as_i64().unwrap_or(0));
     changes.truncate(more);
@@ -615,17 +633,54 @@ fn part_logs(cx: &Cx) -> Value {
     json!({ "today": count, "more": kept.len() > more, "changes": changes, "jobs": jobs })
 }
 
-/// A change on one line.
+/// The numbers of a version in what something was or is: "acme/web:latest, v1.2.3 (c72706ef0535)" has 1.2.3.
+fn version(text: &str) -> Option<&str> {
+    text.split([' ', ',', '(', ')', ':', '@']).map(|w| w.trim_start_matches('v')).find(|w| {
+        w.starts_with(|c: char| c.is_ascii_digit())
+            && w.contains('.')
+            && !w.contains('/')
+            && w.parse::<std::net::IpAddr>().is_err()
+    })
+}
+
+/// The start of what something is now, where that says it in a few words: "paused: the hub does not ask it" says
+/// "paused".
+fn in_short(text: &str) -> Option<&str> {
+    let end = [": ", "; ", ", ", " of ", " ("].iter().filter_map(|at| text.find(at)).min().unwrap_or(text.len());
+    let short = text[..end].trim();
+    (!short.is_empty() && short.chars().count() <= 32).then_some(short)
+}
+
+/// A change on one line: the thing, and what became of it.
 #[must_use]
 pub fn what_changed(c: &crate::talk::Change) -> String {
-    let first = |t: &str| t.lines().next().unwrap_or_default().to_string();
-    let what = capital(&first(&c.what));
-    match (c.before.as_deref().map(first), c.after.as_deref().map(first)) {
+    let first = |t: &str| t.lines().next().unwrap_or_default().trim().to_string();
+    let named = first(&c.what);
+    let what = match (c.place, named.strip_prefix("system ")) {
+        (crate::talk::Place::Beszel, Some(system)) => format!("{} in Beszel", capital(system)),
+        _ => capital(&named),
+    };
+    let nothing = |t: &String| t == "-" || t == "none" || t.starts_with("none:") || t.starts_with("no ");
+    let (before, after) = (c.before.as_deref().map(first), c.after.as_deref().map(first));
+    match (before.filter(|b| !nothing(b)), after) {
         (None, Some(_)) => format!("{what} added"),
-        (Some(_), None) => format!("{what} gone"),
-        (Some(a), Some(b)) if a.chars().count() + b.chars().count() < 40 => format!("{what}: {a} → {b}"),
-        _ => format!("{what} changed"),
+        (_, None) => format!("{what} removed"),
+        (Some(a), Some(b)) => match (version(&a), version(&b)) {
+            (Some(old), Some(new)) if old != new => format!("{what}: {old} → {new}"),
+            _ if b == "shown on this device" => format!("{what} shown"),
+            _ if a.chars().count() + b.chars().count() < 40 => format!("{what}: {a} → {b}"),
+            _ => in_short(&b).map_or_else(|| format!("{what} changed"), |now| format!("{what}: {now}")),
+        },
     }
+}
+
+/// What was and is, and why, for whoever opens a change: a few lines of each.
+fn told(text: &str) -> String {
+    let mut said: String = text.trim().chars().take(400).collect();
+    if said.len() < text.trim().len() {
+        said.push('…');
+    }
+    capital(&said)
 }
 
 /// The devbox, from its gateway; it is never woken for this.

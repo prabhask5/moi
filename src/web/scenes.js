@@ -128,6 +128,7 @@ export const GROUPS = [
     s("writes", "A write window", "Every write, live.", "/mcp-sessions/laptop/writes"),
     s("writes-more", "1 hour more", "The dots of time fill up again.", "/mcp-sessions/laptop/writes", { play: async (h) => (await h.rest(1200), h.tap("1 hour more")) }),
     s("window-over", "A window that has ended", "", "/mcp-sessions/laptop/root"),
+    s("mcp-one", "One session", "Its print is as wide as the page.", "/mcp-sessions", { set: (W) => ((W.mcp.grants = W.mcp.grants.slice(0, 1)), (W.mcp.windows = [])) }),
     s("mcp-few", "Only three calls yet", "The other prints wait for theirs.", "/mcp-sessions", { set: (W) => (W.mcp.calls = W.mcp.calls.slice(0, 3)), play: async (h) => (await h.rest(900), h.tap("Activity")) }),
     s("mcp-none", "Nobody can use moi", "", "/mcp-sessions", { set: (W) => ((W.mcp.grants = []), (W.mcp.windows = [])) }),
     s("mcp-only", "Only the MCP server", "What moi init mcp sets up: no tabs.", "/mcp-sessions", { set: (W) => ((W.pages = "mcp"), (W.needs = [needing("photos")])) }),

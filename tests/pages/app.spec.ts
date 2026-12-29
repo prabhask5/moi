@@ -391,6 +391,26 @@ test("turning to Activity keeps the page where it is, and its picture is never h
     expect(Math.abs((await top()) - before), id).toBeLessThan(3);
     expect(await page.locator("#stage .view").last().locator(".art canvas").count()).toBe(10);
   }
+  // back and forth, and while sessions end: the picture is always as wide as the page, its prints alike
+  const whole = () =>
+    page.locator("#stage .view").last().locator(".art").evaluate((art) => {
+      const all = [...art.querySelectorAll("canvas")].map((c) => c.getBoundingClientRect()), wide = art.getBoundingClientRect().width;
+      const rows = new Map<number, number>();
+      for (const b of all) rows.set(Math.round(b.top), (rows.get(Math.round(b.top)) ?? 0) + b.width);
+      return { full: [...rows.values()].every((w) => Math.abs(w - wide) < 3), alike: new Set(all.map((b) => Math.round(b.height))).size === 1 };
+    });
+  await play(page, "mcp-one");
+  await page.waitForTimeout(1800);
+  for (const name of ["Activity", "Sessions", "Activity", "Sessions"]) {
+    await page.locator("#stage .view").last().getByRole("button", { name, exact: true }).click();
+    await page.waitForTimeout(120);
+    expect(await whole(), name).toEqual({ full: true, alike: true });
+  }
+  await play(page, "mcp");
+  await page.waitForTimeout(1800);
+  await page.locator("#stage .view").last().getByRole("button", { name: "End", exact: true }).first().click();
+  await page.waitForTimeout(3500);
+  expect(await whole()).toEqual({ full: true, alike: true });
 });
 
 test("what runs once a night says when, never a share of the day", async ({ page, context }) => {

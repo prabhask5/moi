@@ -1130,3 +1130,78 @@ fn a_job_is_red_only_when_it_failed_and_a_weekly_check_says_when() {
         .collect();
     assert_eq!(bad.len(), 2, "{bad:?}");
 }
+
+#[test]
+fn a_change_says_what_became_of_the_thing() {
+    use cestmoi::talk::{Change, Place};
+    let line = |place, what: &str, before: Option<&str>, after: Option<&str>| {
+        let mut c = Change::new(place, what, "why");
+        (c.before, c.after) = (before.map(Into::into), after.map(Into::into));
+        cestmoi::app::state::what_changed(&c)
+    };
+    let (server, kuma) = (Place::Server, Place::Kuma);
+    for (said, is) in [
+        (
+            line(server, "the secret adguard_password", Some("kept in moi's secrets"), Some("shown on this device")),
+            "The secret adguard_password shown",
+        ),
+        (
+            line(
+                Place::Beszel,
+                "system devbox",
+                Some("up: the hub asks it every minute"),
+                Some("paused: the hub does not ask it"),
+            ),
+            "Devbox in Beszel: paused",
+        ),
+        (
+            line(
+                server,
+                "Logs (the container logs)",
+                Some("acme/logs:latest, v11.6.3 (c72706ef0535)"),
+                Some("acme/logs:latest, v11.6.7 (2bfe2e4a8616)"),
+            ),
+            "Logs (the container logs): 11.6.3 → 11.6.7",
+        ),
+        (line(server, "devbox's release", Some("v2.7.0"), Some("v2.8.1")), "Devbox's release: 2.7.0 → 2.8.1"),
+        (
+            line(
+                kuma,
+                "monitor \"Server\"",
+                Some("no monitor"),
+                Some("http monitor: https://a.example.com every 1 minute"),
+            ),
+            "Monitor \"Server\" added",
+        ),
+        (line(kuma, "monitor \"Moi\"", Some("watching"), None), "Monitor \"Moi\" removed"),
+        (
+            line(
+                Place::Cloudflare,
+                "DNS record a.example.com",
+                Some("none: the zone had none"),
+                Some("CNAME → the tunnel moi-atlas"),
+            ),
+            "DNS record a.example.com added",
+        ),
+        (
+            line(
+                Place::Cloudflare,
+                "moi's state in the R2 bucket moi-atlas",
+                Some("the copies pushed before, the last at 084553ad"),
+                Some("a new copy of /var/lib/moi/state and /etc/moi (tag moi-bundle)"),
+            ),
+            "Moi's state in the R2 bucket moi-atlas: a new copy",
+        ),
+        (
+            line(
+                server,
+                "AdGuard's address",
+                Some("10.0.0.4, given by the router a day ago"),
+                Some("10.0.0.5, given by the router just now"),
+            ),
+            "AdGuard's address: 10.0.0.5",
+        ),
+    ] {
+        assert_eq!(said, is);
+    }
+}

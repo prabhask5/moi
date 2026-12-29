@@ -19,14 +19,19 @@ const places = (root) => {
   };
 };
 const leave = (el, root) => {
+  let over = false;
   const end = () => {
+    if (over) return;
+    over = true;
     const slide = places(root), row = el.parentElement;
     el.remove();
     // a row of prints keeps its places until the one that goes has gone
-    if (row?.matches(".series") && ![...row.children].some((x) => x.leaving)) row.style.setProperty("--n", row.children.length);
+    if (row?.matches(".series") && ![...row.children].some((x) => x.leaving) && row.dataset.n) row.style.setProperty("--n", row.dataset.n);
     slide();
   };
   el.style.pointerEvents = "none";
+  // a movement that something else cut short never says that it has ended
+  setTimeout(end, 1000);
   if (el.matches("canvas[data-p]")) return gone(el, [0.5, 1], end);
   const a = mv(el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-14px)" }], 240, 0, "ease-in", { fill: "forwards" });
   if (a) a.onfinish = end;
@@ -50,7 +55,7 @@ const element = (el, to, cx) => {
   }
   const state = el.className, own = el.dataset.own !== undefined && to.dataset.own !== undefined;
   const grew = el.nodeName === "circle" && el.closest(".left") && +to.getAttribute("r") > +el.getAttribute("r") + 1;
-  if (el.matches(".series") && !calm() && el.children.length > to.children.length && to.querySelector(":scope>[data-k]")) to.style.setProperty("--n", el.children.length);
+  const across = el.matches(".series") && to.style.getPropertyValue("--n"), was = across && el.style.getPropertyValue("--n");
   attributes(el, to);
   if (own) return;
   if (el.className !== state && typeof state === "string") {
@@ -62,10 +67,16 @@ const element = (el, to, cx) => {
   }
   if (grew) mv(el, [{ scale: "0" }, { scale: "1" }], 260, 0, "cubic-bezier(.2,1.6,.3,1)");
   children(el, to, cx);
+  // a row of prints keeps its places while one of them goes; `leave` closes it up
+  if (across && +was > +across && [...el.children].some((x) => x.leaving)) {
+    el.dataset.n = across;
+    el.style.setProperty("--n", was);
+  }
 };
 const children = (el, to, cx) => {
   const pool = new Map();
-  for (const n of el.childNodes) {
+  for (const n of [...el.childNodes]) {
+    if (n.leaving && cx.whole) n.remove();
     if (n.leaving || n.beside) continue;
     const k = keyOf(n);
     pool.has(k) ? pool.get(k).push(n) : pool.set(k, [n]);
