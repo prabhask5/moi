@@ -13,6 +13,7 @@ const LINES = {
   link: "M10 14L14 10M11 7.5L13 5.5a3.9 3.9 0 0 1 5.5 5.5L16.5 13M13 16.5L11 18.5a3.9 3.9 0 0 1-5.5-5.5L7.5 11",
   tick: "M5 12.5L10 17.5L19.5 7",
   back: "M14.5 5.5L8 12L14.5 18.5",
+  passkey: "M9 4a4 4 0 1 0 .01 0M2.500 20c0-4 3-6 6.500-6 1.300 0 2.500.3 3.500.8M17.500 10.200a2.800 2.800 0 1 0 .01 0M17.500 15.800V21l1.600-1.300M17.500 18l1.600-1",
 };
 /** A drawn icon: its line, and the pink ink that slides under it where it is chosen. */
 export const icon = (k) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="${LINES[k]}"/><path class="line" d="${LINES[k]}"/></svg>`;
@@ -63,13 +64,17 @@ export const left = (f, a, b = "", dots = 40) => {
   };
   return `<div class="left"><div class="said"><span>${a}</span><span>${b}</span></div><svg viewBox="0 0 ${dots * 9} 9" aria-hidden="true">${Array.from({ length: dots }, (_, i) => one(i)).join("")}</svg></div>`;
 };
+/** Something is on its way, for about so many seconds: a line of dots that fills meanwhile, and swells on where
+ * it takes longer. What is really known of how far something is, is a `meter`. */
+export const coming = (words, seconds, dots = 40) =>
+  `<div class="coming" data-k="coming" role="status"><div class="foot quiet small"><span>${words}</span><span>about ${seconds < 60 ? `${seconds} seconds` : seconds < 120 ? "a minute" : `${Math.round(seconds / 60)} minutes`}</span></div><svg viewBox="0 0 ${dots * 9} 9" aria-hidden="true">${Array.from({ length: dots }, (_, i) => `<circle cx="${i * 9 + 4.5}" cy="4.5" r="4" style="animation-delay:${Math.round((i * seconds * 1000) / dots)}ms,${Math.round(seconds * 1000 + i * 40)}ms"/>`).join("")}</svg></div>`;
 /** The same from times: `until`, of `whole` seconds, with what the end means. */
 export const timeLeft = (until, whole, now, says, b, dots) => left((until - now) / whole, esc(says(until - now >= 3600 ? span(until - now) : roughly(until - now))), esc(b), dots);
 
 // ------------------------------------------------------------------ blocks
 const attr = (o) => `${o.go ? ` data-go="${esc(o.go)}"` : ""}${o.do ? ` data-do="${esc(o.do)}"` : ""}${o.on ? ` data-on="${esc(o.on)}"` : ""}`;
 /** A button. `k` the one that matters, `b` as wide as its place, `go` where it leads, `do` what it does, `on` to what. */
-export const button = (words, o = {}) => `<button class="btn${o.b ? "" : " s"}${o.k ? " k" : ""}${o.even ? " even" : ""}"${attr(o)}${o.off ? " disabled" : ""}>${words}</button>`;
+export const button = (words, o = {}) => `<button class="btn${o.b ? "" : " s"}${o.k ? " k" : ""}${o.even ? " even" : ""}${o.red ? " red" : ""}"${attr(o)}${o.off ? " disabled" : ""}>${words}</button>`;
 export const list = (...a) => `<div class="list">${a.flat().filter(Boolean).join("")}</div>`;
 /** A row: what leads it, a line, a quiet line, what ends it. `key` tells it from its neighbours. */
 export const row = (lead, a, b, end = "", o = {}) =>

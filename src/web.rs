@@ -26,7 +26,6 @@ struct File {
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 const STYLE: &str = "text/css; charset=utf-8";
 const SHELL: &str = include_str!("web/shell.html");
-const SWITCH: &str = include_str!("web/switch.html");
 const WORKER: &str = include_str!("web/sw.js");
 
 /// The files the app opens with: what the service worker keeps. The rest is fetched when it is needed.
@@ -88,19 +87,30 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         SCRIPT,
         "app.js",
         "asking.js",
+        "bar.js",
+        "clock.js",
         "demo.js",
         "dots.js",
+        "gate.js",
         "graph.js",
+        "hand.js",
+        "journeys.js",
+        "lengths.js",
+        "messages.js",
         "moves.js",
+        "night.js",
         "opening.js",
         "pages.js",
         "parts.js",
+        "passcode.js",
         "patch.js",
-        "scenes.js",
+        "player.js",
         "server.js",
+        "settings.js",
         "shell.js",
         "stamp.js",
         "terminal.js",
+        "way.js",
         "words.js",
         "world.js"
     );
@@ -122,7 +132,7 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
 /// A short hash of all of the app's files, in their address.
 pub fn version() -> &'static str {
     static V: LazyLock<String> = LazyLock::new(|| {
-        let mut all = format!("{SHELL}{SWITCH}{WORKER}");
+        let mut all = format!("{SHELL}{WORKER}");
         for f in FILES.iter() {
             all.push_str(f.name);
             all.push_str(&crate::mcp::b64::encode(&f.bytes));
@@ -139,7 +149,9 @@ pub fn sizes() -> Vec<(&'static str, usize)> {
 
 /// The page every address of the app answers with; the app itself reads the address.
 pub fn page(base: &str, status: u16) -> Response {
-    Response::with(status, "text/html; charset=utf-8", SHELL.replace("{base}", base).replace("{version}", version()))
+    let name = if base.is_empty() { "moi" } else { "moi demo" };
+    let text = SHELL.replace("{base}", base).replace("{version}", version()).replace("{name}", name);
+    Response::with(status, "text/html; charset=utf-8", text)
 }
 
 /// What the app's pages may load: their own files, and nothing written into the page. A style of one
@@ -186,7 +198,7 @@ fn manifest(base: &str, setup: Option<&str>) -> Response {
     Response::json(
         200,
         &json!({
-            "id": format!("{base}/"), "name": if base.is_empty() { "moi" } else { "moi demo" }, "short_name": "moi",
+            "id": format!("{base}/"), "name": if base.is_empty() { "moi" } else { "moi demo" }, "short_name": if base.is_empty() { "moi" } else { "moi demo" },
             "start_url": format!("{base}{start}"), "scope": format!("{base}/"), "display": "standalone",
             "background_color": "#F5F0E6", "theme_color": "#F5F0E6",
             "icons": [
@@ -223,31 +235,11 @@ pub fn served(req: &Request, base: &str) -> Option<Response> {
 
 // ------------------------------------------------------------------ the demo
 
-/// The cookie that says this browser is shown the demo.
-pub const DEMO: &str = "moi-demo";
-
-/// Whether this browser is shown the demo.
-pub fn demo_is_on(req: &Request) -> bool {
-    req.cookie(DEMO) == Some("on")
-}
-
-fn cookie(on: bool) -> String {
-    let age = if on { 180 * 86400 } else { 0 };
-    format!("{DEMO}={}; Path=/; Max-Age={age}; SameSite=Lax; HttpOnly", if on { "on" } else { "off" })
-}
-
-/// The answer to an address under `/demo`: the switch, the app on its invented server, or its files.
-/// Nothing of the server is in any of them.
+/// The answer to an address under `/demo`: the app on its invented server, or its files. Nothing of the
+/// server is in any of them, and it asks for nothing outside `/demo`.
 pub fn demo(req: &Request) -> Response {
-    let rest = req.path.strip_prefix("/demo").unwrap_or_default();
-    match (req.method.as_str(), rest) {
-        ("POST", "/start") => Response::redirect("/demo/").header("set-cookie", cookie(true)),
-        ("GET" | "HEAD", "/end") => Response::redirect("/demo/start").header("set-cookie", cookie(false)),
-        ("GET" | "HEAD", "/start") => Response::html(SWITCH.replace("{version}", version())),
-        ("GET" | "HEAD", _) => served(req, "/demo").unwrap_or_else(|| match demo_is_on(req) {
-            true => page("/demo", 200),
-            false => Response::redirect("/demo/start"),
-        }),
+    match req.method.as_str() {
+        "GET" | "HEAD" => served(req, "/demo").unwrap_or_else(|| page("/demo", 200)),
         _ => Response::new(405),
     }
     .header("content-security-policy", policy())

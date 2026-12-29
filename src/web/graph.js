@@ -39,7 +39,9 @@ const paint = (cv, ys, o) => {
     const gx = g[i], gy = g[i + 1], u = gx / w, y = at(ys, u), top = h - (y ?? -1) * h, q = (gy - top) / Math.max(1, h - top);
     const on = y == null ? 0 : both(((gy - top) / c + 0.8) / 1.5), grown = out(o.dev * 1.7 - u * 0.7);
     let r = lerp(0.5, c * (0.62 - 0.4 * Math.pow(clamp(q), 0.7)), on);
-    r = lerp(c * (0.2 + 0.07 * Math.sin((gx + gy) / 22 - o.t / 240)), r, grown);
+    // nothing is there yet: a slow swell rolls through the even dots, as over the sea
+    const sea = 0.5 + 0.5 * Math.sin(gx / 30 - o.t / 330 + 1.3 * Math.sin(gy / 34 + o.t / 900));
+    r = lerp(c * (0.15 + 0.3 * sea * sea * (0.35 + (0.65 * gy) / h)), r, grown);
     if (o.puff != null) {
       const z = Math.abs(1 - u) * 1.2 - o.puff * 1.6 + 0.1;
       r *= 1 + 0.5 * Math.exp(-z * z * 60);
@@ -79,6 +81,7 @@ export const roll = (el, text, up = true) => {
 /** A number whose digits can roll, as HTML. */
 export const digits = (text) => `<span class="num" data-v="${text}">${[...text].map((c) => `<i><b>${c}</b></i>`).join("")}</span>`;
 
+const NONE = Array(POINTS).fill(null);
 const drawn = new Set();
 let frame = 0;
 const tick = (now) => {
@@ -112,8 +115,21 @@ export class Graph {
     drawn.add(this);
     if (!frame) frame = requestAnimationFrame(tick);
   }
+  /** Its readings are on their way: the dots roll, and three dots stand for the number. */
+  waits() {
+    this.waiting = true;
+    this.el.classList.add("waits");
+    this.el.setAttribute("aria-busy", "true");
+    this.wake();
+  }
+  arrived() {
+    this.waiting = false;
+    this.el.classList.remove("waits");
+    this.el.removeAttribute("aria-busy");
+  }
   /** The first readings: even dots, then each grows to its value, left to right. */
   comes(ys, delay = 0) {
+    this.arrived();
     this.to = ys;
     this.from = null;
     this.born = performance.now() + delay;
@@ -122,6 +138,7 @@ export class Graph {
   }
   /** The curve as it is now, at rest: for a page that is drawn again. */
   stands(ys) {
+    this.arrived();
     this.to = ys;
     this.from = null;
     this.born = null;
@@ -140,6 +157,7 @@ export class Graph {
   }
   /** Another range: one curve turns into the other. */
   ranges(ys) {
+    this.arrived();
     this.from = this.ys;
     this.to = ys;
     this.moved = performance.now();
@@ -158,7 +176,13 @@ export class Graph {
   }
   /** Draw one moment; whether there is more to come. */
   step(now) {
+    if (this.waiting && (!this.to || this.dev < 1)) {
+      if (!this.to) paint(this.cv, NONE, { dev: 0, t: now, kind: this.kind });
+      return !calm();
+    }
     if (!this.to) return false;
+    // another range is asked for: a swell goes through the curve that is there, again and again
+    if (this.waiting && !this.swell) this.swell = now + 150;
     this.dev = this.born == null ? 1 : clamp((now - this.born) / 1500);
     const m = this.from ? clamp((now - this.moved) / this.takes) : 1;
     const ys = m >= 1 ? this.to : this.to.map((v, i) => (v == null || this.from[i] == null ? v : lerp(this.from[i], v, this.sweep ? both(m * 1.7 - (i / (POINTS - 1)) * 0.7) : both(m))));
@@ -169,7 +193,7 @@ export class Graph {
     paint(this.cv, ys, { dev: this.dev, t: now, kind: this.kind, puff: on ? swell : null, finger: this.finger });
     this.line.style.cssText = this.finger == null ? "" : `opacity:1;transform:translateX(${this.finger * this.plot.clientWidth}px)`;
     if (this.dev > 0.35) this.says(this.finger == null ? this.to.at(-1) : at(ys, this.finger));
-    return this.dev < 1 || m < 1 || this.swell != null;
+    return this.dev < 1 || m < 1 || this.swell != null || (this.waiting && !calm());
   }
 }
 /** Draw every graph under `root` again as it is: the page turned from day to night. */

@@ -102,7 +102,7 @@ def runs(version):
     until("the daemon runs", lambda: sh("systemctl is-active moi.service moi-app.service", check=False).split() == ["active", "active"], 60)
     said = json.loads(moi("status --json", check=False))
     assert said["running"] and said["version"] == version, said
-    until("the app answers", lambda: P.ask("GET", "/api/state")[0] == 200, 60)
+    until("the app answers", lambda: P.ask("GET", "/api/v1/state")[0] == 200, 60)
     assert not (said := CHAT.read("status")).error, said.words
     left = [n for n in os.listdir("/usr/local/lib/moi") if n.startswith("moi-")] + [n for n in os.listdir("/var/lib/moi") if "before-update" in n]
     assert not left, left

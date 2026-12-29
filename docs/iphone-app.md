@@ -1,0 +1,87 @@
+# What an iPhone app needs
+
+The server's address and an API token, and nothing else. Everything below is under `https://<your moi>/api/v1`; the machine-readable description is at `/api/v1/openapi.json`, for anybody. What is in `v1` only grows.
+
+## 1. Connect
+
+1. `GET /instance` needs no token. It says that this is moi (`"name": "moi"`), which version, and whether somebody can come in yet (`configured`). `pages: "mcp"` means that only the sessions of Claude and ChatGPT are here, and there is nothing for an app. Anything else than JSON means that something in front of moi covers `/api`.
+2. The token is made in Settings, under *API tokens*, where it is shown once beside the address, each with a button that copies it. Send it with everything: `Authorization: Bearer moi_…`. It doesn't run out, and is stopped in the same place. Keep it in the Keychain.
+3. `GET /state` tells whether it is good: `200`, or `401` when it isn't known or was stopped.
+
+## 2. Show what there is
+
+`GET /state` is everything the app shows, as one JSON object: `needs` (what needs you), `apps`, `metrics`, `backups`, `adguard`, `devbox`, `secrets`, `logs`, `mcp` and `settings`. What this server doesn't have is null, and so is what isn't known: show that it isn't known, never a zero. Times are seconds since 1970, by the server's clock; `now` is that clock, so "4 minutes ago" is right on a phone whose own is wrong. A secret's value is never in it.
+
+`GET /graph?metric=mem&range=24h` gives a graph's 97 readings, the last one now, a moment nobody measured as null. `GET /approval/<id>` is what a session asks for, change by change.
+
+Keep the last state on the phone, to open with. It is about your server: put it where a backup and another app can't read it, and delete it when the token is no good any more.
+
+## 3. Hear of changes in real time
+
+`GET /live` stays open and answers with [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
+
+```
+event: ready
+data: {}
+
+event: change
+data: {"names": ["state"], "state": {…}}
+
+event: change
+data: {"names": ["numbers"], "numbers": {"mem": 9.4, "cpu": 12, …}}
+
+: beat
+```
+
+- `ready` comes at once, and right after it the state whole. From then on the state comes whenever it differs, usually within a second or two of what happened, and `numbers` every second.
+- `more` among the names means that something changed that the state doesn't hold: ask again for an approval or a feed that is on the screen.
+- `trouble` is a sentence: something this app asked for failed after its answer.
+- `: beat` comes every 20 seconds. After 45 seconds of nothing at all, take the connection for dead.
+- When it ends, connect again after 1 second, then 2, 4 and so on up to 30; at once when the signal is back or the app is opened. If it can't be had, ask for `/state` every 30 seconds while the app is open.
+- Hang up when the app has been in the background for 30 seconds.
+- A stream whose token is stopped ends at once. Connecting again then answers `401`: delete what is on the phone, and ask for another token.
+
+`URLSession.bytes(for:)` reads it line by line. Give the request a `timeoutInterval` of 45 seconds: it counts from the last byte.
+
+## 4. Press a button
+
+`POST /act` with what to do and what it is about:
+
+```json
+{"what": "apps restart", "about": {"app": "photos"}}
+```
+
+Each is a command of moi, with the same name, and `/openapi.json` has every one with what it needs. The answer comes after a second at most. What takes longer goes on by itself: the state shows how far it is (`work` of an app, `running` of the backups), and `trouble` says if it fails.
+
+**What is risky needs a proof each time**, in the same request, also with a token: `"proof": {"passcode": "…"}`. Without one the answer is `403` with `needs_proof`, so ask for the passcode then. It is never kept on the phone. `/openapi.json` marks these: `approve`, `secret show`, `secret set` and `terminal` among them.
+
+**What a token can't do**: sign in or out, change the passcode or the passkeys, make or stop tokens, or say whether a browser rings (`not_for_tokens`). These are in moi itself.
+
+**With no signal nothing can be done, and nothing is kept for later.** A restart that comes an hour late would be wrong. Show the last state in gray with how old it is, and the buttons gray too.
+
+## 5. Terminal
+
+The act `terminal`, with its proof, answers with a `pass`. Open a WebSocket to `/terminal/live` and send as its first message `{"pass": "…", "size": [columns, rows]}`. After it, binary messages carry what is typed one way and what the terminal prints the other. `{"size": […]}` changes the size. `{"ended": true}` from moi means that the shell was left with `exit`, and `{"new": true}` opens another. Closed with 4001, the pass is worth nothing any more: ask for the passcode again.
+
+## 6. When something goes wrong
+
+Every failure is `{"error": {"code": "…", "message": "…"}}`: a word to act on, and a sentence that can be shown as it is.
+
+| Code | Status | What to do |
+|---|---|---|
+| `signed_out` | 401 | The token isn't known or was stopped: ask for another |
+| `needs_proof` | 403 | Ask for the passcode, and send the same again with it |
+| `wrong_passcode` | 403 | It wasn't that one |
+| `wait` | 429 | Too many wrong ones, everybody's together. `Retry-After` and `until` say how long. All that needs no passcode goes on |
+| `not_for_tokens` | 403 | It is done in moi itself |
+| `not_understood` | 400 | What was sent is no JSON object |
+| `no_such_method` | 405 | The address takes another method |
+| `not_done` | 409 | It wasn't done and nothing was changed. The sentence says why |
+| `not_found` | 404 | There is no such address or button |
+| `stopped` | 503 | moi has stopped or is starting; the server and its apps may run. Ask again after `Retry-After` |
+
+No answer at all, while the phone has signal: the server isn't reached. Nothing is lost, keep trying as in part 3.
+
+## 7. Ringing
+
+moi rings browsers and Home Screen apps, through Web Push, which iOS gives to no other app. An app with a token hears of everything while it is open, and has no push of its own.

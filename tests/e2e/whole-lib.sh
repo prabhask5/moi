@@ -197,17 +197,16 @@ TOML
   moi config check > /dev/null
 }
 
-# moi's app used as a phone uses it, on a passkey made with a new one-time link. moi stops on the way, and
+# moi's app used as a phone uses it, on a passcode chosen with a new one-time link. moi stops on the way, and
 # its services start again; the shell goes on.
 use_the_app() {
   systemctl is-active moi-app.service moi-terminal.socket
   local listen
   listen=$(python3 /root/phone.py "server.$zone")
   for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done
-  MOI_STOPS=1 python3 /root/app.py "$listen" "https://server.$zone" "$(moi mcp passkey | grep -o 'https://.*/setup/.*')" notes
-  # the demo is open to everybody while it is on, and nothing of it is left afterwards
-  moi app demo on
-  curl -fsS "http://$listen/demo/start" | grep -q 'Open the demo'
+  MOI_STOPS=1 python3 /root/app.py "$listen" "https://server.$zone" "$(moi app passcode | grep -o 'https://.*/setup/.*')" notes
+  # the demo is open to everybody until it is turned off, and then nothing of it is left
+  curl -fsS "http://$listen/demo" | grep -q '<title>moi demo</title>'
   demo_is_open() { cloudflare_state | python3 -c 'import json, sys; sys.exit("/demo" not in str(json.load(sys.stdin)["result"]["apps"]))'; }
   demo_is_open
   moi app demo off

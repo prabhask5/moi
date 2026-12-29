@@ -1426,7 +1426,7 @@ fn phone(s: &mut Session<'_>) -> Result<Branch, Error> {
     if !alerts::rings(&db) {
         let app = &loaded.config.app;
         s.say(if app.enabled && app.pages == crate::config::Pages::All {
-            "Your phone rings once moi's app is on its Home Screen and may send notifications: open the app there. `moi mcp passkey` prints a link for a new device."
+            "Your phone rings once moi's app is on its Home Screen and may send notifications: open the app there. Settings → Notifications does the rest."
         } else {
             "Your phone rings through moi's app: `moi init app` sets it up, in three steps on the phone. Nothing else is needed here."
         });

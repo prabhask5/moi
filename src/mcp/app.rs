@@ -100,9 +100,21 @@ fn harden(mut r: Response) -> Response {
     r
 }
 
-/// A JSON error the script shows in words.
+/// A refusal in the one shape every error of moi's app has; the word to act on goes by its status.
 pub fn refuse(status: u16, words: &str) -> Response {
-    Response::json(status, &json!({ "ok": false, "error": words }))
+    let code = match status {
+        400 => "not_understood",
+        401 => "signed_out",
+        403 => "not_allowed",
+        404 => "not_found",
+        405 => "no_such_method",
+        409 => "not_done",
+        410 => "gone",
+        429 => "wait",
+        503 => "not_ready",
+        _ => "failed",
+    };
+    Response::refused(status, code, words)
 }
 
 /// The hostname moi's pages and the connector answer on.
@@ -163,7 +175,7 @@ pub fn within(cx: &Cx, req: &Request, then: impl FnOnce(&Here<'_>) -> Response) 
     if req.path == "/health" {
         return Response::json(200, &json!({ "ok": loaded.config.app.enabled }));
     }
-    if (req.path == "/demo" || req.path.starts_with("/demo/")) && loaded.config.app.demo {
+    if (req.path == "/demo" || req.path.starts_with("/demo/")) && loaded.config.app.enabled && loaded.config.app.demo {
         return crate::web::demo(req);
     }
     if !loaded.config.app.enabled {
@@ -199,8 +211,6 @@ const PAGES: &[(&str, bool)] = &[
     ("approve", true),
     ("setup", true),
     ("signin", true),
-    ("pin", true),
-    ("pair", true),
 ];
 
 fn answer(here: &Here<'_>) -> Response {
@@ -208,18 +218,22 @@ fn answer(here: &Here<'_>) -> Response {
     let method = req.method.as_str();
     let segments: Vec<&str> = req.path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
     let first = segments.first().copied().unwrap_or_default();
-    // what a browser of the user's asks comes from moi's own page
-    let ours = first == "api" && segments.get(1) != Some(&"v1");
+    // what a browser of the user's asks comes from moi's own page; what comes with a token is no browser's
+    let ours = first == "api" && req.header("authorization").is_none();
     if method == "POST"
         && (ours || segments.as_slice() == ["oauth", "authorize"])
         && !same_origin(req, &here.party.origin)
     {
+        let browser = ["origin", "sec-fetch-site", "cookie"].iter().any(|h| req.header(h).is_some());
+        if ours && !browser {
+            return refuse(401, "this needs an API token: send it with `Authorization: Bearer`");
+        }
         return refuse(403, "a request from another site: moi takes its own pages' only");
     }
     let connector = here.loaded.config.mcp.enabled;
     match (method, segments.as_slice()) {
         (_, ["api", "v1", rest @ ..]) => crate::app::api::handle(here, rest),
-        (_, ["api", rest @ ..]) => crate::app::api::handle(here, rest),
+        (_, ["api", ..]) => refuse(404, "moi's API is under /api/v1: /api/v1/openapi.json describes it"),
         (_, [".well-known" | "oauth" | "mcp", ..]) if !connector => {
             refuse(404, "moi's connector is off: `moi init mcp` turns it on")
         }
@@ -235,10 +249,6 @@ fn answer(here: &Here<'_>) -> Response {
         ("GET" | "HEAD", _) => {
             let all = here.loaded.config.app.pages == Pages::All;
             let known = PAGES.iter().any(|(name, connectors)| *name == first && (all || *connectors));
-            // a browser that is shown the demo stays in it, whatever address of the app it opens
-            if known && here.loaded.config.app.demo && crate::web::demo_is_on(req) {
-                return Response::redirect(&format!("/demo{}", req.path)).header("cache-control", "no-store");
-            }
             crate::web::page("", if known { 200 } else { 404 })
         }
         _ => refuse(405, "moi takes no such request here"),

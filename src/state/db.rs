@@ -420,6 +420,19 @@ pub const MIGRATIONS: &[Migration] = &[
         ) WITHOUT ROWID;
     ",
     },
+    Migration {
+        version: 20,
+        name: "the passcode and tokens",
+        sql: "
+        -- how many digits the passcode has: the last one sends it
+        ALTER TABLE mcp_secrets ADD COLUMN digits INTEGER;
+        UPDATE mcp_secrets SET name = 'passcode', digits = 6 WHERE name = 'pin';
+        ALTER TABLE app_sessions ADD COLUMN browser TEXT NOT NULL DEFAULT '';
+        -- how a token begins, which is what is shown of it
+        ALTER TABLE app_tokens ADD COLUMN starts TEXT NOT NULL DEFAULT '';
+        DROP TABLE app_pairs;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

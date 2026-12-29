@@ -237,7 +237,7 @@ fn send(shells: &Shells, method: &str, path: &str, origin: &str, body: &Value) -
 }
 
 fn challenge(shells: &Shells) -> String {
-    let (status, said) = send(shells, "GET", "/terminal/challenge", ORIGIN, &Value::Null);
+    let (status, said) = send(shells, "GET", "/api/v1/terminal/challenge", ORIGIN, &Value::Null);
     assert_eq!(status, 200, "{said}");
     said["get"]["challenge"].as_str().unwrap().to_string()
 }
@@ -245,7 +245,7 @@ fn challenge(shells: &Shells) -> String {
 fn pass(shells: &Shells, phone: &mut Phone) -> String {
     let c = challenge(shells);
     let (status, said) =
-        send(shells, "POST", "/terminal/open", ORIGIN, &json!({ "challenge": c, "credential": phone.get(&c) }));
+        send(shells, "POST", "/api/v1/terminal/open", ORIGIN, &json!({ "challenge": c, "credential": phone.get(&c) }));
     assert_eq!(status, 200, "{said}");
     said["pass"].as_str().unwrap().to_string()
 }
@@ -263,7 +263,7 @@ struct Page {
 impl Page {
     fn open(shells: &Arc<Shells>, origin: &str, first: &Value) -> Self {
         let (mine, theirs) = UnixStream::pair().unwrap();
-        let (shells, req) = (Arc::clone(shells), asks("/terminal/live", origin));
+        let (shells, req) = (Arc::clone(shells), asks("/api/v1/terminal/live", origin));
         std::thread::spawn(move || shells.talk(&req, Box::new(theirs)));
         let mut from = mine.try_clone().unwrap();
         let mut page = Self { to: mine, heard: Arc::default(), done: Arc::default() };
@@ -425,7 +425,7 @@ fn only_the_user_s_passkey_opens_the_shell() {
     let page = Page::open(&shells, "https://evil.example", &json!({ "pass": good, "size": [80, 24] }));
     page.waits("no to another site", |p| p.all(0).starts_with("HTTP/1.1 403 "));
 
-    let open = |body: &Value, origin: &str| send(&shells, "POST", "/terminal/open", origin, body);
+    let open = |body: &Value, origin: &str| send(&shells, "POST", "/api/v1/terminal/open", origin, body);
     // used once
     let c = challenge(&shells);
     let proof = json!({ "challenge": c, "credential": phone.get(&c) });
@@ -454,38 +454,36 @@ fn only_the_user_s_passkey_opens_the_shell() {
 }
 
 /// The daemon, which is root, has no shell to give, whoever asks it for one; and the page's own way there
-/// answers only to a PIN that was typed a moment ago.
+/// answers only to the passcode, typed for it.
 #[test]
 fn the_daemon_gives_no_shell() {
     let (mut s, mut phone, shells) = app("terminal-daemon", "");
-    for path in ["/terminal/challenge", "/terminal/live", "/terminal/open"] {
-        let r = s.get(path);
-        assert!(!String::from_utf8_lossy(&r.body).contains("challenge\":"), "{path}");
-        assert!(matches!(r.status, 200 | 404), "{path}"); // the page itself, which draws nothing for it
+    for (method, path) in [("GET", "challenge"), ("POST", "open"), ("GET", "live")] {
+        let r = s.send(method, &format!("/api/v1/terminal/{path}"), &[("origin", ORIGIN)], b"{}");
+        let said: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert!(
+            r.status >= 400 && said["error"]["code"].is_string() && said.as_object().unwrap().len() == 1,
+            "{path}: {said}"
+        );
     }
-    assert_eq!(s.json("/api/webauthn?purpose=terminal")["ok"], false);
-    // signed in with a passkey, the PIN's way is shut
+    assert_eq!(s.json("/api/v1/challenge?purpose=terminal")["error"]["code"], "not_allowed");
+    // a passkey opens it at moi-terminal itself; the passcode, which moi checks, gets a pass of moi's
     let (status, said) = s.act(Some(&mut phone), "terminal", json!({}));
     assert_eq!(status, 403, "{said}");
-    // a browser that came in with the PIN gets a pass of moi's
-    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
-    cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "246810").unwrap();
-    s.cookie = None;
-    let r =
-        s.send("POST", "/api/pin", &[("origin", ORIGIN), ("sec-fetch-site", "same-origin")], br#"{"pin":"246810"}"#);
-    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-    s.cookie = r.get("set-cookie").map(|c| c.split(';').next().unwrap().to_string());
-    let ask = json!({ "what": "terminal", "about": {}, "proof": { "pin": true } });
-    let (status, said) = s.post("/api/act", &ask);
+    let ask = |passcode: &str| json!({ "what": "terminal", "about": {}, "proof": { "passcode": passcode } });
+    assert_eq!(s.post("/api/v1/act", &ask("000000")).0, 403);
+    let (status, said) = s.post("/api/v1/act", &ask(crate::connector::PASSCODE));
     assert_eq!(status, 200, "{said}");
     let first = json!({ "pass": said["pass"], "size": [80, 24] });
     let mut t = tmux(&s);
     let page = Page::open(&shells, ORIGIN, &first);
     say(&mut t, &answers(0, "%0 1 2 0 0 0 0 1 0 0 1 0 0 0 0 0 0 23 0", "before", "", "$ "));
     page.waits("the shell", |p| p.all(2).contains("before"));
-    // ten minutes later the PIN is asked for again
-    s.fixture.advance(Duration::from_secs(601));
-    assert_eq!(s.post("/api/act", &ask).0, 403);
+    // somebody is signed out: every shell that is open asks once more who it is
+    s.fixture.advance(Duration::from_secs(5));
+    let id = s.json("/api/v1/state")["settings"]["devices"][0]["id"].clone();
+    assert_eq!(s.act(None, "device out", json!({ "id": id })).0, 200);
+    page.waits("closed by itself", |p| p.closed_with() == Some(4001));
 }
 
 /// The passkeys that open it are in a file for everybody to read and only root to write: public halves,
@@ -526,7 +524,7 @@ fn a_passkey_that_is_removed_and_an_app_turned_off_close_the_shell() {
         terminal::keep_keys(s.cx.host.as_ref(), &loaded, &db, None);
         assert_eq!(s.fixture.exists(file), to.contains("\"all\""), "{to}");
     }
-    assert_eq!(send(&shells, "GET", "/terminal/challenge", ORIGIN, &Value::Null).0, 503);
+    assert_eq!(send(&shells, "GET", "/api/v1/terminal/challenge", ORIGIN, &Value::Null).0, 503);
 }
 
 #[test]
@@ -562,12 +560,13 @@ fn moi_app_hands_the_shell_on_also_when_moi_has_stopped() {
         assert!(out.contains("content-security-policy"), "{out}");
         serde_json::from_str(out.split("\r\n\r\n").nth(1).unwrap()).unwrap()
     };
-    let c = ask("GET", "/terminal/challenge", "")["get"]["challenge"].as_str().unwrap().to_string();
-    let pass = ask("POST", "/terminal/open", &json!({ "challenge": c, "credential": phone.get(&c) }).to_string());
+    let c = ask("GET", "/api/v1/terminal/challenge", "")["get"]["challenge"].as_str().unwrap().to_string();
+    let pass =
+        ask("POST", "/api/v1/terminal/open", &json!({ "challenge": c, "credential": phone.get(&c) }).to_string());
     let mut t = tmux(&s);
     let mut page = std::net::TcpStream::connect(&at).unwrap();
     page.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    write!(page, "GET /terminal/live HTTP/1.1\r\nhost: moi.example.com\r\norigin: {ORIGIN}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
+    write!(page, "GET /api/v1/terminal/live HTTP/1.1\r\nhost: moi.example.com\r\norigin: {ORIGIN}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {

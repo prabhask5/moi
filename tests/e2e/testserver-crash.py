@@ -21,7 +21,7 @@ NAME = "crash.moi-e2e.test"
 
 def moi_is_back():
     until("moi runs again", lambda: sh("systemctl is-active moi.service", check=False).strip() == "active", 60)
-    until("moi answers again", lambda: P.ask("GET", "/api/state")[0] == 200, 60)
+    until("moi answers again", lambda: P.ask("GET", "/api/v1/state")[0] == 200, 60)
 
 
 def unlocked():

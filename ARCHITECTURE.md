@@ -57,7 +57,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `qr` | A QR code for a terminal: the link that sets moi's app up on a phone (§ Alerts) |
 | `app` | What moi's app asks and does (§ The app): the state its pages are drawn from (`state`, `apps`, `metrics`), the stream (`live`), the buttons (`acts`), who is signed in and what rings (`devices`, `push`, `alerts`), and the shell of its Terminal as a service of its own (`terminal`, `session`, `ws`) |
 | `web` | The app's files, built in, with their address, their headers and the page's policy (§ The app, The files) |
-| `mcp` | The connector (§ The connector): tiers, plans, grants, approvals and windows, the tools and the cards in a chat; the front door it shares with the app (`serve`, `app`, `http`), passkeys and the PIN (`auth`, `webauthn`) |
+| `mcp` | The connector (§ The connector): tiers, plans, grants, approvals and windows, the tools and the cards in a chat; the front door it shares with the app (`serve`, `app`, `http`), the passcode's and the passkeys' proofs (`auth`, `webauthn`) |
 | `backup` | DB dump discovery/execution, volume/path selection, local archive, restic driver, R2 free-tier guard, retention |
 | `bundle` | State bundle (stored as a tagged restic snapshot), bootstrap |
 | `restore` | Phases, interactive storage mapping, DB import, verify + reboot expectations |
@@ -117,7 +117,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `/etc/systemd/system/moi-metrics-relay.socket`, `moi-metrics-relay.service`, `<shared folder>/moi/moi-devbox.sock` | with Beszel on and a devbox: the relay to the devbox's agent (§ Beszel); they go with the devbox |
 | `/etc/systemd/system/moi-tunnel.service`, `/etc/moi/tunnel-token`, `/usr/local/lib/moi/cloudflared-<version>/` | with `moi ssh up`: the tunnel connector's unit, the tunnel's secret (root, 0600) and the pinned program (§ Cloudflare); all three go with the tunnel's last name |
 | `/etc/systemd/system/moi-app.service`, the user `moi-app`, `/run/moi-app.sock` | with moi's app or the connector: the front door's unit, its user with no root, and the daemon's socket it hands requests to (§ The app) |
-| `/etc/systemd/system/moi-terminal.socket`, `moi-terminal.service`, `/var/lib/moi-terminal/keys.json`, `/run/moi-terminal/` | with the whole app: Terminal's units, the public halves of the passkeys that open it, and the passes a PIN gave (§ The app, Terminal) |
+| `/etc/systemd/system/moi-terminal.socket`, `moi-terminal.service`, `/var/lib/moi-terminal/keys.json`, `/run/moi-terminal/` | with the whole app: Terminal's units, the public halves of the passkeys that open it, and the passes a passcode gave (§ The app, Terminal) |
 | `/etc/ssh/sshd_config.d/00-moi-keys-only.conf` | with `moi ssh up`: sshd takes no passwords (removed by `moi ssh down`) |
 
 ## How each area behaves, and why

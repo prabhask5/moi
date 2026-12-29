@@ -12,6 +12,7 @@ pub mod apps;
 pub mod devices;
 pub mod live;
 pub mod metrics;
+pub mod passcode;
 pub mod push;
 pub mod session;
 pub mod state;

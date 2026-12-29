@@ -1,5 +1,5 @@
-"""A phone in software, for the end-to-end machines: it asks moi's app as its pages do, and has a passkey
-(openssl's key, signed as a phone's would be)."""
+"""A phone in software, for the end-to-end machines: it asks moi's app as its pages do, knows the passcode and
+has a passkey (openssl's key, signed as a phone's would be)."""
 import base64
 import hashlib
 import json
@@ -31,6 +31,9 @@ def cbor(x):
     if isinstance(x, str):
         return head(3, len(x)) + x.encode()
     return head(5, len(x)) + b"".join(cbor(k) + cbor(v) for k, v in x.items())
+
+
+PASSCODE = "402711"
 
 
 class Phone:
@@ -106,12 +109,12 @@ class Phone:
         return {"id": b64(self.id), "type": "public-key", "response": {"clientDataJSON": b64(said), "authenticatorData": b64(auth), "signature": b64(proof)}}
 
     def proof(self, purpose):
-        challenge = good(self.ask("GET", f"/api/webauthn?purpose={purpose.replace(' ', '%20').replace(':', '%3A')}"))["get"]["challenge"]
+        challenge = good(self.ask("GET", f"/api/v1/challenge?purpose={purpose.replace(' ', '%20').replace(':', '%3A')}"))["get"]["challenge"]
         return {"purpose": purpose, "challenge": challenge, "credential": self.signs(challenge)}
 
-    def let_in(self, body):
-        """An answer to /api/webauthn that signs the phone in: its cookie is the phone's from here on."""
-        answer = self.ask("POST", "/api/webauthn", body)
+    def let_in(self, path, body):
+        """What signs the phone in: its cookie is the phone's from here on."""
+        answer = self.ask("POST", f"/api/v1/{path}", body)
         good(answer)
         if "set-cookie" in answer[1]:
             self.cookie = answer[1]["set-cookie"].split(";")[0]
@@ -119,21 +122,22 @@ class Phone:
         return answer[2]
 
     def first(self, link):
-        """The passkey made with a one-time link."""
+        """The passcode, chosen with a one-time link, and a passkey beside it."""
         code = link.rstrip("/").split("/")[-1]
-        challenge = good(self.ask("GET", f"/api/webauthn?purpose=setup%3A{code}"))["create"]["challenge"]
+        self.let_in("setup", {"code": code, "new": PASSCODE})
+        challenge = good(self.ask("GET", "/api/v1/challenge?purpose=add"))["create"]["challenge"]
         made = {"id": b64(self.id), "type": "public-key", "response": {
             "clientDataJSON": b64(self.client("create", challenge)),
             "attestationObject": b64(cbor({"fmt": "none", "attStmt": {}, "authData": self.data(True)}))}}
-        self.let_in({"purpose": f"setup:{code}", "challenge": challenge, "credential": made})
+        good(self.ask("POST", "/api/v1/passkeys", {"challenge": challenge, "credential": made, "proof": {"passcode": PASSCODE}}))
         return code
 
     def sign_in(self):
-        self.let_in(self.proof("signin"))
+        self.let_in("signin", self.proof("signin"))
 
     def tries(self, what, about, purpose=None):
         """A button of the app, with the passkey's answer made for `purpose`: how it was answered."""
-        return self.ask("POST", "/api/act", {"what": what, "about": about, "proof": self.proof(purpose) if purpose else None})
+        return self.ask("POST", "/api/v1/act", {"what": what, "about": about, "proof": self.proof(purpose) if purpose else None})
 
     def act(self, what, about, purpose=None):
         return good(self.tries(what, about, purpose))

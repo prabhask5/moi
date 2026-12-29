@@ -1,7 +1,7 @@
 /* Where the app's pages come from: moi on this server. ARCHITECTURE.md § The app (Live, Getting in). The
    state arrives by a stream while the page is looked at; everything else is asked. */
-const API = "/api";
-let tell = null, stream = null, offset = 0, last = null, numbers = null, beat = 0, away = 0, tries = 0;
+const API = "/api/v1";
+let tell = null, stream = null, offset = 0, last = null, numbers = null, beat = 0, timer = 0, tries = 0, hiding = 0, wasStopped = false;
 export const now = () => Date.now() + offset;
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const raw = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -20,21 +20,22 @@ const ask = async (path, body, at = API) => {
     location.reload();
     return new Promise(() => {});
   }
-  const text = await r.text();
   let says = null;
   try {
-    says = JSON.parse(text);
+    says = JSON.parse(await r.text());
   } catch {
     throw failed("moi can't be reached", { away: true });
   }
   if (r.ok) return says;
-  if (says.stopped) throw failed("moi has stopped", { stopped: true });
-  if (says.signin) throw failed(says.error, { signin: true, again: says.again });
-  if (says.pin) {
-    location.assign(`/pin?then=${encodeURIComponent(location.pathname + location.search)}`);
-    return new Promise(() => {});
-  }
-  throw failed(says.error || "moi can't do that", { title: "that did not work", left: says.left, locked: says.locked, status: r.status });
+  const { code, message } = says.error || {}, wait = Number(r.headers.get("retry-after"));
+  // how long to wait is counted by this device's own clock, whatever the server's says
+  throw failed(message || "That did not work.", { code, until: code === "wait" ? Date.now() + wait * 1000 : 0, status: r.status, stopped: code === "stopped", signin: code === "signed_out" });
+};
+/** What there is at this address, for whoever asks: how the passcode looks, whether there is a passkey, the build. */
+export const instance = async () => {
+  const is = await ask("/instance");
+  offset = is.now * 1000 - Date.now();
+  return is;
 };
 
 // ------------------------------------------------------------------ the state, live
@@ -49,83 +50,86 @@ export const listen = (t) => {
   tell = t;
   open();
 };
-const open = () => {
-  shut();
-  stream = new EventSource(`${API}/live`);
-  const heard = (then) => (e) => {
-    beat = Date.now();
-    then(JSON.parse(e.data));
-  };
-  beat = Date.now();
-  stream.addEventListener("state", heard((s) => {
-    tries = 0;
-    tell.take(came(s));
-  }));
-  stream.addEventListener("numbers", heard((n) => {
+const HEARS = {
+  state: (s) => tell.take(came(s)),
+  numbers: (n) => {
     if (n.now) offset = n.now * 1000 - Date.now();
     last = Math.floor(now() / 1000);
     numbers = n;
     tell.reads(n);
     drawn.forEach((g) => g());
-  }));
-  stream.addEventListener("moved", heard(() => tell.moved?.()));
-  stream.addEventListener("trouble", heard((x) => tell.trouble?.(x.words)));
-  stream.addEventListener("signin", () => location.reload());
-  stream.onerror = () => gone();
+  },
+  more: () => tell.moved?.(),
+  trouble: (words) => tell.trouble?.(words),
+};
+const open = () => {
+  shut();
+  clearTimeout(timer);
+  const s = (stream = new EventSource(`${API}/live`));
+  beat = Date.now();
+  s.addEventListener("ready", () => {
+    beat = Date.now();
+    // it was away: the server may have started again, and be another version
+    if (tries) tell.here?.();
+    tries = 0;
+  });
+  s.addEventListener("change", (e) => {
+    beat = Date.now();
+    const said = JSON.parse(e.data);
+    for (const name of said.names) HEARS[name]?.(said[name]);
+  });
+  s.onerror = () => stream === s && gone();
 };
 const shut = () => {
   stream?.close();
   stream = null;
 };
-/** The stream broke: a moment later it is there again, or moi has stopped, or nothing answers. */
+/** The stream broke: it is asked why, once at once, then after 1 second and twice as long up to 30. */
 const gone = async () => {
-  if (!stream) return;
   shut();
-  if (document.hidden) return;
+  clearTimeout(timer);
+  if (document.hidden || !tell) return;
   try {
-    tell.take(await state());
+    const s = await state();
+    if (!tell) return;
+    if (wasStopped) tell.here?.();
+    wasStopped = false;
+    tell.take(s);
+    // the numbers go on only over a stream that is there
+    tries ||= 1;
     open();
   } catch (e) {
-    if (e.signin) return location.reload();
+    if (!tell) return;
+    if (e.signin) return tell.out();
     if (e.stopped) {
+      wasStopped = true;
       tell.stopped();
-      clearTimeout(away);
-      away = setTimeout(again, 5000);
-      return;
-    }
-    // one try that fails is a hiccup of the network; what counts is the next
-    if (tries++ < 1) return void setTimeout(() => (stream = {}, stream.close = () => {}, gone()), 1500);
-    tell.lost(last);
-    countdown(7);
+    } else if (e.away && tries > 0) tell.lost(last);
+    const wait = Math.min(30, 2 ** Math.max(0, tries - 1));
+    tries++;
+    timer = setTimeout(gone, wait * 1000);
   }
 };
-const countdown = (s) => {
-  clearTimeout(away);
-  if (s < 1) return void again();
-  tell.tries(s);
-  away = setTimeout(() => countdown(s - 1), 1000);
+export const again = () => {
+  tries = Math.max(1, Math.min(tries, 2));
+  return gone();
 };
-export const again = async () => {
-  clearTimeout(away);
-  shut();
-  stream = { close: () => {} };
-  tries = 1;
-  await gone();
-};
-// a page nobody looks at is sent nothing; one that is looked at again is made new at once
+// a page nobody looks at is sent nothing after half a minute; one that is looked at again catches up at once
 document.addEventListener("visibilitychange", () => {
   if (!tell) return;
-  if (!document.hidden) return void (stream ? Date.now() - beat > 3000 && again() : again());
-  setTimeout(() => document.hidden && shut(), 20000);
+  clearTimeout(hiding);
+  if (document.hidden) return void (hiding = setTimeout(shut, 30000));
+  if (stream && Date.now() - beat < 3000) return;
+  again();
 });
 addEventListener("online", () => tell && again());
-setInterval(() => stream?.readyState === 1 && !document.hidden && Date.now() - beat > 12000 && gone(), 4000);
+// the server says something at least every 20 seconds, its numbers every one: where nothing comes, the way is broken
+setInterval(() => stream && !document.hidden && Date.now() - beat > 12000 && gone(), 4000);
 
 // ------------------------------------------------------------------ what the buttons ask
 export const act = (what, about, proof) => ask("/act", { what, about, proof });
 export const approval = (id) => ask(`/approval/${encodeURIComponent(id)}`);
 export const feed = (grant, kind) => ask(`/feed/${encodeURIComponent(grant)}/${kind}`);
-export const demo = (on) => (location.href = on ? "/demo/start" : "/demo/end");
 
 // ------------------------------------------------------------------ who is here
 const NO = { NotAllowedError: "closed", AbortError: "closed" };
@@ -142,26 +146,29 @@ const passkey = async (make) => {
 /** Get ready to ask for the passkey, for one purpose: its answer is worth nothing for another. What comes
     back asks the device, as often as it takes. */
 export const prove = async (purpose) => {
-  const { get } = purpose === "terminal" ? await ask("/challenge", undefined, "/terminal") : await ask(`/webauthn?purpose=${encodeURIComponent(purpose)}`);
+  const { get } = await ask(purpose === "terminal" ? "/terminal/challenge" : `/challenge?purpose=${encodeURIComponent(purpose)}`);
   return async () => {
     const key = await passkey(() => navigator.credentials.get({ publicKey: { ...get, challenge: raw(get.challenge), allowCredentials: get.allowCredentials.map((c) => ({ ...c, id: raw(c.id) })) } }));
     const r = key.response;
     return { purpose, challenge: get.challenge, credential: { id: key.id, type: key.type, response: { clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData), signature: b64(r.signature) } } };
   };
 };
-export const signin = (proof) => ask("/webauthn", proof);
-export const signout = async () => {
+export const signin = (proof) => ask("/signin", proof);
+/** Whether this is the passcode: whoever knows it is signed in, as this browser is already. */
+export const right = (typed) => signin({ passcode: typed });
+export const setup = (code, typed) => ask("/setup", { code, new: typed });
+export const passcode = (typed, proof) => ask("/passcode", { new: typed, proof });
+export const signout = async (everywhere = false) => {
   shut();
   tell = null;
-  await ask("/signout", {});
+  clearTimeout(timer);
+  await ask("/signout", { everywhere });
 };
-export const pin = (typed) => ask("/pin", { pin: typed });
-/** A passkey of this device: the first one with the link's code, another beside those there are. */
-export const key = async (code) => {
-  const purpose = code ? `setup:${code}` : "add";
-  const { create } = await ask(`/webauthn?purpose=${encodeURIComponent(purpose)}`);
+/** A passkey of this device, beside the passcode, which says that it is you. */
+export const key = async (proof) => {
+  const { create } = await ask("/challenge?purpose=add");
   const made = await passkey(() => navigator.credentials.create({ publicKey: { ...create, challenge: raw(create.challenge), user: { ...create.user, id: raw(create.user.id) }, excludeCredentials: create.excludeCredentials.map((c) => ({ ...c, id: raw(c.id) })) } }));
-  await ask("/webauthn", { purpose, challenge: create.challenge, credential: { id: made.id, type: made.type, response: { clientDataJSON: b64(made.response.clientDataJSON), attestationObject: b64(made.response.attestationObject) } } });
+  return ask("/passkeys", { proof, challenge: create.challenge, credential: { id: made.id, type: made.type, response: { clientDataJSON: b64(made.response.clientDataJSON), attestationObject: b64(made.response.attestationObject) } } });
 };
 /** This device rings: the browser asks, then moi sends the test; how long it took to arrive. */
 export const rings = async () => {
@@ -197,15 +204,13 @@ export const before = async (to, ui) => {
     const g = await ask(`/adding${location.search}`), days = [1, 7, 30], at = (n) => Math.max(0, days.findLastIndex((d) => d <= n));
     ui.grant = { client: g.client, app: g.app, name: `${g.app}, ${ui.device}`, level: 2, days, first: g.days.map((d) => at(d.days)), until: at(g.days[2].days) };
   }
-  if (to.name === "pin") Object.assign(ui.pin, await ask("/pin").catch(() => ({})));
 };
+/** Let the chat in, with what was chosen for it, or not: the browser goes back to the chat either way. */
 export const grant = async (g, proof) => {
   if (!g) return location.assign((await ask("/authorize", Object.fromEntries(query()), "/oauth")).go);
-  const purpose = `grant:${query().get("client_id")}`;
-  const { go } = await ask("/webauthn", { ...(proof?.pin ? { proof } : proof), purpose, form: { ...Object.fromEntries(query()), level: g.level, days: g.days, name: g.name } });
+  const { go } = await ask("/grant", { proof, form: { ...Object.fromEntries(query()), level: g.level, days: g.days, name: g.name } });
   location.assign(go);
 };
-export const pairing = (of) => ask(`/pairing?${of}`).then((p) => ({ ...p, state: p.state === "no" ? "gone" : p.state })).catch(() => ({ state: "gone", signs: [] }));
 
 // ------------------------------------------------------------------ graphs
 const drawn = new Set(), LIVE = { mem: "mem", cpu: "cpu", heat: "heat", disk: "disk" };
@@ -240,10 +245,13 @@ export const graph = (metric, range, of, then) => {
 // ------------------------------------------------------------------ the shell
 /** A pass opens the shell for as long as Terminal stays unlocked; what comes and goes is the shell's own. */
 let pass = null, typed = [];
-export const shell = async (proof) => {
-  if (proof) pass = (proof.pin ? await act("terminal", {}, proof) : await ask("/open", proof, "/terminal")).pass;
-  if (!pass) throw failed("the passkey opens it", { locked: true });
+export const shell = async () => {
+  if (!pass) throw failed("your passcode opens it", { locked: true });
   return new Shell(pass);
+};
+/** The passcode, or a passkey, gives the pass. */
+export const unlock = async (proof) => {
+  pass = (proof.passcode ? await act("terminal", {}, proof) : await ask("/terminal/open", proof)).pass;
 };
 class Shell {
   constructor(p) {
@@ -284,7 +292,7 @@ class Shell {
   open() {
     // it says who it is once its size is known, so that the session is drawn once
     if (!this.size) return;
-    const s = new WebSocket(`${location.origin.replace(/^http/, "ws")}/terminal/live`);
+    const s = new WebSocket(`${location.origin.replace(/^http/, "ws")}${API}/terminal/live`);
     s.binaryType = "arraybuffer";
     this.s = s;
     s.onopen = () => {

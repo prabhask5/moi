@@ -153,7 +153,7 @@ ALWAYS = (r"/choices: ([\w.]*\.(standing|stacks|held|synced|given|pushed|pushed_
 
 def phone():
     p = Phone(file=PHONE)
-    if p.ask("GET", "/api/state")[0] == 401:
+    if p.ask("GET", "/api/v1/state")[0] == 401:
         p.sign_in()
     return p
 
@@ -163,7 +163,7 @@ def chats(p):
 
 
 def page(p, approval):
-    return good(p.ask("GET", f"/api/approval/{approval}"))
+    return good(p.ask("GET", f"/api/v1/approval/{approval}"))
 
 
 def yes(p, approval, **more):

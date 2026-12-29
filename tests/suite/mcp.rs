@@ -291,7 +291,7 @@ fn a_flag_in_between_makes_no_other_command() {
     {
         assert!(tier(line).is_err(), "{line}");
     }
-    for line in ["mcp --json passkey", "--json uninstall", "mcp --quiet pin"] {
+    for line in ["app --json passcode", "--json uninstall"] {
         assert!(tier(line).is_err(), "{line}");
     }
     // every row of the table, with `--json` between any two of its words, is that row
