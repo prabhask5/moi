@@ -64,6 +64,7 @@ fn a_new_database_gets_the_current_schema() {
             "app_pairs",
             "app_sessions",
             "app_tokens",
+            "backup_drills",
             "backup_runs",
             "changes",
             "check_results",

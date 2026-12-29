@@ -38,6 +38,9 @@ pub struct Numbers {
     pub heat: Option<f64>,
     /// Megabytes a second, read from all disks and written to them.
     pub disk: Option<f64>,
+    /// Gigabytes of swap in use, and in all.
+    pub swap: Option<f64>,
+    pub swap_max: Option<f64>,
 }
 
 /// What the kernel only counts up, at a moment: how busy it was is the difference of two.
@@ -86,6 +89,8 @@ pub fn now(host: &dyn Host, before: &mut Counters) -> Numbers {
         cores: (cores > 0).then_some(cores),
         heat: resources::cpu_temperature(host).map(|t| t as f64),
         disk: disk.map(|d| (d * 10.0).round() / 10.0),
+        swap: kb("SwapTotal:").zip(kb("SwapFree:")).map(|(t, f)| (t - f) / gb),
+        swap_max: kb("SwapTotal:").map(|t| t / gb),
     }
 }
 
@@ -94,8 +99,8 @@ pub fn keep(db: &Db, at: i64, n: &Numbers) {
     let minute = at / 60 * 60;
     let c = db.conn();
     let _ = c.execute(
-        "INSERT OR REPLACE INTO metrics (at, mem, cpu, heat, disk) VALUES (?1, ?2, ?3, ?4, ?5)",
-        (minute, n.mem, n.cpu, n.heat, n.disk),
+        "INSERT OR REPLACE INTO metrics (at, mem, cpu, heat, disk, swap) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (minute, n.mem, n.cpu, n.heat, n.disk, n.swap),
     );
     let _ = c.execute("DELETE FROM metrics WHERE at < ?1", [minute - KEPT]);
 }
@@ -413,7 +418,7 @@ pub fn graph(
         self::now(host.as_ref(), &mut c).mem_max.unwrap_or(16.0)
     };
     match metric {
-        "mem" | "cpu" | "heat" | "disk" => {
+        "mem" | "cpu" | "heat" | "disk" | "swap" => {
             let mut points = Vec::new();
             let mine = if length <= 86_400 { own(db, metric, from) } else { Vec::new() };
             // what moi has not read itself, where Beszel did
@@ -528,6 +533,26 @@ pub fn container(host: &dyn Host, id: &str) -> Option<(f64, u64)> {
 
 /// The numbers and their graphs as `moi metrics` prints them.
 #[must_use]
-pub fn as_json(numbers: &Numbers, graphs: &[(&str, Graph)]) -> Value {
-    json!({ "now": numbers, "last_24_hours": graphs.iter().map(|(k, g)| ((*k).to_string(), json!(g))).collect::<serde_json::Map<_, _>>() })
+pub fn as_json(at: i64, numbers: &Numbers, graphs: &[(&str, Graph)]) -> Value {
+    let unit = |metric: &str| match metric {
+        "mem" | "swap" => "GB",
+        "cpu" => "%",
+        "heat" => "°C",
+        _ => "MB/s",
+    };
+    let step = 86_400 / i64::try_from(POINTS - 1).unwrap_or(1);
+    let graphs: serde_json::Map<String, Value> = graphs
+        .iter()
+        .map(|(metric, g)| {
+            // the first reading is of `from`, each one after it `step_seconds` later, the last of `to`
+            let doc = json!({ "unit": unit(metric), "from": at - 86_400, "to": at, "step_seconds": step, "values": g.values, "max": g.max });
+            ((*metric).to_string(), doc)
+        })
+        .collect();
+    json!({
+        "at": at,
+        "units": { "mem": "GB", "swap": "GB", "cpu": "%", "heat": "°C", "disk": "MB/s" },
+        "now": numbers,
+        "last_24_hours": graphs
+    })
 }

@@ -43,7 +43,8 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "clean" -d 'Show what is lef
 complete -c moi -n "__fish_moi_needs_command" -f -a "keep" -d 'Keep something that is left over as yours: the cleanup leaves it from then on'
 complete -c moi -n "__fish_moi_needs_command" -f -a "data" -d 'The data that can be had again: list it, declare a path, keep one in the backup, take either back'
 complete -c moi -n "__fish_moi_needs_command" -f -a "apps" -d 'Your apps, everything that has a name: whether each is up, its last day, its version; restart, stop or start one'
-complete -c moi -n "__fish_moi_needs_command" -f -a "metrics" -d 'The server\'s memory, processor and heat, now and over the last day'
+complete -c moi -n "__fish_moi_needs_command" -f -a "exposure" -d 'What of this server is reached from outside: public names, open ports, the firewall\'s rules'
+complete -c moi -n "__fish_moi_needs_command" -f -a "metrics" -d 'The server\'s memory, processor, heat, swap and disks, now and over the last day'
 complete -c moi -n "__fish_moi_needs_command" -f -a "adguard" -d 'AdGuard Home, as moi reads it'
 complete -c moi -n "__fish_moi_needs_command" -f -a "app" -d 'moi\'s app on your phone and in your browser: who is signed in and what rings (`moi init app`)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "terminal" -d 'The shell of moi\'s app (run by systemd as the server\'s user)'
@@ -155,11 +156,14 @@ complete -c moi -n "__fish_moi_using_subcommand snapshot" -s q -l quiet -d 'Only
 complete -c moi -n "__fish_moi_using_subcommand snapshot" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand snapshot" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand log" -s n -d 'Number of entries' -r
+complete -c moi -n "__fish_moi_using_subcommand log" -l only -d 'Only one kind of entry' -r -f -a "changes\t'What moi changed'
+snapshots\t'What the snapshots found changed on the server'
+devbox\t'What devbox changed by itself'"
 complete -c moi -n "__fish_moi_using_subcommand log" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand log" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand log" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand log" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand log" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c moi -n "__fish_moi_using_subcommand log" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand archive; and not __fish_seen_subcommand_from clean" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -261,15 +265,23 @@ complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from forget" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from forget" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand data; and __fish_seen_subcommand_from forget" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -f -a "restart" -d 'Stop an app\'s containers and start them again'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -f -a "stop" -d 'Stop an app: it stays off, also after a reboot, until it is started; nothing rings for it'
-complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from restart stop start" -f -a "start" -d 'Start an app that was stopped'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -l only -d 'Only the apps that are in this state: up, down, starting, updating, stopped, unwatched, asleep' -r
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -f -a "show" -d 'One app in full: its containers, what it uses, its last errors, its names, its updates'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -f -a "restart" -d 'Stop an app\'s containers and start them again'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -f -a "stop" -d 'Stop an app: it stays off, also after a reboot, until it is started; nothing rings for it'
+complete -c moi -n "__fish_moi_using_subcommand apps; and not __fish_seen_subcommand_from show restart stop start" -f -a "start" -d 'Start an app that was stopped'
+complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from show" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from show" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from show" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from show" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from show" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from show" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from restart" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from restart" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from restart" -l json -d 'Machine-readable JSON output where supported'
@@ -288,6 +300,12 @@ complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from start" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from start" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand apps; and __fish_seen_subcommand_from start" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand exposure" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand exposure" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand exposure" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand exposure" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand exposure" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand exposure" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand metrics" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand metrics" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand metrics" -l json -d 'Machine-readable JSON output where supported'
@@ -444,6 +462,7 @@ complete -c moi -n "__fish_moi_using_subcommand backup" -l config -d 'Config fil
 complete -c moi -n "__fish_moi_using_subcommand backup" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand backup" -l dry-run -d 'Show what would be backed up (paths, dumps, sizes, why) and run every guard, without writing'
 complete -c moi -n "__fish_moi_using_subcommand backup" -l drill -d 'Restore-test the latest backup into throwaway containers'
+complete -c moi -n "__fish_moi_using_subcommand backup" -l history -d 'The backups that were made: size, time, the copy off this server, and what each restore test brought back'
 complete -c moi -n "__fish_moi_using_subcommand backup" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand backup" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand backup" -s h -l help -d 'Print help'

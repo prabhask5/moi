@@ -61,6 +61,9 @@ pub enum Command {
         /// Number of entries
         #[arg(short = 'n', default_value_t = 40)]
         count: usize,
+        /// Only one kind of entry
+        #[arg(long, value_enum)]
+        only: Option<LogKind>,
     },
     /// What moi kept before it removed or replaced something, and emptying it for good
     Archive {
@@ -120,10 +123,15 @@ pub enum Command {
     /// Your apps, everything that has a name: whether each is up, its last day, its version; restart, stop
     /// or start one
     Apps {
+        /// Only the apps that are in this state: up, down, starting, updating, stopped, unwatched, asleep
+        #[arg(long, value_name = "STATE")]
+        only: Option<String>,
         #[command(subcommand)]
         action: Option<app::AppsCommand>,
     },
-    /// The server's memory, processor and heat, now and over the last day
+    /// What of this server is reached from outside: public names, open ports, the firewall's rules
+    Exposure,
+    /// The server's memory, processor, heat, swap and disks, now and over the last day
     Metrics,
     /// AdGuard Home, as moi reads it
     #[command(subcommand)]
@@ -957,6 +965,17 @@ pub enum MonitorsCommand {
     },
 }
 
+/// What `moi log --only` leaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum LogKind {
+    /// What moi changed
+    Changes,
+    /// What the snapshots found changed on the server
+    Snapshots,
+    /// What devbox changed by itself
+    Devbox,
+}
+
 #[derive(Debug, Args)]
 pub struct BackupArgs {
     /// Show what would be backed up (paths, dumps, sizes, why) and run every guard, without writing
@@ -965,6 +984,9 @@ pub struct BackupArgs {
     /// Restore-test the latest backup into throwaway containers
     #[arg(long)]
     pub drill: bool,
+    /// The backups that were made: size, time, the copy off this server, and what each restore test brought back
+    #[arg(long, conflicts_with_all = ["dry_run", "drill"])]
+    pub history: bool,
 }
 
 #[derive(Debug, Args)]
@@ -1371,9 +1393,15 @@ impl Command {
                     "Their registries are asked; an app that has something newer stops for a copy, starts on the new image and is waited for",
                 ),
             ),
-            Command::Apps { action: Some(app::AppsCommand::Stop { .. }) } => ("Stopping the app", None),
-            Command::Apps { action: Some(_) } => {
+            Command::Apps { action: Some(app::AppsCommand::Show { .. }), .. } => {
+                ("Looking at the app", Some("Its containers, what they use and the last day of their logs are read"))
+            }
+            Command::Apps { action: Some(app::AppsCommand::Stop { .. }), .. } => ("Stopping the app", None),
+            Command::Apps { action: Some(_), .. } => {
                 ("Starting the app", Some("Its containers start, and its own health check is waited for"))
+            }
+            Command::Exposure => {
+                ("Looking at what is open", Some("The names, the ports that listen and the firewall's rules are read"))
             }
             Command::Updates { action: None } => {
                 ("Looking at the images of your containers", Some("Each one's registry is asked what it has now"))
@@ -1435,7 +1463,7 @@ impl Command {
             | Command::Adguard(_)
             | Command::App(_)
             | Command::Terminal(_)
-            | Command::Apps { action: None }
+            | Command::Apps { action: None, .. }
             | Command::Keep { .. }
             | Command::Data { .. }
             | Command::Daemon
@@ -1884,7 +1912,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Secret(cmd) => secret(cli, cmd, host, out),
         Command::Boot { action } => boot(cli, action.as_ref(), host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
-        Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
+        Command::Log { what, count, only } => log(cli, what.as_deref(), (*count, *only), host, out),
         Command::Undo { code, yes } => undo(cli, code.as_deref(), *yes, host, out),
         Command::Update { release, dry_run, yes, auto, report } => {
             let ask = crate::update::Ask { release: release.clone(), dry_run: *dry_run, yes: *yes };
@@ -1898,7 +1926,9 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Audit { forget: None } => audit(cli, host, out),
         Command::Clean { only: Some(what) } => clean_one(cli, what, host, out),
         Command::Clean { only: None } => clean(cli, host, out),
-        Command::Apps { action } => app::apps(cli, action.as_ref(), &host, out),
+        Command::Apps { action: Some(app::AppsCommand::Show { app }), .. } => app::one(cli, app, &host, out),
+        Command::Apps { action, only } => app::apps(cli, action.as_ref(), only.as_deref(), &host, out),
+        Command::Exposure => exposure(cli, &host, out),
         Command::Metrics => app::metrics(cli, &host, out),
         Command::Adguard(app::AdguardCommand::Status) => app::adguard(cli, &host, out),
         Command::App(action) => app::app(cli, action, &host, out),
@@ -2316,7 +2346,13 @@ fn open_history(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<
     Ok(Some((History::open(host.as_ref(), &state)?, loaded.masker)))
 }
 
-fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+fn log(
+    cli: &Cli,
+    what: Option<&str>,
+    (count, only): (usize, Option<LogKind>),
+    host: Arc<dyn Host>,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     // a search looks through everything kept, then shows the newest `count` that match
@@ -2368,8 +2404,22 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
     }
     let changes = once;
     devbox_changes.retain(|kept| !changes.iter().any(|shown| same(shown, kept)));
+    // the newest `count` of all of them together, whichever kind they are
+    let (mut commits, mut changes) = (commits, changes);
+    let shows = |kind: LogKind| only.is_none_or(|only| only == kind);
+    commits.retain(|_| shows(LogKind::Snapshots));
+    changes.retain(|_| shows(LogKind::Changes));
+    devbox_changes.retain(|_| shows(LogKind::Devbox));
     devbox_changes.sort_by_key(|kept| std::cmp::Reverse(seconds(&kept.time)));
-    devbox_changes.truncate(count);
+    let times = commits.iter().map(|c| &c.time);
+    let times = times.chain(changes.iter().chain(&devbox_changes).map(|kept| &kept.time));
+    let mut times: Vec<i64> = times.map(|time| seconds(time)).collect();
+    times.sort_unstable_by_key(|at| std::cmp::Reverse(*at));
+    if let Some(from) = times.get(count.saturating_sub(1)).copied().filter(|_| count > 0) {
+        commits.retain(|c| seconds(&c.time) >= from);
+        changes.retain(|kept| seconds(&kept.time) >= from);
+        devbox_changes.retain(|kept| seconds(&kept.time) >= from);
+    }
     if cli.json {
         print_json(
             out,
@@ -5520,6 +5570,48 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     Ok(())
 }
 
+/// `moi backup --history`.
+fn backup_history(
+    cli: &Cli,
+    host: &dyn Host,
+    db: &crate::state::db::Db,
+    masker: &crate::redact::Masker,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    use crate::backup::history::{drills, runs};
+    const SHOWN: usize = 30;
+    let (runs, drills) = (runs(db, SHOWN), drills(db, 10));
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "runs": runs, "drills": drills }));
+        return Ok(());
+    }
+    if runs.is_empty() {
+        let _ = writeln!(out, "no backup was made yet: `moi backup` makes one, `moi init backup` sets them up");
+    }
+    let zone = crate::daemon::zone::load(host);
+    let when = |at: i64| format!("{} {}", crate::monitors::day(&zone, at), crate::monitors::clock(&zone, at));
+    for run in &runs {
+        let took = if run.seconds < 60 { format!("{} s", run.seconds) } else { format!("{} min", run.seconds / 60) };
+        let size = crate::audit::human(u64::try_from(run.bytes).unwrap_or(0));
+        let away = match run.offsite.as_deref() {
+            Some("ok") => ", copied off this server",
+            Some("failed") => ", NOT copied off this server",
+            Some("not reached") => ", failed before its copy off this server",
+            _ => "",
+        };
+        let how = if run.ok { String::new() } else { format!("  FAILED: {}", run.said) };
+        let _ = writeln!(out, "{}  {size}, {took}{away}{}", when(run.at), masker.mask(&how));
+    }
+    for drill in &drills {
+        let how = if drill.ok { "can be restored" } else { "COULD NOT BE RESTORED" };
+        let _ = writeln!(out, "\nrestore test of {}, {}: {how}", drill.dir, when(drill.at));
+        for line in &drill.lines {
+            let _ = writeln!(out, "  {}", masker.mask(line));
+        }
+    }
+    Ok(())
+}
+
 fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::backup::{plan::Plan, run};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
@@ -5527,6 +5619,9 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
     let config = Arc::new(loaded.config);
+    if args.history {
+        return backup_history(cli, host.as_ref(), &db, &loaded.masker, out);
+    }
     if args.drill {
         let report = crate::backup::drill::run(&host, &config, &state, &db)?;
         if cli.json {
@@ -6791,6 +6886,24 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let _ = write!(out, "{}", loaded.masker.mask(&verify::render(&items)));
     }
     if failed == 0 { Ok(()) } else { Err(Error::ProblemsFound) }
+}
+
+/// `moi exposure`: thin over [`crate::exposure`].
+fn exposure(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let cx = crate::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    let open = crate::exposure::look(&cx, &crate::docker::Docker::new(Arc::clone(host)));
+    if cli.json {
+        let mut doc = json!(open);
+        doc["ok"] = json!(true);
+        print_json(out, &doc);
+    } else {
+        let _ = write!(out, "{}", loaded.masker.mask(&open.render()));
+    }
+    Ok(())
 }
 
 /// `moi route`: thin over [`crate::routes`].

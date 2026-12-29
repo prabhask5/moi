@@ -46,7 +46,7 @@
   const took = (ms) => (ms === undefined || ms < 1000 ? "" : ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`);
 
   // each object means one thing, as in moi's app; what is only looked at is the loupe
-  const OBJECT = { route: "tag", certificate: "tag", monitors: "bell", data: "safe", archive: "safe", log: "safe", diff: "safe", backup: "safe", undo: "safe", keep: "safe", firewall: "bricks", updates: "box", boot: "box", apps: "box", secret: "envelope", ssh: "door", cloudflare: "tunnel", mcp: "ticket", app: "phone", adguard: "sign", status: "computer", screen: "computer", doctor: "computer", metrics: "computer", devbox: "computer", config: "computer" };
+  const OBJECT = { route: "tag", certificate: "tag", monitors: "bell", data: "safe", archive: "safe", log: "safe", diff: "safe", backup: "safe", undo: "safe", keep: "safe", firewall: "bricks", exposure: "bricks", updates: "box", boot: "box", apps: "box", secret: "envelope", ssh: "door", cloudflare: "tunnel", mcp: "ticket", app: "phone", adguard: "sign", status: "computer", screen: "computer", doctor: "computer", metrics: "computer", devbox: "computer", config: "computer" };
   const INKS = ["a", "e", "c", "b", "d", "h", "f"], PLANNED = ["pa", "pb", "pc"];
   const ofChange = (what) => (PICTURES.changes.find(([words]) => words.some((w) => String(what).toLowerCase().includes(w))) || [0, ""])[1];
   const pictureOf = (e) => (e.tool === "moi_exec" ? "match" : (e.changes && ofChange(e.changes[0].what)) || OBJECT[String(e.line).split(" ")[0]] || "loupe");

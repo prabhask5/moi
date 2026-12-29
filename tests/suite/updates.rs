@@ -857,3 +857,29 @@ fn the_nights_updates_wait_for_the_backup_and_the_backup_for_them() {
     assert!(daemon.begin("backup"));
     assert!(!due(&daemon).contains(&"updates".to_string()));
 }
+
+/// Why the newer version is not here is said for each app, in one sentence.
+#[test]
+fn why_an_app_is_not_on_its_newest_version_is_said() {
+    use cestmoi::updates::{App, Newer, One, reason};
+    let one = |watched: bool, not: Option<&str>| {
+        let mut one = One::default();
+        (one.container, one.watched, one.not) = ("notes".into(), watched, not.map(str::to_string));
+        one
+    };
+    let newer = |waits: Option<&str>| App {
+        newer: Some(Newer { digest: "sha256:new".into(), waits: waits.map(str::to_string), ..Newer::default() }),
+        looked: 1,
+        ..App::default()
+    };
+    assert_eq!(reason(&one(true, None), &App { looked: 1, ..App::default() }), None, "nothing is newer");
+    assert!(reason(&one(true, None), &App::default()).unwrap().contains("not asked yet"));
+    assert_eq!(reason(&one(true, None), &newer(None)).unwrap(), "it comes tonight");
+    let not_watched = reason(&one(false, None), &newer(None)).unwrap();
+    assert!(not_watched.contains("`moi updates watch notes`"), "{not_watched}");
+    let waits = reason(&one(true, None), &newer(Some("it is a new major release"))).unwrap();
+    assert!(waits.starts_with("it waits for you: it is a new major release"), "{waits}");
+    let refused = App { refused: vec!["sha256:new".into()], ..newer(None) };
+    assert!(reason(&one(true, None), &refused).unwrap().contains("put back"));
+    assert!(reason(&one(true, Some("dokploy deploys it")), &newer(None)).unwrap().contains("dokploy deploys it"));
+}

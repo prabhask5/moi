@@ -22,6 +22,11 @@ use crate::talk::{self, Change, Place};
 
 #[derive(Debug, Subcommand)]
 pub enum AppsCommand {
+    /// One app in full: its containers, what it uses, its last errors, its names, its updates
+    Show {
+        /// The app, as `moi apps` lists it
+        app: String,
+    },
     /// Stop an app's containers and start them again
     Restart {
         /// The app, as `moi apps` lists it
@@ -108,26 +113,190 @@ fn share(up: Option<f64>) -> String {
     up.map_or_else(|| "–".into(), |up| format!("{:.1} %", (up * 1000.0).floor() / 10.0))
 }
 
+/// Every app with what it uses, and whether it is the devbox and sleeps; and what each container uses.
+#[allow(clippy::type_complexity)] // the apps, and beside them their containers
+fn using(host: &Arc<dyn Host>, w: &With) -> Result<(Vec<(apps::App, bool)>, Vec<metrics::Used>), Error> {
+    let live = crate::app::live::Live::new();
+    let over = std::time::Duration::from_secs(60);
+    // how busy a container is takes two looks: what is done between them takes the time anyway
+    let before = std::time::Instant::now();
+    let _ = live.used(host, over);
+    let mut list = apps::list(host, &w.loaded, &w.db).map_err(Error::Usage)?;
+    if let Some(left) = std::time::Duration::from_millis(500).checked_sub(before.elapsed()) {
+        host.sleep(left);
+    }
+    let used = live.used(host, std::time::Duration::from_millis(1));
+    metrics::share_out(&mut list, &used);
+    let devbox = crate::devbox::hosts(host.as_ref(), &w.loaded.config);
+    let asleep = !devbox.is_empty() && crate::devbox::awake(host, &w.loaded.config, &w.db) == Some(Some(false));
+    let list = list.into_iter().map(|a| {
+        let sleeps = asleep && (devbox.contains(&a.address) || a.home.as_ref().is_some_and(|h| devbox.contains(h)));
+        (a, sleeps)
+    });
+    Ok((list.collect(), used.to_vec()))
+}
+
+/// How an app stands, in a word.
+fn said(a: &apps::App, asleep: bool) -> String {
+    if asleep { "asleep".into() } else { json!(a.state).as_str().unwrap_or_default().to_string() }
+}
+
+/// An app as `--json` has it: `updates` is whether moi keeps it up to date, as `moi updates` says it, and
+/// `can_update` whether it could.
+fn as_json(a: &apps::App, asleep: bool) -> serde_json::Value {
+    let mut doc = json!(a);
+    doc["state"] = json!(said(a, asleep));
+    doc["can_update"] = json!(a.updates);
+    doc["updates"] = json!(a.watched);
+    if let Some(map) = doc.as_object_mut() {
+        map.remove("watched");
+    }
+    doc
+}
+
+/// The lines of a log that say something went wrong, the latest last, with nothing secret in them.
+fn errors(host: &Arc<dyn Host>, w: &With, containers: &[String]) -> Vec<serde_json::Value> {
+    const WORDS: [&str; 7] = ["error", "fatal", "panic", "exception", "critical", "traceback", "failed"];
+    let docker = crate::docker::Docker::new(Arc::clone(host)).with_timeout(std::time::Duration::from_secs(10));
+    let since = crate::host::unix_seconds(host.now()) - 86_400;
+    let mut found = Vec::new();
+    for name in containers {
+        let options = crate::docker::LogOptions { since: Some(since), tail: Some(2000) };
+        let Ok((printed, wrong)) = docker.logs(name, &options) else { continue };
+        let text = format!("{}\n{}", String::from_utf8_lossy(&printed), String::from_utf8_lossy(&wrong));
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| {
+                let l = l.to_lowercase();
+                WORDS.iter().any(|w| l.contains(w)) && !l.contains("0 errors") && !l.contains("error=null")
+            })
+            .collect();
+        for line in lines.iter().skip(lines.len().saturating_sub(10)) {
+            let line: String = line.chars().filter(|c| !c.is_control()).take(400).collect();
+            let line = w.loaded.masker.mask(&crate::redact::text(&line));
+            found.push(json!({ "container": name, "line": line }));
+        }
+    }
+    found
+}
+
+/// `moi apps show <app>`: one app in full.
+pub(super) fn one(cli: &Cli, app: &str, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let w = with(cli, host.as_ref())?;
+    let (list, used) = using(host, &w)?;
+    let all: Vec<apps::App> = list.iter().map(|(a, _)| a.clone()).collect();
+    let app = apps::named(&all, app).map_err(Error::Usage)?;
+    let asleep = list.iter().any(|(a, asleep)| a.id == app.id && *asleep);
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let inspected = docker.containers_inspect().unwrap_or_default();
+    let mine: Vec<&serde_json::Value> =
+        inspected.iter().filter(|c| app.parts.contains(&crate::deployers::name_of(c))).collect();
+    let containers: Vec<serde_json::Value> = mine
+        .iter()
+        .map(|c| {
+            let name = crate::deployers::name_of(c);
+            let uses = used.iter().find(|u| u.name == name);
+            json!({
+                "name": name,
+                "image": c["Config"]["Image"],
+                "state": c["State"]["Status"],
+                "health": c["State"]["Health"]["Status"],
+                "started": c["State"]["StartedAt"],
+                // Docker's count of the times it started it again by itself since it was made
+                "restarts": c["RestartCount"],
+                "exit": c["State"]["ExitCode"],
+                "out_of_memory": c["State"]["OOMKilled"],
+                "memory": uses.map(|u| (u.mem * 100.0).round() / 100.0),
+                "cpu": uses.and_then(|u| u.cpu).map(|c| (c * 10.0).round() / 10.0),
+            })
+        })
+        .collect();
+    let errors = errors(host, &w, &app.parts);
+    let ones = crate::updates::list(host, &docker, &w.loaded.config).unwrap_or_default();
+    let kept = crate::updates::Kept::load(&w.db);
+    let update = ones.iter().find(|o| app.parts.first() == Some(&o.container) || app.service == o.container).map(|o| {
+        let known = kept.apps.get(&o.key).cloned().unwrap_or_default();
+        json!({
+            "container": o.container, "watched": o.watched, "newer": known.newer, "release": known.release,
+            "reason": crate::updates::reason(o, &known), "looked": (known.looked > 0).then_some(known.looked),
+        })
+    });
+    if cli.json {
+        let mut doc = as_json(&app, asleep);
+        doc["units"] = json!({ "memory": "GB", "cpu": "%" });
+        doc["parts"] = json!(containers);
+        doc["errors"] = json!(errors);
+        doc["update"] = json!(update);
+        print_json(out, &json!({ "ok": true, "app": doc }));
+        return Ok(());
+    }
+    writeln!(out, "{}  {}", app.name, said(&app, asleep))?;
+    for (what, value) in [
+        ("address", Some(app.address.clone())),
+        ("at home", app.home.clone().filter(|h| *h != app.address)),
+        ("version", Some(app.version.clone()).filter(|v| !v.is_empty())),
+        ("newer", app.next.clone()),
+        ("update", update.as_ref().and_then(|u| u["reason"].as_str().map(str::to_string))),
+        ("last day", Some(share(app.up24))),
+        ("memory", app.memory.map(|m| format!("{m:.2} GB"))),
+        ("processor", app.cpu.map(|c| format!("{c:.1} %"))),
+        ("why", app.why.clone()),
+    ] {
+        if let Some(value) = value {
+            writeln!(out, "  {what:<10} {value}")?;
+        }
+    }
+    writeln!(out, "containers:")?;
+    for c in &containers {
+        let restarts = c["restarts"].as_i64().unwrap_or(0);
+        let again = if restarts > 0 { format!(", started again {restarts} times by Docker") } else { String::new() };
+        let text = |key: &str| c[key].as_str().unwrap_or_default().to_string();
+        let health = if text("health").is_empty() { String::new() } else { format!(", {}", text("health")) };
+        writeln!(out, "  {}  {}  {}{health}{again}", text("name"), text("image"), text("state"))?;
+    }
+    writeln!(out, "errors in its log, the last day:")?;
+    for e in &errors {
+        writeln!(out, "  {}: {}", e["container"].as_str().unwrap_or_default(), e["line"].as_str().unwrap_or_default())?;
+    }
+    if errors.is_empty() {
+        writeln!(out, "  none")?;
+    }
+    Ok(())
+}
+
 pub(super) fn apps(
     cli: &Cli,
     action: Option<&AppsCommand>,
+    state: Option<&str>,
     host: &Arc<dyn Host>,
     out: &mut dyn Write,
 ) -> Result<(), Error> {
     let w = with(cli, host.as_ref())?;
-    let list = apps::list(host, &w.loaded, &w.db).map_err(Error::Usage)?;
     let Some(action) = action else {
+        let mut list = using(host, &w)?.0;
+        if let Some(state) = state {
+            const STATES: [&str; 7] = ["up", "down", "starting", "updating", "stopped", "unwatched", "asleep"];
+            if !STATES.contains(&state) {
+                return Err(Error::Usage(format!("{state} is no state of an app: {}", STATES.join(", "))));
+            }
+            list.retain(|(a, asleep)| said(a, *asleep) == state);
+        }
         if cli.json {
+            let list: Vec<_> = list.iter().map(|(a, asleep)| as_json(a, *asleep)).collect();
             print_json(out, &json!({ "ok": true, "apps": list }));
+            return Ok(());
+        }
+        if let (Some(state), true) = (state, list.is_empty()) {
+            writeln!(out, "No app is {state}.")?;
             return Ok(());
         }
         if list.is_empty() {
             writeln!(out, "No app has a name yet: `moi route add` gives a running app one.")?;
         }
-        let wide = |f: fn(&apps::App) -> usize| list.iter().map(f).max().unwrap_or(0);
+        let wide = |f: fn(&apps::App) -> usize| list.iter().map(|(a, _)| f(a)).max().unwrap_or(0);
         let (name, address) = (wide(|a| a.name.chars().count()), wide(|a| a.address.chars().count()));
-        for a in &list {
-            let state = json!(a.state).as_str().unwrap_or_default().to_string();
+        for (a, asleep) in &list {
+            let state = said(a, *asleep);
             let newer = a.next.as_ref().map(|n| format!(", {n} is ready")).unwrap_or_default();
             let why = a.why.as_ref().map(|w| format!("  {w}")).unwrap_or_default();
             writeln!(
@@ -141,12 +310,17 @@ pub(super) fn apps(
         }
         return Ok(());
     };
-    let (AppsCommand::Restart { app } | AppsCommand::Stop { app } | AppsCommand::Start { app }) = action;
+    let list = apps::list(host, &w.loaded, &w.db).map_err(Error::Usage)?;
+    let (AppsCommand::Show { app }
+    | AppsCommand::Restart { app }
+    | AppsCommand::Stop { app }
+    | AppsCommand::Start { app }) = action;
     let app = apps::named(&list, app).map_err(Error::Usage)?;
     if app.parts.is_empty() {
         return Err(Error::Usage(format!("{} runs without a container, so moi can't do that", app.name)));
     }
     let (changed, said) = match action {
+        AppsCommand::Show { .. } => return one(cli, &app.id, host, out),
         AppsCommand::Restart { .. } => (apps::restart(host, &w.db, &app), "runs again"),
         AppsCommand::Stop { .. } if app.state == apps::State::Stopped => {
             writeln!(out, "{} is stopped already: nothing was changed.", app.name)?;
@@ -170,13 +344,22 @@ pub(super) fn metrics(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> R
     let _ = metrics::now(host.as_ref(), &mut before);
     host.sleep(std::time::Duration::from_millis(500));
     let now = metrics::now(host.as_ref(), &mut before);
-    let graphs: Vec<(&str, metrics::Graph)> = ["mem", "cpu", "heat"]
+    let graphs: Vec<(&str, metrics::Graph)> = ["mem", "cpu", "heat", "disk", "swap"]
         .into_iter()
         .filter_map(|m| Some((m, metrics::graph(host, &w.loaded, &w.db, m, "24h", None).ok()?)))
         .collect();
+    // how full each disk is, as the daemon's last look at them has it
+    let gb = |bytes: u64| (bytes as f64 / 1e8).round() / 10.0;
+    let disks: Vec<serde_json::Value> = crate::screen::read(host.as_ref())
+        .map(|facts| facts.disks)
+        .unwrap_or_default()
+        .iter()
+        .map(|d| json!({ "mount": d.mount, "size_gb": gb(d.bytes), "used_percent": d.used, "limit_percent": d.limit }))
+        .collect();
     if cli.json {
-        let mut doc = metrics::as_json(&now, &graphs);
+        let mut doc = metrics::as_json(crate::host::unix_seconds(host.now()), &now, &graphs);
         doc["ok"] = json!(true);
+        doc["disks"] = json!(disks);
         print_json(out, &doc);
         return Ok(());
     }
@@ -192,6 +375,13 @@ pub(super) fn metrics(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> R
     writeln!(out, "Memory     {}{of}{}", say(now.mem, "GB", 1), day("mem"))?;
     writeln!(out, "Processor  {}{}", say(now.cpu, "%", 0), day("cpu"))?;
     writeln!(out, "Heat       {}{}", say(now.heat, "°C", 0), day("heat"))?;
+    let of = now.swap_max.map_or_else(String::new, |m| format!(" of {m:.0} GB"));
+    writeln!(out, "Swap       {}{of}{}", say(now.swap, "GB", 1), day("swap"))?;
+    writeln!(out, "Disks      {}{}", say(now.disk, "MB/s", 1), day("disk"))?;
+    for d in &disks {
+        let used = d["used_percent"].as_u64().map_or_else(|| "–".into(), |u| format!("{u} %"));
+        writeln!(out, "  {}  {used} of {} GB", d["mount"].as_str().unwrap_or_default(), d["size_gb"])?;
+    }
     Ok(())
 }
 
