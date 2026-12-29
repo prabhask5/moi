@@ -186,7 +186,7 @@ test("a session that another device ended deletes what this one kept, and says s
 test("a page that breaks takes only itself, and has a way on", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.route("**/api/v1/state", async (r) => {
-    const state = await (await r.fetch()).json();
+    const state = await (await r.fetch({ maxRetries: 3 })).json();
     r.fulfill({ json: { ...state, logs: { today: 1, changes: null, jobs: null } } });
   });
   await page.route("**/api/v1/live", (r) => r.abort());
@@ -269,6 +269,9 @@ test("a message never covers a question, and is there again after it", async ({ 
   await expect(says).toBeHidden();
   await page.getByRole("dialog").getByRole("button", { name: "Stay" }).click();
   await expect(says).toBeVisible();
+  // on Home they all stand themselves
+  await page.locator('[data-go="/"]').last().click();
+  await expect(says).toHaveCount(0);
 });
 
 test("messages come one at a time, and a page that is long to come shows the prints that turn", async ({ page, context }) => {

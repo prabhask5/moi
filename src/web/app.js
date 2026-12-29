@@ -305,6 +305,8 @@ export const go = async (to, how = {}) => {
   if (next.name !== "secrets") hidden(false);
   const fed = ["root", "writes"].includes(next.name) && feed(next.arg, next.name, true);
   show(next, how);
+  // there they all stand
+  if (next.name === "home") (told.clear(), gone("more"));
   if (fed) fed.then(() => at === next && refresh());
 };
 addEventListener("popstate", () => go(path() + location.search, { stay: true }));

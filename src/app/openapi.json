@@ -2391,6 +2391,10 @@
       ],
       "description": "Percent of all cores."
      },
+     "containers": {
+      "type": "integer",
+      "description": "How many it runs in. Where it is 0, it runs in devbox or on the server itself: it can't be restarted, stopped or started here."
+     },
      "muted_until": {
       "type": "integer",
       "description": "0: until it is up again; in the past: it rings."

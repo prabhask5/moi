@@ -231,6 +231,28 @@ test("what moi asks for is said at once where moi has stopped, and Terminal is o
   await expect(title(page)).not.toHaveText("moi has stopped", { timeout: 15_000 });
 });
 
+test("what runs in no container has no Restart and no Stop, and says where it runs", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await page.goto(`${s.origin}/apps`);
+  const state = await page.evaluate(async () => (await fetch("/api/v1/state")).json());
+  const [here, there] = state.apps;
+  Object.assign(here, { containers: 0, memory: null, cpu: null, state: "up", work: null });
+  Object.assign(there, { containers: 0, memory: null, cpu: null, state: "up", work: null, address: "code.example.com" });
+  state.devbox = { ...state.devbox, names: ["code.example.com"] };
+  await page.route("**/api/v1/state", (r) => r.fulfill({ json: state }));
+  await page.route("**/api/v1/live", (r) => r.fulfill({ contentType: "text/event-stream", body: `event: change\ndata: ${JSON.stringify({ names: ["state"], state })}\n\n` }));
+  await page.goto(`${s.origin}/apps`);
+  const card = (a: { id: string }) => view(page).locator(`[data-k="app-${a.id}"]`);
+  await expect(card(here)).toContainText("Runs on the server itself.");
+  await expect(card(here).getByRole("button")).toHaveCount(0);
+  await expect(card(there)).toContainText("Runs in devbox.");
+  await card(there).getByRole("button", { name: "Open devbox" }).click();
+  await expect(page).toHaveURL(/\/server\/devbox$/);
+  await page.goto(`${s.origin}/apps/${here.id}`);
+  await expect(view(page)).toContainText("on the server itself");
+  for (const name of ["Restart", "Stop"]) await expect(view(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
 test("a token of Settings opens the API from anywhere, shown once, until it is stopped", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/settings/tokens`);

@@ -83,7 +83,9 @@ pub fn undo_code_of(change: &Value) -> Option<String> {
 /// The undo code in an undo's words: `` `moi undo 7f3a` ``.
 #[must_use]
 pub fn undo_code(undo: &str) -> Option<String> {
-    Some(undo.trim_matches('`').strip_prefix("moi undo ")?.trim_matches('`').split_whitespace().next()?.to_string())
+    let rest = undo.trim_start_matches('`').strip_prefix("moi undo ")?;
+    let code = rest.split(|c: char| c == '`' || c.is_whitespace()).next()?;
+    (!code.is_empty()).then(|| code.to_string())
 }
 
 /// A change of a plan or one that was made, as a page shows it: its picture, what it is, before → after.

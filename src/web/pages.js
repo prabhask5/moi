@@ -99,10 +99,15 @@ const line = (a, now) => {
 /** What an app is going through: the step it is at, and how far. */
 const work = (a) => `<div class="work" data-k="work"><div class="foot quiet small"><span>${esc(a.work?.step || "Starting it")}</span><span></span></div>${meter(a.work?.done ?? 0)}</div>`;
 const mute = (a, now) => (muted(a, now) ? button("Ring again", { do: "ring", on: a.id }) : button("Mute", { do: "mute", on: a.id }));
-const appCard = (a, now) => {
+/** Only what runs in containers of the server can be stopped and started; what runs in devbox has its own page. */
+const runs = (a) => a.containers !== 0;
+const inDevbox = (a, D) => !!D.devbox?.names?.includes(a.address);
+const where = (a, D) => (inDevbox(a, D) ? "Runs in devbox." : "Runs on the server itself.");
+const elsewhere = (a, D) => (inDevbox(a, D) ? button("Open devbox", { go: "/server/devbox" }) : "");
+const appCard = (a, now, D) => {
   const l = line(a, now);
-  const buttons = a.state === "stopped" ? button("Start", { k: 1, do: "start", on: a.id }) : a.state === "down" ? button("Restart", { k: 1, do: "restart", on: a.id }) + mute(a, now) : (a.next && a.updates ? button("Update", { k: 1, do: "update", on: a.id }) : "") + button("Restart", { do: "restart", on: a.id });
-  return `<div class="card app r" data-k="app-${a.id}" data-go="/apps/${a.id}" role="link" tabindex="0"><div class="line">${one("box", inks(a), 52, { w: 52, cell: 1.9, fit: 1, off: [1, 0.8], ...box(a) })}<div class="grow"><b>${esc(a.name)}</b><span class="quiet small">${esc(a.address)} · ${who(a)}</span></div>${appState(a)}</div>${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot more"><span>${l || `${gb(a.memory)} memory`}</span>${l ? "" : `<span>${percent(a.cpu)} processor</span>`}</div>${busy(a) ? work(a) : `<div class="two">${buttons}</div>`}</div>`;
+  const buttons = !runs(a) ? elsewhere(a, D) + (a.state === "down" ? mute(a, now) : "") : a.state === "stopped" ? button("Start", { k: 1, do: "start", on: a.id }) : a.state === "down" ? button("Restart", { k: 1, do: "restart", on: a.id }) + mute(a, now) : (a.next && a.updates ? button("Update", { k: 1, do: "update", on: a.id }) : "") + button("Restart", { do: "restart", on: a.id });
+  return `<div class="card app r" data-k="app-${a.id}" data-go="/apps/${a.id}" role="link" tabindex="0"><div class="line">${one("box", inks(a), 52, { w: 52, cell: 1.9, fit: 1, off: [1, 0.8], ...box(a) })}<div class="grow"><b>${esc(a.name)}</b><span class="quiet small">${esc(a.address)} · ${who(a)}</span></div>${appState(a)}</div>${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot more"><span>${l || (a.memory == null && !runs(a) ? where(a, D) : `${gb(a.memory)} memory`)}</span>${l || a.memory == null && !runs(a) ? "" : `<span>${percent(a.cpu)} processor</span>`}</div>${busy(a) ? work(a) : buttons && `<div class="two">${buttons}</div>`}</div>`;
 };
 export const apps = ({ D, wide, now }) => {
   const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating");
@@ -112,17 +117,17 @@ export const apps = ({ D, wide, now }) => {
     title: !n ? "No app has a name yet" : down ? `${down} of ${n} ${down === 1 ? "is" : "are"} down` : n === 1 ? "It is up" : `All ${n} are up`,
     sub: !n ? "Give one a name, and it is here." : ready ? plural(ready, "update is ready", "updates are ready") : "Everything is up to date",
     end: ready && !working ? button("Update all", { k: !down && !wide, do: "update:all" }) : "",
-    body: !n ? says("A name for an app", "This gives a running app an address, for you, for others or at home.", terminal("moi route add")) : wide ? grid(3, sorted.map((a) => appCard(a, now))) : list(sorted.map((a) => appCard(a, now))),
+    body: !n ? says("A name for an app", "This gives a running app an address, for you, for others or at home.", terminal("moi route add")) : wide ? grid(3, sorted.map((a) => appCard(a, now, D))) : list(sorted.map((a) => appCard(a, now, D))),
   };
 };
 export const app = ({ D, wide, now, arg }) => {
   const a = D.apps.find((x) => x.id === arg);
   if (!a) return none("box", "No app has this name", "It may have been removed.", ["/apps", "Apps"], wide);
-  const top = busy(a) ? card(work(a)) : a.state === "down" ? says("Restart it", esc(a.down_note || "It may come back by itself."), [button("Restart", { k: 1, do: "restart", on: a.id }), mute(a, now)]) : a.next && a.updates && a.state !== "stopped" ? says(`${esc(a.version)} → ${esc(a.next)}`, "Its data is copied first. About a minute.", button("Update", { b: 1, k: 1, do: "update", on: a.id })) : "";
+  const top = busy(a) ? card(work(a)) : a.state === "down" ? says(runs(a) ? "Restart it" : "It does not answer", esc(a.down_note || "It may come back by itself."), [runs(a) ? button("Restart", { k: 1, do: "restart", on: a.id }) : elsewhere(a, D), mute(a, now)]) : a.next && a.updates && a.state !== "stopped" ? says(`${esc(a.version)} → ${esc(a.next)}`, "Its data is copied first. About a minute.", button("Update", { b: 1, k: 1, do: "update", on: a.id })) : "";
   const was = card(`${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot quiet small near"><span>last 30 days</span><span>${share(a.up30, 2)}</span></div>`);
   const graphs = list(...["ping", "amem", "acpu"].filter((m) => !(a.no || []).includes(m)).map((m) => graph(m, { app: a.id, h: 74, of: m === "ping" ? "asked every minute" : "" })));
-  const about = facts([["Address", esc(a.address)], ...(a.home && a.home !== a.address ? [["At home", esc(a.home)]] : []), ["Who may open it", who(a)], ["Version", esc(a.version)], ["Runs", a.containers == null ? null : plural(a.containers, "container", "containers")], ["Backed up", a.backed_up ? dayAndClock(a.backed_up, now) : a.fungible ? "no, it can be made again" : null], ["Named by", a.by && a.by !== "moi" ? esc(a.by) : null]]);
-  const buttons = `<div class="two apart">${button("Restart", { do: "restart", on: a.id })}${a.state === "stopped" ? button("Start", { do: "start", on: a.id }) : button("Stop", { do: "stop", on: a.id })}${a.monitor === false ? "" : button(a.state === "unwatched" ? "Watch again" : "Stop watching", { do: a.state === "unwatched" ? "watch" : "unwatch", on: a.id })}</div>`;
+  const about = facts([["Address", esc(a.address)], ...(a.home && a.home !== a.address ? [["At home", esc(a.home)]] : []), ["Who may open it", who(a)], ["Version", esc(a.version)], ["Runs", a.containers == null ? null : !runs(a) ? where(a, D).slice(5, -1) : plural(a.containers, "container", "containers")], ["Backed up", a.backed_up ? dayAndClock(a.backed_up, now) : a.fungible ? "no, it can be made again" : null], ["Named by", a.by && a.by !== "moi" ? esc(a.by) : null]]);
+  const buttons = `<div class="two apart">${!runs(a) ? elsewhere(a, D) : button("Restart", { do: "restart", on: a.id }) + (a.state === "stopped" ? button("Start", { do: "start", on: a.id }) : button("Stop", { do: "stop", on: a.id }))}${a.monitor === false ? "" : button(a.state === "unwatched" ? "Watch again" : "Stop watching", { do: a.state === "unwatched" ? "watch" : "unwatch", on: a.id })}</div>`;
   const l = busy(a) ? `Away for about ${a.state === "updating" ? "a minute" : "20 seconds"}.` : line(a, now) || (a.up_since ? `Up for ${roughly(now - a.up_since)}.` : "");
   return {
     art: one("box", inks(a), wide ? 190 : 170, { cell: 4.2, fit: 1.06, ...box(a) }),
@@ -235,7 +240,7 @@ export const metrics = ({ D, ui, wide, now }) => {
     sub: "Live while you look.",
     end: wide ? `<div class="pick far">${pick}</div>` : "",
     body: wide
-      ? `${own ? need + gap : ""}${grid(2, g("mem", 120, memoryOf(D)), g("cpu", 120, cpu))}${gap}${grid(3, heat, speed, disks)}${byMemory ? gap + grid(2, byMemory, byCpu) : ""}${checks(m.checks, now, wide)}`
+      ? `${own ? need + gap : ""}${grid(2, g("mem", 120, memoryOf(D)), g("cpu", 120, cpu))}${gap}${grid(speed ? 3 : 2, heat, speed, disks)}${byMemory ? gap + grid(2, byMemory, byCpu) : ""}${checks(m.checks, now, wide)}`
       : `${pick}<div class="under"></div>${list(own && need, g("mem", 104, memoryOf(D)), g("cpu", 104, cpu), heat, disks, speed, byMemory, byCpu)}${checks(m.checks, now, wide)}`,
     back: BACK,
   };
@@ -282,7 +287,7 @@ export const adguard = ({ D, wide, now }) => {
     title: "AdGuard",
     sub: "Every address your house asks for.",
     end: state("up", "works"),
-    body: halves(wide, `${list(graph("dns", { h: 84, of: `${count(g.blocked)} of ${count(g.questions)} questions today` }), facts([["Answers in", g.answers == null ? null : `${Math.round(g.answers)} ms`], ["Devices", g.devices == null ? null : `${g.devices} today`]]))}`, `${g.most.length ? h2("Blocked most") + card(most(g.most.slice(0, 6)), "box") : ""}${checks(g.checks, now)}`),
+    body: halves(wide, `${list(graph("dns", { h: 84, of: `${count(g.blocked)} of ${count(g.questions)} questions today` }), facts([["Answers in", g.answers == null ? null : `${g.answers < 10 ? +g.answers.toFixed(1) : Math.round(g.answers)} ms`], ["Devices", g.devices == null ? null : `${g.devices} today`]]))}`, `${g.most.length ? h2("Blocked most") + card(most(g.most.slice(0, 6)), "box") : ""}${checks(g.checks, now)}`),
     back: BACK,
   };
 };
