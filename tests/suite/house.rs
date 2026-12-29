@@ -789,6 +789,7 @@ fn without_a_certificate_status_names_a_public_name_of_this_servers() {
         task: false,
         home: None,
         key: false,
+        direct: false,
     });
     book.save(&db);
     let lines = certificate::status(&db, 0);

@@ -365,6 +365,7 @@ impl Server {
             out: &mut out,
             open: Vec::new(),
             cleanup: None,
+            linked: false,
         };
         let group = groups::GROUPS.iter().find(|g| g.key == "domain").unwrap();
         let ended = (group.ask.unwrap())(&mut session).map_err(|e| e.to_string());
@@ -386,6 +387,7 @@ impl Server {
             out: &mut out,
             open: Vec::new(),
             cleanup: None,
+            linked: false,
         };
         (groups::GROUPS.iter().find(|g| g.key == "domain").unwrap().look.unwrap())(&session)
     }
@@ -3578,6 +3580,7 @@ fn a_public_name_with_its_own_monitor_is_left_out_of_the_services_edge_section()
         task: false,
         home: None,
         key: false,
+        direct: false,
     });
     book.save(&db);
     let (_, after) = s.moi(&["check", "services"]);

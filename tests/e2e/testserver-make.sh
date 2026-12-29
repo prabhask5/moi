@@ -45,10 +45,10 @@ moi route add notes --name journal --yes
 moi keep fake-cloudflare.service
 
 # the phone, let in with a one-time link, and the PIN typed at the terminal
-listen=$(sed -n 's/^ExecStart=.* app serve --listen //p' /etc/systemd/system/moi-app.service)
+listen=$(python3 /root/phone.py "server.$zone")
 for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done
 link=$(moi mcp passkey | grep -o 'https://.*/setup/.*')
-python3 -c 'import sys; from phone import Phone; Phone(*sys.argv[1:3], "/root/phone.json").first(sys.argv[3])' "$listen" "https://moi.$zone" "$link"
+python3 -c 'import sys; from phone import Phone; Phone(*sys.argv[1:3], "/root/phone.json").first(sys.argv[3])' "$listen" "https://server.$zone" "$link"
 { sleep 2; echo 402711; sleep 2; echo 402711; sleep 2; } | script -qec 'moi mcp pin' /dev/null | tr -d '\r' | tee /root/pin.txt
 grep -q 'The moi PIN is set' /root/pin.txt
 

@@ -57,6 +57,7 @@ _arguments "${_arguments_options[@]}" : \
 '--homepage-weather=[The place for the weather on a new Homepage\: a town'\''s name, or \`name,latitude,longitude\`; \`none\`\: no weather]:PLACE:_default' \
 '--homepage-cards=[With --no-homepage\: what becomes of the cards moi wrote \[default\: remove\]]:WHAT:(remove keep)' \
 '--homepage-install=[With --no-homepage\: what becomes of a Homepage moi installed \[default\: keep\]]:WHAT:(remove keep)' \
+'--app-name=[The public name of moi'\''s app and of its connector (\`moi init app\`); asked when left out]:NAME:_default' \
 '--beszel-email=[The email address of moi'\''s login in Beszel'\''s hub (a new hub gets it as its first user)]:ADDRESS:_default' \
 '--beszel-password-file=[A file that holds the password of that login in a hub that has users already, and nothing else]:FILE:_files' \
 '--beszel-name=[Reach Beszel from outside under this public name, for you alone (a route of moi'\''s; \`none\`\: only at home)]:NAME:_default' \

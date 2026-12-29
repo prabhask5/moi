@@ -264,6 +264,7 @@ fn entry(container: &str, name: &str, app: &str, port: u16) -> Entry {
         task: false,
         home: None,
         key: false,
+        direct: false,
     }
 }
 
@@ -526,6 +527,7 @@ fn init(server: &Server, answers: Answers, yes: bool, change: bool) -> (String, 
         out: &mut out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     let result = group::ask(&mut session);
     let open = session.open.clone();
@@ -550,6 +552,7 @@ fn standing(server: &Server, answers: Answers) -> cestmoi::init::groups::Standin
         out: &mut out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     group::look(&session)
 }

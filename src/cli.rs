@@ -852,6 +852,8 @@ pub struct InitArgs {
     #[command(flatten)]
     pub homepage: crate::init::homepage::Answers,
     #[command(flatten)]
+    pub app: crate::init::app::Answers,
+    #[command(flatten)]
     pub beszel: crate::init::beszel::Answers,
     #[command(flatten)]
     pub adguard: crate::init::adguard::Answers,
@@ -4963,6 +4965,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             out: &mut Vec::new(),
             open: Vec::new(),
             cleanup: None,
+            linked: false,
         };
         let standings = groups::standings(&session);
         let would_ask: Vec<(&groups::Group, Vec<String>)> = standings
@@ -5073,6 +5076,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         domain: args.domain.clone(),
         ask_catch_all: args.ask_catch_all,
         alerts_flags: args.alerts.clone(),
+        app_flags: args.app.clone(),
         beszel_flags: args.beszel.clone(),
         homepage_flags: args.homepage.clone(),
         adguard: args.adguard.clone(),
@@ -5156,6 +5160,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     // a later run: what is set, what is missing, and the groups the user wants to change
     let askable = groups::askable();

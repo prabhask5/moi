@@ -2037,7 +2037,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --dry-run --yes --verbose --network --proxy --no-proxy --backup-dir --login-screen --no-start --ending --domain --ask-catch-all --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --kuma-own --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --homepage-own --beszel --no-beszel --beszel-email --beszel-password-file --beszel-own-hub --beszel-name --beszel-remove --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --adguard-own --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --verbose --network --proxy --no-proxy --backup-dir --login-screen --no-start --ending --domain --ask-catch-all --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --kuma-own --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --homepage-own --app-name --beszel --no-beszel --beszel-email --beszel-password-file --beszel-own-hub --beszel-name --beszel-remove --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --adguard-own --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2129,6 +2129,10 @@ _moi() {
                     ;;
                 --homepage-install)
                     COMPREPLY=($(compgen -W "remove keep" -- "${cur}"))
+                    return 0
+                    ;;
+                --app-name)
+                    COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
                 --beszel-email)

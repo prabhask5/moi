@@ -7,7 +7,9 @@ import os
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
+import urllib.request
 
 
 def b64(b):
@@ -135,3 +137,19 @@ class Phone:
 
     def act(self, what, about, purpose=None):
         return good(self.tries(what, about, purpose))
+
+
+def tunnel_leads(name):
+    """Where a visitor of `name` arrives on this server: the first rule of the tunnel that takes it, as
+    cloudflared reads them from the account. moi's app listens on this machine only and speaks HTTP: a rule
+    that hands its name to the reverse proxy leads nobody to it."""
+    with urllib.request.urlopen(os.environ["MOI_CF_API_URL"] + "/state", timeout=10) as answer:
+        tunnels = json.load(answer)["result"]["tunnels"]
+    rules = [rule for tunnel in tunnels if not tunnel["deleted_at"] and tunnel["config"] for rule in tunnel["config"]["ingress"]]
+    takes = [rule["service"] for rule in rules if (at := rule.get("hostname", "")) in ("", name) or at.startswith("*.") and name.endswith(at[1:])]
+    assert takes and takes[0].startswith("http://"), f"{name} is led to {takes[:1]}, which is not moi's app: {rules}"
+    return takes[0].removeprefix("http://")
+
+
+if __name__ == "__main__":
+    print(tunnel_leads(sys.argv[1]))

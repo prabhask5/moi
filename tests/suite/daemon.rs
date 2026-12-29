@@ -1534,6 +1534,7 @@ fn every_push_monitor_waits_longer_than_its_sender_takes_between_two_sends() {
         task: false,
         home: None,
         key: false,
+        direct: false,
     });
     book.save(&db);
     let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();

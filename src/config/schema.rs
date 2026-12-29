@@ -1556,11 +1556,12 @@ pub enum Pages {
     Mcp,
 }
 
-/// moi's app, at `moi.<domain>`: the server on a phone and in a browser.
+/// moi's app, at a public name of its own: the server on a phone and in a browser.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct App {
     pub enabled: bool,
-    /// The public name of the app and of the connector; default `moi.<cloudflare.domain>`.
+    /// The public name of the app and of the connector. `moi init app` writes it (`server.<cloudflare.domain>`,
+    /// unless another one is typed); left out, it is `moi.<cloudflare.domain>`.
     pub hostname: Option<String>,
     /// Where moi-app listens, behind moi's tunnel: only this machine.
     pub listen: String,

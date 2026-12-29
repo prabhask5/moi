@@ -125,6 +125,14 @@ pub struct Route {
     pub open: Vec<Open>,
 }
 
+impl Route {
+    /// A public name of an app, and not the way in for SSH, which `moi ssh` alone makes and takes away.
+    #[must_use]
+    pub fn web(&self) -> bool {
+        !self.service.starts_with("ssh://")
+    }
+}
+
 /// An Access application of moi's that bypasses the sign-in for paths of a name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Open {

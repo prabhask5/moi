@@ -202,9 +202,9 @@ TOML
 use_the_app() {
   systemctl is-active moi-app.service moi-terminal.socket
   local listen
-  listen=$(sed -n 's/^ExecStart=.* app serve --listen //p' /etc/systemd/system/moi-app.service)
+  listen=$(python3 /root/phone.py "server.$zone")
   for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done
-  MOI_STOPS=1 python3 /root/app.py "$listen" "https://moi.$zone" "$(moi mcp passkey | grep -o 'https://.*/setup/.*')" notes
+  MOI_STOPS=1 python3 /root/app.py "$listen" "https://server.$zone" "$(moi mcp passkey | grep -o 'https://.*/setup/.*')" notes
   # the demo is open to everybody while it is on, and nothing of it is left afterwards
   moi app demo on
   curl -fsS "http://$listen/demo/start" | grep -q 'Open the demo'

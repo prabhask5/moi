@@ -10,12 +10,24 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use super::groups::{Session, Standing};
+use super::groups::{Reply, Session, Standing};
 use crate::config::Pages;
 use crate::error::Error;
 use crate::host::{Cmd, Host};
 use crate::system::names::Tool;
 use crate::talk::{Change, Place, Question};
+
+/// The answer to the app's question that a flag gives.
+#[derive(Debug, Clone, Default, clap::Args)]
+#[group(id = "app_answers")]
+pub struct Answers {
+    /// The public name of moi's app and of its connector (`moi init app`); asked when left out
+    #[arg(long, value_name = "NAME")]
+    pub app_name: Option<String>,
+}
+
+/// What moi's app is called where names are listed.
+pub const APP: &str = "moi's app";
 
 /// The settings of `moi.db` that say the questions were answered.
 pub const ASKED: &str = "app.asked";
@@ -250,7 +262,7 @@ pub fn look(s: &Session<'_>) -> Standing {
     let Ok((loaded, _, db)) = s.state() else { return Standing::default() };
     let app = &loaded.config.app;
     if app.enabled && app.pages == Pages::All {
-        let name = crate::mcp::app::hostname(&loaded).unwrap_or_else(|| "moi.<domain>".into());
+        let name = crate::mcp::app::hostname(&loaded).unwrap_or_else(|| "server.<domain>".into());
         let rings = crate::app::devices::all(&db).iter().any(|d| d.pushed.is_some() && d.failed.is_none());
         let set = vec![format!("moi's app is at https://{name}")];
         let missing = if rings { Vec::new() } else { vec!["a device that rings: open moi's app on your phone".into()] };
@@ -265,7 +277,7 @@ pub fn look(s: &Session<'_>) -> Standing {
 pub fn look_mcp(s: &Session<'_>) -> Standing {
     let Ok((loaded, _, db)) = s.state() else { return Standing::default() };
     if loaded.config.mcp.enabled && loaded.config.app.enabled {
-        let name = crate::mcp::app::hostname(&loaded).unwrap_or_else(|| "moi.<domain>".into());
+        let name = crate::mcp::app::hostname(&loaded).unwrap_or_else(|| "server.<domain>".into());
         return Standing { set: vec![format!("moi's connector answers at https://{name}/mcp")], missing: Vec::new() };
     }
     if db.setting(ASKED_MCP).is_some() {
@@ -274,26 +286,38 @@ pub fn look_mcp(s: &Session<'_>) -> Standing {
     Standing { set: Vec::new(), missing: vec!["moi's connector for Claude and ChatGPT".into()] }
 }
 
-fn question(name: &str) -> Question {
+fn question(name: &str, on: bool) -> Question {
     Question::yes_no(
         "moi's app",
         "Set it up?",
-        "nothing changes: everything stays at the terminal, and `moi init app` asks again",
+        if on {
+            "it is turned off, and everything is done at the terminal again; `moi init app` asks again"
+        } else {
+            "nothing changes: everything stays at the terminal, and `moi init app` asks again"
+        },
     )
-    .now("this server is run at its terminal only")
+    .now(if on { format!("it is on, at https://{name}") } else { "this server is run at its terminal only".to_string() })
     .yes(format!(
         "https://{name} shows this server on your phone and in your browser, with a button for what you do often, and rings your phone when something is down. It is behind Cloudflare's sign-in and your passkey, and does nothing the terminal can't. It runs as its own user with no root"
     ))
     .undo("`moi init app` and a no turns it off again")
 }
 
-fn question_mcp(name: &str) -> Question {
+fn question_mcp(name: &str, on: bool) -> Question {
     Question::yes_no(
         "moi's connector for Claude and ChatGPT",
         "Set it up?",
-        "nothing changes: no session can use moi, and `moi init mcp` asks again",
+        if on {
+            "it is turned off, and no session can use moi; `moi init mcp` asks again"
+        } else {
+            "nothing changes: no session can use moi, and `moi init mcp` asks again"
+        },
     )
-    .now("no Claude or ChatGPT session can use moi")
+    .now(if on {
+        format!("it is on, at https://{name}/mcp")
+    } else {
+        "no Claude or ChatGPT session can use moi".to_string()
+    })
     .yes(format!(
         "a session you allow, on https://{name}/mcp, can read this server, plan changes and make them; what is risky (removals, root, secrets, the firewall) waits for your yes on your phone, with your passkey"
     ))
@@ -317,18 +341,20 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
         return Ok(());
     }
     let (loaded, _, db) = s.state()?;
-    let Some(name) = crate::mcp::app::hostname(&loaded) else {
+    let Some((had, domain)) = crate::mcp::app::hostname(&loaded).zip(loaded.config.cloudflare.domain.clone()) else {
         s.say(&format!("{what} needs your domain at Cloudflare first: `moi init domain`."));
         s.leave_open(format!("{what}: `moi init domain`, then `moi init {word}`"));
         return Ok(());
     };
     let (app, connector) = (loaded.config.app.clone(), loaded.config.mcp.enabled);
     let on = app.enabled && if mcp { connector } else { app.pages == Pages::All };
-    if on && !s.change {
+    if on && !s.change && s.flags.app_flags.app_name.is_none() {
         return Ok(());
     }
+    // the name of an app that is on is the one it has; a new one is proposed its own
+    let proposed = if app.enabled || app.hostname.is_some() { had.clone() } else { format!("server.{domain}") };
     // asked with yes as its default only when the group was named: it is never set up unasked
-    let question = if mcp { question_mcp(&name) } else { question(&name) };
+    let question = if mcp { question_mcp(&proposed, on) } else { question(&proposed, on) };
     let Some(yes) = s.confirm(&question, s.change) else {
         s.leave_open(format!("{what}: `moi init {word}` at a terminal asks"));
         return Ok(());
@@ -337,8 +363,15 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
     if !yes {
         return if on { turn_off(s, mcp, &app, connector) } else { Ok(()) };
     }
+    let name = name(s, &proposed, &domain, app.enabled)?;
     let listen = app.listen.clone();
+    let renamed = app.enabled && name != had;
+    // the new name leads here before anything belongs to it; without it the app stays where it is
+    if renamed && !route(s, &name, &listen)? {
+        return Ok(());
+    }
     user(s)?;
+    s.set("app", "hostname", &crate::secret::quote(&name))?;
     let pages = if !mcp || (app.enabled && app.pages == Pages::All) { "all" } else { "mcp" };
     s.set("app", "enabled", "true")?;
     s.set("app", "pages", &crate::secret::quote(pages))?;
@@ -351,14 +384,24 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
             format!("[{word}] in {}", s.paths.config.display()),
             format!("you said yes in `moi init {word}`"),
         )
-        .before(if on { "on" } else { "off" })
+        .before(match (on, renamed) {
+            (true, true) => format!("on: https://{had}"),
+            (true, false) => "on".to_string(),
+            (false, _) => "off".to_string(),
+        })
         .after(if mcp { format!("on: https://{name}/mcp") } else { format!("on: https://{name}") })
         .undo(format!("`moi init {word}` and a no turns it off")),
     );
     services(s, word)?;
-    route(s, &name, &listen)?;
+    if renamed {
+        left(s, &db, &had, &name)?;
+    } else {
+        route(s, &name, &listen)?;
+    }
     let keys = crate::mcp::store::Store::new(&db).passkeys().map_or(0, |k| k.len());
-    if keys == 0 || s.change {
+    // one link in a run: making another ends the one before it
+    if (keys == 0 || s.change) && !s.linked {
+        s.linked = true;
         let code = crate::mcp::auth::setup_link(s.host.as_ref(), &db).map_err(Error::Usage)?;
         let link = format!("https://{name}/setup/{code}");
         let drawn = crate::qr::encode(&link).map(|c| crate::qr::terminal(&c)).unwrap_or_default();
@@ -420,6 +463,114 @@ fn services(s: &mut Session<'_>, word: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// The public name: the flag's, the one typed, or what is proposed. A word alone is a name in the domain.
+fn name(s: &mut Session<'_>, proposed: &str, domain: &str, on: bool) -> Result<String, Error> {
+    let typed = match s.flags.app_flags.app_name.clone() {
+        Some(name) => name,
+        // the app is on, and the group was not named to change it: the name is settled
+        None if on && !s.change => return Ok(proposed.to_string()),
+        None => {
+            let question = Question::text(
+                "The public name of moi's app",
+                format!("Name [{proposed}]:"),
+                format!("it is {proposed}"),
+            )
+            .now(if on { format!("it is {proposed}") } else { "none yet".to_string() })
+            .yes(if on {
+                format!("a name in {domain}; a word alone gets .{domain} added. With another name than now, passkeys, signed-in devices and connectors end, because they belong to {proposed}: moi prints a new link for your phone")
+            } else {
+                format!("a name in {domain}; a word alone gets .{domain} added. Passkeys, the Home Screen and connectors belong to this name")
+            })
+            .undo("`moi init app` asks for the name again");
+            match s.answer(&question) {
+                Reply::Said(name) => name,
+                Reply::Default | Reply::Nobody => String::new(),
+            }
+        }
+    };
+    let typed = typed.trim().to_lowercase();
+    if typed.is_empty() || typed == proposed {
+        return Ok(proposed.to_string());
+    }
+    let name = if typed.contains('.') { typed } else { format!("{typed}.{domain}") };
+    let label = |l: &str| {
+        (1..=63).contains(&l.len())
+            && l.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+    };
+    if !name.ends_with(&format!(".{domain}")) || !name.split('.').all(label) {
+        return Err(Error::Usage(format!(
+            "`{name}` is not a name in {domain}, so nothing was changed: use letters, digits and -, like server.{domain}"
+        )));
+    }
+    Ok(name)
+}
+
+/// The app has another name: the old one goes, and with it what belongs to it alone. A browser gives a
+/// passkey and a cookie only to the name they were made for, and a session's connector has the old address.
+fn left(s: &mut Session<'_>, db: &crate::state::db::Db, had: &str, name: &str) -> Result<(), Error> {
+    unroute(s, had)?;
+    let store = crate::mcp::store::Store::new(db);
+    let now = crate::mcp::store::now(s.host.as_ref());
+    let kept = |e: Error| Error::Usage(format!("moi.db could not be changed: {e}"));
+    let (passkeys, grants) = (store.passkeys().map_err(kept)?, store.grants(now).map_err(kept)?);
+    for passkey in &passkeys {
+        store.remove_passkey(&passkey.credential.id).map_err(kept)?;
+    }
+    for grant in &grants {
+        store.end_grant(&grant.id, now).map_err(kept)?;
+    }
+    let (sessions, tokens) = (crate::app::devices::sessions(db), crate::app::devices::tokens(db));
+    for session in &sessions {
+        crate::app::devices::sign_out(db, &session.hash);
+    }
+    for token in &tokens {
+        crate::app::devices::remove_token(db, &token.id);
+    }
+    let devices = sessions.len() + tokens.len();
+    if !passkeys.is_empty() || !grants.is_empty() || devices > 0 {
+        s.changed(
+            Change::new(
+                Place::Server,
+                format!("what belonged to {had}"),
+                format!("moi's app is at {name} now, and none of it works under another name"),
+            )
+            .before(format!(
+                "{}, {}, {}",
+                crate::init::count(passkeys.len(), "passkey", "passkeys"),
+                crate::init::count(devices, "device signed in", "devices signed in"),
+                crate::init::count(grants.len(), "session's grant", "sessions' grants")
+            ))
+            .after("gone")
+            .undo("none: the link moi prints makes a new passkey, and a connector is added again with the new address"),
+        );
+    }
+    s.tell(&format!(
+        "moi's app is at {name} now, and {had} is gone. Take the old moi off your Home Screen, and in Claude or ChatGPT remove the old connector and add https://{name}/mcp."
+    ));
+    Ok(())
+}
+
+/// Take a public name of the app away; a failure is said, with the command that tries again.
+fn unroute(s: &mut Session<'_>, name: &str) -> Result<(), Error> {
+    let (loaded, state, db) = s.state()?;
+    if crate::routes::Book::load(&db).entry(name).is_none() {
+        return Ok(());
+    }
+    let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(s.host));
+    let removed = crate::routes::open(&cx, &docker, false)
+        .and_then(|opened| crate::routes::public::remove(&cx, &opened, name, false).map_err(|e| e.to_string()));
+    if let Err(why) = removed {
+        s.say(&format!(
+            "{name} still leads here: {}. `moi route remove {name}` tries again.",
+            loaded.masker.mask(&why)
+        ));
+    }
+    Ok(())
+}
+
 /// Turn the app or the connector off. The other one stays as it is; with neither, moi-app stops and
 /// the public name goes.
 fn turn_off(s: &mut Session<'_>, mcp: bool, app: &crate::config::App, connector: bool) -> Result<(), Error> {
@@ -435,21 +586,8 @@ fn turn_off(s: &mut Session<'_>, mcp: bool, app: &crate::config::App, connector:
         s.set("app", "enabled", "false")?;
         let _ = s.host.run(&Cmd::new("systemctl").args(["disable", "--now", UNIT]));
         remove_shell(s.host.as_ref());
-        let (loaded, state, db) = s.state()?;
-        if let Some(name) = crate::mcp::app::hostname(&loaded)
-            && crate::routes::Book::load(&db).entry(&name).is_some()
-        {
-            let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
-            let docker = crate::docker::Docker::new(Arc::clone(s.host));
-            let removed = crate::routes::open(&cx, &docker, false).and_then(|opened| {
-                crate::routes::public::remove(&cx, &opened, &name, false).map_err(|e| e.to_string())
-            });
-            if let Err(why) = removed {
-                s.say(&format!(
-                    "{name} still leads here: {}. `moi route remove {name}` tries again.",
-                    loaded.masker.mask(&why)
-                ));
-            }
+        if let Some(name) = crate::mcp::app::hostname(&s.loaded()?) {
+            unroute(s, &name)?;
         }
     }
     let _ = s.host.run(&Cmd::new("systemctl").args(["restart", "moi.service"]));
@@ -578,44 +716,79 @@ pub fn demo(
     }
 }
 
-/// The app's public name: a route of moi's to moi-app's port, only for the user but for what is called
-/// with a token, and Uptime Kuma's monitor on `/health`. Made once; a failure is said and
-/// does not undo the rest.
-fn route(s: &mut Session<'_>, name: &str, listen: &str) -> Result<(), Error> {
-    use crate::routes::{self, public};
+/// The app's public name: a route of moi's that the tunnel leads straight to moi-app, which listens on this
+/// machine only; only for the user but for what is called with a token, and Uptime Kuma's monitor on
+/// `/health`. Whether it leads here now; a failure is said and does not undo the rest.
+fn route(s: &mut Session<'_>, name: &str, listen: &str) -> Result<bool, Error> {
     let (loaded, state, db) = s.state()?;
-    if routes::Book::load(&db).entry(name).is_some() {
-        return Ok(());
+    if crate::routes::Book::load(&db).entry(name).is_some_and(|e| e.direct) {
+        return Ok(true);
     }
-    let port = listen.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(8471);
-    let cx = routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
-    let docker = crate::docker::Docker::new(Arc::clone(s.host));
-    let asked = public::Asked {
-        name: Some(name.to_string()),
-        on_host: Some((port, "moi's app".to_string())),
-        who: Some(routes::Who::Me),
-        health: Some("/health".to_string()),
-        open: Some(open_paths(&loaded.config.app)),
-        domain: name.split_once('.').map(|(_, domain)| domain.to_string()),
-        // at a terminal the e-mail address for the sign-in is asked, where moi does not know it yet
-        yes: !s.answered() || s.flags.yes,
-        ..public::Asked::default()
-    };
-    let made = match public::plan(&cx, &docker, &asked) {
-        Ok(public::Planned::Go(plan)) => {
-            routes::open(&cx, &docker, false).and_then(|opened| public::apply(&cx, &opened, &plan)).map(|_| ())
+    let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
+    // at a terminal the e-mail address for the sign-in is asked, where moi does not know it yet
+    match lead(&cx, name, listen, !s.answered() || s.flags.yes) {
+        Ok(()) => {
+            s.say(&format!(
+                "{name} leads to moi's app, only for you but for what is called with a token of its own (`moi route test {name}`)."
+            ));
+            Ok(true)
         }
-        Ok(public::Planned::Stop(why, _)) => Err(why),
-        Err(e) => Err(e.to_string()),
-    };
-    match made {
-        Ok(()) => s.say(&format!(
-            "{name} leads to moi's app, only for you but for what is called with a token of its own (`moi route test {name}`)."
-        )),
         Err(why) => {
             s.say(&format!("{name} has no route yet: {}", loaded.masker.mask(&why)));
             s.leave_open(format!("the public name {name}: `moi init app` tries again"));
+            Ok(false)
         }
     }
-    Ok(())
+}
+
+/// Make the app's name, or put the one that is there right.
+fn lead(cx: &crate::routes::Cx<'_>, name: &str, listen: &str, yes: bool) -> Result<(), String> {
+    use crate::routes::{self, public};
+    let docker = crate::docker::Docker::new(Arc::clone(cx.host));
+    let port = listen.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(8471);
+    let direct = Some(format!("http://{listen}"));
+    let asked = match routes::Book::load(cx.db).entry(name).cloned() {
+        Some(entry) => public::Asked {
+            direct,
+            editing: Some(entry),
+            yes: true,
+            why: Some("the tunnel leads moi's app straight to its service".to_string()),
+            ..public::Asked::default()
+        },
+        None => public::Asked {
+            name: Some(name.to_string()),
+            on_host: Some((port, APP.to_string())),
+            direct,
+            who: Some(routes::Who::Me),
+            health: Some("/health".to_string()),
+            open: Some(open_paths(&cx.loaded.config.app)),
+            blocked: Some("none".to_string()),
+            only: Some("none".to_string()),
+            domain: name.split_once('.').map(|(_, domain)| domain.to_string()),
+            yes,
+            ..public::Asked::default()
+        },
+    };
+    match public::plan(cx, &docker, &asked).map_err(|e| e.to_string())? {
+        public::Planned::Go(plan) => {
+            let opened = routes::open(cx, &docker, false)?;
+            public::apply(cx, &opened, &plan).map(|_| ())
+        }
+        public::Planned::Stop(why, _) => Err(why),
+    }
+}
+
+/// The app's name as the daemon keeps it: led straight to moi-app, which no proxy in a container reaches.
+/// Nothing is asked where it is so already.
+///
+/// # Errors
+/// Why it could not be put right; the next look tries again.
+pub fn keep_name(cx: &crate::routes::Cx<'_>) -> Result<(), String> {
+    let app = &cx.loaded.config.app;
+    let Some(name) = crate::mcp::app::hostname(cx.loaded).filter(|_| app.enabled) else { return Ok(()) };
+    let book = crate::routes::Book::load(cx.db);
+    if book.entry(&name).is_none_or(|e| e.direct || !e.container.is_empty() || e.app != APP) {
+        return Ok(());
+    }
+    lead(cx, &name, &app.listen, true)
 }

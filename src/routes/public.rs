@@ -52,6 +52,9 @@ pub struct Asked {
     /// For what runs on the server itself and not in a container (devbox's gateway): its port here
     /// and its name for people.
     pub on_host: Option<(u16, String)>,
+    /// The tunnel leads the name straight to `on_host`, at this address (`http://127.0.0.1:8471`), and not
+    /// through the reverse proxy.
+    pub direct: Option<String>,
     /// The entry that is being changed: its values are the defaults, and that it exists is no error.
     pub editing: Option<Entry>,
     /// Whether the monitor sends the key the app publishes (`--health-key publishable|none`).
@@ -106,6 +109,7 @@ impl Asked {
             || keyword.is_some_and(|k| k != entry.keyword)
             || self.at_home.is_some_and(|h| Some(h) != entry.home && (h || entry.home.is_some()))
             || self.key.is_some_and(|k| k != entry.key)
+            || (self.direct.is_some() && !entry.direct)
     }
 }
 
@@ -266,6 +270,19 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             true,
         ));
     }
+
+    if let Some(entry) = editing.filter(|e| e.direct)
+        && (asked.name.is_some()
+            || asked.port.is_some()
+            || asked.at_home == Some(true)
+            || [&asked.blocked, &asked.only].into_iter().flatten().any(|paths| paths.trim() != "none"))
+    {
+        return stop(format!(
+            "{} is {}, which Cloudflare's tunnel leads straight to its service on this server: its name, port and paths are the app's own, and nothing was changed. `moi init app` gives it another name",
+            entry.name, entry.app
+        ));
+    }
+    let direct = asked.direct.is_some() || editing.is_some_and(|e| e.direct);
 
     // what the name is for: a container with a page, or a port of the server itself
     let opened = match super::open(cx, docker, true) {
@@ -674,6 +691,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         task: false,
         home: None,
         key,
+        direct,
     };
     let shared = config.network.shared.as_deref();
     let probe = |health: &str, keyword: &Option<String>, header: &Option<(&'static str, String)>| {
@@ -1024,6 +1042,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         task: false,
         home,
         key,
+        direct,
     };
     let nowhere: Vec<&String> = entry.open.iter().filter(|p| !behind.serves(p)).collect();
     if let Err(e) = entry.route().check() {
@@ -1086,13 +1105,20 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     }
 
-    let Some((address, port)) = crate::proxy::https_door(docker, &opened.found) else {
+    let straight = asked
+        .direct
+        .clone()
+        .or_else(|| pieces.route(&name).filter(|r| direct && !r.through_proxy).map(|r| r.service.clone()));
+    let service = if let Some(service) = straight {
+        service
+    } else if let Some((address, port)) = crate::proxy::https_door(docker, &opened.found) {
+        format!("https://{address}:{port}")
+    } else {
         return stop(format!(
             "the reverse proxy {} publishes no HTTPS port (443) on this server, so the tunnel cannot hand it visitors, and nothing was changed: publish its port 443 (ports: - \"443:443\" in its compose file) and run this again",
             opened.found.container
         ));
     };
-    let service = format!("https://{address}:{port}");
 
     let mut lines = vec![format!(
         "{name} → {}",
@@ -1119,12 +1145,20 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if !entry.only.is_empty() {
         lines.push(format!("only these paths are let through: {}", entry.only.join(" ")));
     }
-    lines.push(format!(
+    if direct {
+        lines.push(format!(
+            "at Cloudflare: the DNS record {name} to this server's tunnel {}, which sends this name straight to {} here ({service})",
+            pieces::tunnel_name(server),
+            entry.app
+        ));
+    } else {
+        lines.push(format!(
         "at Cloudflare: the DNS record {name} to this server's tunnel {}, which sends every name in {} (and *.{}) to the reverse proxy here ({service})",
         pieces::tunnel_name(server),
         zone.name,
         zone.name
     ));
+    }
     if config.monitors.kuma.enabled {
         let not_tried = untried.map_or_else(String::new, |why| {
             format!(" (not tried from this server, which cannot ask {}: {why})", entry.app)
@@ -1184,6 +1218,7 @@ enum Made {
     App(String),
     ForeignApp(Value),
     Domain(String),
+    Rule,
     Record { id: String, was: Option<Value> },
     ForeignRule { tunnel: String, rule: Value },
     Proxy,
@@ -1274,6 +1309,13 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
                 (
                     format!("the tunnel's rules for {domain} removed"),
                     account.remove_domain(host.as_ref(), &tunnel, &domain, true).map(|_| ()),
+                )
+            }
+            Made::Rule => {
+                let tunnel = pieces.tunnel.clone().unwrap_or_default();
+                (
+                    format!("the tunnel's rule for {name} removed"),
+                    account.remove_rule(host.as_ref(), &tunnel, name, true).map(|_| ()),
                 )
             }
             // what was there before is back before moi's own goes
@@ -1380,6 +1422,54 @@ fn foreign_apps(
     Ok(())
 }
 
+/// The route of the name in the proxy.
+fn proxy_leads(cx: &Cx<'_>, opened: &Opened, plan: &Plan, kept: &Path, made: &mut Vec<Made>) -> Result<(), String> {
+    let (host, entry) = (cx.host, &plan.entry);
+    let name = entry.name.as_str();
+    let route = entry.route();
+    let applied = if plan.over.is_some() { opened.proxy.put_over(&route, kept) } else { opened.proxy.put(&route) };
+    let applied = applied.map_err(|e| format!("the route in the proxy could not be written: {e}"))?;
+    if applied.changed {
+        made.push(Made::Proxy);
+        let mut change = Change::new(
+            Place::Proxy,
+            format!("route {name} in the reverse proxy {}", opened.found.container),
+            format!("you said yes to the public name {name}"),
+        )
+        .after(format!("{name} → {}, over HTTPS only", to_words(&entry.to)))
+        .undo(format!("`moi route remove {name}`"));
+        if let Some(what) = &plan.over {
+            change = change.before(format!("{what} (not moi's)")).copy(kept.display().to_string());
+        }
+        crate::talk::changed(host.as_ref(), change);
+    }
+    if !applied.in_force {
+        return Err(format!(
+            "the reverse proxy does not answer for {name}: {}",
+            applied.why_not.unwrap_or_else(|| "no reason was found".to_string())
+        ));
+    }
+    Ok(())
+}
+
+/// No route of moi's in the proxy for a name the tunnel leads straight to its service.
+fn proxy_lets_go(cx: &Cx<'_>, opened: &Opened, name: &str) -> Result<(), String> {
+    let applied = opened.proxy.remove(name).map_err(|e| format!("the route in the proxy could not be removed: {e}"))?;
+    if applied.changed {
+        crate::talk::changed(
+            cx.host.as_ref(),
+            Change::new(
+                Place::Proxy,
+                format!("route {name} in the reverse proxy {}", opened.found.container),
+                format!("the tunnel leads {name} straight to its service on this server"),
+            )
+            .before(format!("{name} → a port of this server"))
+            .undo("none needed: the name works as before, one hop shorter"),
+        );
+    }
+    Ok(())
+}
+
 fn make(
     cx: &Cx<'_>,
     opened: &Opened,
@@ -1408,7 +1498,7 @@ fn make(
         let route = pieces.route_mut(name);
         route.service.clone_from(&plan.service);
         route.zone.clone_from(&plan.zone.id);
-        route.through_proxy = true;
+        route.through_proxy = !entry.direct;
         if entry.who == Who::Me {
             route.app_kind = pieces::SIGN_IN.to_string();
         }
@@ -1475,16 +1565,23 @@ fn make(
         foreign_apps(host.as_ref(), account, plan, &kept, made)?;
     }
 
-    // the tunnel leads the domain's names to the proxy
-    let domain = Domain { name: plan.zone.name.clone(), service: plan.service.clone() };
-    let known = pieces.domains.iter().any(|d| d.name == domain.name);
-    pieces.domains.retain(|d| d.name != domain.name);
-    pieces.domains.push(domain.clone());
-    if !known {
-        made.push(Made::Domain(domain.name.clone()));
+    if entry.direct {
+        // a rule of its own, before the domain's two
+        if account.put_rule(host.as_ref(), &tunnel_id, name, &plan.service, true)? {
+            made.push(Made::Rule);
+        }
+    } else {
+        // the tunnel leads the domain's names to the proxy
+        let domain = Domain { name: plan.zone.name.clone(), service: plan.service.clone() };
+        let known = pieces.domains.iter().any(|d| d.name == domain.name);
+        pieces.domains.retain(|d| d.name != domain.name);
+        pieces.domains.push(domain.clone());
+        if !known {
+            made.push(Made::Domain(domain.name.clone()));
+        }
+        pieces.save(cx.db);
+        account.put_domain(host.as_ref(), &tunnel_id, &domain, true)?;
     }
-    pieces.save(cx.db);
-    account.put_domain(host.as_ref(), &tunnel_id, &domain, true)?;
 
     // the record: a CNAME to somebody's tunnel becomes moi's in place, so the name never stops resolving
     let mut route = pieces.route(name).cloned().unwrap_or_default();
@@ -1531,29 +1628,11 @@ fn make(
         off_the_air(host.as_ref(), account, plan, &kept, made, done)?;
     }
 
-    // last: the route in the proxy
-    let route = entry.route();
-    let applied = if plan.over.is_some() { opened.proxy.put_over(&route, &kept) } else { opened.proxy.put(&route) };
-    let applied = applied.map_err(|e| format!("the route in the proxy could not be written: {e}"))?;
-    if applied.changed {
-        made.push(Made::Proxy);
-        let mut change = Change::new(
-            Place::Proxy,
-            format!("route {name} in the reverse proxy {}", opened.found.container),
-            format!("you said yes to the public name {name}"),
-        )
-        .after(format!("{name} → {}, over HTTPS only", to_words(&entry.to)))
-        .undo(format!("`moi route remove {name}`"));
-        if let Some(what) = &plan.over {
-            change = change.before(format!("{what} (not moi's)")).copy(kept.display().to_string());
-        }
-        crate::talk::changed(host.as_ref(), change);
-    }
-    if !applied.in_force {
-        return Err(format!(
-            "the reverse proxy does not answer for {name}: {}",
-            applied.why_not.unwrap_or_else(|| "no reason was found".to_string())
-        ));
+    // last: the route in the proxy, or, for a name that does not go through it, none
+    if entry.direct {
+        proxy_lets_go(cx, opened, name)?;
+    } else {
+        proxy_leads(cx, opened, plan, &kept, made)?;
     }
 
     // an entry that was changed: what it no longer needs goes, after everything else stands
@@ -1622,7 +1701,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     let mut book = Book::load(cx.db);
     let mut pieces = Pieces::load(cx.db);
     let known = book.entry(name).is_some_and(|e| e.public)
-        || pieces.route(name).is_some_and(|r| r.through_proxy)
+        || pieces.route(name).is_some_and(pieces::Route::web)
         || unrecorded(opened.proxy.as_ref(), &book).iter().any(|n| n == name);
     // what `moi route add` was given is the container: its one public name is meant
     let of_container: Vec<String> =
@@ -1680,9 +1759,16 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
     }
     // forgotten before its sign-in goes: whatever stops the rest, the daemon never leads the name to the
     // app again, and what is left at Cloudflare is still in the pieces, for this command to take away
-    if book.take(name).is_some() {
-        book.note(unix(host.as_ref()), name, false);
-        book.save(cx.db);
+    let forget = |book: &mut Book| {
+        if book.take(name).is_some() {
+            book.note(unix(host.as_ref()), name, false);
+            book.save(cx.db);
+        }
+    };
+    // where the tunnel leads straight to the service, the way in is its rule at Cloudflare, not the proxy
+    let direct = pieces.route(name).is_some_and(|r| !r.through_proxy);
+    if !direct {
+        forget(&mut book);
     }
     if let Some(mut route) = pieces.route(name).cloned() {
         let secret = match token::stored(host.as_ref(), cx.loaded) {
@@ -1695,6 +1781,11 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                     None
                 };
                 let Some((secret, _)) = typed else {
+                    if direct {
+                        return Err(Error::Usage(format!(
+                            "{why}, so nothing was taken away: `moi route remove {name}` at a terminal on this server asks for the token"
+                        )));
+                    }
                     return Err(Error::Usage(format!(
                         "{why}. The route in the reverse proxy is gone, so nothing reaches the app through {name}; its DNS record and sign-in at Cloudflare are still there: `moi route remove {name}` at a terminal on this server asks for the token and takes them away"
                     )));
@@ -1716,6 +1807,10 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                     .undo(format!("{} makes the name again, with its sign-in and record", again.as_str())),
             );
         };
+        if direct && let Some(tunnel) = pieces.tunnel.clone() {
+            account.remove_rule(host.as_ref(), &tunnel, name, true).map_err(usage)?;
+            forget(&mut book);
+        }
         account.find_unnoted(&mut route).map_err(usage)?;
         if let Some(id) = &route.record {
             gone(api.delete_record(&route.zone, id)).map_err(usage)?;

@@ -354,6 +354,7 @@ fn a_public_names_monitor_is_called_after_its_first_part_and_the_next_part_on_a_
         task: false,
         home: None,
         key: false,
+        direct: false,
     };
     let db = s.db();
     Book {
@@ -397,6 +398,7 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
             task: false,
             home: None,
             key: false,
+            direct: false,
         }],
         ..Book::default()
     }
@@ -452,6 +454,7 @@ fn a_public_names_monitor_is_paused_while_its_container_is_stopped() {
             task: false,
             home: None,
             key: false,
+            direct: false,
         }],
         ..Book::default()
     }

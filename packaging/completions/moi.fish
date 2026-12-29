@@ -106,6 +106,7 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-cards -d 'With
 keep\t''"
 complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-install -d 'With --no-homepage: what becomes of a Homepage moi installed [default: keep]' -r -f -a "remove\t''
 keep\t''"
+complete -c moi -n "__fish_moi_using_subcommand init" -l app-name -d 'The public name of moi\'s app and of its connector (`moi init app`); asked when left out' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-email -d 'The email address of moi\'s login in Beszel\'s hub (a new hub gets it as its first user)' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-password-file -d 'A file that holds the password of that login in a hub that has users already, and nothing else' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-name -d 'Reach Beszel from outside under this public name, for you alone (a route of moi\'s; `none`: only at home)' -r

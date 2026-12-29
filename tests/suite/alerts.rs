@@ -65,6 +65,7 @@ fn run(server: &Server, answers: Answers, yes: bool, change: bool) -> (String, V
         out: &mut out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     let result = group::ask(&mut session);
     let open = session.open.clone();
@@ -92,6 +93,7 @@ fn look(server: &Server) -> cestmoi::init::groups::Standing {
         out: &mut out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     group::look(&session)
 }
@@ -457,6 +459,7 @@ fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::rou
         task: false,
         home: None,
         key: false,
+        direct: false,
     }
 }
 
