@@ -34,10 +34,6 @@ enabled = true
 [cloudflare]
 domain = "example.com"
 api_token = "secret:cloudflare_api_token"
-
-[ssh]
-enabled = true
-hostname = "ssh.example.com"
 """
 SECRETS = """adguard_password = "FAKE-adguard-password"
 beszel_password = "FAKE-beszel-password"

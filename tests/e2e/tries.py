@@ -44,7 +44,6 @@ LEFT_GOES = "cd /etc/systemd/system; for U in e2e-left-*.service; do systemctl d
 # the app is watched again, or not, a moment after it was started or stopped
 WATCHED = "for _ in $(seq 60); do moi monitors list | grep -i journal | grep -q paused %s break; sleep 2; done"
 
-
 TRIES = {
     # ---- the whole
     "init": Try("init --yes", stays="everything is set up here, so it finds nothing to do"),
