@@ -417,23 +417,29 @@ impl Daemon {
         }
     }
 
-    /// The timer of moi's own updates is as `moi.toml` has it, from the first start on
-    /// (`moi update --auto` changes both by itself).
-    fn updates_itself(&self, log: &Logger) {
+    /// What a new release puts right by itself as it starts. The timer of moi's own updates is as `moi.toml`
+    /// has it, from the first start on (`moi update --auto` changes both by itself); and what the terminal at
+    /// `https://ssh.<domain>/` left goes, without `moi ssh up` being run again.
+    fn puts_itself_right(&self, log: &Logger) {
         let core = Arc::clone(&self.core);
-        let spawned = thread::Builder::new().name("moi-update-timer".into()).spawn(move || {
+        let spawned = thread::Builder::new().name("moi-start".into()).spawn(move || {
             const BY: &str = "the daemon, as it started";
             let by = crate::talk::by(BY.to_string());
             let kept = crate::update::keep(core.host.as_ref(), &core.config, "moi keeps itself up to date");
+            let gone = jobs::browser_terminal_gone(&core);
             drop(by);
             jobs::keep_changes(&core, BY);
+            if let Err(why) = gone {
+                Logger::new(Arc::clone(&core.host), "moi")
+                    .warn(&format!("what the terminal in a browser left is still here: {why}"), &[]);
+            }
             if let Err(why) = kept {
                 Logger::new(Arc::clone(&core.host), "moi")
                     .warn(&format!("moi's own updates are not in order: {why}"), &[]);
             }
         });
         if let Err(e) = spawned {
-            log.warn(&format!("moi's own updates could not be looked at: {e}"), &[]);
+            log.warn(&format!("what moi puts right as it starts could not be looked at: {e}"), &[]);
         }
     }
 
@@ -1055,7 +1061,7 @@ impl Daemon {
             log.warn(&format!("screen: {e}"), &[]);
         }
         self.watchers(&events, &log);
-        self.updates_itself(&log);
+        self.puts_itself_right(&log);
         // systemd's watchdog: pinged at half the interval it allows, by this loop only — if the loop
         // hangs, the pings stop and systemd restarts the service
         let watchdog = host

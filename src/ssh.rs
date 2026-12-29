@@ -919,7 +919,7 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
 use pieces::Route;
 
 /// Whether something of the terminal at `https://ssh.<domain>/` is still here.
-fn terminal_was_here(host: &dyn Host) -> bool {
+pub(crate) fn terminal_was_here(host: &dyn Host) -> bool {
     [ACCESS_DROP_IN, ACCESS_CA, ACCESS_SESSION].iter().any(|f| host.exists(Path::new(f)))
         || !alias_users(host).is_empty()
 }

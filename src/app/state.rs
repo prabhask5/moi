@@ -764,7 +764,7 @@ fn sessions(here: &Here<'_>) -> Value {
         .map(call)
         .collect();
     json!({
-        "address": format!("{}/mcp", here.party.origin.trim_start_matches("https://")),
+        "address": format!("{}/mcp", here.party.origin),
         "grants": grants.iter().map(|g| json!({ "id": g.id, "name": g.name, "level": g.level.name(), "until": g.until })).collect::<Vec<_>>(),
         "windows": windows,
         "calls": calls,
