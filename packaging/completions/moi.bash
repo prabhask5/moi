@@ -73,6 +73,9 @@ _moi() {
             moi,doctor)
                 cmd="moi__subcmd__doctor"
                 ;;
+            moi,exposure)
+                cmd="moi__subcmd__exposure"
+                ;;
             moi,firewall)
                 cmd="moi__subcmd__firewall"
                 ;;
@@ -171,6 +174,9 @@ _moi() {
                 ;;
             moi__subcmd__apps,restart)
                 cmd="moi__subcmd__apps__subcmd__restart"
+                ;;
+            moi__subcmd__apps,show)
+                cmd="moi__subcmd__apps__subcmd__show"
                 ;;
             moi__subcmd__apps,start)
                 cmd="moi__subcmd__apps__subcmd__start"
@@ -404,7 +410,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data apps metrics adguard app terminal check monitors backup update updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log archive undo diff context notes audit clean keep data apps exposure metrics adguard app terminal check monitors backup update updates push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox mcp completions screen man"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -632,8 +638,34 @@ _moi() {
             return 0
             ;;
         moi__subcmd__apps)
-            opts="-q -h -V --config --secrets --json --quiet --help --version restart stop start"
+            opts="-q -h -V --only --config --secrets --json --quiet --help --version show restart stop start"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --only)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__apps__subcmd__restart)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -653,7 +685,7 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__apps__subcmd__restart)
+        moi__subcmd__apps__subcmd__show)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -794,7 +826,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__backup)
-            opts="-q -h -V --dry-run --drill --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --drill --history --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1893,6 +1925,28 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__exposure)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__firewall)
             opts="-q -h -V --config --secrets --json --quiet --help --version apply diff restore status open close"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -2220,7 +2274,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__log)
-            opts="-n -q -h -V --config --secrets --json --quiet --help --version"
+            opts="-n -q -h -V --only --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2228,6 +2282,10 @@ _moi() {
             case "${prev}" in
                 -n)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --only)
+                    COMPREPLY=($(compgen -W "changes snapshots devbox" -- "${cur}"))
                     return 0
                     ;;
                 --config)

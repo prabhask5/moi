@@ -29,6 +29,7 @@ pub mod dhcp;
 pub mod docker;
 pub mod elevate;
 pub mod error;
+pub mod exposure;
 pub mod firewall;
 pub mod fit;
 pub mod heal;

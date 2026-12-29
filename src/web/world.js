@@ -73,7 +73,7 @@ export const needing = (name) => NEED[name]();
 export const fresh = () => ({
   pages: "all", host: `moi.${DOMAIN}`, test: null, up_since: START - 41 * 86400, looked: START - 20, boot: null, terminal_lock: 900,
   needs: [NEED.photos(), NEED.media(), NEED.old()],
-  numbers: { mem: last("mem"), mem_max: 16, cpu: last("cpu"), cores: 4, heat: 48, disk: last("disk") },
+  numbers: { mem: last("mem"), mem_max: 16, cpu: last("cpu"), cores: 4, heat: 48, disk: last("disk"), swap: 0.4, swap_max: 4 },
   apps: [
     app(0, "media", "Media", "b", `media.${DOMAIN}`, "anyone", 2.4, 7, "10.8", [23], 0.998, 0.9996, { state: "down", since: when(9, 38), why: "Connection refused.", down_note: "Its container stopped by itself at 09:38.", busy_words: "Whoever is watching is cut off." }),
     app(1, "photos", "Photos", "a", `photos.${DOMAIN}`, "you", 1.6, 3, "2.3", [], 1, 0.9999, { home: "photos.home", next: "2.4" }),

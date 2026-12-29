@@ -1396,3 +1396,110 @@ fn a_change_says_what_became_of_the_thing() {
         assert_eq!(said, is);
     }
 }
+
+/// What a command of the server prints with `--json`.
+fn printed(s: &Server, args: &[&str]) -> Value {
+    let line = std::iter::once("moi").chain(["--json"]).chain(args.iter().copied());
+    let cli = <cestmoi::cli::Cli as clap::Parser>::try_parse_from(line).unwrap();
+    let mut out = Vec::new();
+    let done = cestmoi::cli::execute(&cli, s.cx.host.clone(), &mut out);
+    if out.is_empty() {
+        return json!({ "ok": done.is_ok() });
+    }
+    serde_json::from_slice(&out).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out)))
+}
+
+/// `moi apps show` tells of one app what the list has no room for: each container with its restarts,
+/// the errors of the last day, and why it is on the version it is.
+#[test]
+fn one_app_is_shown_in_full() {
+    let (s, _) = signed_in("app-show", "");
+    let list = printed(&s, &["apps"]);
+    let first = &list["apps"][0];
+    let shown = printed(&s, &["apps", "show", first["id"].as_str().unwrap()]);
+    let app = &shown["app"];
+    assert_eq!(app["id"], first["id"], "{shown}");
+    let part = &app["parts"][0];
+    for key in ["name", "image", "state", "started", "restarts"] {
+        assert!(!part[key].is_null(), "{key}: {part}");
+    }
+    assert!(app["errors"].is_array() && app["update"]["reason"].as_str().unwrap().contains("not asked"), "{app}");
+    // what a list says of updates is what `moi updates` says: whether moi keeps it up to date
+    let key = app["update"]["watched"].as_bool().unwrap();
+    assert_eq!((&first["updates"], &app["update"]["watched"]), (&json!(key), &json!(key)));
+    assert_eq!(printed(&s, &["apps", "show", "nosuch"])["ok"], false);
+    // only those in one state
+    let up = printed(&s, &["apps", "--only", "up"]);
+    assert!(up["apps"].as_array().unwrap().iter().all(|a| a["state"] == "up"));
+    assert_eq!(printed(&s, &["apps", "--only", "shiny"])["ok"], false);
+}
+
+/// The numbers say when, in what and how far apart.
+#[test]
+fn the_numbers_say_their_time_and_unit() {
+    let (s, _) = signed_in("app-units", "");
+    let m = printed(&s, &["metrics"]);
+    assert!(m["at"].is_i64() && m["now"]["swap_max"].is_number(), "{m}");
+    for (metric, unit) in [("mem", "GB"), ("cpu", "%"), ("heat", "°C"), ("disk", "MB/s"), ("swap", "GB")] {
+        let g = &m["last_24_hours"][metric];
+        assert_eq!((&g["unit"], &m["units"][metric]), (&json!(unit), &json!(unit)), "{metric}");
+        assert_eq!(g["to"].as_i64().unwrap() - g["from"].as_i64().unwrap(), 86_400);
+        let readings = i64::try_from(g["values"].as_array().unwrap().len()).unwrap();
+        assert_eq!((readings - 1) * g["step_seconds"].as_i64().unwrap(), 86_400);
+    }
+}
+
+/// Everything that is reached from outside is in one view, with the firewall's rules as they are.
+#[test]
+fn what_is_open_is_in_one_view() {
+    let (s, _) = signed_in("app-exposure", "");
+    let open = printed(&s, &["exposure"]);
+    let names: Vec<&str> = open["names"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"compass.example.com"), "another tool's too: {names:?}");
+    assert!(names.iter().all(|n| !n.ends_with(".home")), "{names:?}");
+    let ports = open["ports"].as_array().unwrap();
+    assert!(ports.iter().any(|p| p["port"] == 22 && p["what"] == "sshd"), "{ports:#?}");
+    let on = |p: &Value| p["on"].to_string();
+    assert!(ports.iter().all(|p| !on(p).contains("127.0.0.1")), "{ports:#?}");
+    let chain =
+        |name: &str| open["chains"].as_array().unwrap().iter().any(|c| c["chain"] == name && c["family"] == "ipv4");
+    assert!(chain("INPUT") && chain("DOCKER-USER"), "{open}");
+    assert!(open["not_seen"][0].as_str().unwrap().contains("router"));
+}
+
+/// The backups that were made, and what was restored of them to see whether it can be.
+#[test]
+fn the_backups_that_were_made_are_told() {
+    let (s, _) = signed_in("app-backup-history", "");
+    let db = db(&s);
+    db.conn()
+        .execute_batch(
+            r#"INSERT INTO backup_runs (at, status, bytes, duration_s, message, offsite, files, dumps)
+                 VALUES (1795600000, 'ok', 5000, 90, '/mnt/storage/backups/2026-11-25_0330', 'ok', 212, '["outline-postgres"]');
+               INSERT INTO backup_runs (at, status, message) VALUES (1795690000, 'failed', 'off-site backup failed');
+               INSERT INTO backup_drills (at, ok, dir, lines)
+                 VALUES (1795700000, 1, '/mnt/storage/backups/2026-11-25_0330', '["outline-postgres: restored into a fresh postgres:18: 41 tables"]');"#,
+        )
+        .unwrap();
+    let told = printed(&s, &["backup", "--history"]);
+    let (last, first) = (&told["runs"][0], &told["runs"][1]);
+    assert_eq!(
+        (&last["ok"], &last["offsite"], &last["said"]),
+        (&json!(false), &Value::Null, &json!("off-site backup failed"))
+    );
+    assert_eq!(
+        (&first["offsite"], &first["seconds"], &first["dumps"][0]),
+        (&json!("ok"), &json!(90), &json!("outline-postgres"))
+    );
+    assert!(told["drills"][0]["lines"][0].as_str().unwrap().contains("41 tables"), "{told}");
+}
+
+/// The version of an app is its own, not the one of the system its image is built on.
+#[test]
+fn an_app_s_version_is_not_its_base_s() {
+    let (s, _) = signed_in("app-version", "");
+    let list = printed(&s, &["apps"]);
+    for app in list["apps"].as_array().unwrap() {
+        assert!(!["22.04", "24.04", "26.04"].contains(&app["version"].as_str().unwrap()), "{app}");
+    }
+}

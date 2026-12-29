@@ -69,6 +69,7 @@ TRIES = {
     "config check": Try("config check"),
     "config path": Try("config path"),
     "metrics": Try("metrics"),
+    "exposure": Try("exposure"),
     "check": Try("check resources"),
     # ---- what is kept, and what goes
     "archive": Try("archive"),
@@ -179,6 +180,7 @@ TRIES = {
     "terminal serve": Try("terminal serve"),
     # ---- the apps
     "apps": Try("apps"),
+    "apps show": Try("apps show notes"),
     "apps restart": Try("apps restart notes", stays="it runs again"),
     "apps start": Try("apps start notes", first=f"moi apps stop notes; {WATCHED % '&&'}", last=f"moi apps start notes; {WATCHED % '||'}"),
     "apps stop": Try("apps stop notes"),

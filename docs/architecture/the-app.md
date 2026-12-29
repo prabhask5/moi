@@ -86,6 +86,8 @@ An app that is stopped stays off: its containers' restart policy becomes `no` an
 
 *A jump is no jump* (`player.js`, `clock.js`): the page's clock, its timers, frames and movements belong to the demo, and on a jump everything before the part is really done, one thing after another without waiting, unseen and undrawn under a card with the part's name. Going back is the same from the beginning. So a part always begins in the state that its journey left, and there is nothing to keep in step by hand.
 
+**What the commands say of an app** (`src/cli/app.rs`). `moi apps` and `moi apps show` print what the pages draw, and three things in words of their own. `updates` is whether moi keeps the app up to date, as `moi updates` has it (`can_update`: whether it could). The devbox is `asleep` while its machine sleeps, and has no backup of its own: its disk is in none. Of a Swarm service only the tasks that run count, not those it replaced. The version is the image's tag where that is a version; a label counts where it says the same version longer, since it can be the one of the system the image is built on. `show` reads the last day of the containers' logs for lines that name an error, ten for each, with secrets masked.
+
 ## Limits
 
 | What | At most |

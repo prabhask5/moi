@@ -232,6 +232,17 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> 
     } else {
         failed.first().map(|l| l.chars().take(180).collect()).unwrap_or_default()
     };
+    let kept = db.conn().execute(
+        "INSERT INTO backup_drills (at, ok, dir, lines) VALUES (?1, ?2, ?3, ?4)",
+        (
+            crate::host::unix_seconds(host.now()),
+            report.ok,
+            &report.dir,
+            serde_json::to_string(&report.lines).unwrap_or_default(),
+        ),
+    );
+    // a full disk costs the record, not the drill
+    let _ = kept;
     let _ = crate::monitors::push(host, config, db, "backup:drill", if report.ok { "up" } else { "down" }, &message);
     Ok(report)
 }

@@ -291,7 +291,13 @@ pub fn handle(here: &Here<'_>) -> Response {
 fn words_of(args: &Value) -> Vec<String> {
     let line = args["command"].as_str().unwrap_or_default().trim();
     let line = line.strip_prefix("moi ").unwrap_or(line);
-    shell_words(line)
+    let mut words = shell_words(line);
+    // `apps jellyfin` asks for that app
+    let named = words.get(1).filter(|w| !w.starts_with('-') && words[0] == "apps");
+    if named.is_some_and(|w| tiers::row_of(&format!("apps {w}")).is_none()) {
+        words.insert(1, "show".into());
+    }
+    words
 }
 
 /// A command line in words, with `'…'` and `"…"` quoting as a shell has it.
@@ -507,7 +513,16 @@ fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, boo
         Arc::new(crate::host::dry::DryHost::new(Arc::clone(&here.cx.host), BTreeMap::new()))
     };
     let asked = line.clone();
+    // what the registries say is kept, as the daemon keeps it: the list itself runs on a host that keeps nothing
+    let kept = (row.path == "updates").then(|| (Arc::clone(&here.cx.host), here.cx.paths.clone()));
     looked(here, grant, "moi_read", &line, move || {
+        if let Some((real, paths)) = kept
+            && let Ok(loaded) = crate::config::load(real.as_ref(), &paths)
+            && let Ok(db) =
+                crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir)).open_db(real.as_ref())
+        {
+            crate::updates::refresh(&real, &loaded.config, &db);
+        }
         let mut out = Vec::new();
         let result = crate::cli::execute(&cli, host, &mut out);
         let error = result.err().map(|e| (e.to_string(), i32::from(e.exit_code())));
