@@ -1576,3 +1576,22 @@ fn an_app_s_version_is_not_its_base_s() {
         assert!(!["22.04", "24.04", "26.04"].contains(&app["version"].as_str().unwrap()), "{app}");
     }
 }
+
+/// What runs in no container of the server is not said to be stopped, and nobody waits for it to come back.
+#[test]
+fn an_app_without_a_container_is_not_stopped_nor_restarted() {
+    let (mut s, _) = signed_in("app-no-container", "");
+    // a program of the server itself, which has a name of moi's
+    let mut book = cestmoi::routes::Book::load(&db(&s));
+    let name = super::alerts::name_of("desk.example.com", true, "", 8080);
+    book.put(cestmoi::routes::Entry { app: "Desk".into(), ..name });
+    book.save(&db(&s));
+    let id = "desk";
+    assert_eq!(app_of(&s, id)["containers"], 0);
+    for what in ["apps restart", "apps stop", "apps start"] {
+        let (status, said) = s.act(None, what, json!({ "app": id }));
+        assert_eq!(status, 409, "{what}: {said}");
+        assert!(said["error"]["message"].as_str().unwrap().contains("runs without a container"), "{said}");
+    }
+    assert!(!s.moi(&["log"]).contains("stopped: it stays off"));
+}

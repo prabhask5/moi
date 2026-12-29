@@ -441,7 +441,7 @@ fn a_kuma_of_the_owners_that_does_not_fit_is_asked_about_once_and_a_yes_puts_moi
 }
 
 /// A name of moi's that leads to a container: at home or public.
-fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::routes::Entry {
+pub(crate) fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::routes::Entry {
     cestmoi::routes::Entry {
         name: name.into(),
         public,
