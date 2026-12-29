@@ -1692,17 +1692,10 @@ fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let db = state.open_db(host.as_ref())?;
-    let zone = crate::daemon::zone::load(host.as_ref());
-    let when = |time: i64| {
-        crate::state::history::display_time_in(
-            &zone,
-            &crate::host::format_rfc3339(
-                std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(time).unwrap_or(0)),
-            ),
-        )
-    };
     let Some(code) = code else {
         let list = undo::list(&db, 40);
+        let zone = crate::daemon::zone::load(host.as_ref());
+        let when = |time: i64| undo::when(&zone, time);
         if cli.json {
             print_json(out, &json!({ "ok": true, "undoable": list }));
         } else if list.is_empty() {
@@ -1724,23 +1717,7 @@ fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut
         }
         return Ok(());
     };
-    let Some((action, done)) = undo::stored(&db, code) else {
-        return Err(Error::Usage(format!(
-            "no change of moi's has the undo code {code}: `moi undo` lists those that have one"
-        )));
-    };
-    if let Some(done) = done {
-        return Err(Error::Usage(format!(
-            "{code} was undone {}: what that did is in `moi log`, with its own way back",
-            when(done)
-        )));
-    }
-    // a copy it needs that `moi archive clean` removed: said, rather than failing on a missing file
-    if let Some(why) =
-        crate::archive::removed_for(host.as_ref(), &db, &serde_json::to_string(&action).unwrap_or_default())
-    {
-        return Err(Error::Usage(format!("{code} cannot be undone: {why}")));
-    }
+    let action = undo::ready(host.as_ref(), &db, code).map_err(Error::Usage)?;
     let question = crate::talk::Question::yes_no("Undo a change of moi's", "Undo it?", "nothing changes")
         .now(format!("the change {code} is in force"))
         .yes(format!("moi {}", action.describe()))

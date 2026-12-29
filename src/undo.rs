@@ -261,6 +261,32 @@ pub fn stored(db: &Db, code: &str) -> Option<(Action, Option<i64>)> {
         .and_then(|(json, done)| serde_json::from_str(&json).ok().map(|action| (action, done)))
 }
 
+/// The action of a code, if it can be undone now.
+///
+/// # Errors
+/// Why it cannot be: no change has this code, it was undone before, or the copy it needs is gone.
+pub fn ready(host: &dyn Host, db: &Db, code: &str) -> Result<Action, String> {
+    let (action, done) = stored(db, code)
+        .ok_or_else(|| format!("no change of moi's has the undo code {code}: `moi undo` lists those that have one"))?;
+    if let Some(done) = done {
+        return Err(format!(
+            "{code} was undone {}: what that did is in `moi log`, with its own way back",
+            when(&crate::daemon::zone::load(host), done)
+        ));
+    }
+    // a copy it needs that `moi archive clean` removed: said, rather than failing on a missing file
+    match crate::archive::removed_for(host, db, &serde_json::to_string(&action).unwrap_or_default()) {
+        Some(why) => Err(format!("{code} cannot be undone: {why}")),
+        None => Ok(action),
+    }
+}
+
+/// A time as the list of what can be undone shows it.
+pub fn when(zone: &crate::daemon::zone::Zone, time: i64) -> String {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(time).unwrap_or(0));
+    crate::state::history::display_time_in(zone, &crate::host::format_rfc3339(time))
+}
+
 /// Record that the action of `code` was done.
 pub fn done(db: &Db, code: &str, time: i64) {
     let _ = db.conn().execute("UPDATE undos SET done = ?2 WHERE code = ?1", rusqlite::params![code, time]);

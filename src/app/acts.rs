@@ -355,8 +355,17 @@ fn updates(here: &Here<'_>, who: &Who, about: &Value) -> Result<Value, String> {
 }
 
 fn undo(here: &Here<'_>, who: &Who, code: &str) -> Result<Value, String> {
-    let list = |f: &mut dyn FnMut(&mut Vec<String>)| f(&mut UNDOING.lock().unwrap_or_else(PoisonError::into_inner));
-    list(&mut |all| all.push(code.to_string()));
+    let state = crate::state::StateDir::new(std::path::PathBuf::from(&here.loaded.config.state.dir));
+    let db = state.open_db(here.host()).map_err(|e| e.to_string())?;
+    {
+        let mut all = UNDOING.lock().unwrap_or_else(PoisonError::into_inner);
+        // pressed twice, it is undone once
+        if all.iter().any(|c| c == code) {
+            return Ok(json!({}));
+        }
+        crate::undo::ready(here.host(), &db, code)?;
+        all.push(code.to_string());
+    }
     here.cx.live.stir();
     let (cx, by, device, code) = (here.cx.clone(), who.words(), who.key().to_string(), code.to_string());
     std::thread::spawn(move || {

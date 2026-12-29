@@ -284,6 +284,35 @@ fn a_risky_button_is_refused_without_its_own_proof() {
     assert_eq!(s.json("/api/v1/state")["settings"]["tokens"], json!([]));
 }
 
+/// What can't be undone is said at once, and what is pressed twice is undone once.
+#[test]
+fn an_undo_is_refused_where_there_is_nothing_to_undo_and_done_once() {
+    let (mut s, mut phone) = signed_in("app-undo", "");
+    let (status, said) = s.act(Some(&mut phone), "undo", json!({ "code": "0000" }));
+    assert_eq!((status, &said["error"]["code"]), (409, &json!("not_done")), "{said}");
+    assert!(said["error"]["message"].as_str().unwrap().contains("undo code 0000"), "{said}");
+
+    s.fixture.write(Path::new("/etc/made-by-moi"), b"x", 0o644).unwrap();
+    let action = cestmoi::undo::file("/etc/made-by-moi", None);
+    let change = cestmoi::talk::Change::new(cestmoi::talk::Place::Server, "a file", "you asked for it").undo(action);
+    cestmoi::talk::store(&db(&s), s.cx.host.now(), &[change]).unwrap();
+    // the code as the page gets it, from words that go on after it
+    s.cx.live.stale(&["logs"]);
+    let changes = |s: &Server| s.json("/api/v1/state")["logs"]["changes"].clone();
+    soon("the change", || changes(&s)[0]["undo"].is_string());
+    let code = changes(&s)[0]["undo"].as_str().unwrap().to_string();
+    let made = |s: &Server| cestmoi::talk::stored(&db(s), Some(&format!("the change {code}")), 50).unwrap().len();
+    for _ in 0..2 {
+        s.act(Some(&mut phone), "undo", json!({ "code": code }));
+    }
+    soon("the undo", || !s.fixture.exists(Path::new("/etc/made-by-moi")));
+    soon("its line in the log", || made(&s) > 0);
+    let (status, said) = s.act(Some(&mut phone), "undo", json!({ "code": code }));
+    assert_eq!(status, 409, "{said}");
+    assert!(said["error"]["message"].as_str().unwrap().contains("was undone"), "{said}");
+    assert_eq!(made(&s), 1);
+}
+
 #[test]
 fn a_secret_is_shown_after_the_passkey_and_that_is_written_down() {
     let (mut s, mut phone) = signed_in("app-show", "");
