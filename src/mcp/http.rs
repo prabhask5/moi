@@ -78,6 +78,21 @@ impl Request {
     }
 }
 
+/// Words as a sentence: `it was answered already` → `It was answered already.` moi is always written small.
+#[must_use]
+pub fn sentence(words: &str) -> String {
+    let words = words.trim();
+    let mut letters = words.chars();
+    let mut out: String = match letters.next() {
+        Some(first) if !words.starts_with("moi") => first.to_uppercase().chain(letters).collect(),
+        _ => words.to_string(),
+    };
+    if !out.ends_with(['.', '!', '?', ':', '`']) || out.ends_with('`') {
+        out.push('.');
+    }
+    out
+}
+
 impl Response {
     pub fn new(status: u16) -> Self {
         Self { status, headers: Vec::new(), body: Vec::new() }
@@ -94,6 +109,12 @@ impl Response {
 
     pub fn json(status: u16, value: &serde_json::Value) -> Self {
         Self::with(status, "application/json", value.to_string())
+    }
+
+    /// Why something was not done: a word to act on, and a sentence to show.
+    pub fn refused(status: u16, code: &str, why: &str) -> Self {
+        let r = Self::json(status, &serde_json::json!({ "error": { "code": code, "message": sentence(why) } }));
+        if status == 503 { r.header("retry-after", "5") } else { r }
     }
 
     /// A redirect to `to`, with 303 so that a form's POST becomes a GET.
@@ -246,8 +267,10 @@ fn reason(status: u16) -> &'static str {
         413 => "Payload Too Large",
         423 => "Locked",
         429 => "Too Many Requests",
+        500 => "Internal Server Error",
         502 => "Bad Gateway",
         503 => "Service Unavailable",
+        504 => "Gateway Timeout",
         _ => "",
     }
 }

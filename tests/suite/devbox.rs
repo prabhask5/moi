@@ -1744,11 +1744,11 @@ fn without_input_among_mois_chains_moi_names_the_question_that_asks_for_it() {
 fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
     let s = server("devbox-records");
     assert_eq!(s.up().0, 0);
-    // the link that makes a passkey is in no file, and the file with its hash is not moi's to keep
-    let (code, link) = s.moi(&["devbox", "passkey"]);
+    // the link of `devbox passcode` is in no file, and the file with its hash is not moi's to keep
+    let (code, link) = s.moi(&["devbox", "passcode"]);
     assert!(code == 0 && link.starts_with("https://dev.example.com/link/"), "{link}");
     let key = link.lines().next().unwrap().rsplit('/').next().unwrap().to_string();
-    assert!(s.host.exists(Path::new("/etc/devbox/passkey.json")));
+    assert!(s.host.exists(Path::new("/etc/devbox/passcode.json")));
     let snapshot = Path::new("/var/lib/moi/state/snapshot/devbox");
     // (no routing file of devbox's: the editor's name is a route of moi's)
     assert_eq!(s.host.read_dir(snapshot).unwrap(), ["devbox.toml", "status.json"]);
@@ -1762,7 +1762,7 @@ fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
     {
         assert!(!s.read(&format!("/var/lib/moi/state/{file}")).contains(&key), "the link's key is in {file}");
     }
-    assert!(!s.host.exists(Path::new("/var/lib/moi/state/snapshot/files/etc/devbox/passkey.json")));
+    assert!(!s.host.exists(Path::new("/var/lib/moi/state/snapshot/files/etc/devbox/passcode.json")));
 
     let context = s.read("/var/lib/moi/state/CONTEXT.md");
     let block: String =

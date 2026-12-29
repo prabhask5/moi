@@ -64,7 +64,7 @@ needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
 # The test server: everything of moi in a virtual machine, and a chat at its connector: what the user answers,
-# with yes, no and nothing, the windows and the PIN.
+# with yes, no and nothing, the windows and the passcode.
 [suite.testserver]
 machines = "tests/e2e/testserver.toml"
 needs = ["release"]

@@ -72,7 +72,7 @@ fn flags_change_the_tier() {
     assert_eq!(tier("devbox up --dotfiles https://example.com/dotfiles.git"), Ok(Tier::Waits(Why::Root)));
     assert_eq!(tier("devbox up --kuma-updates-url https://status.example.com"), Ok(Tier::Waits(Why::SendsOut)));
     assert_eq!(tier("devbox up --dry-run --dotfiles https://example.com/d.git"), Ok(Tier::Read));
-    assert!(tier("devbox passkey").is_err(), "whoever has the link is signed in to DevRex");
+    assert!(tier("devbox passcode").is_err(), "whoever has the link is signed in to DevRex");
     assert_eq!(tier("init monitors --beszel-remove"), Ok(Tier::Waits(Why::Data)));
     // the drill starts containers, whatever else is asked for
     assert_eq!(tier("backup --dry-run"), Ok(Tier::Read));
@@ -278,7 +278,7 @@ fn a_flag_in_between_makes_no_other_command() {
     {
         assert!(tier(line).is_err(), "{line}");
     }
-    for line in ["mcp --json passkey", "--json uninstall", "mcp --quiet pin"] {
+    for line in ["app --json passcode", "--json uninstall"] {
         assert!(tier(line).is_err(), "{line}");
     }
     // every row of the table, with `--json` between any two of its words, is that row

@@ -1,5 +1,5 @@
-//! The pushes that bring the user to moi's page: a session asks, a window is about to end, the PIN is
-//! locked. They go to every device with the app, whatever it wants to hear of what is down, and carry
+//! The pushes that bring the user to moi's page: a session asks, a window is about to end, too many
+//! wrong passcodes. They go to every device with the app, whatever it wants to hear of what is down, and carry
 //! only who asks, what, and the page: the plan, its record and the approval itself stay on moi's page.
 //!
 //! Spec: ARCHITECTURE.md § The connector (The push).
@@ -35,14 +35,14 @@ pub fn approval(here: &Here<'_>, a: &Approval, plan: &Value, grant: &Grant) -> V
     ring(here, &push)
 }
 
-/// The PIN locked.
+/// Too many wrong tries at the passcode: told once, however many follow.
 pub fn locked(here: &Here<'_>) {
     let push = Push {
-        title: "moi's PIN is locked".into(),
-        words: "5 wrong tries: it is locked for 15 minutes. If that was not you, end every session.".into(),
-        go: "/mcp-sessions".into(),
-        about: "pin".into(),
-        lasts: super::auth::PIN_LOCK,
+        title: "Wrong passcodes".into(),
+        words: "5 wrong tries. moi waits longer after each one more. Your devices and passkeys go on working.".into(),
+        go: "/settings/devices".into(),
+        about: "passcode".into(),
+        lasts: 3600,
     };
     ring(here, &push);
 }

@@ -1,5 +1,5 @@
 The instance **devbox** is a devbox: the user's development machine (coding agents and terminals in DevRex, its app; VS Code in the browser; their repositories), user `dev`. It sleeps when idle and wakes when its user wakes it in DevRex; the gateway, a service of this server's own (`devbox-gateway.service`), does the waking.
-- **DevRex:** `https://dev.example.com`, the devbox's own app: sessions with coding agents, terminals, docs. Behind a passkey; `moi devbox passkey` gives the link that makes one. It is devbox's, apart from moi's own app.
+- **DevRex:** `https://dev.example.com`, the devbox's own app: sessions with coding agents, terminals, docs. Behind a passcode; `moi devbox passcode` gives the link where it is chosen. It is devbox's, apart from moi's own app.
 - **Editor:** `https://code.example.com`, behind the same sign-in.
 - **Sleep:** after 5m idle, stateful (its memory is saved to disk when it sleeps and restored when it wakes).
 - **Now:** the devbox's VM is running (gateway phase idle); last put to sleep 2026-09-21 07:26 EDT (idle, took 4.2 s).
@@ -8,4 +8,4 @@ The instance **devbox** is a devbox: the user's development machine (coding agen
 - **The user's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one).
 - **Rebuild:** the disk of the devbox's VM is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the devbox's VM from it. Firewall: the gateway's port is let in, from Traefik's network only, by a rule marked `devbox: gateway` in moi's rules file, managed by `moi`.
 - **Rescue** (when the gateway does not reach the devbox): on this server, `sudo incus exec devbox -- su - dev`.
-- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).
+- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passcode`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).

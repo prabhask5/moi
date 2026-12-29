@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the user answers on the test server (testserver.toml), and what that lets a chat do: a yes, a no, no
-answer, a server that changed meanwhile, windows, the end of a grant, and the PIN. The answers come from the
+answer, a server that changed meanwhile, windows, the end of a grant, and the passcode. The answers come from the
 phone (phone.py) through the app's own pages; time passes by moving the clock of one row in moi.db.
 
     testserver-answers.py [a check's name …]
@@ -10,7 +10,7 @@ import shlex
 import time
 
 from chat import Chat
-from phone import Phone, good
+from phone import PASSCODE, Phone, good
 from testserver import PHONE, db, main, moi, moved, no, page, phone, server, sh, until, yes
 
 P = phone()
@@ -47,17 +47,17 @@ def a_yes_makes_exactly_the_plan_once():
     # nothing but the passkey's answer for this approval, on this page, is a yes
     shown = page(P, approval)["shown"]
     for proof in (None, P.proof("signin"), P.proof("undo:0000")):
-        assert P.ask("POST", "/api/act", {"what": "approve", "about": {"id": approval, "shown": shown}, "proof": proof})[0] == 403, proof
+        assert P.ask("POST", "/api/v1/act", {"what": "approve", "about": {"id": approval, "shown": shown}, "proof": proof})[0] == 403, proof
     assert P.tries("approve", {"id": approval, "shown": "FAKE"}, f"approve:{approval}")[0] != 200, "a yes to a plan the page did not show"
     assert not is_open()
     proof = P.proof(f"approve:{approval}")
     body = {"what": "approve", "about": {"id": approval, "shown": shown}, "proof": proof}
-    good(P.ask("POST", "/api/act", body))
+    good(P.ask("POST", "/api/v1/act", body))
     said = WRITE.wait(approval)
     assert said["state"] == "done" and said["approved"] and is_open(), said.words
     # the same answer again, and another to what was answered
-    assert P.ask("POST", "/api/act", body)[0] == 403
-    assert P.ask("GET", f"/api/webauthn?purpose=approve%3A{approval}")[0] == 403
+    assert P.ask("POST", "/api/v1/act", body)[0] == 403
+    assert P.ask("GET", f"/api/v1/challenge?purpose=approve%3A{approval}")[0] == 403
     # the plan was used: it is not applied twice
     closed()
 
@@ -68,7 +68,7 @@ def a_no_is_told_with_its_reason():
     no(P, approval, "ports stay closed today")
     said = WRITE.wait(approval, 30)
     assert (said["state"], said["reason"]) == ("denied", "ports stay closed today"), said.words
-    assert P.ask("GET", f"/api/webauthn?purpose=approve%3A{approval}")[0] == 403, "a yes after the no"
+    assert P.ask("GET", f"/api/v1/challenge?purpose=approve%3A{approval}")[0] == 403, "a yes after the no"
     assert not moved(before, server())
 
 
@@ -78,7 +78,7 @@ def no_answer_in_time_is_a_no():
     db("UPDATE mcp_approvals SET until = ?1 WHERE id = ?2", int(time.time()) - 1, approval)
     said = until("the approval ran out", lambda: (s := WRITE.wait(approval, 1)).get("state") == "expired" and s)
     assert "nothing changed" in said.words
-    assert P.ask("GET", f"/api/webauthn?purpose=approve%3A{approval}")[0] == 403
+    assert P.ask("GET", f"/api/v1/challenge?purpose=approve%3A{approval}")[0] == 403
     # a plan runs out too
     plan = WRITE.plan("boot add /opt/services/homepage")
     db("UPDATE mcp_plans SET until = ?1 WHERE id = ?2", int(time.time()) - 1, plan["plan"]["id"])
@@ -213,33 +213,43 @@ def a_grant_that_ended_is_worth_nothing():
     assert chat.rpc("ping")[0] == 401
 
 
-def the_pin_does_what_a_passkey_does_and_locks():
+def the_passcode_does_what_a_passkey_does_and_makes_everybody_wait():
     kept = Phone(file=PHONE)
-    guest = Phone(kept.at, kept.origin)
+    guest, other = Phone(kept.at, kept.origin), Phone(kept.at, kept.origin)
 
-    def pin(digits):
-        answer = guest.ask("POST", "/api/pin", {"pin": digits})
+    def types(who, digits):
+        answer = who.ask("POST", "/api/v1/signin", {"passcode": digits})
         if "set-cookie" in answer[1]:
-            guest.cookie = answer[1]["set-cookie"].split(";")[0]
+            who.cookie = answer[1]["set-cookie"].split(";")[0]
         return answer
 
-    assert good(pin("402711"))["ok"]
+    def approves(approval, proof):
+        return guest.ask("POST", "/api/v1/act", {"what": "approve", "about": {"id": approval, "shown": page(guest, approval)["shown"]}, "proof": proof})
+
+    assert good(types(guest, PASSCODE))["ok"]
     approval = asked(WRITE, PORT)
-    good(guest.ask("POST", "/api/act", {"what": "approve", "about": {"id": approval, "shown": page(guest, approval)["shown"]}, "proof": {"pin": True}}))
+    said = approves(approval, None)
+    assert said[0] == 403 and said[2]["error"]["code"] == "needs_proof", said
+    good(approves(approval, {"passcode": PASSCODE}))
     assert WRITE.wait(approval)["state"] == "done" and is_open()
     closed()
-    # a PIN typed 10 minutes ago is asked for again
-    db("UPDATE app_sessions SET made = made - 700 WHERE passkey IS NULL")
-    approval = asked(WRITE, PORT)
-    said = guest.ask("POST", "/api/act", {"what": "approve", "about": {"id": approval, "shown": page(guest, approval)["shown"]}, "proof": {"pin": True}})
-    assert said[0] == 403 and said[2].get("pin") is True, said
-    no(P, approval)
-    for left in (4, 3, 2, 1):
-        assert pin("111111")[2]["left"] == left
-    assert pin("111111")[0] == 423 and pin("402711")[0] == 423, "it is not locked after five"
-    assert guest.ask("GET", "/api/pin")[2]["locked"]
-    db("UPDATE mcp_secrets SET locked_until = ?1 WHERE name = 'pin'", int(time.time()) - 1)
-    assert good(pin("402711"))["ok"]
+    # the wrong ones of everybody count together, and then the right one waits too, for 30 seconds
+    for who in (guest, other, guest, other):
+        said = types(who, "111111")
+        assert said[0] == 403 and said[2]["error"]["code"] == "wrong_passcode", said
+    said = types(other, "111111")
+    assert said[0] == 429 and 25 <= int(said[1]["retry-after"]) <= 30, said
+    assert types(Phone(kept.at, kept.origin), PASSCODE)[0] == 429, "a new browser starts over"
+    # a restart forgets nothing, and who is signed in goes on
+    sh("systemctl restart moi")
+    until("moi answers again", lambda: P.ask("GET", "/api/v1/state")[0] == 200, 60)
+    assert types(guest, PASSCODE)[0] == 429
+    P.sign_in()
+    db("UPDATE mcp_secrets SET locked_until = ?1 WHERE name = 'passcode'", int(time.time()) - 1)
+    assert good(types(guest, PASSCODE))["ok"]
+    # it starts from nothing again
+    assert types(other, "111111")[2]["error"]["code"] == "wrong_passcode"
+    assert good(types(other, PASSCODE))["ok"]
 
 
 def a_session_answers_by_hand():
@@ -275,4 +285,4 @@ def what_a_chat_did_is_written_down():
 
 main([a_yes_makes_exactly_the_plan_once, a_no_is_told_with_its_reason, no_answer_in_time_is_a_no, a_server_that_changed_is_asked_about_anew,
       one_chat_has_nothing_of_another, a_write_window_lets_through_what_the_table_says, root_waits_and_a_root_window_opens_it,
-      a_grant_that_ended_is_worth_nothing, the_pin_does_what_a_passkey_does_and_locks, a_session_answers_by_hand, what_a_chat_did_is_written_down])
+      a_grant_that_ended_is_worth_nothing, the_passcode_does_what_a_passkey_does_and_makes_everybody_wait, a_session_answers_by_hand, what_a_chat_did_is_written_down])

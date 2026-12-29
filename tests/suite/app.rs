@@ -14,7 +14,6 @@ use cestmoi::mcp::serve::{Answers, Here};
 use cestmoi::mcp::{app, b64};
 use cestmoi::state::db::Db;
 use serde_json::{Value, json};
-use sha2::Digest;
 
 use crate::connector::{ORIGIN, Phone, Server, granted, rings, server};
 
@@ -33,9 +32,9 @@ fn app_of(s: &Server, id: &str) -> Value {
     s.cx.live.stale(&[]);
     // the parts are read again behind the first answer
     for _ in 0..100 {
-        s.json("/api/state");
+        s.json("/api/v1/state");
         std::thread::sleep(Duration::from_millis(10));
-        let state = s.json("/api/state");
+        let state = s.json("/api/v1/state");
         if let Some(a) = state["apps"].as_array().and_then(|all| all.iter().find(|a| a["id"] == id)) {
             return a.clone();
         }
@@ -66,7 +65,7 @@ fn with_token(s: &Server, token: &str, method: &str, path: &str, body: &Value) -
 #[test]
 fn the_state_holds_what_the_pages_draw() {
     let (s, _) = signed_in("app-state", "");
-    let d = s.json("/api/state");
+    let d = s.json("/api/v1/state");
     for part in
         ["pages", "host", "needs", "numbers", "apps", "lately", "mcp", "metrics", "secrets", "logs", "settings", "now"]
     {
@@ -81,7 +80,7 @@ fn the_state_holds_what_the_pages_draw() {
         assert_eq!(a["day"].as_array().unwrap().len(), 24);
     }
     // an app keeps its inks, and each has its own address
-    let again = s.json("/api/state");
+    let again = s.json("/api/v1/state");
     let inks = |d: &Value| d["apps"].as_array().unwrap().iter().map(|a| a["inks"].clone()).collect::<Vec<_>>();
     assert_eq!(inks(&d), inks(&again));
     let mut ids: Vec<&str> = list.iter().map(|a| a["id"].as_str().unwrap()).collect();
@@ -94,7 +93,7 @@ fn the_state_holds_what_the_pages_draw() {
 #[test]
 fn the_state_never_holds_a_secret() {
     let (s, _) = signed_in("app-secrets", "");
-    let text = s.json("/api/state").to_string();
+    let text = s.json("/api/v1/state").to_string();
     let file = std::fs::read_to_string(crate::common::fixture_dir("atlas").join("root/etc/moi/secrets.toml")).unwrap();
     for (name, value) in file.lines().filter_map(|l| l.split_once(" = ")) {
         let value = value.trim_matches('"');
@@ -104,7 +103,7 @@ fn the_state_never_holds_a_secret() {
     }
     assert!(!text.contains("restic") && text.contains("kuma_password"));
     // each is called what it is, once
-    let list = s.json("/api/state")["secrets"]["list"].clone();
+    let list = s.json("/api/v1/state")["secrets"]["list"].clone();
     let mut names: Vec<&str> = list.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"Sonarr") && names.contains(&"Uptime Kuma password"), "{names:?}");
     let all = names.len();
@@ -117,7 +116,7 @@ fn the_state_never_holds_a_secret() {
 #[test]
 fn what_a_server_does_not_have_is_not_in_the_state() {
     let (s, _) = signed_in("app-absent", "");
-    let d = s.json("/api/state");
+    let d = s.json("/api/v1/state");
     assert_eq!((&d["adguard"], &d["devbox"]), (&Value::Null, &Value::Null));
     assert_eq!(d["metrics"]["source"], "moi");
 }
@@ -128,7 +127,7 @@ fn an_app_that_shows_only_the_connector_has_no_other_page_or_button() {
     let config = s.fixture.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     let config = config.replace("[app]\nenabled = true", "[app]\nenabled = true\npages = \"mcp\"");
     s.fixture.write(Path::new("/etc/moi/moi.toml"), config.as_bytes(), 0o600).unwrap();
-    let d = s.json("/api/state");
+    let d = s.json("/api/v1/state");
     assert_eq!((&d["pages"], &d["apps"]), (&json!("mcp"), &json!([])));
     for part in ["metrics", "backups", "adguard", "secrets", "logs", "devbox"] {
         assert!(d[part].is_null(), "{part} is told: {}", d[part]);
@@ -145,7 +144,7 @@ fn an_app_that_shows_only_the_connector_has_no_other_page_or_button() {
     ] {
         assert_eq!(s.get(path).status, status, "{path}");
     }
-    assert_eq!(s.json("/api/graph?metric=mem&range=24h")["ok"], false);
+    assert_eq!(s.json("/api/v1/graph?metric=mem&range=24h")["error"]["code"], "not_done");
     for what in [
         "apps restart",
         "apps stop",
@@ -172,36 +171,33 @@ fn turned_off_nothing_answers_but_the_health_address() {
     let config = s.fixture.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     let config = config.replace("[app]\nenabled = true", "[app]\nenabled = false");
     s.fixture.write(Path::new("/etc/moi/moi.toml"), config.as_bytes(), 0o600).unwrap();
-    for path in ["/", "/api/state", "/mcp", "/oauth/authorize", "/demo"] {
+    for path in ["/", "/api/v1/state", "/mcp", "/oauth/authorize", "/demo"] {
         assert_eq!(s.get(path).status, 404, "{path}");
     }
     assert_eq!(s.json("/health")["ok"], false);
 }
 
-/// A browser that is shown the demo stays in it, whatever address of the app it opens; what a chat or an
-/// app calls does not change.
+/// `/demo` is there for anybody unless it was turned off, and changes nothing of the app's own addresses.
 #[test]
-fn the_demo_takes_the_app_s_own_addresses_with_it() {
-    let (mut s, _) = signed_in("app-demo", "");
-    let config = s.fixture.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    let config = config.replace("[app]\nenabled = true", "[app]\nenabled = true\ndemo = true");
-    s.fixture.write(Path::new("/etc/moi/moi.toml"), config.as_bytes(), 0o600).unwrap();
-    assert_eq!(s.get("/apps/media").status, 200);
-    let cookie = s.cookie.clone().unwrap();
-    s.cookie = Some(format!("{cookie}; moi-demo=on"));
-    for (path, to) in [("/", "/demo/"), ("/apps/media", "/demo/apps/media"), ("/approve/x", "/demo/approve/x")] {
+fn the_demo_is_an_address_of_its_own() {
+    let (s, _) = signed_in("app-demo", "");
+    for path in ["/demo", "/demo/apps/media"] {
         let r = s.get(path);
-        assert_eq!((r.status, r.get("location")), (303, Some(to)), "{path}");
+        assert_eq!(r.status, 200, "{path}");
+        assert!(String::from_utf8(r.body).unwrap().contains("<title>moi demo</title>"), "{path}");
     }
-    assert_eq!(s.get("/api/state").status, 200);
-    assert_eq!(s.get("/health").status, 200);
+    assert!(String::from_utf8(s.get("/apps/media").body).unwrap().contains("<title>moi</title>"));
+    let config = s.fixture.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let config = config.replace("[app]\nenabled = true", "[app]\nenabled = true\ndemo = false");
+    s.fixture.write(Path::new("/etc/moi/moi.toml"), config.as_bytes(), 0o600).unwrap();
+    assert_eq!(s.get("/demo/apps/media").status, 404);
 }
 
 // ------------------------------------------------------------------------------------ the buttons
 
 /// The page and moi work out what a passkey is asked for each by itself: they must agree.
 #[test]
-fn what_is_sensitive_is_named_as_the_page_names_it() {
+fn what_is_risky_is_named_as_the_page_names_it() {
     let cases = [
         ("answer", json!({ "id": "unit:x", "yes": true }), Some("answer:unit:x")),
         ("answer", json!({ "id": "unit:x", "yes": false }), None),
@@ -212,15 +208,14 @@ fn what_is_sensitive_is_named_as_the_page_names_it() {
         ("undo", json!({ "code": "7f3a" }), Some("undo:7f3a")),
         ("approve", json!({ "id": "a1" }), Some("approve:a1")),
         ("passkey remove", json!({ "id": "k1" }), Some("passkey remove:k1")),
-        ("pin set", json!({ "pin": "123456" }), Some("pin set")),
-        ("pair", json!({ "id": "c1", "yes": true }), Some("pair:c1")),
-        ("pair", json!({ "id": "c1", "yes": false }), None),
+        ("token make", json!({ "name": "iPhone app" }), Some("token make")),
+        ("token stop", json!({ "id": "t1" }), None),
         ("apps restart", json!({ "app": "media" }), None),
         ("backup", json!({}), None),
         ("mcp revoke", json!({ "grant": "g1" }), None),
     ];
     for (what, about, purpose) in cases {
-        assert_eq!(acts::sensitive(what, &about).as_deref(), purpose, "{what} {about}");
+        assert_eq!(acts::risky(what, &about).as_deref(), purpose, "{what} {about}");
     }
 }
 
@@ -258,12 +253,13 @@ fn a_context_link_comes_back_whole_and_is_revoked_by_its_id() {
 #[test]
 fn the_connector_s_address_is_one_to_paste() {
     let (s, _) = signed_in("app-connector-address", "");
-    assert_eq!(s.json("/api/state")["mcp"]["address"], format!("{ORIGIN}/mcp"));
+    assert_eq!(s.json("/api/v1/state")["mcp"]["address"], format!("{ORIGIN}/mcp"));
 }
 
-/// Every sensitive button is refused by moi without the passkey, and with one asked for another thing.
+/// Every risky button is refused by moi without a proof, with a wrong passcode, and with a passkey asked
+/// for another thing.
 #[test]
-fn a_sensitive_button_is_refused_without_its_own_passkey() {
+fn a_risky_button_is_refused_without_its_own_proof() {
     let (mut s, mut phone) = signed_in("app-sensitive", "");
     for (what, about) in [
         ("answer", json!({ "id": "unit:x", "yes": true })),
@@ -271,22 +267,21 @@ fn a_sensitive_button_is_refused_without_its_own_passkey() {
         ("secret set", json!({ "id": "kuma_password", "value": "FAKEnew" })),
         ("undo", json!({ "code": "0000" })),
         ("passkey remove", json!({ "id": "x" })),
-        ("pin set", json!({ "pin": "135790" })),
-        ("pair", json!({ "id": "x", "yes": true })),
+        ("token make", json!({ "name": "x" })),
         ("window root", json!({ "grant": "x", "hours": 1 })),
         ("window more", json!({ "grant": "x" })),
     ] {
         let (status, said) = s.act(None, what, about.clone());
-        assert_eq!(status, 403, "{what}: {said}");
-        assert!(said.get("value").is_none());
+        assert_eq!((status, &said["error"]["code"]), (403, &json!("needs_proof")), "{what}: {said}");
+        assert!(said.get("value").is_none() && said.get("token").is_none());
         // a passkey's answer made for signing in, or for the same button on another thing
         for other in ["signin".to_string(), format!("{what}:something-else")] {
             let Ok(proof) = s.proof(&mut phone, &other) else { continue };
-            let (status, said) = s.post("/api/act", &json!({ "what": what, "about": about, "proof": proof }));
+            let (status, said) = s.post("/api/v1/act", &json!({ "what": what, "about": about, "proof": proof }));
             assert_eq!(status, 403, "{what} with {other}: {said}");
         }
     }
-    assert_eq!(s.json("/api/state")["settings"]["pin"], false);
+    assert_eq!(s.json("/api/v1/state")["settings"]["tokens"], json!([]));
 }
 
 #[test]
@@ -340,7 +335,7 @@ fn an_app_is_restarted_stopped_and_started_as_it_was() {
     assert!(!apps::is_stopped(&db(&s), "bookorbit"));
     let (status, said) = s.act(None, "apps restart", json!({ "app": "nobody" }));
     assert_eq!(status, 409);
-    assert!(said["error"].as_str().unwrap().contains("no app here is called nobody"), "{said}");
+    assert!(said["error"]["message"].as_str().unwrap().contains("o app here is called nobody"), "{said}");
 }
 
 /// An app's own database is part of it; what another container needs too, and the rest of a large
@@ -458,7 +453,7 @@ fn what_goes_wrong_later_is_told_to_the_device_that_asked() {
             kept.lock().unwrap().push_str(&format!("{line}\n"));
         }
     });
-    soon("the state", || lines.lock().unwrap().contains("event: state"));
+    soon("the state", || lines.lock().unwrap().contains("[\"state\"]"));
     let session = devices::sessions(&db(&s))[0].hash.clone();
     s.cx.live.trouble("somebody else", "not for you");
     s.cx.live.trouble(&session, "Docker did not stop it");
@@ -473,17 +468,25 @@ type Pipe = (std::os::unix::net::UnixStream, std::os::unix::net::UnixStream);
 
 /// The stream of the signed-in browser, poured into a pipe: what keeps it open, and what it says.
 fn stream(s: &Server) -> Pipe {
+    stream_of(s, vec![("cookie".into(), s.cookie.clone().unwrap())])
+}
+
+/// The same, for whoever sends these headers.
+fn stream_of(s: &Server, headers: Vec<(String, String)>) -> Pipe {
     let (mut write, read) = std::os::unix::net::UnixStream::pair().unwrap();
     let keep = write.try_clone().unwrap();
     let req = cestmoi::mcp::http::Request {
         method: "GET".into(),
-        path: "/api/live".into(),
-        headers: vec![("cookie".into(), s.cookie.clone().unwrap())],
+        path: "/api/v1/live".into(),
+        headers,
         ..Default::default()
     };
     let here = Here(s.cx.clone());
     assert_eq!(here.answer(&req).get("content-type"), Some("text/event-stream"));
-    std::thread::spawn(move || here.pour(&req, &mut write));
+    std::thread::spawn(move || {
+        here.pour(&req, &mut write);
+        write.shutdown(std::net::Shutdown::Both)
+    });
     (keep, read)
 }
 
@@ -492,29 +495,41 @@ fn the_stream_sends_what_changed_and_ends_with_the_sign_in() {
     let (mut s, _) = signed_in("app-stream", "");
     let (_keep, read) = stream(&s);
     let mut lines = BufReader::new(read).lines().map_while(Result::ok);
+    assert_eq!(lines.next().as_deref(), Some("event: ready"));
     let next = |lines: &mut dyn Iterator<Item = String>, name: &str| -> Value {
         while let Some(line) = lines.next() {
-            if line == format!("event: {name}") {
+            if line == "event: change" {
                 let data = lines.next().unwrap();
-                return serde_json::from_str(data.strip_prefix("data: ").unwrap()).unwrap();
+                let said: Value = serde_json::from_str(data.strip_prefix("data: ").unwrap()).unwrap();
+                if said["names"][0] == name {
+                    return said[name].clone();
+                }
             }
         }
         panic!("the stream ended before {name}");
     };
-    assert_eq!(next(&mut lines, "state")["settings"]["pin"], false);
+    let passcode = next(&mut lines, "state")["settings"]["passcode"].clone();
+    assert_eq!(passcode["digits"], 6);
+    assert!(passcode["mark"].as_str().is_some_and(|m| m.len() >= 8 && !m.contains("$argon2")), "{passcode}");
     let numbers = next(&mut lines, "numbers");
     assert!(numbers["mem"].is_f64() && numbers["now"].is_i64(), "{numbers}");
     // a change reaches the page by itself
-    cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db(&s), "246810").unwrap();
+    cestmoi::app::passcode::set(s.cx.host.as_ref(), &db(&s), "24681012").unwrap();
     s.cx.live.stir();
-    while next(&mut lines, "state")["settings"]["pin"] != true {}
+    let changed = loop {
+        let now = next(&mut lines, "state")["settings"]["passcode"].clone();
+        if now["digits"] == 8 {
+            break now;
+        }
+    };
+    assert_ne!(changed["mark"], passcode["mark"], "a device knows that its check of the passcode is an old one");
     // one that the state does not hold is said too: an approval that is open asks for itself again
     s.cx.live.stir();
-    next(&mut lines, "moved");
-    // signed out: the stream says so and is over
-    assert_eq!(s.post("/api/signout", &json!({})).0, 200);
-    assert_eq!(next(&mut lines, "signin"), json!({}));
-    assert_eq!(s.get("/api/state").status, 401);
+    next(&mut lines, "more");
+    // signed out, it is over
+    assert_eq!(s.post("/api/v1/signout", &json!({})).0, 200);
+    assert!(lines.by_ref().take(20).count() < 20, "the stream goes on");
+    assert_eq!(s.get("/api/v1/state").status, 401);
 }
 
 /// Through moi-app: its own files, the daemon's answers and the stream over real sockets, and what it says
@@ -543,23 +558,26 @@ fn moi_app_hands_everything_to_the_daemon_and_says_when_it_stopped() {
     };
     let cookie = format!("cookie: {}\r\n", s.cookie.as_ref().unwrap());
     assert!(whole(ask("/", "")).contains("<title>moi</title>"));
-    assert!(whole(ask("/api/state", "")).starts_with("HTTP/1.1 401"));
-    assert!(whole(ask("/api/state", &cookie)).contains("\"pages\":\"all\""));
+    assert!(whole(ask("/api/v1/state", "")).starts_with("HTTP/1.1 401"));
+    assert!(whole(ask("/api/v1/state", &cookie)).contains("\"pages\":\"all\""));
     // the stream comes in pieces, as it is written
-    let mut live = BufReader::new(ask("/api/live", &cookie));
+    let mut live = BufReader::new(ask("/api/v1/live", &cookie));
     let mut head = String::new();
     while live.read_line(&mut head).unwrap() > 2 {}
     assert!(head.contains("transfer-encoding: chunked") && head.contains("text/event-stream"), "{head}");
     let mut seen = String::new();
-    while !seen.contains("event: numbers") {
-        live.read_line(&mut seen).unwrap();
+    while !seen.contains("[\"numbers\"]") {
+        assert!(live.read_line(&mut seen).unwrap() > 0, "it ended: {seen}");
     }
-    assert!(seen.contains("event: state"));
+    assert!(seen.contains("event: ready") && seen.contains("[\"state\"]"));
     drop(live);
     // moi stopped: its socket is gone. The pages still open, and are told
     s.fixture.remove_file(Path::new(cestmoi::mcp::serve::SOCKET)).unwrap();
-    let state = whole(ask("/api/state", &cookie));
-    assert!(state.starts_with("HTTP/1.1 502") && state.contains("\"stopped\":true"), "{state}");
+    let state = whole(ask("/api/v1/state", &cookie));
+    assert!(
+        state.starts_with("HTTP/1.1 503") && state.contains("\"code\":\"stopped\"") && state.contains("retry-after"),
+        "{state}"
+    );
     assert!(whole(ask("/server", &cookie)).contains("<title>moi</title>"));
 }
 
@@ -570,110 +588,244 @@ fn a_device_stays_signed_in_until_it_was_not_used_for_30_days() {
     let (mut s, mut phone) = signed_in("app-sessions", "");
     for _ in 0..3 {
         s.fixture.advance(Duration::from_secs(29 * 86_400));
-        let r = s.get("/api/state");
+        let r = s.get("/api/v1/state");
         assert_eq!(r.status, 200);
         assert!(r.get("set-cookie").unwrap().contains("Max-Age=2592000"), "it gets its whole time again");
     }
     s.fixture.advance(Duration::from_secs(31 * 86_400));
-    let r = s.get("/api/state");
+    let r = s.get("/api/v1/state");
     let said: Value = serde_json::from_slice(&r.body).unwrap();
-    assert_eq!((r.status, &said["signin"], &said["again"]), (401, &json!(true), &json!(true)));
+    assert_eq!((r.status, &said["error"]["code"]), (401, &json!("signed_out")));
     assert_eq!(s.sign(&mut phone, "signin", json!({})).0, 200);
-    assert_eq!(s.get("/api/state").status, 200);
+    assert_eq!(s.get("/api/v1/state").status, 200);
 }
 
 #[test]
 fn a_passkey_that_is_removed_signs_its_devices_out() {
     let (mut s, mut phone) = signed_in("app-passkeys", "");
     let first = s.cookie.clone();
-    // the only one stays
-    let id = s.json("/api/state")["settings"]["passkeys"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(s.act(Some(&mut phone), "passkey remove", json!({ "id": id })).0, 409);
+    let id = s.json("/api/v1/state")["settings"]["passkeys"][0]["id"].as_str().unwrap().to_string();
     // another device, let in with the link of the terminal
     s.cookie = None;
+    s.fixture.advance(Duration::from_secs(5));
     let other = Phone::new();
     s.first_passkey(&other);
     let second = s.cookie.clone();
     s.cookie = first;
-    let keys = s.json("/api/state")["settings"]["passkeys"].clone();
+    let keys = s.json("/api/v1/state")["settings"]["passkeys"].clone();
     let gone = keys.as_array().unwrap().iter().find(|k| k["id"] != json!(id)).unwrap()["id"].clone();
     assert_eq!(s.act(Some(&mut phone), "passkey remove", json!({ "id": gone })).0, 200);
     s.cookie = second;
-    assert_eq!(s.get("/api/state").status, 401);
+    assert_eq!(s.get("/api/v1/state").status, 401);
 }
 
-fn asks_to_come_in(s: &Server) -> (String, String) {
-    let verifier = b64::url(&[5u8; 32]);
-    let challenge = b64::url(&sha2::Sha256::digest(verifier.as_bytes()));
-    let r = s.json(&format!("/api/pairing?name=moi%20for%20iPhone&challenge={challenge}"));
-    assert_eq!((&r["state"], &r["name"]), (&json!("asks"), &json!("moi for iPhone")), "{r}");
-    let signs: Vec<&str> = r["signs"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
-    assert_eq!(signs, devices::signs(&challenge));
-    (verifier, challenge)
-}
-
+/// Without a passcode the last passkey is the only way in, and stays.
 #[test]
-fn an_app_is_let_in_once_by_its_signs_and_its_token_opens_nothing_else() {
-    let (mut s, mut phone) = signed_in("app-pair", "");
-    let (verifier, challenge) = asks_to_come_in(&s);
-    let fetch = |s: &mut Server| s.post("/api/v1/pair", &json!({ "verifier": verifier }));
-    // nothing before the yes, and no yes without the passkey
-    assert_eq!(fetch(&mut s).0, 202);
-    assert_eq!(s.act(None, "pair", json!({ "id": challenge, "yes": true })).0, 403);
-    assert_eq!(fetch(&mut s).0, 202);
-    assert_eq!(s.act(Some(&mut phone), "pair", json!({ "id": challenge, "yes": true })).0, 200);
-    // somebody else's word is worth nothing; the app's own is, once
-    assert_eq!(s.post("/api/v1/pair", &json!({ "verifier": b64::url(&[6u8; 32]) })).0, 403);
-    let (status, said) = fetch(&mut s);
+fn the_only_way_in_is_not_removed() {
+    let (mut s, mut phone) = signed_in("app-only-way", "");
+    let id = s.json("/api/v1/state")["settings"]["passkeys"][0]["id"].clone();
+    db(&s).conn().execute("DELETE FROM mcp_secrets", []).unwrap();
+    assert_eq!(s.act(Some(&mut phone), "passkey remove", json!({ "id": id })).0, 409);
+    // the user has only a passkey: it lets them in, and lets them choose a passcode
+    s.cookie = None;
+    let now = s.json("/api/v1/instance");
+    assert_eq!((&now["configured"], &now["passcode"], &now["passkeys"]), (&json!(true), &Value::Null, &json!(true)));
+    assert_eq!(s.post("/api/v1/signin", &json!({ "passcode": "123456" })).1["error"]["code"], "no_passcode");
+    assert_eq!(s.sign(&mut phone, "signin", json!({})).0, 200);
+    assert_eq!(s.post("/api/v1/passcode", &json!({ "new": "8642097" })).1["error"]["code"], "needs_proof");
+    let proof = s.proof(&mut phone, "passcode").unwrap();
+    assert_eq!(s.post("/api/v1/passcode", &json!({ "new": "8642097", "proof": proof })).0, 200);
+    assert_eq!(s.json("/api/v1/instance")["passcode"]["digits"], 7);
+    assert_eq!(s.act(Some(&mut phone), "passkey remove", json!({ "id": id })).0, 200);
+    s.cookie = None;
+    assert_eq!(s.post("/api/v1/signin", &json!({ "passcode": "8642097" })).0, 200);
+}
+
+/// The link of `moi app passcode` works once and for ten minutes, and changes nothing but the passcode.
+#[test]
+fn the_link_from_the_server_sets_a_passcode_once() {
+    let (mut s, mut phone) = signed_in("app-link", "");
+    let kept = s.cookie.clone();
+    let code = s.setup_code();
+    s.cookie = None;
+    for bad in ["12345", "1234567890123", "12a456", ""] {
+        assert_eq!(s.post("/api/v1/setup", &json!({ "code": code, "new": bad })).0, 400, "{bad}");
+    }
+    assert_eq!(s.post("/api/v1/setup", &json!({ "code": "x", "new": "135790" })).0, 410);
+    assert_eq!(s.post("/api/v1/setup", &json!({ "code": code, "new": "135790" })).0, 200);
+    assert_eq!(s.get("/api/v1/state").status, 200, "it signs in");
+    assert_eq!(s.post("/api/v1/setup", &json!({ "code": code, "new": "135791" })).0, 410);
+    assert_eq!(s.get(&format!("/api/v1/setup/{code}")).status, 410);
+    let late = s.setup_code();
+    s.fixture.advance(Duration::from_secs(601));
+    assert_eq!(s.post("/api/v1/setup", &json!({ "code": late, "new": "111111" })).0, 410);
+    s.cookie = kept;
+    assert_eq!(s.get("/api/v1/state").status, 200, "what was signed in stays");
+    assert_eq!(s.sign(&mut phone, "signin", json!({})).0, 200);
+    assert_eq!(s.post("/api/v1/signin", &json!({ "passcode": crate::connector::PASSCODE })).0, 403);
+}
+
+/// Another passcode is chosen by whoever knows the one there is; the devices stay signed in.
+#[test]
+fn a_passcode_is_changed_with_the_one_there_is() {
+    let (mut s, _) = signed_in("app-passcode", "");
+    let change = |was: &str, new: &str| json!({ "new": new, "proof": { "passcode": was } });
+    assert_eq!(s.post("/api/v1/passcode", &change("000000", "135790")).1["error"]["code"], "wrong_passcode");
+    assert_eq!(s.post("/api/v1/passcode", &change(crate::connector::PASSCODE, "123")).0, 400);
+    assert_eq!(s.post("/api/v1/passcode", &change(crate::connector::PASSCODE, "135790246802")).0, 200);
+    assert_eq!(s.get("/api/v1/state").status, 200);
+    assert_eq!(s.json("/api/v1/instance")["passcode"]["digits"], 12);
+}
+
+/// Every device is listed by the browser it is, and signed out by itself or with all the others.
+#[test]
+fn devices_are_signed_out_one_by_one_or_all_at_once() {
+    let (mut s, _) = signed_in("app-devices", "");
+    let first = s.cookie.clone();
+    let come = |s: &mut Server, agent: &str| {
+        s.cookie = None;
+        let body = json!({ "passcode": crate::connector::PASSCODE }).to_string();
+        let r = s.send("POST", "/api/v1/signin", &[("origin", ORIGIN), ("user-agent", agent)], body.as_bytes());
+        s.cookie = r.get("set-cookie").map(|c| c.split(';').next().unwrap().to_string());
+        s.cookie.clone()
+    };
+    let mac = come(
+        &mut s,
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+    );
+    let home = come(
+        &mut s,
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    );
+    s.cookie.clone_from(&first);
+    let devices = |s: &Server| s.json("/api/v1/state")["settings"]["devices"].clone();
+    let all = devices(&s);
+    let names: Vec<&str> = all.as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"Chrome on Mac") && names.contains(&"moi on iPhone"), "{names:?}");
+    assert_eq!(all.as_array().unwrap().iter().filter(|d| d["here"] == true).count(), 1);
+    let id = all.as_array().unwrap().iter().find(|d| d["name"] == "Chrome on Mac").unwrap()["id"].clone();
+    assert_eq!(s.act(None, "device out", json!({ "id": id })).0, 200);
+    s.cookie = mac;
+    assert_eq!(s.get("/api/v1/state").status, 401);
+    s.cookie = first;
+    assert_eq!(devices(&s).as_array().unwrap().len(), 2);
+    assert_eq!(s.post("/api/v1/signout", &json!({ "everywhere": true })).0, 200);
+    s.cookie = home;
+    assert_eq!(s.get("/api/v1/state").status, 401);
+}
+
+/// A token does what the app does. It lets nobody in or out, and what is risky needs the passcode with it.
+#[test]
+fn a_token_does_what_the_app_does_and_lets_nobody_in() {
+    let (mut s, _) = signed_in("app-token", "");
+    let make = json!({ "what": "token make", "about": { "name": "iPhone app" }, "proof": { "passcode": crate::connector::PASSCODE } });
+    let (status, said) = s.post("/api/v1/act", &make);
     assert_eq!(status, 200, "{said}");
     let token = said["token"].as_str().unwrap().to_string();
-    assert_eq!(fetch(&mut s).0, 403);
-    // it sees what the app sees, and does what needs no passkey
-    let (status, state) = with_token(&s, &token, "GET", "/api/v1/state", &Value::Null);
-    assert_eq!((status, &state["settings"]["apps"][0]["name"]), (200, &json!("moi for iPhone")));
-    let mute = json!({ "what": "monitors mute", "about": { "app": "bookorbit", "for": "1h" } });
-    assert_eq!(with_token(&s, &token, "POST", "/api/v1/act", &mute).0, 200);
-    soon("its name in the log", || s.moi(&["log"]).contains("you, moi for iPhone"));
-    // what is sensitive is refused, however it is said
-    for proof in [Value::Null, json!({ "pin": true })] {
-        let show = json!({ "what": "secret show", "about": { "id": "kuma_password" }, "proof": proof });
-        let (status, said) = with_token(&s, &token, "POST", "/api/v1/act", &show);
-        assert_eq!(status, 403, "{said}");
-        assert!(said.get("value").is_none());
-    }
-    // the token is no cookie, no grant of the connector, and opens no page's own way in
-    let auth = format!("Bearer {token}");
+    assert!(token.starts_with("moi_") && token.len() > 40);
+    assert_eq!(said["address"], ORIGIN);
+    // the token itself is nowhere but in this answer
+    let state = s.json("/api/v1/state");
+    let one = state["settings"]["tokens"][0].clone();
+    assert_eq!((&one["name"], &one["last"]), (&json!("iPhone app"), &Value::Null));
+    assert!(token.starts_with(one["starts"].as_str().unwrap()) && !state.to_string().contains(&token));
+    let kept: String = db(&s).conn().query_row("SELECT hash FROM app_tokens", [], |r| r.get(0)).unwrap();
+    assert!(!token.contains(&kept) && kept.len() == 64);
+    // from here on without the browser
     let cookie = s.cookie.take();
-    assert_eq!(s.send("GET", "/api/state", &[("authorization", &auth)], b"").status, 401);
+    let act = |s: &Server, what: &str, about: Value, proof: Value| {
+        with_token(s, &token, "POST", "/api/v1/act", &json!({ "what": what, "about": about, "proof": proof }))
+    };
+    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 200);
+    assert_eq!(act(&s, "monitors mute", json!({ "app": "bookorbit", "for": "1h" }), Value::Null).0, 200);
+    soon("its name in the log", || s.moi(&["log"]).contains("you, iPhone app"));
+    let secret = json!({ "id": "kuma_password" });
+    assert_eq!(act(&s, "secret show", secret.clone(), Value::Null).1["error"]["code"], "needs_proof");
     assert_eq!(
-        s.send("POST", "/mcp", &[("authorization", &auth)], br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).status,
-        401
+        act(&s, "secret show", secret.clone(), json!({ "passcode": "000000" })).1["error"]["code"],
+        "wrong_passcode"
     );
-    // and the cookie is no token
-    s.cookie = cookie;
-    assert_eq!(s.get("/api/v1/state").status, 401);
-    // taken away, it is over at once
-    let id = state["settings"]["apps"][0]["id"].clone();
-    assert_eq!(s.act(None, "app remove", json!({ "id": id })).0, 200);
-    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 401);
+    let (status, said) = act(&s, "secret show", secret, json!({ "passcode": crate::connector::PASSCODE }));
+    assert!(status == 200 && said["value"].is_string());
+    // who may come in is not its to say, with the passcode neither
+    let right = json!({ "passcode": crate::connector::PASSCODE });
+    for what in acts::OWNER {
+        let (status, said) = act(&s, what, json!({ "id": one["id"], "name": "x" }), right.clone());
+        assert_eq!((status, &said["error"]["code"]), (403, &json!("not_for_tokens")), "{what}");
+    }
+    for path in ["signout", "passcode", "passkeys", "push", "rang"] {
+        let (status, said) =
+            with_token(&s, &token, "POST", &format!("/api/v1/{path}"), &json!({ "new": "111111", "proof": right }));
+        assert_eq!((status, &said["error"]["code"]), (403, &json!("not_for_tokens")), "{path}");
+    }
+    // it is no grant of the connector
+    let auth = format!("Bearer {token}");
+    let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    assert_eq!(s.send("POST", "/mcp", &[("authorization", &auth)], ping).status, 401);
+    // its stream ends when it is stopped, and whatever comes with it is shut out
+    let (_keep, read) = stream_of(&s, vec![("authorization".into(), auth)]);
+    let mut lines = BufReader::new(read).lines().map_while(Result::ok);
+    assert_eq!(lines.next().as_deref(), Some("event: ready"));
+    s.cookie.clone_from(&cookie);
+    assert_eq!(s.act(None, "token stop", json!({ "id": one["id"] })).0, 200);
+    assert!(lines.by_ref().take(40).count() < 40, "the stream goes on");
+    let (status, said) = with_token(&s, &token, "GET", "/api/v1/state", &Value::Null);
+    assert_eq!((status, &said["error"]["code"]), (401, &json!("signed_out")));
+    // a cookie beside a token that is no good counts for nothing
+    let both = s.send("GET", "/api/v1/state", &[("authorization", "Bearer moi_nothing")], b"");
+    assert_eq!(both.status, 401);
 }
 
+/// `openapi.json` holds every address and every button, and nothing that is not there; whatever is asked
+/// wrongly is refused in the one shape, with a sentence.
 #[test]
-fn an_app_that_is_refused_or_too_late_gets_nothing() {
-    let (mut s, mut phone) = signed_in("app-pair-no", "");
-    let (verifier, challenge) = asks_to_come_in(&s);
-    assert_eq!(s.act(None, "pair", json!({ "id": challenge, "yes": false })).0, 200);
-    assert_eq!(s.post("/api/v1/pair", &json!({ "verifier": verifier })).0, 403);
-    // answered is answered
-    assert_eq!(s.act(Some(&mut phone), "pair", json!({ "id": challenge, "yes": true })).0, 409);
-    s.fixture.advance(Duration::from_secs(700));
-    let (verifier, challenge) = asks_to_come_in(&s);
-    s.fixture.advance(Duration::from_secs(700));
-    assert_eq!(s.act(Some(&mut phone), "pair", json!({ "id": challenge, "yes": true })).0, 409);
-    assert_eq!(s.post("/api/v1/pair", &json!({ "verifier": verifier })).0, 403);
-    for bad in ["", "short", "a+b/c=====================================xx"] {
-        assert_eq!(s.json(&format!("/api/pairing?name=x&challenge={bad}"))["ok"], false, "{bad}");
+fn the_api_is_described_whole_and_refuses_in_one_shape() {
+    let (mut s, _) = signed_in("app-openapi", "");
+    let doc = s.json("/api/v1/openapi.json");
+    let mut described: Vec<(String, String)> = Vec::new();
+    for (path, methods) in doc["paths"].as_object().unwrap() {
+        for (method, about) in methods.as_object().unwrap() {
+            assert!(about["summary"].as_str().is_some_and(|w| w.len() > 10), "{method} {path} says nothing");
+            assert!(about["responses"]["200"].is_object() || path.ends_with("/live"), "{method} {path}");
+            described.push((method.to_uppercase(), path.trim_start_matches("/api/v1/").to_string()));
+        }
     }
+    let mut there: Vec<(String, String)> =
+        cestmoi::app::api::ROUTES.iter().map(|(m, p, _)| ((*m).to_string(), (*p).to_string())).collect();
+    described.sort();
+    there.sort();
+    assert_eq!(described, there);
+    let buttons: Vec<&str> = doc["components"]["schemas"]["Act"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["properties"]["what"]["const"].as_str().unwrap())
+        .collect();
+    assert_eq!(buttons, acts::ALL);
+    // nobody
+    s.cookie = None;
+    for (method, path, may) in cestmoi::app::api::ROUTES {
+        let path = format!("/api/v1/{}", path.replace(['{', '}'], ""));
+        let r = s.send(method, &path, &[("origin", ORIGIN)], b"{}");
+        let said: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+        if *may != cestmoi::app::api::May::Anybody {
+            assert_eq!(r.status, 401, "{method} {path}");
+        }
+        if r.status != 200 {
+            let words = said["error"]["message"].as_str().unwrap_or_default();
+            assert!(said["error"]["code"].is_string() && words.ends_with('.') && words.len() > 12, "{path}: {said}");
+        }
+    }
+    let said = s.json("/api/v1/nothing");
+    assert_eq!(said["error"]["code"], "not_found");
+    assert_eq!(s.send("DELETE", "/api/v1/state", &[("origin", ORIGIN)], b"").status, 405);
+    for sent in [&b"{"[..], b"[]", b"what=backup"] {
+        let r = s.send("POST", "/api/v1/act", &[("origin", ORIGIN)], sent);
+        assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(sent));
+    }
+    // another site's page
+    let r = s.send("POST", "/api/v1/signin", &[("origin", "https://evil.example")], b"{}");
+    assert_eq!(r.status, 403);
 }
 
 /// A session of the connector is not the user: none of its tokens opens the app.
@@ -682,7 +834,7 @@ fn a_chat_s_token_does_not_open_the_app() {
     let (mut s, mut phone) = signed_in("app-chat", "");
     let app = granted(&mut s, &mut phone, "exec");
     s.cookie = None;
-    for path in ["/api/state", "/api/v1/state", "/api/v1/live", "/api/v1/approval/x"] {
+    for path in ["/api/v1/state", "/api/v1/state", "/api/v1/live", "/api/v1/approval/x"] {
         let auth = format!("Bearer {}", app.access);
         assert_eq!(s.send("GET", path, &[("authorization", &auth)], b"").status, 401, "{path}");
     }
@@ -740,7 +892,7 @@ fn a_device_that_is_gone_rings_no_more_and_settings_says_so() {
     for has in ["authorization: vapid t=", "content-encoding: aes128gcm", "ttl: 300", "urgency: high"] {
         assert!(head.contains(has), "{head}");
     }
-    let settings = |s: &Server| s.json("/api/state")["settings"].clone();
+    let settings = |s: &Server| s.json("/api/v1/state")["settings"].clone();
     assert_eq!((&settings(&s)["here_rings"], &settings(&s)["none_rings"]), (&json!(true), &json!(false)));
     let gone = rings(&mut s, "410 Gone");
     assert_eq!(gone.sent.lock().unwrap().len(), 1);
@@ -822,6 +974,8 @@ fn what_was_down_before_the_first_look_does_not_ring() {
     };
     turn(true);
     turn(false);
+    // a device that doesn't ring has nothing to keep this for, and that is said
+    assert_eq!(s.act(None, "push down", json!({ "on": false })).0, 409);
     let ring = rings(&mut s, "201 Created");
     let rang = || ring.sent.lock().unwrap().len() - 1; // but for the test itself
     let mut watch = alerts::Watch::default();
@@ -936,12 +1090,12 @@ fn moi_keeps_a_day_of_its_own_readings() {
     }
     let kept: i64 = db.conn().query_row("SELECT COUNT(*) FROM metrics", [], |r| r.get(0)).unwrap();
     assert!((24 * 60..=24 * 60 + 20).contains(&kept), "{kept}");
-    let g = s.json("/api/graph?metric=mem&range=24h");
+    let g = s.json("/api/v1/graph?metric=mem&range=24h");
     assert_eq!(g["values"].as_array().unwrap().len(), 97);
     assert_eq!(g["values"][50], 6.0);
     assert!(g["max"].as_f64().unwrap() > 15.0);
-    assert_eq!(s.json("/api/graph?metric=shoes&range=24h")["ok"], false);
-    assert_eq!(s.json("/api/graph?metric=mem&range=1y")["ok"], false);
+    assert_eq!(s.json("/api/v1/graph?metric=shoes&range=24h")["error"]["code"], "not_done");
+    assert_eq!(s.json("/api/v1/graph?metric=mem&range=1y")["error"]["code"], "not_done");
 }
 
 #[test]
@@ -952,9 +1106,9 @@ fn the_backup_says_how_far_it_is() {
     let now = cestmoi::host::unix_seconds(s.cx.host.now());
     let step = |s: &Server| {
         s.cx.live.stale(&["backups"]);
-        s.json("/api/state");
+        s.json("/api/v1/state");
         std::thread::sleep(Duration::from_millis(60));
-        s.json("/api/state")["backups"].clone()
+        s.json("/api/v1/state")["backups"].clone()
     };
     let running = progress::begin(&db, now, Some("Cloudflare"));
     progress::at(&db, Step::Files, "4 dumped");
@@ -968,6 +1122,50 @@ fn the_backup_says_how_far_it_is() {
     let b = step(&s);
     assert!(b["running"].is_null(), "{b}");
     assert_eq!((&b["failed"]["title"], &b["failed"]["done"]), (&json!("It didn't get away"), &json!(2)), "{b}");
+}
+
+/// One that goes round and round looks like one that has much to do: how long the last one took tells them apart.
+#[test]
+fn a_backup_that_does_not_end_is_told() {
+    use cestmoi::backup::progress;
+    let (s, _) = signed_in("app-backup-late", "");
+    let (db, host) = (db(&s), s.cx.host.as_ref());
+    let now = cestmoi::host::unix_seconds(host.now());
+    let hours = |n: i64| now - n * 3600;
+    let late = |started: i64| {
+        let running = progress::begin(&db, started, Some("Cloudflare"));
+        let said = (progress::late(host, &db), progress::read(host, &db).unwrap()["left"].clone());
+        drop(running);
+        said
+    };
+    // the first one of all may take a day
+    db.conn().execute("DELETE FROM backup_runs", []).unwrap();
+    assert_eq!((late(hours(7)).0, late(hours(25)).0), (None, Some((hours(25), None))));
+    // after one of two and a half minutes, seven hours are too long, and nobody knows how long it still is
+    db.conn()
+        .execute("INSERT INTO backup_runs (at, status, message, duration_s) VALUES (?1, 'ok', 'x', 150)", [hours(30)])
+        .unwrap();
+    assert_eq!(late(hours(2)).0, None);
+    assert_eq!(late(hours(7)), (Some((hours(7), Some(150))), Value::Null));
+    // after one of two hours they are not
+    db.conn().execute("UPDATE backup_runs SET duration_s = 7200", []).unwrap();
+    assert_eq!(late(hours(7)).0, None);
+    db.conn().execute("UPDATE backup_runs SET duration_s = 150", []).unwrap();
+    let _running = progress::begin(&db, hours(7), Some("Cloudflare"));
+    // (the daemon looks each minute, and writes down what it saw)
+    let loaded = cestmoi::config::load(host, &s.cx.paths).unwrap();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    cestmoi::screen::write(&s.cx.host, &loaded.config, Path::new("/etc/moi/moi.toml"), &state, &loaded.masker, false)
+        .unwrap();
+    s.cx.live.stale(&["server", "backups"]);
+    soon("it is among what needs you", || s.json("/api/v1/state")["needs"].to_string().contains("doesn't end"));
+    let needs = s.json("/api/v1/state")["needs"].clone();
+    let one = needs.as_array().unwrap().iter().find(|n| n["title"] == "The backup doesn't end").unwrap();
+    assert_eq!(one["go"], "/server/backups");
+    assert_eq!(
+        one["note"],
+        "it has been running for 7h 00m, and the last one took 2m 30s; an update of moi waits for it"
+    );
 }
 
 #[test]
@@ -1014,8 +1212,8 @@ fn a_daemon_that_is_still_at_it_is_not_said_to_have_stopped() {
     let req = Request { method: "POST".into(), path: "/mcp".into(), ..Request::default() };
     let said = Forward(Arc::new(host)).answer(&req);
     let body: Value = serde_json::from_slice(&said.body).unwrap();
-    assert_eq!((said.status, &body["stopped"]), (504, &Value::Null), "{body}");
-    assert!(body["error"].as_str().unwrap().contains("still at it"), "{body}");
+    assert_eq!((said.status, &body["error"]["code"]), (504, &json!("still_at_it")), "{body}");
+    assert!(body["error"]["message"].as_str().unwrap().contains("still at it"), "{body}");
 }
 
 /// What the disks move is measured by moi itself, all physical disks together and no partition twice.
@@ -1049,7 +1247,7 @@ fn how_fast_the_disks_are_is_measured() {
     assert_eq!(metrics::now(s.cx.host.as_ref(), &mut before).disk, None);
     let n = metrics::Numbers { disk: Some(3.0), ..Default::default() };
     metrics::keep(&db(&s), cestmoi::host::unix_seconds(s.cx.host.now()), &n);
-    let g = s.json("/api/graph?metric=disk&range=1h");
+    let g = s.json("/api/v1/graph?metric=disk&range=1h");
     assert_eq!((&g["values"][96], &g["max"]), (&json!(3.0), &json!(15.0)), "{g}");
 }
 
@@ -1083,7 +1281,7 @@ fn each_app_has_a_month_of_moi_s_own_readings() {
     let (day, month) = (app.up24.unwrap(), app.up30.unwrap());
     assert!((0.95..0.97).contains(&day) && month > 0.998 && month < 1.0, "{day} {month}");
     for range in ["1h", "24h", "7d", "30d"] {
-        let g = s.json(&format!("/api/graph?metric=amem&range={range}&of={}", app.id));
+        let g = s.json(&format!("/api/v1/graph?metric=amem&range={range}&of={}", app.id));
         let got = g["values"].as_array().unwrap().iter().filter(|v| !v.is_null()).count();
         assert!(got > 94, "{range}: {got} of 97");
     }
@@ -1155,9 +1353,9 @@ fn a_job_is_red_only_when_it_failed_and_a_weekly_check_says_when() {
         ran(job, status);
     }
     s.cx.live.stale(&["logs", "checks"]);
-    s.json("/api/state");
+    s.json("/api/v1/state");
     std::thread::sleep(Duration::from_millis(400));
-    let d = s.json("/api/state");
+    let d = s.json("/api/v1/state");
     let bad: Vec<&str> = d["logs"]["jobs"]
         .as_array()
         .unwrap()

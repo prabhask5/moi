@@ -437,6 +437,19 @@ pub const MIGRATIONS: &[Migration] = &[
         );
     ",
     },
+    Migration {
+        version: 21,
+        name: "the passcode and tokens",
+        sql: "
+        -- how many digits the passcode has: the last one sends it
+        ALTER TABLE mcp_secrets ADD COLUMN digits INTEGER;
+        UPDATE mcp_secrets SET name = 'passcode', digits = 6 WHERE name = 'pin';
+        ALTER TABLE app_sessions ADD COLUMN browser TEXT NOT NULL DEFAULT '';
+        -- how a token begins, which is what is shown of it
+        ALTER TABLE app_tokens ADD COLUMN starts TEXT NOT NULL DEFAULT '';
+        DROP TABLE app_pairs;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
@@ -462,9 +475,50 @@ pub fn copy(host: &dyn Host, from: &Path, to: &Path) -> Result<(), Error> {
     let source = Connection::open(real(from)?).map_err(db_err)?;
     source.busy_timeout(Duration::from_secs(5)).map_err(db_err)?;
     let mut target = Connection::open(real(to)?).map_err(db_err)?;
-    rusqlite::backup::Backup::new(&source, &mut target)
-        .and_then(|b| b.run_to_completion(256, Duration::from_millis(50), None))
-        .map_err(db_err)
+    copied(&source, &mut target).map_err(db_err)
+}
+
+/// All of `from` into `to`, as it is at one moment, also while others write to it all the time. SQLite begins
+/// such a copy again whenever somebody wrote in between, so one that is written to every second would never
+/// be done. With a write-ahead log a reader holds its moment and nobody waits for it: it is held for the whole
+/// copy. Without one whoever writes waits for a reader: the copy goes in pieces, and where they come to twice
+/// the database, the rest of it in one go.
+///
+/// # Errors
+/// When either cannot be read or written.
+pub fn copied(from: &Connection, to: &mut Connection) -> rusqlite::Result<()> {
+    use rusqlite::backup::{Backup, StepResult};
+    const PIECE: i32 = 2048;
+    from.busy_timeout(Duration::from_secs(5))?;
+    let log = from.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))?.eq_ignore_ascii_case("wal");
+    let held = log.then(|| from.unchecked_transaction()).transpose()?;
+    if held.is_some() {
+        // a transaction has its moment from its first look on
+        from.query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))?;
+    }
+    let copy = Backup::new(from, to)?;
+    let (mut done, mut waited) = (0, 0);
+    loop {
+        let whole = held.is_none() && done > 2 * i64::from(copy.progress().pagecount.max(PIECE));
+        match copy.step(if whole { -1 } else { PIECE })? {
+            StepResult::Done => return Ok(()),
+            StepResult::More => done += i64::from(PIECE),
+            // somebody writes right now: a moment later nobody does
+            _ if waited < 600 => {
+                waited += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            _ => {
+                return Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(5),
+                    Some("it was written to all the time".into()),
+                ));
+            }
+        }
+        if held.is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 impl Db {
@@ -489,9 +543,7 @@ impl Db {
             if let (false, Ok(real)) = (created, &real) {
                 let source = Connection::open_with_flags(real, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                     .map_err(|e| Error::Db(format!("cannot open {}: {e}", path.display())))?;
-                rusqlite::backup::Backup::new(&source, &mut copy)
-                    .and_then(|b| b.run_to_completion(256, Duration::ZERO, None))
-                    .map_err(db_err)?;
+                copied(&source, &mut copy).map_err(db_err)?;
             }
             copy
         } else {

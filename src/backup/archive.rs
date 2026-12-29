@@ -75,8 +75,7 @@ pub fn stage_sqlite(host: &dyn Host, source: &Path, staged: &Path) -> Result<(),
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let copied = Connection::open_with_flags(&uri, flags).and_then(|from| {
             let mut to = Connection::open(&target)?;
-            let backup = rusqlite::backup::Backup::new(&from, &mut to)?;
-            backup.run_to_completion(2048, std::time::Duration::from_millis(5), None)
+            crate::state::db::copied(&from, &mut to)
         });
         match copied {
             Ok(()) => return Ok(()),

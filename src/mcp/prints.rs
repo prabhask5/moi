@@ -10,7 +10,7 @@ pub enum Picture {
     Phone,
     /// A passkey.
     Key,
-    /// The moi PIN.
+    /// The passcode.
     Lock,
     /// `write`, and a write window.
     Pencil,

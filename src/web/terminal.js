@@ -68,7 +68,7 @@ export class Terminal {
     this.size();
     this.term.onData((d) => this.sends(d));
     this.last = 0;
-    shell.on({ data: (d) => ((this.last = performance.now()), this.term.write(d)), anew: () => this.term.reset(), state: (s) => this.says(s), locked, ended: (next) => this.ended(next) });
+    shell.on({ data: (d) => this.closed || ((this.last = performance.now()), this.term.write(d)), anew: () => this.term.reset(), state: (s) => this.says(s), locked, ended: (next) => this.ended(next) });
     shell.resize(this.term.cols, this.term.rows);
     // in the next frame: a size that changes the place it is measured of would be asked for twice in one
     this.seen = new ResizeObserver(() => requestAnimationFrame(() => this.settles()));
@@ -76,7 +76,7 @@ export class Terminal {
     if (!wide) this.row(keys);
     this.touches(signal);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => (this.term.options.theme = theme()), { signal });
-    addEventListener("moi:types", (e) => [...e.detail].forEach((c, i) => setTimeout(() => shell.send(c), i * 60)), { signal });
+    addEventListener("moi:types", (e) => [...e.detail].forEach((c, i) => setTimeout(() => this.sends(c), i * 60)), { signal });
     addEventListener("moi:cut", (e) => shell.cut?.(e.detail), { signal });
     visualViewport?.addEventListener("resize", () => this.keyboard(), { signal });
     visualViewport?.addEventListener("scroll", () => scrollTo(0, 0), { signal });
@@ -167,6 +167,7 @@ export class Terminal {
     const lines = [...this.inside.querySelectorAll(".xterm-rows>div")];
     const goes = lines.map((e, i) => mv(e, [{ opacity: 1 }, { opacity: 0 }], 160, (lines.length - i) * 9, "linear", { fill: "forwards" }));
     const then = () => {
+      if (this.closed) return;
       next();
       this.term.scrollToBottom();
       goes.forEach((a) => a?.cancel());
@@ -279,12 +280,13 @@ export class Terminal {
     });
   }
   close() {
+    this.closed = true;
     this.off.abort();
     this.seen.disconnect();
     clearTimeout(this.settling);
     this.shell.close();
-    this.term.dispose();
-    this.unstyled();
+    // what it was given last is drawn first: it would go on with it after its end, and find nothing
+    this.term.write("", () => (this.term.dispose(), this.unstyled()));
     document.body.classList.remove("typing");
   }
 }

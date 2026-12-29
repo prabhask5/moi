@@ -15,9 +15,10 @@ const GENERATED: [&str; 3] = ["/etc/ld.so.cache", "/etc/adjtime", "/etc/.pwd.loc
 /// up` asked for (ARCHITECTURE.md § devbox (Snapshot)): their content is in the encrypted backup only. moi's own tokens: the tunnel connector's, and the one
 /// Beszel's agent dials the hub with. And pacman's keyring, which holds a private key made on this
 /// machine: a rebuilt machine makes its own.
-const NEVER: [&str; 7] = [
+const NEVER: [&str; 8] = [
     "/etc/devbox/secrets.toml",
     "/etc/devbox/ntfy.toml",
+    "/etc/devbox/passcode.json",
     "/etc/devbox/passkey.json",
     "/etc/devbox/github-token",
     crate::cloudflare::tunnel::TOKEN_FILE,

@@ -66,13 +66,14 @@ impl Answers for Forward {
         if let Some(r) = super::app::served_alone(req) {
             return r;
         }
-        if req.path.starts_with("/terminal/") {
+        if req.path.starts_with(crate::app::terminal::PATH) {
             // moi-terminal's own, which answers also when the daemon does not
             return super::app::handed(match relayed(self.0.as_ref(), crate::app::terminal::SOCKET, req) {
                 Ok((response, _)) => response,
-                Err(_) => Response::json(
+                Err(_) => Response::refused(
                     503,
-                    &serde_json::json!({ "ok": false, "error": "Terminal does not answer: `systemctl status moi-terminal` on the server says why" }),
+                    "terminal_stopped",
+                    "Terminal does not answer: `systemctl status moi-terminal` on the server says why",
                 ),
             });
         }
@@ -85,11 +86,12 @@ impl Answers for Forward {
             // it runs, and is still at it: the pages do not say that it has stopped
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
                 let words = format!("moi is still at it after {} seconds: ask again in a moment", ANSWER.as_secs());
-                super::app::handed(Response::json(504, &serde_json::json!({ "ok": false, "error": words })))
+                super::app::handed(Response::refused(504, "still_at_it", &words))
             }
-            Err(e) => super::app::handed(Response::json(
-                502,
-                &serde_json::json!({ "ok": false, "stopped": true, "error": format!("moi's daemon is not answering: {e}") }),
+            Err(_) => super::app::handed(Response::refused(
+                503,
+                "stopped",
+                "moi has stopped: `systemctl restart moi` on the server starts it again",
             )),
         }
     }
@@ -215,7 +217,7 @@ fn requests(mut conn: Box<dyn Conn>, answer: &Answer) -> Option<(Request, Box<dy
                 return None;
             }
         };
-        if crate::app::ws::asked(&request) && request.path.starts_with("/terminal/") {
+        if crate::app::ws::asked(&request) && request.path.starts_with(crate::app::terminal::PATH) {
             return Some((request, reader.into_inner()));
         }
         let keep = !request.header("connection").is_some_and(|c| c.eq_ignore_ascii_case("close"));
@@ -277,7 +279,7 @@ pub fn daemon(listener: Box<dyn Listener>, answer: Answer) {
                 // an error inside moi costs this one answer, never the daemon
                 Some(req) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer.answer(req)))
                     .unwrap_or_else(|_| {
-                        Response::json(500, &serde_json::json!({ "ok": false, "error": "moi stopped on an error of its own while it answered this: `journalctl -u moi` says where" }))
+                        Response::refused(500, "broke", "moi stopped on an error of its own while it answered this: `journalctl -u moi` on the server says which")
                     }),
                 None => Response::with(400, "text/plain", "not a request"),
             };
@@ -365,7 +367,11 @@ struct Alone(Here, crate::app::terminal::Shells);
 
 impl Answers for Alone {
     fn answer(&self, req: &Request) -> Response {
-        if req.path.starts_with("/terminal/") { super::app::handed(self.1.answer(req)) } else { self.0.answer(req) }
+        if req.path.starts_with(crate::app::terminal::PATH) {
+            super::app::handed(self.1.answer(req))
+        } else {
+            self.0.answer(req)
+        }
     }
 
     fn pour(&self, req: &Request, out: &mut dyn Write) {

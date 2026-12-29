@@ -1,8 +1,8 @@
 //! What the connector keeps in `moi.db`: apps, grants, tokens, plans, approvals, windows, jobs, calls,
-//! passkeys, the PIN and the pages' sign-ins.
+//! passkeys, the passcode and the pages' sign-ins.
 //!
 //! Spec: ARCHITECTURE.md § The connector (Where it keeps things). Every secret is kept as its
-//! SHA-256 ([`hash`]), the PIN as its Argon2id hash.
+//! SHA-256 ([`hash`]), the passcode as its Argon2id hash.
 
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
@@ -646,7 +646,7 @@ impl<'a> Store<'a> {
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
-    // ------------------------------------------------------------------ passkeys, PIN, setup, sign-ins
+    // ------------------------------------------------------------------ passkeys, setup, challenges
 
     pub fn add_passkey(&self, c: &super::webauthn::Credential, name: &str, at: i64) -> Result<(), Error> {
         self.c()
@@ -715,16 +715,6 @@ impl<'a> Store<'a> {
 
     pub fn remove_secret(&self, name: &str) -> Result<(), Error> {
         self.c().execute("DELETE FROM mcp_secrets WHERE name = ?1", [name]).map(|_| ()).map_err(err)
-    }
-
-    pub fn set_tries(&self, name: &str, tries: i64, locked_until: Option<i64>) -> Result<(), Error> {
-        self.c()
-            .execute(
-                "UPDATE mcp_secrets SET tries = ?2, locked_until = ?3 WHERE name = ?1",
-                params![name, tries, locked_until],
-            )
-            .map(|_| ())
-            .map_err(err)
     }
 
     pub fn add_challenge(&self, challenge: &str, purpose: &str, until: i64) -> Result<(), Error> {

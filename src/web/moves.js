@@ -62,6 +62,10 @@ const tick = (now) => {
   }
   if (moving.size) frame = requestAnimationFrame(tick);
 };
+/** What the browser draws round the page is as dark as the page; without a word it follows the device. */
+export const edges = (dark = null) => {
+  for (const m of $$('meta[name="theme-color"]', document.head)) m.content = (dark ?? /dark/.test(m.media)) ? "#17181F" : "#F5F0E6";
+};
 /** Paint a canvas from t = 0 to 1; the last movement given to it is the one that runs. With `forever`, t is in ms. */
 export const run = (cv, ms, delay, paint, end, forever) => {
   if (!cv) return;
@@ -83,10 +87,11 @@ watch({ moving: isMoving, again: (cv) => cv.dataset.p && rest(cv) });
 export const put = (cv, o) => {
   cv.dataset.p = JSON.stringify({ ...shows(cv), ...o });
 };
-/** Waiting: an even screen of dots with a slow swell in it. */
+/** Waiting: an even screen of dots with a slow swell in it. Where it is known about how long it `takes`, in
+ * seconds, the picture comes up out of them meanwhile, and is whole only when it has come. */
 export const wait = (cv) => {
   const o = shows(cv);
-  run(cv, 1, 0, (t) => draw(cv, { ...o, v: "ghost", dev: 0, t }), null, true);
+  run(cv, 1, 0, (t) => draw(cv, { ...o, v: "ghost", dev: o.takes && !calm() ? 0.72 * (1 - Math.exp((-1.8 * t) / (o.takes * 1000))) : 0, t }), null, true);
 };
 /** The picture comes up out of the even dots; its colours are pulled down under it. */
 export const develop = (cv, delay = 0, ms = 900) => {

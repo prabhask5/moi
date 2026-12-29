@@ -32,6 +32,8 @@ pub const APP: &str = "moi's app";
 /// The settings of `moi.db` that say the questions were answered.
 pub const ASKED: &str = "app.asked";
 pub const ASKED_MCP: &str = "mcp.asked";
+/// moi.db: the paths moi opened last without the sign-in.
+const OPENED: &str = "app.opened";
 /// moi-app's unit.
 pub const UNIT: &str = "moi-app.service";
 /// Where its unit file is.
@@ -48,11 +50,11 @@ const RUNS: &str = "app.runs";
 /// What is called with a token of its own, or holds nothing of the server, and so stands in front of
 /// Cloudflare's sign-in: the connector and its tokens, an app that was let in, moi's own monitor, and the
 /// app's files (the same for everybody: a phone fetches the icon for its Home Screen without the sign-in).
-/// The pages, and everything a browser asks, are behind the sign-in and the passkey.
+/// Every address of the API checks for itself who asks. The pages are behind the sign-in.
 #[must_use]
 pub fn open_paths(app: &crate::config::App) -> String {
     let mut paths =
-        String::from("/mcp /oauth/token /oauth/register /.well-known /api/v1 /health /app /manifest.webmanifest");
+        String::from("/mcp /oauth/token /oauth/register /.well-known /api /health /app /manifest.webmanifest");
     if app.demo {
         paths.push_str(" /demo");
     }
@@ -393,14 +395,13 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
     } else {
         route(s, &name, &listen)?;
     }
-    let keys = crate::mcp::store::Store::new(&db).passkeys().map_or(0, |k| k.len());
+    let has_one = crate::app::passcode::shape(&db, crate::host::unix_seconds(s.host.now())).is_some();
     // one link in a run: making another ends the one before it
-    if (keys == 0 || s.change) && !s.linked {
+    if (!has_one || s.change) && !s.linked {
         s.linked = true;
-        let code = crate::mcp::auth::setup_link(s.host.as_ref(), &db).map_err(Error::Usage)?;
-        let link = format!("https://{name}/setup/{code}");
+        let link = crate::mcp::auth::link(s.host.as_ref(), &db, &name).map_err(Error::Usage)?;
         s.tell(&format!(
-            "Open this link on your phone within 15 minutes; it works once. It puts moi on the Home Screen, makes your passkey and lets the phone ring:\n\n  {link}\n"
+            "Open this link on your phone within ten minutes; it works once. It puts moi on the Home Screen, asks you for a passcode and lets the phone ring:\n\n  {link}\n"
         ));
         // as it is drawn, never wrapped: every space in it is a part of the code
         if let Some(code) = crate::qr::encode(&link) {
@@ -412,7 +413,7 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
     }
     if mcp {
         s.tell(&format!(
-            "Then add moi in Claude (Settings → Connectors → Add custom connector) or ChatGPT (Settings → Apps → Create) with the address https://{name}/mcp. `moi mcp pin` sets a PIN for devices where no passkey works."
+            "Then add moi in Claude (Settings → Connectors → Add custom connector) or ChatGPT (Settings → Apps → Create) with the address https://{name}/mcp."
         ));
     }
     Ok(())
@@ -748,9 +749,10 @@ fn lead(cx: &crate::routes::Cx<'_>, name: &str, listen: &str, yes: bool) -> Resu
     let asked = match routes::Book::load(cx.db).entry(name).cloned() {
         Some(entry) => public::Asked {
             direct,
+            open: Some(open_paths(&cx.loaded.config.app)),
             editing: Some(entry),
             yes: true,
-            why: Some("the tunnel leads moi's app straight to its service".to_string()),
+            why: Some("moi's app is reached as this moi has it".to_string()),
             ..public::Asked::default()
         },
         None => public::Asked {
@@ -785,8 +787,17 @@ pub fn keep_name(cx: &crate::routes::Cx<'_>) -> Result<(), String> {
     let app = &cx.loaded.config.app;
     let Some(name) = crate::mcp::app::hostname(cx.loaded).filter(|_| app.enabled) else { return Ok(()) };
     let book = crate::routes::Book::load(cx.db);
-    if book.entry(&name).is_none_or(|e| e.direct || !e.container.is_empty() || e.app != APP) {
+    let Some(entry) = book.entry(&name).filter(|e| e.container.is_empty() && e.app == APP) else { return Ok(()) };
+    // what is open without the sign-in is moi's to say, once for each time it changes: what the user
+    // opened or closed since (`moi route edit`) stays
+    let open = open_paths(app);
+    let settled = cx.db.setting(OPENED).as_deref() == Some(open.as_str());
+    if entry.direct && settled {
         return Ok(());
     }
-    lead(cx, &name, &app.listen, true)
+    if !(entry.direct && entry.open == open.split(' ').collect::<Vec<_>>()) {
+        lead(cx, &name, &app.listen, true)?;
+    }
+    cx.db.set_setting(OPENED, &open);
+    Ok(())
 }

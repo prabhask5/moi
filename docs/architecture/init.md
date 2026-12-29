@@ -137,7 +137,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `app` | `pages` | asked (app) | the whole server, or only what the connector needs |
 | `app` | `signed_in` | default | 30 days: a device not used for that long signs in again |
 | `app` | `terminal_lock` | default | 15 minutes away, and Terminal asks for the passkey again |
-| `app` | `demo` | default | off: every page on an invented server, at `/demo`, for whoever can reach moi's address |
+| `app` | `demo` | default | on: every page on an invented server, at `/demo`, for whoever can reach moi's address |
 | `mcp` | `approval_ttl` | default | an hour: then an approval nobody answered runs out |
 | `mcp` | `enabled` | asked (mcp) | the connector for Claude and ChatGPT |
 | `mcp.grant_days` | `exec`, `plan`, `read`, `write` | default |  |

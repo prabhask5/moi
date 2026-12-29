@@ -125,10 +125,10 @@ pub fn sleeps(host: &Arc<dyn Host>, config: &Config) -> Option<Vm> {
 
 /// Where DevRex and the editor are on this server (`dev.json`, which `moi devbox up` writes): `None`
 /// without devbox, and where devbox has not said it yet.
-pub fn places(host: &dyn Host, config: &Config) -> Option<setup::passkey::DevRex> {
+pub fn places(host: &dyn Host, config: &Config) -> Option<setup::passcode::DevRex> {
     host_config(host, config)?;
     let system = DevboxHost(host);
-    setup::passkey::devrex(&system, &Paths::from_env(&system))
+    setup::passcode::devrex(&system, &Paths::from_env(&system))
 }
 
 /// Where devbox's gateway says how it is, at DevRex's address: asleep counts as healthy there.
@@ -1017,7 +1017,7 @@ pub trait Around {
     fn updates_url(&mut self, create: bool, out: &mut dyn Write) -> Option<String>;
 
     /// moi's part once devbox stands and its public names do: the monitors, Beszel, the names at home
-    /// and their cards. Before the first passkey is waited for.
+    /// and their cards. Before the first passcode is waited for.
     fn after(&mut self, out: &mut dyn Write);
 }
 
@@ -1148,7 +1148,7 @@ impl UpExtras for MoiUp<'_, '_> {
     }
 
     /// devbox is in place: now what leads to it, and the rest of moi's part. All of it comes before
-    /// the first passkey is waited for, whose link opens at DevRex's address.
+    /// the first passcode is waited for, whose link opens at DevRex's address.
     fn applied(&mut self, _: &setup::UpReport, out: &mut dyn Write) -> Result<bool, String> {
         let routed = self.cx.routes(self.args.flags.yes, out);
         self.around.after(out);

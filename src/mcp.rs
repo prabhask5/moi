@@ -17,7 +17,6 @@ pub mod jobs;
 pub mod lock;
 pub mod long;
 pub mod oauth;
-pub mod pin;
 pub mod plan;
 pub mod prints;
 pub mod push;

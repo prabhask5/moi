@@ -1,9 +1,9 @@
 //! What the app's buttons do: each is a moi command, run as at the terminal, or an answer only the user
 //! gives (an approval, a window, who may come in).
 //!
-//! Spec: ARCHITECTURE.md § The app (The buttons). What is sensitive needs a passkey that was asked for
-//! this one thing: the challenge is made for the act and what it is about, so an answer to one cannot
-//! be used for another. moi refuses it otherwise, whatever the page shows. What takes longer than a
+//! Spec: ARCHITECTURE.md § The app (The buttons). What is risky needs the passcode with it, or a passkey
+//! that was asked for this one thing: the challenge is made for the act and what it is about, so an
+//! answer to one cannot be used for another. moi refuses it otherwise, whatever the page shows. What takes longer than a
 //! moment goes on by itself: the page sees how far it is, and is told if it fails.
 
 use std::collections::BTreeMap;
@@ -30,10 +30,48 @@ pub fn undoing() -> Vec<String> {
     UNDOING.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// What an act needs to be proven for: `None` where it needs no passkey. What it is about is part of
-/// it, so that a passkey asked for one is worth nothing for another.
+/// Every button there is, with what it is about; the API's description holds each.
+pub const ALL: &[&str] = &[
+    "answer",
+    "approve",
+    "app devices test",
+    "apps restart",
+    "apps start",
+    "apps stop",
+    "backup",
+    "context share",
+    "context share revoke",
+    "deny",
+    "device out",
+    "devbox sleep",
+    "devbox update",
+    "devbox wake",
+    "log earlier",
+    "mcp revoke",
+    "monitors mute",
+    "monitors pause",
+    "monitors resume",
+    "passkey remove",
+    "push down",
+    "secret set",
+    "secret show",
+    "terminal",
+    "token make",
+    "token stop",
+    "undo",
+    "updates now",
+    "window end",
+    "window more",
+    "window root",
+];
+
+/// The buttons of a browser that is signed in: a token doesn't let others in or out.
+pub const OWNER: &[&str] = &["device out", "passkey remove", "push down", "token make", "token stop"];
+
+/// What an act needs to be proven for: `None` where it needs no proof. What it is about is part of it,
+/// so that a passkey asked for one is worth nothing for another.
 #[must_use]
-pub fn sensitive(what: &str, about: &Value) -> Option<String> {
+pub fn risky(what: &str, about: &Value) -> Option<String> {
     let of = |key: &str| about[key].as_str().unwrap_or_default().to_string();
     let about = match what {
         "answer" if about["yes"] == true => of("id"),
@@ -41,8 +79,7 @@ pub fn sensitive(what: &str, about: &Value) -> Option<String> {
         "window root" => format!("{}:{}", of("grant"), about["hours"].as_u64().unwrap_or(0)),
         "secret show" | "secret set" | "passkey remove" | "approve" => of("id"),
         "undo" => of("code"),
-        "pin set" | "terminal" => String::new(),
-        "pair" if about["yes"] == true => of("id"),
+        "token make" | "terminal" => String::new(),
         _ => return None,
     };
     Some(if about.is_empty() { what.to_string() } else { format!("{what}:{about}") })
@@ -163,7 +200,10 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
         "push down" => {
             let session = who.session().ok_or("only a browser that is signed in rings")?;
             let on = about["on"] == true;
-            let _ = here.db.conn().execute("UPDATE app_devices SET down = ?2 WHERE session = ?1", (session, on));
+            let set = here.db.conn().execute("UPDATE app_devices SET down = ?2 WHERE session = ?1", (session, on));
+            if set.map_err(|e| format!("it was not kept: {e}"))? == 0 {
+                return Err("this device doesn't ring yet: let it ring first".into());
+            }
             live.stir();
             ok
         }
@@ -175,8 +215,8 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
         "passkey remove" => {
             let (s, id) = (here.store(), text("id")?);
             let keys = s.passkeys().map_err(|e| e.to_string())?;
-            if keys.len() <= 1 {
-                return Err("this is your only passkey: add another before you remove it".into());
+            if keys.len() <= 1 && super::passcode::shape(&here.db, here.now).is_none() {
+                return Err("this is the only way in: choose a passcode before you remove it".into());
             }
             if !s.remove_passkey(id).map_err(|e| e.to_string())? {
                 return Err("moi has no such passkey".into());
@@ -187,27 +227,28 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
             live.stir();
             ok
         }
-        "pin set" => {
-            crate::mcp::auth::set_pin(here.host(), &here.db, about["pin"].as_str().unwrap_or_default())?;
+        // whoever proved it with the passcode: moi checked it, and moi-terminal takes its word
+        "terminal" => Ok(json!({ "pass": super::terminal::pass_for_passcode(here.host())? })),
+        "device out" => {
+            let id = text("id")?;
+            let all = devices::sessions(&here.db);
+            let one = all.iter().find(|s| s.id() == id).ok_or("no device with this id is signed in")?;
+            devices::sign_out(&here.db, &one.hash);
+            super::terminal::close_all(here);
             live.stir();
             ok
         }
-        // where no passkey works: moi checks the PIN, and moi-terminal takes its word
-        "terminal" => {
-            if !matches!(who, Who::Browser(s) if s.passkey.is_none()) {
-                return Err("Terminal asks for the passkey itself".into());
-            }
-            Ok(json!({ "pass": super::terminal::pass_for_pin(here.host())? }))
-        }
-        "pair" => {
-            devices::answer(&here.db, text("id")?, about["yes"] == true, here.now)?;
+        "token make" => {
+            let name = about["name"].as_str().unwrap_or_default();
+            let (made, token) = devices::make_token(here.host(), &here.db, name, here.now)?;
             live.stir();
-            ok
+            Ok(json!({ "id": made.id, "name": made.name, "token": token, "address": here.party.origin }))
         }
-        "app remove" => {
+        "token stop" => {
             if !devices::remove_token(&here.db, text("id")?) {
-                return Err("moi let no such app in".into());
+                return Err("moi has no such token".into());
             }
+            super::terminal::close_all(here);
             live.stir();
             ok
         }

@@ -565,7 +565,7 @@ fn devbox(doc: &mut Doc<'_>) {
     ));
     if let Some(dev) = status["hosts"]["dev"].as_str() {
         doc.line(format!(
-            "- **DevRex:** `https://{dev}`, the devbox's own app: sessions with coding agents, terminals, docs. Behind a passkey; `moi devbox passkey` gives the link that makes one. It is devbox's, apart from moi's own app."
+            "- **DevRex:** `https://{dev}`, the devbox's own app: sessions with coding agents, terminals, docs. Behind a passcode; `moi devbox passcode` gives the link where it is chosen. It is devbox's, apart from moi's own app."
         ));
     }
     doc.line(format!("- **Editor:** `https://{}`, behind the same sign-in.", text(&status["hosts"]["code"])));
@@ -651,5 +651,5 @@ fn devbox(doc: &mut Doc<'_>) {
         "- **Rescue** (when the gateway does not reach the devbox): on this server, `sudo incus exec {instance} -- su - {}`.",
         text(&status["vm"]["user"])
     ));
-    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passkey`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
+    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox passcode`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
 }

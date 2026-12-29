@@ -157,6 +157,9 @@ _moi() {
             moi__subcmd__app,devices)
                 cmd="moi__subcmd__app__subcmd__devices"
                 ;;
+            moi__subcmd__app,passcode)
+                cmd="moi__subcmd__app__subcmd__passcode"
+                ;;
             moi__subcmd__app,serve)
                 cmd="moi__subcmd__app__subcmd__serve"
                 ;;
@@ -232,8 +235,8 @@ _moi() {
             moi__subcmd__devbox,log)
                 cmd="moi__subcmd__devbox__subcmd__log"
                 ;;
-            moi__subcmd__devbox,passkey)
-                cmd="moi__subcmd__devbox__subcmd__passkey"
+            moi__subcmd__devbox,passcode)
+                cmd="moi__subcmd__devbox__subcmd__passcode"
                 ;;
             moi__subcmd__devbox,sleep)
                 cmd="moi__subcmd__devbox__subcmd__sleep"
@@ -276,12 +279,6 @@ _moi() {
                 ;;
             moi__subcmd__mcp,grants)
                 cmd="moi__subcmd__mcp__subcmd__grants"
-                ;;
-            moi__subcmd__mcp,passkey)
-                cmd="moi__subcmd__mcp__subcmd__passkey"
-                ;;
-            moi__subcmd__mcp,pin)
-                cmd="moi__subcmd__mcp__subcmd__pin"
                 ;;
             moi__subcmd__mcp,revoke)
                 cmd="moi__subcmd__mcp__subcmd__revoke"
@@ -440,7 +437,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__app)
-            opts="-q -h -V --config --secrets --json --quiet --help --version devices demo serve"
+            opts="-q -h -V --config --secrets --json --quiet --help --version passcode devices demo serve"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -530,6 +527,28 @@ _moi() {
         moi__subcmd__app__subcmd__devices__subcmd__test)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__app__subcmd__passcode)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -1324,7 +1343,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep wake doctor passkey archive log"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up down update status sleep wake doctor passcode archive log"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1459,7 +1478,7 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        moi__subcmd__devbox__subcmd__passkey)
+        moi__subcmd__devbox__subcmd__passcode)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2120,7 +2139,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__mcp)
-            opts="-q -h -V --config --secrets --json --quiet --help --version commands grants revoke passkey pin"
+            opts="-q -h -V --config --secrets --json --quiet --help --version commands grants revoke"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2164,50 +2183,6 @@ _moi() {
             return 0
             ;;
         moi__subcmd__mcp__subcmd__grants)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__passkey)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
-            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
-                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-                return 0
-            fi
-            case "${prev}" in
-                --config)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --secrets)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                *)
-                    COMPREPLY=()
-                    ;;
-            esac
-            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
-            return 0
-            ;;
-        moi__subcmd__mcp__subcmd__pin)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

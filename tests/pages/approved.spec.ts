@@ -1,6 +1,7 @@
 // The app against the design that was approved: approved/app.html is that design as it was built to be
 // looked at, with the demo's names in it. Both run on one clock that the test turns, so a page, or the
-// middle of a movement, is compared pixel by pixel at the same millisecond. ARCHITECTURE.md § Testing.
+// middle of a movement, is compared pixel by pixel at the same millisecond. What was drawn anew since then, for all
+// apps of this kind alike (the passcode, windows that ask, Settings), is not among them. ARCHITECTURE.md § Testing.
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,25 +25,24 @@ const PHONE: Look[] = [
   { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.7 },
   { scene: "home", page: "home", at: [60, 200, 400, 700, 3000] },
   { scene: "home", page: "home", at: [2700, 3100], taps: [[2000, '.nold [data-do="oldkeep"]', '[data-do="answer:no"]']] },
-  { scene: "home", page: "home", at: [2200, 2600, 3400], taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
+  { scene: "home", page: "home", at: [2200, 2600], taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
   { scene: "home-phone", page: "noring", at: [2500] },
   { scene: "stopped", page: "daemon", at: [2500] },
   { scene: "apps", page: "apps", at: [300, 3000] },
-  { scene: "apps", page: "apps", at: [2100, 2250, 2500, 3500], taps: [[2000, '[data-go="app:Photos"]', '[data-go="/apps/photos"]']] },
-  { scene: "apps", page: "apps", at: [2120, 2300, 2900], taps: [[2000, '[data-app="Media"] [data-do="mute"]', '[data-do="mute"][data-on="media"]']] },
-  { scene: "apps", page: "apps", at: [3400, 3700, 4400, 5000, 6500], most: 1.6, taps: [[2000, '[data-app="Media"] [data-do="restart"]', '[data-do="restart"][data-on="media"]'], [3000, '[data-do^="restart2"]', '[data-do="restart!"]']] },
+  { scene: "apps", page: "apps", at: [2100, 2250, 2500, 3500], most: 1, taps: [[2000, '[data-go="app:Photos"]', '[data-go="/apps/photos"]']] },
   { scene: "app-page", page: "app:Photos", at: [3000] },
   { scene: "app-down", page: "app:Media", at: [3000] },
   { scene: "ask-moved", page: "changed", at: [2500] },
   { scene: "ask-late", page: "expired", at: [400, 2500] },
   { scene: "ask-denied", page: "denied", at: [300, 800, 1200, 1600, 3000] },
-  { scene: "ask", page: "approve", at: [2600, 3300, 4000, 4700, 5600, 6400, 7200, 8000, 9000, 10500], taps: [[2000, '[data-go="face"]', '[data-do="approve"]']] },
+  { scene: "ask", page: "approve", at: [2600] },
+  { scene: "ask-done", page: "done", at: [800, 1200, 1600, 3000] },
   { scene: "mcp", page: "mcp", at: [3000], most: 2 },
   { scene: "mcp", page: "mcp", at: [2200, 3000], most: 2, taps: [[2000, '.gr:nth-child(2) [data-do="endg"]', '[data-do="end:grant"][data-on="checks"]']] },
   { scene: "writes", page: "writes", at: [3000] },
   { scene: "server", page: "srv", at: [400, 3000], most: 1.2 },
   { scene: "server", page: "srv", at: [2150, 2400, 3400], taps: [[2000, '[data-go="backups"]', '[data-go="/server/backups"]']] },
-  { scene: "metrics", page: "metrics", at: [600, 3000] },
+  { scene: "metrics", page: "metrics", at: [3000] },
   { scene: "metrics", page: "metrics", at: [3300, 3500, 4200], most: 1.6, taps: [[3000, ".sg button:nth-child(3)", ".choice button:nth-child(3)"]] },
   { scene: "backups", page: "backups", at: [3000] },
   { scene: "backups", page: "backups", at: [4000, 9000], most: 1.6, taps: [[2000, '[data-do="bak"]', '[data-do="backup"]']] },
@@ -52,15 +52,12 @@ const PHONE: Look[] = [
   { scene: "secrets", page: "secrets", at: [3000] },
   { scene: "devbox", page: "devbox", at: [3000] },
   { scene: "devbox", page: "devbox", at: [5500], taps: [[2000, '[data-do="wake"]', '[data-do="wake"]']] },
-  { scene: "settings", page: "settings", at: [3000] },
   { scene: "set-1", page: "set1", at: [500, 2500] },
-  { scene: "set-2", page: "set2", at: [2500] },
   { scene: "set-3", page: "set3", at: [2500] },
-  { scene: "signin", page: "signin", at: [2500] },
 ];
 const COMPUTER: [scene: string, page: string, most?: number][] = [["apps", "apps", 1.6], ["server-bad", "srv", 2], ["metrics", "metrics", 1.8], ["ask", "approve", 1.6], ["add", "add", 1.8]];
 
-const alone = "#demo,.finger-tip{display:none!important}body{padding-top:0!important}";
+const alone = ".demo-sign{display:none!important}";
 const only = (page: Page, rules: string) =>
   page.evaluate((css) => {
     const sheet = new CSSStyleSheet();
@@ -79,7 +76,6 @@ async function both(browser: Browser, wide: boolean, dark: boolean) {
   };
   const a = await make(wide ? { width: 1280, height: 800 } : { width: 860, height: 930 }), b = await make(wide ? { width: 1280, height: 800 } : { width: 390, height: 844 });
   await a.page.goto(DESIGN);
-  await b.context.addCookies([{ name: "moi-demo", value: "on", url: s.origin }]);
   await b.page.goto(`${s.origin}/demo/${wide ? "server" : ""}`);
   await b.page.locator("html.ready").waitFor({ state: "attached" });
   await a.page.waitForTimeout(500);

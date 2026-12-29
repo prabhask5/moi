@@ -1,8 +1,7 @@
-/* Every screen, state, message and movement of the app, one scene each. ARCHITECTURE.md § The app (The
-   demo). A scene starts from the same fresh server: `set` changes it, `at` is the page, `play` does
-   what a person or the server would do next. A new state gets a scene in the change that brings it. */
-import { APPROVAL, AS_ROOT, START, needing } from "./world.js";
-
+// The single states and movements of the app that the tests look at, each by its name: a scene starts from the
+// demo's fresh server, `set` changes it, `at` is the page, `play` does what a person or the server would do
+// next. It runs in the page (demo.ts), beside the demo's own files. ARCHITECTURE.md § Testing.
+(({ APPROVAL, AS_ROOT, START, needing }, { $, $$, calm, pause }) => {
 const media = (W) => W.apps[0], down = (W, id) => (W.needs = W.needs.filter((n) => n.id !== id));
 const well = (W) => {
   W.needs = [];
@@ -20,24 +19,23 @@ const waits = (more) => (W) => Object.assign((W.approval = APPROVAL()), more);
 const setup = (step, more = {}) => (W) => (W.setup = { step, until: START + 710, ...more });
 const s = (id, name, note, at, o = {}) => ({ id, name, note, at, ...o });
 
-export const GROUPS = [
+const GROUPS = [
   ["Opening", [
     s("opens", "moi opens", "The television is switched on; its stars open onto Home. A tap goes there at once.", "/", { opens: true }),
-    s("signin", "Signing in", "After 30 days without use.", "/signin", { out: true }),
-    s("signin-plays", "Signing in, with Face ID", "The key's inks change on each beat, then a swell.", "/signin", { out: true, play: (h) => h.tap("Sign in with") }),
-    s("pin", "Your PIN", "Where no passkey works. Type: 123456 is right.", "/pin", { out: true }),
-    s("pin-right", "The right PIN", "Each digit inks a lock, and a swell goes through them.", "/pin", { out: true, play: (h) => h.keys("123456") }),
-    s("pin-wrong", "A wrong PIN", "All six shake and lose their inks.", "/pin", { out: true, play: (h) => h.keys("999999") }),
-    s("pin-locked", "The PIN is locked", "After 5 wrong tries.", "/pin", { out: true, set: (W) => (W.locked = START + 840) }),
+    s("signin", "The passcode", "Any six digits are right here, but 111111.", "/signin", { out: true }),
+    s("signin-plays", "The right one", "Each digit changes the lock's inks; the shackle springs up.", "/signin", { out: true, play: async (h) => (await h.rest(700), h.keys("402711")) }),
+    s("signin-key", "With a passkey", "", "/signin", { out: true, play: async (h) => (await h.rest(900), h.tap("Use a passkey")) }),
+    s("signin-wrong", "Not that one", "The lock and the dots shake.", "/signin", { out: true, play: async (h) => (await h.rest(500), h.keys("111111")) }),
+    s("signin-waits", "Too many wrong ones", "It counts down.", "/signin", { out: true, set: (W) => (W.until = START + 40) }),
   ]],
   ["Setting up a device", [
     s("set-1", "1. The Home Screen", "In Safari on an iPhone.", "/setup/demo", { out: true, set: setup(1) }),
-    s("set-2", "2. Your key", "The link works once, for 15 minutes.", "/setup/demo", { out: true, set: setup(2) }),
+    s("set-2", "2. Your passcode", "The link works once, for ten minutes.", "/setup/demo", { out: true, set: setup(2) }),
     s("set-3", "3. Let it ring", "iOS asks, then a test push is sent.", "/setup/demo", { out: true, set: setup(3) }),
     s("set-no", "It didn't ring", "The push was not allowed.", "/setup/demo", { out: true, set: setup(3, { refused: "Notifications are off for moi. In Settings, Notifications, moi, turn them on, then try again." }) }),
     s("set-4", "It rang", "Every step is done.", "/setup/demo", { out: true, set: setup(4, { rang: 1.2 }) }),
-    s("set-all", "The three steps, played", "From the link to Home.", "/setup/demo", { out: true, set: setup(2), play: async (h) => (await h.tap("Make a passkey"), await h.rest(1600), await h.tap("Allow pushes"), await h.rest(2600), h.tap("Open moi")) }),
-    s("set-gone", "The link no longer works", "Used, or older than 15 minutes.", "/setup/demo", { out: true, set: (W) => (W.setup = { gone: true }) }),
+    s("set-all", "The three steps, played", "From the link to Home.", "/setup/demo", { out: true, set: setup(2), play: async (h) => (await h.rest(900), await h.keys("402711"), await h.rest(1100), await h.keys("402711"), await h.rest(2600), await h.tap("Not now"), await h.rest(900), await h.tap("Allow pushes"), await h.rest(2600), h.tap("Open moi")) }),
+    s("set-gone", "The link no longer works", "Used, or older than ten minutes.", "/setup/demo", { out: true, set: (W) => (W.setup = { gone: true }) }),
   ]],
   ["Home", [
     s("home", "Things need you", "One telephone in colour for each; their inks shake out of register, twice.", "/"),
@@ -45,7 +43,7 @@ export const GROUPS = [
     s("home-down", "An app goes down", "While you look.", "/", { set: (W) => well(W), play: async (h) => (await h.rest(1600), h.change((W) => (Object.assign(media(W), { state: "down", since: START }), W.needs.push(needing("media"))))) }),
     s("home-none", "Nothing needs you", "No telephone has its colour.", "/", { set: (W) => (well(W), (W.mcp.windows = [])) }),
     s("home-one", "The last one goes", "Keep it: the row leaves, the headline changes.", "/", { set: (W) => (well(W), W.needs.push(needing("old"))), play: async (h) => (await h.rest(1500), h.tap("Keep it")) }),
-    s("home-old", "Removing something old", "It asks for your passkey first.", "/", { play: async (h) => (await h.rest(1200), h.tap("Remove it")) }),
+    s("home-old", "Removing something old", "It asks for your passcode first.", "/", { play: async (h) => (await h.rest(1200), await h.tap("Remove it"), await h.rest(1200), h.keys("402711")) }),
     s("home-secret", "A secret is refused", "Home says so, and Server too.", "/", { set: refused }),
     s("home-wrong", "Something moi can't repair", "With the command that helps.", "/", { set: (W) => W.needs.splice(1, 0, { id: "cf", kind: "wrong", icon: "tunnel", inks: "c", title: "The tunnel isn't connected", note: "nobody outside can open your apps", command: "moi doctor --fix" }) }),
     s("home-many", "Many things at once", "Up to eight telephones.", "/", { set: (W) => (refused(W), W.needs.push({ id: "big", kind: "asks", icon: "ticket", title: "Code 4 → 5 is a big step", note: "its own notes say what changes", yes: "Take it", no: "Not now" }, { id: "disk", kind: "wrong", icon: "bricks", title: "The media disk is nearly full", note: "93 % of 4 TB", go: "/server/metrics" })) }),
@@ -57,8 +55,8 @@ export const GROUPS = [
   ["The server is away", [
     s("boot", "After a reboot", "An app gets its inks when it answers. Nothing rings for 10 minutes.", "/", { set: (W) => booting(W), play: (h) => boots(h) }),
     s("boot-one", "One doesn't come back", "It rings once, 10 minutes after.", "/", { set: (W) => (booting(W), W.apps.forEach((a, i) => (a.state = i ? "up" : "down")), (W.boot.done = START)) }),
-    s("lost", "Not answering", "The inks slip. It tries again every 7 seconds.", "/", { play: async (h) => (await h.rest(900), h.lose()) }),
-    s("lost-found", "It answers again", "The inks lock into register, and the page is as you left it.", "/apps", { play: async (h) => (await h.rest(700), h.lose(), await h.rest(3600), h.find()) }),
+    s("lost", "Not answering", "What was there last stays, in gray.", "/", { play: async (h) => (await h.rest(900), h.lose()) }),
+    s("lost-found", "It answers again", "Everything is new again.", "/apps", { play: async (h) => (await h.rest(700), h.lose(), await h.rest(3600), h.find()) }),
     s("lost-first", "Opened, and nothing answers", "The page you asked for comes as soon as moi does.", "/apps", { set: (W) => (W.away = true), play: async (h) => (h.lose(), await h.rest(5200), h.find()) }),
     s("stopped", "moi has stopped", "The server runs, moi doesn't. Terminal opens all the same.", "/", { set: (W) => (W.stopped = true) }),
   ]],
@@ -67,12 +65,12 @@ export const GROUPS = [
     s("push-asks", "A session asks", "On the lock screen, then its page.", "/", { lock: 1, play: async (h) => (await h.rest(2600), h.press(".push")) }),
     s("push-ends", "A window ends", "10 minutes before, and when it has ended.", "/", { lock: 2 }),
     s("push-boot", "After a reboot", "What is still down after 10 minutes.", "/", { lock: 3 }),
-    s("push-pin", "The PIN locked", "5 wrong tries.", "/", { lock: 4 }),
+    s("push-code", "Five wrong passcodes", "Every device rings.", "/", { lock: 4 }),
   ]],
   ["Approving", [
     s("ask", "The question", "One white print for each change: nothing is made yet.", "/approve/photos"),
     s("ask-opens", "Opening it", "Even dots, in the shape of what comes, on a slow line.", "/approve/photos", { slow: 1600 }),
-    s("ask-yes", "Yes", "Face ID, each change gets its inks, the stamp lands.", "/approve/photos", { play: async (h) => (await h.rest(1300), h.tap("Approve")) }),
+    s("ask-yes", "Yes", "The passcode, each change gets its inks, the stamp lands.", "/approve/photos", { play: async (h) => (await h.rest(1300), await h.tap("Approve"), await h.rest(900), h.keys("402711")) }),
     s("ask-window", "Yes, and 4 hours without asking", "Opens a write window for this session.", "/approve/photos", { set: (W) => (W.mcp.windows = []), play: async (h) => (await h.rest(1300), await h.tap("4 h"), await h.rest(600), h.tap("Approve")) }),
     s("ask-deny", "Denying", "With a reason if you like.", "/approve/photos", { play: async (h) => (await h.rest(1200), h.tap("Deny")) }),
     s("ask-no", "Denied", "The colour comes off, the stamp lands. Nothing changed.", "/approve/photos", { play: async (h) => (await h.rest(1100), await h.tap("Deny"), await h.rest(700), h.write("textarea", "Keep photos, I still share albums from it."), await h.rest(500), h.press('[data-do="deny"]')) }),
@@ -122,7 +120,7 @@ export const GROUPS = [
     s("mcp-acts", "Activity", "Every call, newest first.", "/mcp-sessions", { play: async (h) => (await h.rest(900), h.tap("Activity")) }),
     s("mcp-end", "A session ends", "The dots shrink away from your finger, the others close up.", "/mcp-sessions", { play: async (h) => (await h.rest(1100), h.press('[data-do="end:grant"][data-on="checks"]')) }),
     s("mcp-begins", "A session begins", "The prints make room.", "/mcp-sessions", { play: async (h) => (await h.rest(1300), h.change((W) => W.mcp.grants.push({ id: "new", name: "Claude, tablet", level: "plan", until: START + 30 * 86400 }))) }),
-    s("mcp-root", "Root is turned on", "1, 4 or 12 hours, with your passkey.", "/mcp-sessions", { set: (W) => ((W.mcp.windows = []), (W.mcp.grants[0].level = "exec")), play: async (h) => (await h.rest(900), h.scroll(320), await h.rest(600), h.tap("Turn it on")) }),
+    s("mcp-root", "Root is turned on", "1, 4 or 12 hours, with your passcode.", "/mcp-sessions", { set: (W) => ((W.mcp.windows = []), (W.mcp.grants[0].level = "exec")), play: async (h) => (await h.rest(900), h.scroll(320), await h.rest(600), await h.tap("Turn it on"), await h.rest(900), h.keys("402711")) }),
     s("root", "A root window", "Each command types itself out, its code pops, a swell goes through the match.", "/mcp-sessions/laptop/root", { set: rootOn, play: (h) => h.commands() }),
     s("root-end", "It is ended", "", "/mcp-sessions/laptop/root", { set: rootOn, play: async (h) => (await h.rest(1200), h.tap("End it now")) }),
     s("writes", "A write window", "Every write, live.", "/mcp-sessions/laptop/writes"),
@@ -175,17 +173,16 @@ export const GROUPS = [
   ]],
   ["Settings", [
     s("settings", "Settings", "", "/settings"),
-    s("settings-test", "A test push", "", "/settings", { play: async (h) => (await h.rest(900), h.tap("Test")) }),
-    s("settings-switch", "A switch", "", "/settings", { play: async (h) => (await h.rest(900), h.press('[data-do="push:down"]')) }),
-    s("settings-link", "A link is revoked", "", "/settings", { play: async (h) => (await h.rest(700), h.scroll(260), await h.rest(500), h.tap("Revoke")) }),
-    s("settings-key", "A passkey is removed", "", "/settings", { play: async (h) => (await h.rest(700), h.scroll(420), await h.rest(500), h.tap("Remove")) }),
-    s("settings-pin", "A new PIN", "Typed twice, then your passkey.", "/settings/pin", { play: async (h) => (await h.rest(700), await h.keys("482913"), await h.rest(900), h.keys("482913")) }),
-    s("pairing", "An app asks to be let in", "The same six signs on both.", "/pair"),
-    s("pairing-yes", "It is let in", "", "/pair", { play: async (h) => (await h.rest(1200), h.tap("They are the same")) }),
+    s("settings-rings", "Notifications", "A test push.", "/settings/notifications", { play: async (h) => (await h.rest(900), h.tap("Test")) }),
+    s("settings-link", "A link is ended", "", "/settings/links", { play: async (h) => (await h.rest(900), h.tap("End it")) }),
+    s("settings-code", "Passcode and passkeys", "", "/settings/passcode"),
+    s("settings-new", "Another passcode", "The one there is, a new one, and that one once more.", "/settings/passcode/new", { play: async (h) => (await h.rest(900), await h.keys("402711"), await h.rest(1000), await h.tap("Longer"), await h.rest(500), await h.keys("4829135"), await h.rest(1000), h.keys("4829135")) }),
+    s("settings-devices", "Devices", "Signing one out is asked first.", "/settings/devices", { play: async (h) => (await h.rest(900), h.tap("Sign out")) }),
+    s("settings-token", "A token is made", "", "/settings/tokens", { play: async (h) => (await h.rest(900), await h.tap("Make a token"), await h.rest(900), h.keys("402711")) }),
+    s("settings-about", "About", "", "/settings/about"),
     s("wrong", "Something did not work", "A note says why.", "/apps", { set: (W) => (W.refuses = "Another change is running: a backup, for 40 s more."), play: async (h) => (await h.rest(1000), h.press('[data-do="update"]')) }),
   ]],
 ];
-export const SCENES = GROUPS.flatMap(([, a]) => a);
 function FAILED() {
   return { title: "Not off this server", says: "Last night's copy stayed at home.", done: 2, steps: [["Databases", "4 dumped, 210 MB"], ["Files", "212 files, 1.2 GB"], ["To Cloudflare", "no answer for 10 min, at 03:31"], ["Check it", "not reached"]].map(([name, note]) => ({ name, note })) };
 }
@@ -198,3 +195,39 @@ function booting(W) {
 function boots(h) {
   [0, 2, 1, 4, 3, 5].forEach((i, j) => h.at(900 + j * 750 + (j > 3 ? 900 : 0), () => h.change((W) => ((W.apps[i].state = "up"), j === 5 && (W.boot.done = START + 60)))));
 }
+
+/** What a scene plays with: presses without a finger, at once, and the server's side of things. */
+const hands = (behind) => {
+  const seen = () => $(".view:last-of-type .over-page:last-child") || $("#stage");
+  const press = async (find) => {
+    for (let i = 0; i < 40; i++) {
+      const b = find().find((x) => x.getClientRects().length && !x.closest("[inert]") && !x.disabled);
+      if (b) {
+        const s = b.closest(".scroll"), r = b.getBoundingClientRect();
+        if (s && (r.bottom > innerHeight - 150 || r.top < 130)) {
+          s.scrollBy({ top: r.top - innerHeight / 2, behavior: calm() ? "auto" : "smooth" });
+          await pause(500);
+        }
+        await pause(160);
+        return b.click();
+      }
+      await pause(100);
+    }
+  };
+  return {
+    ...behind,
+    rest: pause,
+    tap: (words) => press(() => $$("button,[data-go]", seen()).filter((b) => b.textContent.trim().startsWith(words))),
+    press: (what) => press(() => $$(what, seen())),
+    keys: async (digits) => {
+      for (const d of digits) (await press(() => $$(`[data-pad="${d}"]`, document.body)), await pause(90));
+    },
+    write: (what, words) => {
+      const f = $(what, $("#stage"));
+      if (f) f.value = words;
+    },
+    scroll: (y) => $(".view:last-of-type .scroll")?.scrollBy({ top: y, behavior: calm() ? "auto" : "smooth" }),
+  };
+};
+return { scenes: GROUPS.flatMap(([, a]) => a), hands };
+})

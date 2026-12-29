@@ -227,7 +227,7 @@ pub const KEYS: &[Key] = &[
     key("app.pages", Asked("app"), "the whole server, or only what the connector needs"),
     key("app.signed_in", Default, "30 days: a device not used for that long signs in again"),
     key("app.terminal_lock", Default, "15 minutes away, and Terminal asks for the passkey again"),
-    key("app.demo", Default, "off: every page on an invented server, at `/demo`, for whoever can reach moi's address"),
+    key("app.demo", Default, "on: every page on an invented server, at `/demo`, for whoever can reach moi's address"),
     key("mcp.approval_ttl", Default, "an hour: then an approval nobody answered runs out"),
     key("mcp.enabled", Asked("mcp"), "the connector for Claude and ChatGPT"),
     key("mcp.grant_days.exec", Default, ""),

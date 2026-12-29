@@ -324,15 +324,22 @@ complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcommand_from status" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand adguard; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -f -a "devices" -d 'The devices that ring, the browsers signed in, and the apps you let in'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -f -a "demo" -d 'The demo: every page, state and movement of the app on an invented server, at `/demo`'
-complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from devices demo serve" -f -a "serve" -d 'moi-app: the app\'s and the connector\'s front door, as moi-app.service runs it'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -f -a "passcode" -d 'A link, good once and for ten minutes, that opens the page where you choose a passcode: the first time, and when you forgot it. Nothing else is lost'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -f -a "devices" -d 'The devices that ring, the browsers signed in, and the API tokens'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -f -a "demo" -d 'The demo: every page, state and movement of the app on an invented server, at `/demo`'
+complete -c moi -n "__fish_moi_using_subcommand app; and not __fish_seen_subcommand_from passcode devices demo serve" -f -a "serve" -d 'moi-app: the app\'s and the connector\'s front door, as moi-app.service runs it'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from passcode" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from passcode" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from passcode" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from passcode" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from passcode" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from passcode" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand app; and __fish_seen_subcommand_from devices" -l json -d 'Machine-readable JSON output where supported'
@@ -653,7 +660,7 @@ complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subc
 complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list show unset" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list show unset" -f -a "set" -d 'Store a secret: asked for without echo, or from --stdin or --from-file'
 complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list show unset" -f -a "list" -d 'List the secrets and the settings that use them (never their values)'
-complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list show unset" -f -a "show" -d 'Show a secret\'s value: at the server\'s terminal only (or in moi\'s app, after your passkey)'
+complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list show unset" -f -a "show" -d 'Show a secret\'s value: at the server\'s terminal only (or in moi\'s app, after your passcode)'
 complete -c moi -n "__fish_moi_using_subcommand secret; and not __fish_seen_subcommand_from set list show unset" -f -a "unset" -d 'Remove a secret'
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from set" -l from-file -d 'Read the value from a file (a trailing newline is dropped)' -r -F
 complete -c moi -n "__fish_moi_using_subcommand secret; and __fish_seen_subcommand_from set" -l config -d 'Config file' -r -F
@@ -847,22 +854,22 @@ complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from dns" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "up" -d 'Set up or rebuild everything on this server'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes from DevRex or a terminal'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "wake" -d 'Wake the devbox now, from the memory it saved when it went to sleep'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "passkey" -d 'Give the link that makes a passkey, which signs you in to DevRex; once, for 10 minutes'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passkey archive log" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "up" -d 'Set up or rebuild everything on this server'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "down" -d 'Remove what `devbox up` set up on this server; the devbox\'s VM stays unless you ask for it to go'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "status" -d 'Show the devbox, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "sleep" -d 'Put the devbox to sleep now, its memory saved; it wakes from DevRex or a terminal'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "wake" -d 'Wake the devbox now, from the memory it saved when it went to sleep'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "passcode" -d 'Give the link where you choose the passcode of DevRex, first or forgotten; once, for 10 minutes'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "archive" -d 'What devbox kept before it removed or replaced something, and emptying it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep wake doctor passcode archive log" -f -a "log" -d 'Show every change devbox made here, with what made it and why'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: DevRex is at dev.<domain>, the editor at code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dev-host -d 'DevRex\'s host, when it is not dev.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
@@ -943,12 +950,12 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passkey" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from passcode" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from archive" -l json -d 'Machine-readable JSON output where supported'
@@ -962,17 +969,15 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from log" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -f -a "grants" -d 'Who holds which grant, and the windows open'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -f -a "passkey" -d 'A one-time link that makes a passkey for moi\'s app, for a new device or when every one is lost'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke passkey pin" -f -a "pin" -d 'Set or change the moi PIN, for devices where no passkey works'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -f -a "commands" -d 'Every command and what it is to a session: read, write, waits for you, or not offered'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -f -a "grants" -d 'Who holds which grant, and the windows open'
+complete -c moi -n "__fish_moi_using_subcommand mcp; and not __fish_seen_subcommand_from commands grants revoke" -f -a "revoke" -d 'End a grant: its next call is refused, a running exec command stopped'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from commands" -l json -d 'Machine-readable JSON output where supported'
@@ -991,18 +996,6 @@ complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from revoke" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from passkey" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand mcp; and __fish_seen_subcommand_from pin" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand completions" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand completions" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand completions" -l json -d 'Machine-readable JSON output where supported'

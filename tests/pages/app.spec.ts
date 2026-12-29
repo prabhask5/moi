@@ -1,9 +1,9 @@
-// The app on a server: what a person does with it, end to end, with a real passkey ceremony, a real MCP
+// The app on a server: what a person does with it, end to end, with a real passcode, a real MCP
 // client, and moi's own state behind it. How each page looks and moves is `approved.spec.ts` and
 // `demo.spec.ts`. ARCHITECTURE.md § The app.
 import { expect, test, type Page } from "@playwright/test";
 import { open, play, troubles } from "./demo";
-import { App, Server, deny, pin, setUp, signedIn, sql, title, view, waiting } from "./helpers";
+import { Server, deny, setUp, signedIn, sql, title, types, view, waiting } from "./helpers";
 
 let s: Server;
 test.beforeEach(async () => {
@@ -18,12 +18,12 @@ const prints = (page: Page) => view(page).locator(".art canvas[data-p]").evaluat
 /** The shape of a value: its keys and kinds, without what they hold. */
 type Shape = string | { [key: string]: Shape } | Shape[];
 
-test("a first passkey, then moi opens, and every page draws what this server has", async ({ page, context }) => {
+test("a first passcode, then moi opens, and every page draws what this server has", async ({ page, context }) => {
   const wrong = troubles(page);
   await setUp(page, context, s);
   await page.goto(`${s.origin}/`);
   await expect(title(page)).toBeVisible();
-  for (const at of ["/apps", "/mcp-sessions", "/server", "/server/metrics", "/server/backups", "/server/adguard", "/server/secrets", "/server/logs", "/server/devbox", "/settings"]) {
+  for (const at of ["/apps", "/mcp-sessions", "/server", "/server/metrics", "/server/backups", "/server/adguard", "/server/secrets", "/server/logs", "/server/devbox", "/settings", "/settings/passcode", "/settings/devices", "/settings/tokens", "/settings/notifications", "/settings/links", "/settings/about"]) {
     await page.goto(`${s.origin}${at}`);
     await expect(title(page), at).toBeVisible();
     if (["/server/adguard", "/server/devbox"].includes(at)) {
@@ -35,7 +35,7 @@ test("a first passkey, then moi opens, and every page draws what this server has
     expect(text, at).not.toMatch(/undefined|NaN|\[object|\bnull\b/);
     expect(text.trim().length, at).toBeGreaterThan(20);
   }
-  const app = await page.evaluate(async () => (await (await fetch("/api/state")).json()).apps[0]);
+  const app = await page.evaluate(async () => (await (await fetch("/api/v1/state")).json()).apps[0]);
   await page.goto(`${s.origin}/apps/${app.id}`);
   await expect(title(page)).toHaveText(app.name);
   expect(wrong).toEqual([]);
@@ -48,7 +48,7 @@ test("the state of a server has the shape of the demo's, so the demo is the app"
   const [real, demo] = (await page.evaluate(`(async () => {
     const base = document.querySelector("script[type=module]").src.replace(/app\\.js$/, "");
     const { fresh } = await import(base + "world.js");
-    return [await (await fetch("/api/state")).json(), JSON.parse(JSON.stringify(fresh()))];
+    return [await (await fetch("/api/v1/state")).json(), JSON.parse(JSON.stringify(fresh()))];
   })()`)) as [Shape, Shape];
   const kind = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "list" : typeof v);
   const off: string[] = [];
@@ -71,7 +71,7 @@ test("the state of a server has the shape of the demo's, so the demo is the app"
 /** The time, which the demo has a clock of its own for. */
 const MORE = new Set(["state.now"]);
 
-test("a port to open waits, and the user's passkey approves it", async ({ page, context }) => {
+test("a port to open waits, and the user's passcode approves it", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
   const id = await waiting(app, "firewall open 8443");
   await page.goto(`${s.origin}/`);
@@ -81,12 +81,13 @@ test("a port to open waits, and the user's passkey approves it", async ({ page, 
   await expect(page).toHaveURL(`${s.origin}/approve/${id}`);
   await expect(title(page)).toHaveText("Open port 8443 in the firewall?");
   await expect(view(page)).toContainText("left to answer");
-  await expect(does(page, "approve")).toHaveText(phone() ? "Approve" : "Approve with Touch ID");
+  await expect(does(page, "approve")).toHaveText("Approve");
   // one print for each change, white: nothing is made yet
   const planned = await prints(page);
   expect(planned.length).toBeGreaterThan(0);
   for (const p of planned) expect(p).toMatch(/ p[abc]$/);
   await does(page, "approve").click();
+  await types(page);
   await expect(title(page)).toHaveText("Done", { timeout: 15_000 });
   // the same prints, in their inks, and the stamp
   const made = await prints(page);
@@ -133,6 +134,7 @@ test("a write window lets the next one through, every page shows it, and End sto
   await page.goto(`${s.origin}/approve/${id}`);
   await view(page).locator(".choice button, .seg button", { hasText: "4 h" }).click();
   await does(page, "approve").click();
+  await types(page);
   await expect(title(page)).toHaveText("Done", { timeout: 15_000 });
   const plan = (await app.call("moi_plan", { command: "firewall open 8443" })).structuredContent.plan;
   const through = await app.call("moi_apply", { plan: plan.id });
@@ -148,10 +150,11 @@ test("a write window lets the next one through, every page shows it, and End sto
   expect(await waiting(app, "firewall open 8443")).toBeTruthy();
 });
 
-test("a root window opens with the passkey, shows each command as it comes, and ends", async ({ page, context }) => {
+test("a root window opens with the passcode, shows each command as it comes, and ends", async ({ page, context }) => {
   const app = await signedIn(page, context, s, "exec");
   await page.goto(`${s.origin}/mcp-sessions`);
   await does(page, "root").click();
+  await types(page);
   await page.waitForURL(/\/root$/);
   await app.call("moi_exec", { command: "uptime", seconds: 5 });
   await expect(view(page).locator(".cmd", { hasText: "uptime" })).toBeVisible({ timeout: 6_000 });
@@ -165,44 +168,22 @@ test("an open page never approves a plan it did not show", async ({ page, contex
   await page.goto(`${s.origin}/approve/${id}`);
   await expect(does(page, "approve")).toBeVisible();
   // the plan is another by the time of the yes
-  await page.route("**/api/act", async (route) => {
+  await page.route("**/api/v1/act", async (route) => {
     const body = JSON.parse(route.request().postData()!);
     body.about.shown = "another";
     await route.continue({ postData: JSON.stringify(body) });
   });
   await does(page, "approve").click();
-  await expect(page.locator(".toast")).toBeVisible();
+  await types(page);
+  await expect(page.locator(".say.bad")).toBeVisible();
   expect((await app.call("moi_wait", { id, seconds: 1 })).structuredContent.state).not.toBe("done");
 });
 
-test("the moi PIN opens moi where no passkey works, and locks after five wrong ones", async ({ page }) => {
-  test.skip(!phone(), "the same page on both");
-  s.setupLink();
-  pin(s);
-  await page.goto(`${s.origin}/`);
-  await expect(title(page)).toHaveText("Welcome back");
-  await view(page).getByRole("button", { name: "Use your PIN" }).click();
-  const type = async (digits: string) => {
-    for (const d of digits) await view(page).locator(`[data-key="${d}"]`).click();
-  };
-  await type("111111");
-  await expect(view(page)).toContainText("That is not it. 4 tries left.");
-  await type("246810");
-  await expect(page.locator(phone() ? ".tabs" : "#rail button").first()).toBeVisible({ timeout: 10_000 });
-  await page.context().clearCookies();
-  await page.goto(`${s.origin}/pin`);
-  await type("111111");
-  for (const left of ["4 tries", "3 tries", "2 tries", "1 try"]) {
-    await expect(view(page)).toContainText(`${left} left`);
-    await type("111111");
-  }
-  await expect(title(page)).toHaveText("The PIN is locked");
-});
-
-test("a secret is shown for a moment after the passkey, and replaced", async ({ page, context }) => {
+test("a secret is shown for a moment after the passcode, and replaced", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/server/secrets`);
   await view(page).locator('[data-do="show"][data-on="kuma_password"]').first().click();
+  await types(page);
   await expect(view(page)).toContainText("FAKE", { timeout: 10_000 });
   await page.goto(`${s.origin}/server/logs`);
   await expect(view(page)).not.toContainText("FAKE");
@@ -213,60 +194,79 @@ test("an app is restarted from its card, and the log says who did it", async ({ 
   await setUp(page, context, s);
   await page.goto(`${s.origin}/apps`);
   await view(page).locator('[data-k="app-bookorbit"]').getByRole("button", { name: "Restart" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restart it" }).click();
   await expect.poll(() => s.moi("log"), { timeout: 15_000 }).toContain("moi apps changed app BookOrbit");
   expect(s.moi("log")).toContain(phone() ? "you, iPhone" : "you, Mac");
   await page.goto(`${s.origin}/server/logs`);
   await expect(view(page)).toContainText("BookOrbit");
 });
 
-test("moi not answering is said, with the real countdown, and the page comes back as it was", async ({ page, context }) => {
+test("the server not answering is said, what was there stays in gray, and all of it comes back", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/apps`);
   await expect(title(page)).toBeVisible();
   const was = await title(page).innerText();
   s.halt();
-  await expect(title(page)).toHaveText("moi isn't answering", { timeout: 15_000 });
-  await expect(view(page)).toContainText(/\d+ s/);
+  await expect(page.locator(".say")).toContainText("Your server isn’t answering.", { timeout: 15_000 });
+  await expect(page.locator("html")).toHaveClass(/away/);
+  await expect(title(page)).toHaveText(was);
+  await expect(page.locator(".chip.off")).toContainText("Not answering");
+  // what needs the server is gray and does nothing, now and later
+  const restart = view(page).locator('[data-do="restart"]').first();
+  await expect(restart).toHaveAttribute("aria-disabled", "true");
+  await restart.click({ force: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await s.go();
-  await expect(title(page)).toHaveText(was, { timeout: 15_000 });
+  await expect(page.locator(".say.good")).toContainText("Back online.", { timeout: 35_000 });
+  await expect(page.locator("html")).not.toHaveClass(/away/);
+  expect(s.moi("log")).not.toContain("moi apps changed app");
 });
 
 test("what moi asks for is said at once where moi has stopped, and Terminal is offered", async ({ page, context }) => {
   await setUp(page, context, s);
-  await page.route("**/api/{state,live}", (r) => r.fulfill({ status: 502, contentType: "application/json", body: '{"ok":false,"stopped":true,"error":"x"}' }));
+  await page.route("**/api/v1/{state,live}", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"stopped","message":"moi has stopped."}}' }));
   await page.goto(`${s.origin}/apps`);
   await expect(title(page)).toHaveText("moi has stopped");
-  await page.unroute("**/api/{state,live}");
+  await page.unroute("**/api/v1/{state,live}");
   await expect(title(page)).not.toHaveText("moi has stopped", { timeout: 15_000 });
 });
 
-test("an app that asks to come in is let in by its six signs", async ({ page, context }) => {
+test("a token of Settings opens the API from anywhere, shown once, until it is stopped", async ({ page, context }) => {
   await setUp(page, context, s);
-  const app = new App(s);
-  await page.goto(`${s.origin}/pair?name=moi%20for%20iPhone&challenge=${app.challenge}`);
-  await expect(title(page)).toHaveText("Let moi for iPhone in?");
-  expect(await view(page).locator(".signs li").count()).toBe(6);
-  await does(page, "pair:yes").click();
-  await expect(title(page)).toHaveText("moi for iPhone is in", { timeout: 10_000 });
-  const r = await fetch(`${s.origin}/api/v1/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ verifier: app.verifier }) });
-  const { token } = await r.json();
-  expect((await fetch(`${s.origin}/api/v1/state`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
-  await page.goto(`${s.origin}/settings`);
-  await expect(view(page)).toContainText("moi for iPhone");
-  await does(page, "app:remove").click();
-  await expect(view(page)).not.toContainText("moi for iPhone", { timeout: 5_000 });
-  expect((await fetch(`${s.origin}/api/v1/state`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+  await page.goto(`${s.origin}/settings/tokens`);
+  await page.locator("#new-token").fill("Morning script");
+  await does(page, "token:make").click();
+  await types(page);
+  const token = await view(page).locator('[data-on="token"] span').innerText();
+  expect(token).toMatch(/^moi_\S{40,}$/);
+  await expect(view(page).locator('[data-on="address"]')).toContainText(s.origin);
+  const as = (path: string) => fetch(`${s.origin}/api/v1/${path}`, { headers: { authorization: `Bearer ${token}` } });
+  expect((await as("state")).status).toBe(200);
+  await page.goto(`${s.origin}/settings/tokens`);
+  await expect(view(page)).toContainText("Morning script");
+  await expect(view(page)).not.toContainText(token);
+  await does(page, "token:stop").click();
+  await expect(page.getByRole("dialog")).toContainText("Whatever uses it is shut out at once.");
+  await page.getByRole("dialog").getByRole("button", { name: "Stop it" }).click();
+  await expect(view(page)).not.toContainText("Morning script", { timeout: 5_000 });
+  expect((await as("state")).status).toBe(401);
 });
 
-test("signed out, every address leads to the sign-in and back to where it was going", async ({ page, context }) => {
+test("signed out, this device keeps nothing, and every address leads to the passcode and back to where it was going", async ({ page, context }) => {
   await setUp(page, context, s);
-  await page.goto(`${s.origin}/settings`);
+  await page.goto(`${s.origin}/settings/devices`);
   await does(page, "signout").click();
-  await expect(title(page)).toHaveText("Welcome back");
+  await expect(page.getByRole("dialog")).toContainText("Sign out here?");
+  await page.getByRole("dialog").getByRole("button", { name: "Stay" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await does(page, "signout").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator(".gate-pad .digits")).toBeVisible();
+  const kept = await page.evaluate(() => Object.keys(localStorage));
+  expect(kept.filter((k) => /state|lock|seen/.test(k))).toEqual([]);
   await page.goto(`${s.origin}/server/logs`);
-  await expect(title(page)).toHaveText("Welcome back");
-  await does(page, "signin").click();
+  await expect(page.locator(".gate-pad .digits")).toBeVisible();
+  await types(page);
   await expect(page).toHaveURL(`${s.origin}/server/logs`, { timeout: 10_000 });
 });
 
@@ -289,7 +289,7 @@ test("a button says at once that it is on its way, and pressed again does nothin
   await page.goto(`${s.origin}/apps`);
   const asked: string[] = [];
   // a phone far away: every answer takes its time
-  await page.route("**/api/act", async (route) => {
+  await page.route("**/api/v1/act", async (route) => {
     asked.push(route.request().postDataJSON().what);
     await new Promise((ok) => setTimeout(ok, 900));
     await route.fulfill({ json: { ok: true } });
@@ -310,7 +310,7 @@ test("a button says at once that it is on its way, and pressed again does nothin
   expect(await page.evaluate(() => history.length)).toBe(before + 1);
 });
 
-test("a passkey that is asked for too late is offered as a button", async ({ page, context }) => {
+test("a passkey that is asked for too late is asked for again by the next tap", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/server/secrets`);
   await page.evaluate(() => {
@@ -319,26 +319,17 @@ test("a passkey that is asked for too late is offered as a button", async ({ pag
     navigator.credentials.get = (o) => (first ? ((first = false), Promise.reject(new DOMException("no gesture", "NotAllowedError"))) : get(o));
   });
   await view(page).locator('[data-do="show"]').first().click();
-  await view(page).locator(".sheet").getByRole("button", { name: /^Use / }).click();
+  const use = view(page).locator(".sheet").getByRole("button", { name: "Use a passkey" });
+  await use.click();
+  await expect(view(page).locator(".sheet .tells")).toHaveText("Once more, please.");
+  await use.click();
   await expect(view(page).locator(".shown")).toBeVisible();
 });
 
-test("an app that asks to be let in is still there after signing in", async ({ page, context }) => {
-  await setUp(page, context, s);
-  await page.evaluate(() => fetch("/api/signout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
-  await page.goto(`${s.origin}/pair?name=A%20program&challenge=${"A".repeat(43)}`);
-  await expect(title(page)).toHaveText("Welcome back");
-  await does(page, "signin").click();
-  await expect(title(page)).toHaveText("Let A program in?");
-});
-
-test("the last passkey stays, and a link works once", async ({ page, context }) => {
-  await setUp(page, context, s);
-  await page.goto(`${s.origin}/settings`);
-  await expect(view(page)).toContainText("passkey, ");
-  await expect(does(page, "passkey:remove")).toHaveCount(0);
+test("a used link says so", async ({ page }) => {
   await page.goto(`${s.origin}/setup/used-up`);
   await expect(title(page)).toHaveText("This link no longer works");
+  await expect(view(page)).toContainText("moi app passcode");
 });
 
 test("a page stays under its budget, and its first words are there within a second on LTE", async ({ page, context }) => {
@@ -361,14 +352,19 @@ test("a page stays under its budget, and its first words are there within a seco
 
 test.describe("with its service worker", () => {
   test.use({ serviceWorkers: "allow" });
-  test("the app opens without a network, and says so", async ({ page, context }) => {
+  test("the app opens with no signal, as it was last, and where nothing was yet it says so", async ({ page, context }) => {
     await setUp(page, context, s);
     await page.goto(`${s.origin}/apps`);
     await expect(title(page)).toBeVisible();
+    const was = await title(page).innerText();
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
     await expect(title(page)).toBeVisible();
     s.halt();
+    await page.reload();
+    await expect(title(page)).toHaveText(was, { timeout: 15_000 });
+    await expect(page.locator("html")).toHaveClass(/away/);
+    await page.evaluate(() => localStorage.removeItem("moi:state"));
     await page.reload();
     await expect(title(page)).toHaveText("moi isn't answering", { timeout: 15_000 });
   });

@@ -290,12 +290,21 @@ fn event(out: &mut dyn Write, name: &str, data: &str) -> std::io::Result<()> {
     out.flush()
 }
 
-/// Send the state while the page is open: at once, then whenever it differs, with the numbers every
-/// second; `moved` where something changed that the state does not hold (an approval's own changes). Ends when the connection does, or when whoever opened it is signed out.
+/// Something changed: its name, and what it is now, already JSON.
+fn change(out: &mut dyn Write, name: &str, is: &str) -> std::io::Result<()> {
+    event(out, "change", &format!("{{\"names\":[\"{name}\"],\"{name}\":{is}}}"))
+}
+
+/// The stream, while whoever opened it listens: `ready` at once, then `change` for whatever changed. The
+/// state at first and whenever it differs, the numbers every second, `more` where something changed
+/// that the state does not hold (an approval's own changes), and `trouble` where something this device
+/// asked for failed after its answer. It ends when the connection does, or when whoever opened it is
+/// signed out or their token stopped.
 pub fn pour(cx: &Cx, req: &Request, out: &mut dyn Write) {
     if cx.live.streams.fetch_add(1, Ordering::SeqCst) >= STREAMS {
         cx.live.streams.fetch_sub(1, Ordering::SeqCst);
-        let _ = event(out, "busy", "{}");
+        // whoever hears nothing more asks again a little later
+        let _ = write!(out, "retry: 15000\n\n").and_then(|()| out.flush());
         return;
     }
     let _ = poured(cx, req, out);
@@ -305,41 +314,44 @@ pub fn pour(cx: &Cx, req: &Request, out: &mut dyn Write) {
 fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
     let mut sent = String::new();
     let mut numbers = Instant::now();
-    let mut last = Instant::now();
+    let mut beat = Instant::now();
     let mut seen = cx.live.turn();
     let mut told = Instant::now();
     let mut stirred = false;
+    event(out, "ready", "{}")?;
     loop {
         let mut now = None;
         within(cx, req, |here| {
             now = super::api::who(here).map(|who| (super::state::whole(here, &who), who.key().to_string()));
             crate::mcp::http::Response::default()
         });
-        let Some((state, device)) = now else { return event(out, "signin", "{}") };
+        let Some((state, device)) = now else { return Ok(()) };
         for words in cx.live.troubles(&device, told) {
-            event(out, "trouble", &json!({ "words": words }).to_string())?;
+            change(out, "trouble", &json!(crate::mcp::http::sentence(&words)).to_string())?;
         }
         told = Instant::now();
         let text = state.to_string();
         if text != sent {
             let with =
                 with_numbers(&text, &cx.live.numbers(cx.host.as_ref()), crate::host::unix_seconds(cx.host.now()));
-            event(out, "state", &with)?;
+            change(out, "state", &with)?;
             sent = text;
-            last = Instant::now();
         } else if stirred {
             // what changed is not in the state: a page that shows more of something asks for it again
-            event(out, "moved", "{}")?;
-            last = Instant::now();
+            change(out, "more", "true")?;
         }
         loop {
             let turn = cx.live.wait(seen, Duration::from_secs(1).saturating_sub(numbers.elapsed()));
+            if beat.elapsed() >= BEAT {
+                beat = Instant::now();
+                write!(out, ": beat\n\n")?;
+                out.flush()?;
+            }
             if numbers.elapsed() >= Duration::from_secs(1) {
                 numbers = Instant::now();
                 let mut read = json!(cx.live.numbers(cx.host.as_ref()));
                 read["now"] = json!(crate::host::unix_seconds(cx.host.now()));
-                event(out, "numbers", &read.to_string())?;
-                last = Instant::now();
+                change(out, "numbers", &read.to_string())?;
                 stirred = turn != seen;
                 seen = turn;
                 break;
@@ -348,11 +360,6 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
                 stirred = true;
                 seen = turn;
                 break;
-            }
-            if last.elapsed() >= BEAT {
-                write!(out, ": \n\n")?;
-                out.flush()?;
-                last = Instant::now();
             }
         }
     }

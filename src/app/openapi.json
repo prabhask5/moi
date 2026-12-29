@@ -1,0 +1,2409 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "moi",
+  "version": "1",
+  "summary": "Your server, as moi's app shows it.",
+  "description": "Everything the web app shows and does. An iPhone app or a script needs two things: this address, and a token made in moi, Settings, API tokens. The token goes with every request: `Authorization: Bearer moi_…`. It does what the app does, except sign in and out, change the passcode or passkeys, and make or stop tokens. What is risky needs the passcode or a passkey with it, in the request that does it. This description only grows."
+ },
+ "servers": [
+  {
+   "url": "/"
+  }
+ ],
+ "paths": {
+  "/api/v1/instance": {
+   "get": {
+    "summary": "What there is at this address, before there is a token.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "It is moi.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Instance"
+        }
+       }
+      }
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    }
+   }
+  },
+  "/api/v1/openapi.json": {
+   "get": {
+    "summary": "This description.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "OpenAPI 3.1.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/challenge": {
+   "get": {
+    "summary": "What a browser needs to use a passkey, or with the purpose `add` to make one.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "The options for `navigator.credentials`: `get` or `create`.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "get": {
+           "type": "object"
+          },
+          "create": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     }
+    },
+    "parameters": [
+     {
+      "name": "purpose",
+      "in": "query",
+      "required": true,
+      "description": "What the answer will be good for, and nothing else: `signin`, `grant:<client>`, `passcode`, `add`, or the button's own (see Act).",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/signin": {
+   "post": {
+    "summary": "Sign a browser in with the passcode or a passkey. An app with a token has no use for it.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "Signed in: the answer sets the cookie.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Done"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "oneOf": [
+         {
+          "type": "object",
+          "properties": {
+           "passcode": {
+            "$ref": "#/components/schemas/Passcode"
+           }
+          },
+          "required": [
+           "passcode"
+          ]
+         },
+         {
+          "$ref": "#/components/schemas/PasskeyProof"
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/setup/{code}": {
+   "get": {
+    "summary": "Until when the link of `moi app passcode` works.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "It works.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "until": {
+           "$ref": "#/components/schemas/Time"
+          }
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "$ref": "#/components/responses/Gone"
+     }
+    },
+    "parameters": [
+     {
+      "name": "code",
+      "in": "path",
+      "required": true,
+      "description": "The end of the link.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/setup": {
+   "post": {
+    "summary": "Choose a passcode on the page of that link, once. It signs the browser in.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "Chosen, and signed in.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Done"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "410": {
+      "$ref": "#/components/responses/Gone"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string",
+          "description": "The end of the link."
+         },
+         "new": {
+          "$ref": "#/components/schemas/Passcode"
+         }
+        },
+        "required": [
+         "code",
+         "new"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/adding": {
+   "get": {
+    "summary": "What the page asks about a chat that wants to use moi (OAuth).",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "The chat, and how long each level may last.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "app": {
+           "type": "string",
+           "description": "What it calls itself."
+          },
+          "client": {
+           "type": "string",
+           "description": "Its id."
+          },
+          "days": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "level": {
+              "$ref": "#/components/schemas/Level"
+             },
+             "days": {
+              "type": "integer",
+              "description": "The most days."
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     }
+    }
+   }
+  },
+  "/api/v1/grant": {
+   "post": {
+    "summary": "Let that chat use moi, with a proof of who you are.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "Where the browser goes back to.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "go": {
+           "type": "string",
+           "description": "The chat's own address, with its code."
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "form": {
+          "type": "object",
+          "description": "The chat's own request, with `level`, `days` and `name` as chosen."
+         },
+         "proof": {
+          "$ref": "#/components/schemas/Proof"
+         }
+        },
+        "required": [
+         "form",
+         "proof"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/state": {
+   "get": {
+    "summary": "Everything the app shows, as it is now.",
+    "security": [
+     {
+      "token": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The state.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/State"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    }
+   }
+  },
+  "/api/v1/live": {
+   "get": {
+    "summary": "The state and the numbers, as they change.",
+    "security": [
+     {
+      "token": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Server-sent events: `ready` at once; `change` for whatever changed; the comment `beat` every 20 seconds.",
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "type": "string",
+         "description": "The `data` of a `change` is JSON: `names` says what changed, and each has its value under its own name. `state` is the whole State, at first and whenever it differs. `numbers` are the Numbers, every second. `more` is true where something changed that the State doesn't hold: an approval or a feed that is open is asked for again. `trouble` is a sentence: something you asked for failed after its answer. The stream ends when the token is stopped. Whoever hears nothing for 45 seconds connects again."
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    }
+   }
+  },
+  "/api/v1/graph": {
+   "get": {
+    "summary": "97 readings of a metric, the last one now.",
+    "security": [
+     {
+      "token": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The readings, a gap as null, and the most the axis holds.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "values": {
+           "type": "array",
+           "items": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          },
+          "max": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     }
+    },
+    "parameters": [
+     {
+      "name": "metric",
+      "in": "query",
+      "required": true,
+      "description": "mem, disk: GB, MB/s. cpu, heat: percent, °C. Of an app: ping (ms), amem (GB), acpu (percent). dns: percent blocked.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "mem",
+        "cpu",
+        "heat",
+        "disk",
+        "dns",
+        "ping",
+        "amem",
+        "acpu"
+       ]
+      }
+     },
+     {
+      "name": "range",
+      "in": "query",
+      "required": true,
+      "description": "How far back.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1h",
+        "24h",
+        "7d",
+        "30d"
+       ]
+      }
+     },
+     {
+      "name": "of",
+      "in": "query",
+      "required": false,
+      "description": "The app's id, for ping, amem and acpu.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/approval/{id}": {
+   "get": {
+    "summary": "What a session asks for, change by change.",
+    "security": [
+     {
+      "token": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The approval. `state` is waits, applying, done, denied, expired, failed, ended or missing; `shown` goes back with the yes.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "From `needs`, or the end of a push's address.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/feed/{grant}/{kind}": {
+   "get": {
+    "summary": "What went on in a session's window, live.",
+    "security": [
+     {
+      "token": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The commands, newest first.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     }
+    },
+    "parameters": [
+     {
+      "name": "grant",
+      "in": "path",
+      "required": true,
+      "description": "The session's id, from `mcp.grants`.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "kind",
+      "in": "path",
+      "required": true,
+      "description": "`writes` or `root`.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "writes",
+        "root"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/act": {
+   "post": {
+    "summary": "Press a button.",
+    "security": [
+     {
+      "token": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "It is done, or goes on by itself: the State shows how far it is, and `trouble` on the stream says if it fails.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Acted"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    },
+    "description": "A risky one carries its proof in the same request. Nothing is kept for later: with no signal it is not done.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Act"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/signout": {
+   "post": {
+    "summary": "Sign this browser out, or every one. Tokens go on working.",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Signed out.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Done"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "everywhere": {
+          "type": "boolean",
+          "description": "Every browser, this one too."
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/passcode": {
+   "post": {
+    "summary": "Choose another passcode.",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "It counts from now on.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Done"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "new": {
+          "$ref": "#/components/schemas/Passcode"
+         },
+         "proof": {
+          "$ref": "#/components/schemas/Proof"
+         }
+        },
+        "required": [
+         "new",
+         "proof"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/passkeys": {
+   "post": {
+    "summary": "Keep a passkey that this browser made.",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Added.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string",
+           "description": "Its id."
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "challenge": {
+          "type": "string",
+          "description": "From `challenge`."
+         },
+         "credential": {
+          "type": "object"
+         },
+         "proof": {
+          "$ref": "#/components/schemas/Proof"
+         }
+        },
+        "required": [
+         "challenge",
+         "credential",
+         "proof"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/push": {
+   "get": {
+    "summary": "The key a browser needs to take pushes (Web Push).",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The public key.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "key": {
+           "type": "string",
+           "description": "base64url."
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     }
+    }
+   },
+   "post": {
+    "summary": "This browser takes pushes: moi sends the test.",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The test is on its way.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "The browser's own subscription."
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/rang": {
+   "post": {
+    "summary": "The test arrived: this browser rings from now on.",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "It rings.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     }
+    }
+   }
+  },
+  "/api/v1/terminal/challenge": {
+   "get": {
+    "summary": "What a browser needs to open Terminal with a passkey.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "The options for `navigator.credentials.get`.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "get": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    }
+   }
+  },
+  "/api/v1/terminal/open": {
+   "post": {
+    "summary": "A pass for Terminal, for a passkey's answer.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "The pass.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "pass": {
+           "type": "string",
+           "description": "Good while Terminal is open, and for `terminal_lock` seconds after it."
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PasskeyProof"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/terminal/live": {
+   "get": {
+    "summary": "The server's own shell, over a WebSocket.",
+    "security": [
+     {}
+    ],
+    "responses": {
+     "200": {
+      "description": "Not used: the answer is 101, a WebSocket. The first message is JSON, `{\"pass\": …, \"size\": [columns, rows]}`. After it every binary message to moi is what is typed, and every binary message from moi is what the terminal prints. `{\"size\": …}` changes the size, `{\"new\": true}` opens a new session once moi said `{\"ended\": true}`. `{\"error\": …}` says why there is no shell. Closed with 4001, the pass is worth nothing any more: ask for the passcode again."
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "503": {
+      "$ref": "#/components/responses/Stopped"
+     }
+    },
+    "description": "A pass comes from the button `terminal` with the passcode, or from `terminal/open` with a passkey."
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "token": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "Made in moi, Settings, API tokens. It doesn't run out."
+   },
+   "cookie": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "__Host-moi",
+    "description": "A browser of moi's own pages. Its POST must come from moi's own origin."
+   }
+  },
+  "responses": {
+   "NotUnderstood": {
+    "description": "What was sent is not right.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "SignedOut": {
+    "description": "Not signed in, or the token is no good any more: `signed_out`.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "NotAllowed": {
+    "description": "Not without a proof: `needs_proof` (send one), `wrong_passcode`, or `not_allowed`.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "NotForTokens": {
+    "description": "Only in moi itself: `not_for_tokens`; or as NotAllowed.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "NotFound": {
+    "description": "There is no such address or button.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "NotDone": {
+    "description": "It was not done, and the sentence says why. Nothing was changed.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "Gone": {
+    "description": "The link was used or ran out.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    }
+   },
+   "Wait": {
+    "description": "Too many wrong passcodes, everybody's together: none is taken until `until`. Tokens, passkeys and signed-in browsers go on working.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    },
+    "headers": {
+     "Retry-After": {
+      "description": "Seconds.",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    }
+   },
+   "Stopped": {
+    "description": "moi has stopped or is starting. The server and its apps may run: ask again.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    },
+    "headers": {
+     "Retry-After": {
+      "description": "Seconds.",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Refused": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "type": "string",
+        "description": "A word to act on."
+       },
+       "message": {
+        "type": "string",
+        "description": "A sentence to show."
+       },
+       "until": {
+        "$ref": "#/components/schemas/Time",
+        "description": "With `wait`: until when."
+       },
+       "wrong": {
+        "type": "boolean",
+        "description": "With `wait`: whether this try was looked at, and wrong."
+       }
+      },
+      "required": [
+       "code",
+       "message"
+      ]
+     }
+    },
+    "required": [
+     "error"
+    ]
+   },
+   "Done": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "const": true
+     }
+    }
+   },
+   "Acted": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "const": true
+     },
+     "value": {
+      "type": "string",
+      "description": "With `secret show`."
+     },
+     "link": {
+      "type": "string",
+      "description": "With `context share`."
+     },
+     "pass": {
+      "type": "string",
+      "description": "With `terminal`."
+     },
+     "token": {
+      "type": "string",
+      "description": "With `token make`: told this once."
+     },
+     "address": {
+      "type": "string",
+      "description": "With `token make`: this server's."
+     }
+    }
+   },
+   "Passcode": {
+    "type": "string",
+    "pattern": "^[0-9]{6,12}$",
+    "description": "6 to 12 digits."
+   },
+   "PasskeyProof": {
+    "type": "object",
+    "properties": {
+     "purpose": {
+      "type": "string",
+      "description": "As the challenge was asked for."
+     },
+     "challenge": {
+      "type": "string",
+      "description": "From `challenge`; good once, for five minutes."
+     },
+     "credential": {
+      "type": "object",
+      "description": "The browser's answer, its bytes as base64url."
+     }
+    },
+    "required": [
+     "challenge",
+     "credential"
+    ]
+   },
+   "Proof": {
+    "oneOf": [
+     {
+      "type": "object",
+      "properties": {
+       "passcode": {
+        "$ref": "#/components/schemas/Passcode"
+       }
+      },
+      "required": [
+       "passcode"
+      ]
+     },
+     {
+      "$ref": "#/components/schemas/PasskeyProof"
+     }
+    ]
+   },
+   "Time": {
+    "type": "integer",
+    "description": "Seconds since 1970."
+   },
+   "Level": {
+    "type": "string",
+    "enum": [
+     "read",
+     "plan",
+     "write",
+     "exec"
+    ]
+   },
+   "Instance": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "const": "moi"
+     },
+     "version": {
+      "type": "string",
+      "description": "moi's."
+     },
+     "api_version": {
+      "const": 1
+     },
+     "configured": {
+      "type": "boolean",
+      "description": "Whether somebody can come in."
+     },
+     "now": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "build": {
+      "type": "string",
+      "description": "Which files the pages are made of."
+     },
+     "passcode": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "digits": {
+          "type": "integer",
+          "description": "How many it has."
+         },
+         "wait_until": {
+          "type": [
+           "integer",
+           "null"
+          ],
+          "description": "Until when none is taken."
+         }
+        }
+       }
+      ]
+     },
+     "passkeys": {
+      "type": "boolean",
+      "description": "Whether there is one for this address."
+     },
+     "pages": {
+      "type": "string",
+      "description": "`mcp`: only the sessions of Claude and ChatGPT are here.",
+      "enum": [
+       "all",
+       "mcp"
+      ]
+     },
+     "demo": {
+      "type": "boolean",
+      "description": "Whether /demo is open."
+     }
+    },
+    "required": [
+     "name",
+     "version",
+     "api_version",
+     "configured"
+    ]
+   },
+   "Act": {
+    "oneOf": [
+     {
+      "type": "object",
+      "description": "Say what becomes of something nobody needs. A yes needs a proof, made for `answer:<id>`.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "answer"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `needs`."
+         },
+         "yes": {
+          "type": "boolean",
+          "description": "Remove it; false keeps it, and it is not asked again."
+         }
+        },
+        "required": [
+         "id",
+         "yes"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Say yes to a session. Its proof is made for `approve:<id>`.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "approve"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "The approval's."
+         },
+         "shown": {
+          "type": "string",
+          "description": "As the approval had it: what you saw is what is done."
+         },
+         "hours": {
+          "type": "integer",
+          "description": "Let this session write without asking for so long: 1, 4 or 12."
+         },
+         "secrets": {
+          "type": "object",
+          "description": "What it needs, by the name in `secrets`."
+         }
+        },
+        "required": [
+         "id",
+         "shown"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Ring a device once.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "app devices test"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "device": {
+          "type": "string",
+          "description": "From `settings.ringing`."
+         }
+        },
+        "required": [
+         "device"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Restart an app.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "apps restart"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id."
+         }
+        },
+        "required": [
+         "app"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Start an app that was stopped.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "apps start"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id."
+         }
+        },
+        "required": [
+         "app"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Stop an app: it stays off, after a restart of the server too.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "apps stop"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id."
+         }
+        },
+        "required": [
+         "app"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Make a backup now.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "backup"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Make a link for a chat, good for an hour. The answer has `link`.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "context share"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "End such a link.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "context share revoke"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `settings.links`."
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Say no to a session.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "deny"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "The approval's."
+         },
+         "reason": {
+          "type": "string",
+          "description": "The session is told."
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Sign a device out. Not for a token.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "device out"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `settings.devices`."
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Put the devbox to sleep.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "devbox sleep"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Update devbox.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "devbox update"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Wake the devbox.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "devbox wake"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Let the State hold more changes, for everybody who looks.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "log earlier"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "End a session.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "mcp revoke"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "grant": {
+          "type": "string",
+          "description": "The session's id."
+         }
+        },
+        "required": [
+         "grant"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Don't ring for an app, or ring again.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "monitors mute"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id."
+         },
+         "for": {
+          "type": "string",
+          "description": "How long.",
+          "enum": [
+           "1h",
+           "morning",
+           "up",
+           "off"
+          ]
+         }
+        },
+        "required": [
+         "app",
+         "for"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Stop asking an app whether it is up.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "monitors pause"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id."
+         }
+        },
+        "required": [
+         "app"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Ask it again.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "monitors resume"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id."
+         }
+        },
+        "required": [
+         "app"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Remove a passkey; whoever came in with it is signed out. Its proof is made for `passkey remove:<id>`. Not for a token.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "passkey remove"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `settings.passkeys`."
+         }
+        },
+        "required": [
+         "id"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Whether this browser rings when something is down. Not for a token.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "push down"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "on": {
+          "type": "boolean",
+          "description": "Whether."
+         }
+        },
+        "required": [
+         "on"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Replace a secret. Its proof is made for `secret set:<id>`.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "secret set"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `secrets.list`."
+         },
+         "value": {
+          "type": "string",
+          "description": "The new one. It is tried first; the old one stays until it works."
+         }
+        },
+        "required": [
+         "id",
+         "value"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Show a secret. The answer has `value`, and it is written down that it was shown. Its proof is made for `secret show:<id>`.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "secret show"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `secrets.list`."
+         }
+        },
+        "required": [
+         "id"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "A pass for `terminal/live`, for the passcode. The answer has `pass`. Its proof is made for `terminal`.",
+      "required": [
+       "what",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "terminal"
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Make a token. The answer has `token`, this once. Its proof is made for `token make`. Not for a token.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "token make"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "What it is for."
+         }
+        }
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Stop a token: its streams end at once. Not for a token.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "token stop"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "From `settings.tokens`."
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Take a change back. Its proof is made for `undo:<code>`.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "undo"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string",
+          "description": "From a change's `undo`."
+         }
+        },
+        "required": [
+         "code"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Update an app.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "updates now"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "app": {
+          "type": "string",
+          "description": "The app's id; every one that has something newer where it is left out."
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "End a window: the session asks again.",
+      "required": [
+       "what",
+       "about"
+      ],
+      "properties": {
+       "what": {
+        "const": "window end"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "grant": {
+          "type": "string",
+          "description": "The session's id."
+         },
+         "kind": {
+          "type": "string",
+          "description": "Which.",
+          "enum": [
+           "root",
+           "write"
+          ]
+         }
+        },
+        "required": [
+         "grant",
+         "kind"
+        ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "One hour more for a write window. Its proof is made for `window more:<grant>`.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "window more"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "grant": {
+          "type": "string",
+          "description": "The session's id."
+         }
+        },
+        "required": [
+         "grant"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Let a session run commands as root for a while. Its proof is made for `window root:<grant>:<hours>`.",
+      "required": [
+       "what",
+       "about",
+       "proof"
+      ],
+      "properties": {
+       "what": {
+        "const": "window root"
+       },
+       "about": {
+        "type": "object",
+        "properties": {
+         "grant": {
+          "type": "string",
+          "description": "The session's id."
+         },
+         "hours": {
+          "type": "integer",
+          "description": "1, 4 or 12."
+         }
+        },
+        "required": [
+         "grant",
+         "hours"
+        ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     }
+    ],
+    "description": "`what` is the button, `about` what it is about."
+   },
+   "Numbers": {
+    "type": "object",
+    "properties": {
+     "mem": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "mem_max": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "cpu": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "cores": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "heat": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "disk": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "now": {
+      "$ref": "#/components/schemas/Time"
+     }
+    },
+    "description": "GB, GB, percent of all cores, how many, °C, MB a second. What the machine doesn't say is null."
+   },
+   "State": {
+    "type": "object",
+    "properties": {
+     "pages": {
+      "type": "string",
+      "description": "As in Instance."
+     },
+     "host": {
+      "type": "string",
+      "description": "This server's address."
+     },
+     "now": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "numbers": {
+      "$ref": "#/components/schemas/Numbers"
+     },
+     "up_since": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "looked": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "boot": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "For a while after the server started: `at`, `quiet_until`, `done`."
+     },
+     "terminal_lock": {
+      "type": "integer",
+      "description": "After how many seconds Terminal asks again."
+     },
+     "needs": {
+      "type": "array",
+      "description": "What needs you, the newest first: `id`, `kind` (approval, asks, down, wrong), `icon`, `title`, `note`.",
+      "items": {
+       "type": "object"
+      }
+     },
+     "apps": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/App"
+      }
+     },
+     "lately": {
+      "type": "array",
+      "description": "The last things that happened: `icon`, `what`, `at`.",
+      "items": {
+       "type": "object"
+      }
+     },
+     "metrics": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "`disks`, `by_memory`, `by_cpu`, `checks`, `warm` (°C)."
+     },
+     "backups": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "`last`, `size`, `next`, `kept`, `away`, `runs`, `running` (`steps`, `done`), `failed`, `checks`."
+     },
+     "adguard": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "`state`, `blocked`, `questions`, `blocked_share`, `answers` (ms), `devices`, `most`."
+     },
+     "devbox": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "`state` (awake, asleep, waking, down), `since`, `memory`, `disk` (used, in all; 0: no limit), `version`, `next`, `names`, `home`."
+     },
+     "secrets": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "`list`: `id`, `name`, `used_by`, `state`. Never a value."
+     },
+     "logs": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "`changes` (`what`, `at`, `who`, `undo`), `jobs`, `more`."
+     },
+     "mcp": {
+      "type": "object",
+      "description": "`grants`, `windows`, `calls`, and the connector's `address`."
+     },
+     "settings": {
+      "type": "object",
+      "description": "`passcode`, `passkeys`, `devices`, `tokens`, `ringing`, `links`, `version`."
+     }
+    },
+    "description": "What this server does not have is null, with everything about it."
+   },
+   "App": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "For the buttons."
+     },
+     "name": {
+      "type": "string",
+      "description": "For people."
+     },
+     "address": {
+      "type": "string",
+      "description": "Where it is."
+     },
+     "home": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "who": {
+      "type": "string",
+      "description": "Who may open it.",
+      "enum": [
+       "you",
+       "anyone",
+       "home",
+       "public"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "description": "How it stands.",
+      "enum": [
+       "up",
+       "down",
+       "starting",
+       "updating",
+       "stopped",
+       "unwatched"
+      ]
+     },
+     "since": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "why": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "version": {
+      "type": "string",
+      "description": "What runs."
+     },
+     "next": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "What is ready."
+     },
+     "updates": {
+      "type": "boolean",
+      "description": "Whether moi can update it."
+     },
+     "day": {
+      "type": "array",
+      "description": "The last 24 hours: 1 up, 0 down at some moment, null where nobody looked.",
+      "items": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
+     },
+     "up24": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "up30": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "memory": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "GB."
+     },
+     "cpu": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "description": "Percent of all cores."
+     },
+     "muted_until": {
+      "type": "integer",
+      "description": "0: until it is up again; in the past: it rings."
+     },
+     "no": {
+      "type": "array",
+      "description": "The graphs there are none of.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ }
+}

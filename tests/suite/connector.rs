@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::common;
 
 pub(crate) const ORIGIN: &str = "https://moi.example.com";
+pub(crate) const PASSCODE: &str = "402711";
 const RP: &str = "moi.example.com";
 const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
 
@@ -207,26 +208,42 @@ impl Server {
         String::from_utf8(out).unwrap()
     }
 
-    /// The first passkey, from the one-time link.
+    /// The passcode [`PASSCODE`], chosen on the page of the one-time link, and a passkey beside it.
     pub(crate) fn first_passkey(&mut self, phone: &Phone) {
-        let link = self.moi(&["mcp", "passkey"]);
-        let code = link.split("/setup/").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
-        assert_eq!(self.get(&format!("/api/setup/{code}")).status, 200);
-        let begun = self.json(&format!("/api/webauthn?purpose=setup:{code}"));
-        let challenge = begun["create"]["challenge"].as_str().unwrap().to_string();
-        let (status, done) = self.post("/api/webauthn", &json!({ "purpose": format!("setup:{code}"), "challenge": challenge, "credential": phone.create(&challenge) }));
+        let code = self.setup_code();
+        assert_eq!(self.get(&format!("/api/v1/setup/{code}")).status, 200);
+        let (status, done) = self.post("/api/v1/setup", &json!({ "code": code, "new": PASSCODE }));
         assert_eq!(status, 200, "{done}");
+        let (status, done) = self.add_passkey(phone, &json!({ "passcode": PASSCODE }));
+        assert_eq!(status, 200, "{done}");
+        // signed in with it from here on, as a phone that uses it is
+        let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(self.cx.host.as_ref()).unwrap();
+        let set = "UPDATE app_sessions SET passkey = ?1 WHERE made = (SELECT MAX(made) FROM app_sessions)";
+        db.conn().execute(set, [b64::url(&phone.id)]).unwrap();
+    }
+
+    /// The code of a new link of `moi app passcode`.
+    pub(crate) fn setup_code(&self) -> String {
+        let link = self.moi(&["app", "passcode"]);
+        link.split("/setup/").nth(1).unwrap().split_whitespace().next().unwrap().to_string()
+    }
+
+    pub(crate) fn add_passkey(&mut self, phone: &Phone, proof: &Value) -> (u16, Value) {
+        let begun = self.json("/api/v1/challenge?purpose=add");
+        let Some(challenge) = begun["create"]["challenge"].as_str().map(str::to_string) else { return (403, begun) };
+        let body = json!({ "challenge": challenge, "credential": phone.create(&challenge), "proof": proof });
+        self.post("/api/v1/passkeys", &body)
     }
 
     /// Ask for a challenge for `purpose`, and send the phone's signature over it with `form`.
     /// The page of an approval holds what ties the answer to the plan it shows.
     pub(crate) fn shown(&self, id: &str) -> String {
-        self.json(&format!("/api/approval/{id}"))["shown"].as_str().unwrap_or_default().to_string()
+        self.json(&format!("/api/v1/approval/{id}"))["shown"].as_str().unwrap_or_default().to_string()
     }
 
     /// The passkey's answer for `purpose`: a challenge moi made for it, signed.
     pub(crate) fn proof(&mut self, phone: &mut Phone, purpose: &str) -> Result<Value, Value> {
-        let begun = self.json(&format!("/api/webauthn?purpose={}", cestmoi::mcp::http::encode(purpose)));
+        let begun = self.json(&format!("/api/v1/challenge?purpose={}", cestmoi::mcp::http::encode(purpose)));
         let Some(challenge) = begun["get"]["challenge"].as_str().map(str::to_string) else { return Err(begun) };
         Ok(json!({ "purpose": purpose, "challenge": challenge, "credential": phone.get(&challenge) }))
     }
@@ -235,8 +252,11 @@ impl Server {
     pub(crate) fn sign(&mut self, phone: &mut Phone, purpose: &str, form: Value) -> (u16, Value) {
         match self.proof(phone, purpose) {
             Ok(mut body) => {
-                body["form"] = form;
-                self.post("/api/webauthn", &body)
+                if purpose == "signin" {
+                    return self.post("/api/v1/signin", &body);
+                }
+                body = json!({ "form": form, "proof": body });
+                self.post("/api/v1/grant", &body)
             }
             Err(refused) => (403, refused),
         }
@@ -245,13 +265,13 @@ impl Server {
     /// A button of the app: with the passkey's answer made for it, where it is sensitive.
     pub(crate) fn act(&mut self, phone: Option<&mut Phone>, what: &str, about: Value) -> (u16, Value) {
         let mut body = json!({ "what": what, "about": about });
-        if let (Some(phone), Some(purpose)) = (phone, cestmoi::app::acts::sensitive(what, &body["about"])) {
+        if let (Some(phone), Some(purpose)) = (phone, cestmoi::app::acts::risky(what, &body["about"])) {
             match self.proof(phone, &purpose) {
                 Ok(proof) => body["proof"] = proof,
                 Err(refused) => return (403, refused),
             }
         }
-        self.post("/api/act", &body)
+        self.post("/api/v1/act", &body)
     }
 
     /// Approve what waits, as its page shows it now.
@@ -418,7 +438,7 @@ fn every_response_carries_the_safety_headers() {
         "/sw.js",
         "/nothing",
         "/.well-known/oauth-authorization-server",
-        "/api/state",
+        "/api/v1/state",
         "/signin",
     ] {
         let r = s.get(path);
@@ -448,19 +468,17 @@ fn everything_of_the_server_needs_a_passkey_and_its_own_origin() {
     let mut s = server("connector-session", "");
     // the pages are files that say nothing; what they ask is refused until somebody is signed in
     assert_eq!(s.get("/").status, 200);
-    for asked in ["state", "live", "graph?metric=mem&range=24h", "approval/x", "feed/x/root", "pairing", "push"] {
-        let r = s.get(&format!("/api/{asked}"));
-        assert_eq!(r.status, 401, "{asked}");
+    for asked in ["state", "live", "graph?metric=mem&range=24h", "approval/x", "feed/x/root", "push"] {
         let r = s.get(&format!("/api/v1/{asked}"));
-        assert_eq!(r.status, 401, "v1 {asked}");
+        assert_eq!(r.status, 401, "{asked}");
     }
     for posted in ["act", "push", "rang", "signout"] {
-        assert_eq!(s.post(&format!("/api/{posted}"), &json!({ "what": "backup", "about": {} })).0, 401, "{posted}");
+        assert_eq!(s.post(&format!("/api/v1/{posted}"), &json!({ "what": "backup", "about": {} })).0, 401, "{posted}");
     }
-    assert_eq!(s.json("/api/webauthn?purpose=signin")["ok"], false);
+    assert_eq!(s.json("/api/v1/challenge?purpose=signin")["error"]["code"], "no_passkey");
     let phone = Phone::new();
     s.first_passkey(&phone);
-    assert_eq!(s.get("/api/state").status, 200);
+    assert_eq!(s.get("/api/v1/state").status, 200);
     // a request from another site, or with no origin, is refused, whatever cookie it carries
     let cookie = s.cookie.clone().unwrap();
     for origin in [Some("https://evil.example"), None] {
@@ -468,18 +486,17 @@ fn everything_of_the_server_needs_a_passkey_and_its_own_origin() {
         if let Some(o) = origin {
             h.push(("origin", o));
         }
-        let r = s.send("POST", "/api/act", &h, br#"{"what":"backup","about":{}}"#);
+        let r = s.send("POST", "/api/v1/act", &h, br#"{"what":"backup","about":{}}"#);
         assert_eq!(r.status, 403, "{origin:?}");
     }
-    // the setup link works once
-    let link = s.moi(&["mcp", "passkey"]);
-    let code = link.split("/setup/").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
-    let other = Phone::new();
-    let begun = s.json(&format!("/api/webauthn?purpose=setup:{code}"));
-    let challenge = begun["create"]["challenge"].as_str().unwrap().to_string();
-    assert_eq!(s.post("/api/webauthn", &json!({ "purpose": format!("setup:{code}"), "challenge": challenge, "credential": other.create(&challenge) })).0, 200);
-    assert_eq!(s.get(&format!("/api/setup/{code}")).status, 410);
-    assert_eq!(s.json(&format!("/api/webauthn?purpose=setup:{code}"))["ok"], false);
+    // an app that forgot its token is no browser, and hears what is missing
+    let kept = s.cookie.take();
+    let r = s.send("POST", "/api/v1/act", &[], br#"{"what":"backup","about":{}}"#);
+    s.cookie = kept;
+    let said: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!((r.status, said["error"]["code"].as_str()), (401, Some("signed_out")));
+    // so is one that asks for an address of moi's with a cookie and no origin
+    assert_eq!(s.send("POST", "/api/v1/signout", &[("cookie", cookie.as_str())], b"{}").status, 403);
 }
 
 #[test]
@@ -496,7 +513,7 @@ fn only_the_users_passkey_approves() {
     // the session's own token is no sign-in and no passkey, on either way in
     let auth = format!("Bearer {}", app.access);
     let (body, cookie) = (answer(&s, Value::Null).to_string(), s.cookie.take());
-    for path in ["/api/act", "/api/v1/act"] {
+    for path in ["/api/v1/act", "/api/v1/act"] {
         let h = [("authorization", auth.as_str()), ("origin", ORIGIN)];
         assert_eq!(s.send("POST", path, &h, body.as_bytes()).status, 401, "{path}");
     }
@@ -507,7 +524,7 @@ fn only_the_users_passkey_approves() {
     // signed in is not enough, nor is a word that says it was proven
     for proof in [Value::Null, json!({ "pin": true }), json!({ "purpose": purpose, "ok": true })] {
         let body = answer(&s, proof);
-        assert_eq!(s.post("/api/act", &body).0, 403, "{body}");
+        assert_eq!(s.post("/api/v1/act", &body).0, 403, "{body}");
     }
 
     // a passkey of another device, a signature made for something else, another origin, another
@@ -515,14 +532,14 @@ fn only_the_users_passkey_approves() {
     let mut stranger = Phone::new();
     let foreign = s.proof(&mut stranger, &purpose).unwrap();
     let body = answer(&s, foreign);
-    assert_eq!(s.post("/api/act", &body).0, 403);
+    assert_eq!(s.post("/api/v1/act", &body).0, 403);
     for other in ["signin", "terminal", "undo:7f3a", "approve"] {
         // (an approval that does not exist gets no challenge at all)
         let Ok(mut made) = s.proof(&mut phone, other) else { continue };
         for says in [other, purpose.as_str()] {
             made["purpose"] = json!(says);
             let body = answer(&s, made.clone());
-            assert_eq!(s.post("/api/act", &body).0, 403, "{other} said to be {says}");
+            assert_eq!(s.post("/api/v1/act", &body).0, 403, "{other} said to be {says}");
         }
     }
     for spoil in ["origin", "rp", "verify", "signature"] {
@@ -545,20 +562,20 @@ fn only_the_users_passkey_approves() {
             proof["credential"]["response"]["signature"] = json!(b64::url(&sig));
         }
         let body = answer(&s, proof);
-        let (status, said) = s.post("/api/act", &body);
+        let (status, said) = s.post("/api/v1/act", &body);
         assert_eq!(status, 403, "{spoil}: {said}");
         std::mem::swap(&mut p.key, &mut phone.key);
         phone.count = p.count;
     }
-    assert_eq!(s.json(&format!("/api/approval/{id}"))["state"], "waits");
+    assert_eq!(s.json(&format!("/api/v1/approval/{id}"))["state"], "waits");
 
     // the user's phone approves, once
     let proof = s.proof(&mut phone, &purpose).unwrap();
     let body = answer(&s, proof);
-    let (status, said) = s.post("/api/act", &body);
+    let (status, said) = s.post("/api/v1/act", &body);
     assert_eq!(status, 200, "{said}");
     // the same answer again: the challenge is gone
-    assert_eq!(s.post("/api/act", &body).0, 403);
+    assert_eq!(s.post("/api/v1/act", &body).0, 403);
     // and a new one: it was answered
     assert_eq!(s.approve(&mut phone, &id, json!({})).0, 403);
     let done = until_done(&s, &app, &id);
@@ -573,7 +590,7 @@ fn a_passkey_whose_count_goes_back_is_refused() {
     phone.count = 0;
     let (status, said) = s.sign(&mut phone, "signin", json!({}));
     assert_eq!(status, 403, "{said}");
-    assert!(said["error"].as_str().unwrap().contains("copied"));
+    assert!(said["error"]["message"].as_str().unwrap().contains("copied"));
 }
 
 #[test]
@@ -667,9 +684,8 @@ fn a_grant_never_does_more_than_it_says() {
             "notes",
             "daemon",
             "--config /etc/shadow status",
-            "mcp passkey",
-            "devbox passkey",
-            "mcp pin",
+            "app passcode",
+            "devbox passcode",
             "diff --show-secrets",
             "diff HEAD --show-secrets",
             "--json diff --show-secrets",
@@ -680,7 +696,7 @@ fn a_grant_never_does_more_than_it_says() {
         }
     }
     // a read grant that tries to plan is written down as refused
-    let calls = s.json("/api/state")["mcp"]["calls"].to_string();
+    let calls = s.json("/api/v1/state")["mcp"]["calls"].to_string();
     assert!(calls.contains("refused"), "{calls}");
 }
 
@@ -715,7 +731,7 @@ fn no_answer_holds_a_secret() {
     for line in ["data forget /etc/dokploy", "keep /srv/photos", "backup", "context"] {
         answers.push(call(&s, &app, "moi_plan", json!({ "command": line })).to_string());
     }
-    let state = s.get("/api/state");
+    let state = s.get("/api/v1/state");
     assert_eq!(state.status, 200);
     answers.push(String::from_utf8(state.body).unwrap());
     for (i, a) in answers.iter().enumerate() {
@@ -737,7 +753,7 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     assert_eq!(p["why"], "firewall", "{p}");
     let waiting = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
-    let page = s.json(&format!("/api/approval/{id}"));
+    let page = s.json(&format!("/api/v1/approval/{id}"));
     assert_eq!((&page["window"], &page["who"]), (&json!(true), &json!("Claude, laptop")), "{page}");
     assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 4 })).0, 200);
     // a window of a length moi does not open is refused
@@ -751,11 +767,11 @@ fn a_write_window_lets_writes_through_but_never_root_secrets_or_data() {
     let waits = call(&s, &app, "moi_apply", json!({ "plan": p3["id"] }));
     assert!(waits["structuredContent"]["waiting"].is_string(), "{waits}");
     // the window is on MCP, with End; ended, the next one waits again
-    let open = s.json("/api/state")["mcp"]["windows"][0].clone();
+    let open = s.json("/api/v1/state")["mcp"]["windows"][0].clone();
     assert_eq!((&open["kind"], &open["changes"]), (&json!("write"), &json!(2)), "{open}");
     let (status, said) = s.act(None, "window end", json!({ "grant": open["grant"], "kind": "write" }));
     assert_eq!(status, 200, "{said}");
-    assert_eq!(s.json("/api/state")["mcp"]["windows"], json!([]));
+    assert_eq!(s.json("/api/v1/state")["mcp"]["windows"], json!([]));
     let p4 = plan(&s, "firewall open 8443");
     assert!(call(&s, &app, "moi_apply", json!({ "plan": p4["id"] }))["structuredContent"]["waiting"].is_string());
     // a window is opened by the user only, never longer than 12 hours
@@ -818,7 +834,7 @@ fn root_on_the_real_server_waits_outside_a_window() {
     );
     let waiting = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
-    let page = s.json(&format!("/api/approval/{id}"));
+    let page = s.json(&format!("/api/v1/approval/{id}"));
     assert_eq!((&page["root"], &page["command"], &page["window"]), (&json!(true), &json!("uptime"), &json!(false)));
     // the user's yes runs it, here, as root
     let runs = |s: &Server| s.fixture.commands_run().iter().filter(|c| c.starts_with("systemd-run")).count();
@@ -837,11 +853,11 @@ fn root_on_the_real_server_waits_outside_a_window() {
     assert_eq!(s.act(None, "window root", root(1)).0, 403, "without the passkey");
     // the passkey asked for one hour opens no twelve
     let proof = s.proof(&mut phone, &format!("window root:{grant}:1")).unwrap();
-    assert_eq!(s.post("/api/act", &json!({ "what": "window root", "about": root(12), "proof": proof })).0, 403);
+    assert_eq!(s.post("/api/v1/act", &json!({ "what": "window root", "about": root(12), "proof": proof })).0, 403);
     assert_eq!(s.act(Some(&mut phone), "window root", root(1)).0, 200);
     let ran = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     assert!(ran["structuredContent"]["waiting"].is_null(), "{ran}");
-    let feed = s.json(&format!("/api/feed/{grant}/root"));
+    let feed = s.json(&format!("/api/v1/feed/{grant}/root"));
     assert_eq!(feed[0]["command"], "uptime", "{feed}");
     // a grant ended: its next call is refused
     assert_eq!(s.act(None, "mcp revoke", json!({ "grant": grant })).0, 200);
@@ -898,7 +914,7 @@ fn an_open_page_hears_at_once_that_what_was_approved_ended() {
     let waiting = call(&s, &app, "moi_exec", json!({ "command": "uptime" }));
     let id = waiting["structuredContent"]["waiting"].as_str().unwrap().to_string();
     assert_eq!(s.approve(&mut phone, &id, json!({})).0, 200);
-    let state = |s: &Server| s.json(&format!("/api/approval/{id}"))["state"].clone();
+    let state = |s: &Server| s.json(&format!("/api/v1/approval/{id}"))["state"].clone();
     assert_eq!(state(&s), "applying");
     let told = s.cx.live.turns();
     drop(held);
@@ -921,9 +937,9 @@ fn a_window_that_ended_still_shows_what_it_let_through() {
         .to_string();
     assert_eq!(s.approve(&mut phone, &id, json!({ "hours": 1 })).0, 200);
     until_done(&s, &app, &id);
-    let grant = s.json("/api/state")["mcp"]["grants"][0]["id"].as_str().unwrap().to_string();
+    let grant = s.json("/api/v1/state")["mcp"]["grants"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(s.act(None, "window end", json!({ "grant": grant, "kind": "write" })).0, 200);
-    let feed = s.json(&format!("/api/feed/{grant}/write"));
+    let feed = s.json(&format!("/api/v1/feed/{grant}/write"));
     assert_eq!(feed[0]["command"], "firewall open 8443", "{feed}");
 }
 
@@ -948,7 +964,7 @@ fn a_yes_is_to_the_plan_its_page_showed() {
     for shown in [json!(old), json!("something else")] {
         let (status, said) = s.act(Some(&mut phone), "approve", json!({ "id": id, "shown": shown }));
         assert_eq!(status, 409, "{said}");
-        assert!(said["error"].as_str().unwrap().contains("not the one this page showed"), "{said}");
+        assert!(said["error"]["message"].as_str().unwrap().contains("not the one this page showed"), "{said}");
     }
     // it still waits, and is approved on its page as it is now
     assert_ne!(s.shown(&id), old);
@@ -1039,9 +1055,9 @@ fn a_browser_that_is_not_signed_in_is_told_nothing_of_what_waits() {
     let plan =
         call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     call(&s, &app, "moi_apply", json!({ "plan": plan["id"] }));
-    assert_eq!(s.json("/api/state")["needs"][0]["title"], "Open port 8443 in the firewall");
+    assert_eq!(s.json("/api/v1/state")["needs"][0]["title"], "Open port 8443 in the firewall");
     s.cookie = None;
-    for path in ["/", "/mcp-sessions", "/signin", "/nowhere", "/api/state", "/api/live"] {
+    for path in ["/", "/mcp-sessions", "/signin", "/nowhere", "/api/v1/state", "/api/v1/live"] {
         let page = String::from_utf8(s.get(path).body).unwrap();
         assert!(!page.contains("port 8443") && !page.contains("Claude, laptop"), "{path}: {page}");
     }
@@ -1067,7 +1083,7 @@ fn an_approval_nobody_answers_runs_out() {
         call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }))
     };
     assert_eq!(waited["structuredContent"]["state"], "expired", "{waited}");
-    assert_eq!(s.json(&format!("/api/approval/{id}"))["state"], "expired");
+    assert_eq!(s.json(&format!("/api/v1/approval/{id}"))["state"], "expired");
     assert_eq!(s.approve(&mut phone, &id, json!({})).0, 403);
     // a plan older than 15 minutes is refused with plan again
     let p = call(&s, &app, "moi_plan", json!({ "command": "keep /srv/photos" }))["structuredContent"]["plan"].clone();
@@ -1091,48 +1107,53 @@ fn denying_tells_the_session_why() {
     let w = call(&s, &app, "moi_wait", json!({ "id": id, "seconds": 1 }));
     assert_eq!(w["structuredContent"]["state"], "denied");
     assert_eq!(w["structuredContent"]["reason"], "Keep the proxy, I still use it.");
-    let page = s.json(&format!("/api/approval/{id}"));
+    let page = s.json(&format!("/api/v1/approval/{id}"));
     assert_eq!((&page["state"], &page["reason"]), (&json!("denied"), &json!("Keep the proxy, I still use it.")));
 }
 
+/// The passcode answers for what is risky in the request that does it, as a passkey does, and everybody's
+/// wrong tries count together: at the page, at an approval and with a token.
 #[test]
-fn the_pin_approves_where_no_passkey_works_and_locks_after_five_tries() {
-    let (mut s, mut phone) = signed_in("connector-pin");
-    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
-    cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "246810").unwrap();
-    assert!(cestmoi::mcp::auth::set_pin(s.cx.host.as_ref(), &db, "12345").is_err());
+fn the_passcode_approves_and_wrong_ones_make_it_wait() {
+    let (mut s, mut phone) = signed_in("connector-passcode");
     let app = granted(&mut s, &mut phone, "write");
     let p = call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }))["structuredContent"]["plan"].clone();
     let id = call(&s, &app, "moi_apply", json!({ "plan": p["id"] }))["structuredContent"]["waiting"]
         .as_str()
         .unwrap()
         .to_string();
+    let body = |s: &Server, passcode: &str| json!({ "what": "approve", "about": { "id": id, "shown": s.shown(&id) }, "proof": { "passcode": passcode } });
+    let cookie = s.cookie.clone();
     s.cookie = None;
-    for left in [4, 3, 2, 1] {
-        let (status, said) = s.post("/api/pin", &json!({ "pin": "000000" }));
-        assert_eq!((status, said["left"].as_i64()), (403, Some(left)), "{said}");
+    for wrong in ["000000", "", "40271", "4027111"] {
+        let (status, said) = s.post("/api/v1/signin", &json!({ "passcode": wrong }));
+        assert_eq!((status, &said["error"]["code"]), (403, &json!("wrong_passcode")), "{said}");
     }
-    assert_eq!(s.json("/api/pin")["left"], 1);
-    assert_eq!(s.post("/api/pin", &json!({ "pin": "000000" })).0, 423);
-    // locked: the right PIN too, for 15 minutes
-    assert_eq!(s.post("/api/pin", &json!({ "pin": "246810" })).0, 423);
-    s.fixture.advance(Duration::from_secs(15 * 60 + 1));
-    assert_eq!(s.post("/api/pin", &json!({ "pin": "246810" })).0, 200);
-    // it makes no passkey
-    let begun = s.json("/api/webauthn?purpose=add");
-    let challenge = begun["create"]["challenge"].as_str().unwrap().to_string();
-    let other = Phone::new();
-    let made = json!({ "purpose": "add", "challenge": challenge, "credential": other.create(&challenge) });
-    assert_eq!(s.post("/api/webauthn", &made).0, 403);
-    // typed a moment ago it answers for what is sensitive; later it is typed again
-    s.fixture.advance(Duration::from_secs(11 * 60));
-    let about = json!({ "id": id, "shown": s.shown(&id) });
-    let (status, said) = s.act(None, "approve", about.clone());
-    assert_eq!((status, &said["pin"]), (403, &json!(true)), "{said}");
-    assert_eq!(s.post("/api/pin", &json!({ "pin": "246810" })).0, 200);
-    let (status, said) = s.act(None, "approve", about);
+    s.cookie = cookie;
+    // the fifth, at the approval: none is taken for 30 seconds, the right one neither
+    let r = s.send("POST", "/api/v1/act", &[("origin", ORIGIN)], body(&s, "000000").to_string().as_bytes());
+    assert_eq!((r.status, r.get("retry-after")), (429, Some("30")), "{}", String::from_utf8_lossy(&r.body));
+    let (status, said) = s.post("/api/v1/act", &body(&s, PASSCODE));
+    assert_eq!(
+        (status, &said["error"]["code"], &said["error"]["wrong"]),
+        (429, &json!("wait"), &json!(false)),
+        "{said}"
+    );
+    assert!(s.json("/api/v1/instance")["passcode"]["wait_until"].is_i64());
+    // a passkey and whoever is signed in go on meanwhile
+    assert_eq!(s.get("/api/v1/state").status, 200);
+    assert_eq!(s.sign(&mut phone, "signin", json!({})).0, 200);
+    // one more wrong one costs twice as long
+    s.fixture.advance(Duration::from_secs(31));
+    let r = s.send("POST", "/api/v1/act", &[("origin", ORIGIN)], body(&s, "999999").to_string().as_bytes());
+    assert_eq!((r.status, r.get("retry-after")), (429, Some("60")));
+    s.fixture.advance(Duration::from_secs(61));
+    let (status, said) = s.post("/api/v1/act", &body(&s, PASSCODE));
     assert_eq!(status, 200, "{said}");
     assert!(said["job"].is_string());
+    // the right one makes a clean start
+    assert_eq!(s.json("/api/v1/instance")["passcode"], json!({ "digits": 6, "wait_until": null }));
+    assert_eq!(s.post("/api/v1/signin", &json!({ "passcode": "000000" })).0, 403);
 }
 
 #[test]
@@ -1380,24 +1401,23 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
     assert!(tunnel_sends(&s, "other.example.com").starts_with("https://"), "the proxy has the others");
     assert!(!s.file().contains("server.example.com"), "{}", s.file());
-    // the demo: one path more in front of the sign-in, and gone again
+    // the demo is open from the start, without the sign-in; turned off, its path is behind it again
     let open_now = |s: &crate::routes::Server| {
         let apps = s.api.state().apps.clone();
         apps.iter().any(|a| a.to_string().contains("server.example.com/demo"))
     };
     let set_up = s.api.state().apps.len();
-    assert!(!open_now(&s));
-    assert_eq!(s.moi(&["app", "demo"]).0, 0);
-    let (code, out) = s.moi(&["app", "demo", "on"]);
-    assert!(code == 0 && out.contains("The demo is on: https://server.example.com/demo"), "{out}");
-    assert!(s.read("/etc/moi/moi.toml").contains("demo = true") && open_now(&s));
-    assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
-    // again: it is on already, and that is no failure
-    let (code, out) = s.moi(&["app", "demo", "on"]);
-    assert!(code == 0 && out.contains("The demo is on"), "{out}");
+    assert!(open_now(&s) && s.moi(&["app", "demo"]).1.contains("The demo is on: https://server.example.com/demo"));
     let (code, out) = s.moi(&["app", "demo", "off"]);
     assert!(code == 0 && out.contains("The demo is off."), "{out}");
-    assert!(!open_now(&s), "{:?}", s.api.state().apps);
+    assert!(s.read("/etc/moi/moi.toml").contains("demo = false") && !open_now(&s), "{:?}", s.api.state().apps);
+    for _ in 0..2 {
+        // the second time it is on already, and that is no failure
+        let (code, out) = s.moi(&["app", "demo", "on"]);
+        assert!(code == 0 && out.contains("The demo is on: https://server.example.com/demo"), "{out}");
+        assert!(open_now(&s));
+    }
+    assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
     assert_eq!(s.api.state().apps.len(), set_up);
     // its name, port and paths are the app's own; who may open it is not touched by a refusal
     for flags in [["--port", "9000"], ["--name", "other"], ["--block", "/mcp"], ["--only", "/"]] {
@@ -1441,7 +1461,7 @@ fn one_run_makes_one_name_and_prints_one_link() {
         if there {
             s.fixture.answer("nothing is asked");
         }
-        let (code, out) = s.moi(&["mcp", "passkey"]);
+        let (code, out) = s.moi(&["app", "passcode"]);
         let link = out.split_whitespace().find(|w| w.contains("/setup/")).unwrap();
         let drawn = cestmoi::qr::terminal(&cestmoi::qr::encode(link).unwrap());
         assert_eq!((code, out.contains(&drawn), out.contains('█')), (0, there, there), "{out}");
@@ -1536,7 +1556,10 @@ fn the_daemon_leads_the_app_s_name_straight_to_it() {
     assert!(!s.file().contains("moi.example.com"), "{}", s.file());
     assert_eq!(s.api.records_of("moi.example.com"), record, "its record stays");
     let entry = cestmoi::routes::Book::load(&db).entry("moi.example.com").cloned().unwrap();
-    assert!(entry.direct && entry.open == ["/mcp"], "{entry:?}");
+    assert!(
+        entry.direct && entry.open.contains(&"/api".to_string()) && entry.open.contains(&"/demo".to_string()),
+        "{entry:?}"
+    );
     // the look at the names leaves the proxy alone, and a second one changes nothing
     let kept = cestmoi::routes::lan::keep(&cx, &docker, false);
     assert!(kept.problems.is_empty(), "{:?}", kept.problems);
@@ -1567,7 +1590,7 @@ pub(crate) fn rings(s: &mut Server, answer: &'static str) -> Rings {
         ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::ECDH_P256, &SystemRandom::new()).unwrap();
     let public = b64::url(key.compute_public_key().unwrap().as_ref());
     let body = json!({ "endpoint": "https://web.push.apple.com/FAKEdevice", "keys": { "p256dh": public, "auth": b64::url(&[3u8; 16]) } });
-    let _ = s.post("/api/push", &body);
+    let _ = s.post("/api/v1/push", &body);
     Rings { sent }
 }
 

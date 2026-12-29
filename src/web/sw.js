@@ -1,13 +1,14 @@
 /* moi's service worker: the app's own files stay on the device, so it opens at once and says that moi
    isn't answering when it can't be reached. A page or an answer of the server is never kept.
-   ARCHITECTURE.md § The app (Offline). */
+   ARCHITECTURE.md § The app (With no signal). */
 const NAME = "moi{scope}-{version}", SHELL = "{base}/", FILES = [SHELL, ...{files}];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(NAME).then((c) => c.addAll(FILES.map((f) => new Request(f, { credentials: "same-origin" })))).then(() => self.skipWaiting()).catch(() => self.skipWaiting())));
 self.addEventListener("activate", (e) =>
   e.waitUntil(
     caches
       .keys()
-      .then((all) => Promise.all(all.filter((k) => k.startsWith("moi{scope}-") && k !== NAME).map((k) => caches.delete(k))))
+      // a page that is open goes on with the version it has until it is loaded again: its files stay
+      .then((all) => Promise.all(all.filter((k) => k.startsWith("moi{scope}-")).slice(0, -2).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   ),
 );
