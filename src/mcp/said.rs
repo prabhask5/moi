@@ -86,8 +86,8 @@ const MOMENTS: [&str; 20] = [
     "last_run",
     "time",
     "booted",
-    "from_time",
-    "sent_at",
+    "from",
+    "to",
 ];
 
 /// Every moment as `2026-12-29T04:15:57Z`, whether a command gives it in seconds or milliseconds, and

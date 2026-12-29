@@ -121,7 +121,7 @@ fn refuse(db: &Db, key: &str, digest: &str) {
 }
 
 /// A container, as `moi updates` lists it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct One {
     /// The name it is watched under: `project/service` for one of Compose, else the container's.
     pub key: String,
@@ -838,6 +838,49 @@ pub fn bump(cx: &Cx<'_>, docker: &Docker, one: &One, to: Option<&str>, yes: bool
     }
 }
 
+/// Ask the registries of what was not asked within the hour, and keep what they say: what `moi updates`
+/// lists, `moi apps` then says too.
+pub fn refresh(host: &Arc<dyn Host>, config: &Config, db: &Db) {
+    let docker = Docker::new(Arc::clone(host));
+    let Ok(ones) = list(host, &docker, config) else { return };
+    let kept = Kept::load(db);
+    let stale: Vec<&One> =
+        ones.iter().filter(|one| one.not.is_none() && !fresh(host.as_ref(), &kept, &one.key)).collect();
+    if !stale.is_empty() {
+        let _ = look(host, &docker, config, db, &stale);
+    }
+}
+
+/// Why the newer version of an app is not on this server, or when it comes; `None` where there is none.
+pub fn reason(one: &One, app: &App) -> Option<String> {
+    if let Some(why) = &one.not {
+        return Some(format!("moi does not update it: {why}"));
+    }
+    if let Some(why) = &app.problem {
+        return Some(format!("moi could not ask its registry: {why}"));
+    }
+    if app.looked == 0 {
+        return Some("its registry was not asked yet: `moi updates` asks it".to_string());
+    }
+    let newer = app.newer.as_ref().or(app.release.as_ref())?;
+    let bump = format!("`moi updates bump {}`", one.container);
+    Some(if app.refused.contains(&newer.digest) {
+        let why = app.last.as_ref().and_then(|last| last.why.as_deref());
+        let why =
+            why.map_or_else(|| "it was put back here before".to_string(), |why| format!("it was put back: {why}"));
+        format!("{why}, so moi does not take it by itself again; {bump} does")
+    } else if let Some(why) = &newer.waits {
+        format!("it waits for you: {why}; {bump} takes it")
+    } else if one.watched {
+        "it comes tonight".to_string()
+    } else {
+        format!(
+            "moi does not keep it up to date: {bump} takes it once, `moi updates watch {}` every time",
+            one.container
+        )
+    })
+}
+
 /// What `moi updates --json` prints.
 pub fn json(ones: &[One], kept: &Kept) -> Value {
     let list: Vec<Value> = ones
@@ -845,6 +888,8 @@ pub fn json(ones: &[One], kept: &Kept) -> Value {
         .map(|one| {
             let mut row = serde_json::to_value(one).unwrap_or(Value::Null);
             let app = kept.apps.get(&one.key).cloned().unwrap_or_default();
+            row["reason"] = serde_json::to_value(reason(one, &app)).unwrap_or(Value::Null);
+            row["looked"] = serde_json::json!(app.looked);
             row["newer"] = serde_json::to_value(app.newer).unwrap_or(Value::Null);
             row["release"] = serde_json::to_value(app.release).unwrap_or(Value::Null);
             row["problem"] = serde_json::to_value(app.problem).unwrap_or(Value::Null);

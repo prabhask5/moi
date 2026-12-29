@@ -420,6 +420,23 @@ pub const MIGRATIONS: &[Migration] = &[
         ) WITHOUT ROWID;
     ",
     },
+    Migration {
+        version: 20,
+        name: "what a backup did",
+        sql: "
+        ALTER TABLE metrics ADD COLUMN swap REAL;      -- gigabytes in use
+        ALTER TABLE backup_runs ADD COLUMN offsite TEXT;     -- ok, failed, off, not reached; NULL: not written down
+        ALTER TABLE backup_runs ADD COLUMN files INTEGER;
+        ALTER TABLE backup_runs ADD COLUMN dumps TEXT;       -- JSON: the databases it holds
+        -- each time a backup was restored to see whether it can be
+        CREATE TABLE backup_drills (
+            at    INTEGER NOT NULL,
+            ok    INTEGER NOT NULL,
+            dir   TEXT NOT NULL,                       -- the backup that was restored
+            lines TEXT NOT NULL                        -- JSON: a line for each thing it restored
+        );
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
