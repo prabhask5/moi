@@ -331,3 +331,61 @@ fn a_database_opened_twice_at_once_gets_each_change_once() {
         }
     });
 }
+
+/// A database that is written to all the time is copied as it was at one moment, and the copy comes to an end:
+/// with a write-ahead log, whoever writes goes on meanwhile.
+#[test]
+fn a_database_that_is_never_quiet_is_copied_whole() {
+    for mode in ["wal", "delete"] {
+        let dir = std::env::temp_dir().join(format!("moi-busy-{mode}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (live, copy) = (dir.join("live.db"), dir.join("copy.db"));
+        let busy = rusqlite::Connection::open(&live).unwrap();
+        busy.busy_timeout(std::time::Duration::from_secs(20)).unwrap();
+        let is: String = busy.query_row(&format!("PRAGMA journal_mode={mode}"), [], |r| r.get(0)).unwrap();
+        assert_eq!(is, mode);
+        // two tables that always hold the same: a copy of two moments would not
+        busy.execute_batch(
+            "PRAGMA synchronous=OFF;
+             CREATE TABLE a (n INTEGER, filler BLOB); CREATE TABLE b (n INTEGER);
+             WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 6000)
+             INSERT INTO a SELECT n, randomblob(8000) FROM x;
+             INSERT INTO b SELECT n FROM a;",
+        )
+        .unwrap();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let over = std::sync::Arc::clone(&done);
+        let writes = std::thread::spawn(move || {
+            let mut n = 6000;
+            while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                n += 1;
+                busy.execute_batch(&format!(
+                    "BEGIN IMMEDIATE; INSERT INTO a VALUES ({n}, randomblob(8000)); INSERT INTO b VALUES ({n}); COMMIT;"
+                ))
+                .unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            n
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let from = rusqlite::Connection::open_with_flags(&live, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let mut to = rusqlite::Connection::open(&copy).unwrap();
+        let began = std::time::Instant::now();
+        let copied = cestmoi::state::db::copied(&from, &mut to);
+        let took = began.elapsed();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        let last = writes.join().unwrap();
+        copied.unwrap();
+        assert!(took < std::time::Duration::from_secs(30), "{mode}: {took:?}");
+        let (a, b, well): (i64, i64, String) = to
+            .query_row(
+                "SELECT (SELECT MAX(n) FROM a), (SELECT MAX(n) FROM b), (SELECT * FROM pragma_integrity_check)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((a, well.as_str()), (b, "ok"), "{mode}");
+        assert!((6000..=last).contains(&a), "{mode}: {a} of {last}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
