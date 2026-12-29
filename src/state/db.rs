@@ -486,7 +486,13 @@ impl Db {
             let failed = |e: rusqlite::Error| {
                 Error::Db(format!("migration {} ({}) failed, nothing of it was applied: {e}", m.version, m.name))
             };
-            let tx = conn.transaction().map_err(failed)?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(failed)?;
+            // the daemon and a command can open it at the same moment: the other one may have applied it
+            // while this one waited for its turn
+            let there: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
+            if there >= m.version {
+                continue;
+            }
             tx.execute_batch(
                 "CREATE TABLE IF NOT EXISTS schema_history (
                     version    INTEGER PRIMARY KEY,

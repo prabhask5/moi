@@ -1,7 +1,7 @@
 //! The connector's tools, over MCP's streamable HTTP (JSON-RPC 2.0 in a POST, answered with one
 //! JSON response).
 //!
-//! Spec: ARCHITECTURE.md § The connector (The six tools). Every call is checked against its grant
+//! Spec: ARCHITECTURE.md § The connector (The tools). Every call is checked against its grant
 //! here, in the daemon, whatever moi-app checked before; every call goes in `mcp_calls`. Text moi
 //! read from the server (a log, an app's page) comes back marked as data: no answer of a tool asks
 //! the model to do anything, and no approval depends on what a model says.
@@ -459,11 +459,8 @@ fn why_word(t: Tier) -> Option<&'static str> {
 /// `moi_read`: a command that only reads, its `--json` answer, secrets masked.
 fn read(here: &Here<'_>, grant: &Grant, words: &[String]) -> (String, Value, bool) {
     let line = words.join(" ");
-    // what a command takes is asked as at a terminal too
-    let words: Vec<String> = match words.first().map(String::as_str) {
-        Some("help") => words[1..].iter().cloned().chain(["--help".to_string()]).collect(),
-        _ => words.to_vec(),
-    };
+    let words = words.to_vec();
+    // what a command takes is asked as at a terminal: with `--help`, the one way there is
     if words.iter().any(|w| w == "--help" || w == "-h") {
         log(here, grant, "moi_read", Some(&line), "read", None);
         let command: Vec<String> = words.into_iter().filter(|w| !w.starts_with('-')).collect();

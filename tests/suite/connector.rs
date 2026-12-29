@@ -1955,7 +1955,7 @@ fn help_is_there_for_every_command_and_the_instructions_name_only_the_grant_s_to
         assert!(sc["ok"] == true && sc["help"].as_str().unwrap().contains("Usage:"), "{}: {r}", row.path);
         assert_eq!(sc["needs"].is_null(), row.tier == cestmoi::mcp::tiers::Tier::Read, "{}: {}", row.path, sc["needs"]);
     }
-    for line in ["route add --help", "help route add", "route add photos -h"] {
+    for line in ["route add --help", "route add photos -h"] {
         let r = call(&s, &app, "moi_read", json!({ "command": line }));
         assert_eq!(r["structuredContent"]["command"], "moi route add", "{line}: {r}");
         assert_eq!(r["structuredContent"]["needs"], "a write grant");
