@@ -239,7 +239,7 @@ fn make_at(
         clock,
         digest: String::new(),
     };
-    plan.digest = digest(&plan, &kept_in(host.as_ref(), &cli));
+    plan.digest = digest(&plan, &kept_on(host.as_ref(), &cli));
     Ok(plan)
 }
 
@@ -296,17 +296,26 @@ fn amounts_aside(text: &str) -> String {
 }
 
 /// Whether this only writes where moi keeps what is its own.
-fn own(e: &Effect, kept: &[String]) -> bool {
+pub fn own(e: &Effect, kept: &[String]) -> bool {
     matches!(e, Effect::Write { path, .. } | Effect::Dir { path }
         if kept.iter().any(|dir| Path::new(path).starts_with(dir)))
 }
 
 /// Where moi keeps what is its own: its state directory, what its screen reads, and the backups here, one
 /// directory for each minute.
-fn kept_in(host: &dyn Host, cli: &crate::cli::Cli) -> Vec<String> {
-    let config = crate::config::load(host, &cli.paths()).ok().map(|loaded| loaded.config.clone());
-    let state = config.as_ref().map_or_else(|| "/var/lib/moi".to_string(), |c| c.state.dir.clone());
-    [Some(state), Some("/run/moi".to_string()), config.and_then(|c| c.backup.local_dir)].into_iter().flatten().collect()
+pub fn kept_in(config: &crate::config::Config) -> Vec<String> {
+    [Some(config.state.dir.clone()), Some("/run/moi".to_string()), config.backup.local_dir.clone()]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// [`kept_in`], of the server a plan is made on; without a configuration that reads, where it is by itself.
+fn kept_on(host: &dyn Host, cli: &crate::cli::Cli) -> Vec<String> {
+    match crate::config::load(host, &cli.paths()) {
+        Ok(loaded) => kept_in(&loaded.config),
+        Err(_) => vec!["/var/lib/moi".to_string(), "/run/moi".to_string()],
+    }
 }
 
 /// The files and directories a plan made where nothing was: one it takes away again is no loss, and can
@@ -380,7 +389,7 @@ pub fn apply(
     let again = make_at(host, &plan.words, &plan.answers, plan.clock)?;
     let now = make(host, &plan.words, &plan.answers)?;
     let cli = parse(&plan.words)?;
-    let kept = kept_in(host.as_ref(), &cli);
+    let kept = kept_on(host.as_ref(), &cli);
     if again.digest != plan.digest || shape(&now, &kept) != shape(plan, &kept) {
         return Ok(Applied::Changed { plan: Box::new(now) });
     }

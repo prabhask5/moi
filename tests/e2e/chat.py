@@ -65,10 +65,14 @@ class Chat:
     # ---- as a chat goes about it
 
     def read(self, command):
-        return self.call("moi_read", command=command)
+        return self.looked(self.call("moi_read", command=command))
 
     def plan(self, command, **answers):
-        return self.call("moi_plan", command=command, **({"answers": answers} if answers else {}))
+        return self.looked(self.call("moi_plan", command=command, **({"answers": answers} if answers else {})))
+
+    def looked(self, said):
+        """What takes longer than a call goes on under an id."""
+        return self.wait(said["id"]) if said.get("state") == "waiting" else said
 
     def apply(self, plan):
         return self.call("moi_apply", plan=plan["plan"]["id"])

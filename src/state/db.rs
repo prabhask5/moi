@@ -378,6 +378,32 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE mcp_grants DROP COLUMN server;
     ",
     },
+    Migration {
+        version: 18,
+        name: "one list in the chat",
+        sql: "
+        -- what each call of a chat asked and got, for the list the chat shows
+        CREATE TABLE mcp_entries (
+            id       INTEGER PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            chat     TEXT NOT NULL,                    -- the chat, where its app says which; else empty
+            at       INTEGER NOT NULL,
+            rev      INTEGER NOT NULL,                 -- rises with every change of any entry
+            ref      TEXT,                             -- the approval, job or look it waits for
+            state    TEXT NOT NULL,                    -- running, waiting, done, failed, denied, expired
+            data     TEXT NOT NULL
+        );
+        CREATE INDEX mcp_entries_by_rev ON mcp_entries (grant_id, rev);
+        -- a list in a chat: its entries are those from its first on, until the next list of the same chat
+        CREATE TABLE mcp_boards (
+            id       TEXT PRIMARY KEY,
+            grant_id TEXT NOT NULL,
+            chat     TEXT NOT NULL,
+            at       INTEGER NOT NULL,
+            first    INTEGER NOT NULL
+        );
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

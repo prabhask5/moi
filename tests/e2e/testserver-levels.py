@@ -13,7 +13,7 @@ from tries import TRIES
 TABLE = commands()
 P = phone()
 CHATS = chats(P)
-TOOLS = {"moi_commands": 0, "moi_read": 0, "moi_wait": 0, "moi_plan": 1, "moi_apply": 2, "moi_exec": 3}
+TOOLS = {"moi_board": 0, "moi_board_feed": 0, "moi_commands": 0, "moi_read": 0, "moi_wait": 0, "moi_plan": 1, "moi_apply": 2, "moi_exec": 3}
 
 
 def every_command_has_something_to_try():
@@ -41,9 +41,11 @@ def a_grant_sees_the_tools_of_its_level():
                 refused = CHATS[level].call(tool, command="touch /root/never", plan="x")
                 assert refused.error and "is not a tool this grant may call" in refused.words, (level, tool, refused.words)
         listed = {c["command"].removeprefix("moi "): c for c in CHATS[level].call("moi_commands")["commands"]}
-        may = {path for path, row in TABLE.items() if row["tier"] == "read" or (n >= 1 and row["tier"] in ("write", "waits"))}
-        assert set(listed) == may, (level, set(listed) ^ may)
-        assert all(listed[p]["tier"] == TABLE[p]["tier"] for p in may)
+        assert set(listed) <= set(TABLE), (level, set(listed) - set(TABLE))
+        assert all(row["tier"] == TABLE[path]["tier"] for path, row in listed.items())
+        # each row says what this grant lacks for it, and nothing where it lacks nothing
+        runs = {"read"} if n < 2 else {"read", "write", "waits"}
+        assert all(("needs" not in row) == (row["tier"] in runs) for row in listed.values()), (level, listed)
 
 
 def one(path, line):
@@ -53,7 +55,7 @@ def one(path, line):
     for n, level in enumerate(LEVELS):
         chat = CHATS[level]
         about = chat.call("moi_commands", command=path)
-        if about.error != (row["tier"] == "not a tool" or (n == 0 and row["tier"] != "read")):
+        if about.error or "Usage:" not in about["help"]:
             yield f"{level}: moi_commands says {about.words[:100]!r}"
         read = chat.read(line)
         if tier == "read":
@@ -70,7 +72,8 @@ def one(path, line):
             continue
         if tier == "read":
             continue
-        if plan.error:
+        # one that ends with an error is a no, and still says how far it came
+        if plan.error and "plan" not in plan:
             yield f"{level}: no plan: {plan.words[:300]}"
             continue
         plan_is = plan["plan"]

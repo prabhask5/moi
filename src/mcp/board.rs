@@ -1,0 +1,371 @@
+//! The one list a chat shows of what moi was asked: each call with what went in and what came out, a
+//! plan's changes, what waits for the user, a command run as root.
+//!
+//! Spec: ARCHITECTURE.md § The connector (In the chat). A chat opens a list with `moi_board`, the only
+//! tool that names the widget; the widget asks `moi_board_feed`, which only it may call, for what is
+//! new. Every call is written down as it begins and when it ends, with its answer as the chat got it
+//! (secrets masked), and kept for a week.
+
+use std::time::Duration;
+
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
+
+use super::app::Here;
+use super::said::{self, Kind};
+use super::store::{self, Grant};
+
+/// How long entries are kept.
+const KEPT: i64 = 7 * 86_400;
+/// What came shortly before a list was opened is of the same chat: how long before.
+const BEFORE: i64 = 600;
+/// The most of an output a list holds.
+const OUTPUT: usize = 6000;
+/// The longest the widget's question is held open while nothing is new.
+const HELD: u64 = 25;
+/// The most entries one list has: what is older drops off its top.
+const ENTRIES: i64 = 500;
+
+/// Whether a call of this tool is one the list shows: not the list itself, and a wait is part of what
+/// it waits for.
+#[must_use]
+pub fn shows(tool: &str) -> bool {
+    !matches!(tool, "moi_board" | "moi_board_feed" | "moi_wait")
+}
+
+const NEXT: &str = "(SELECT IFNULL(MAX(rev), 0) + 1 FROM mcp_entries)";
+
+/// A call begins: its entry's id.
+pub fn begin(here: &Here<'_>, grant: &Grant, chat: &str, tool: &str, args: &Value) -> Option<i64> {
+    let c = here.db.conn();
+    let line = match tool {
+        "moi_apply" => {
+            let plan = here.store().plan(args["plan"].as_str().unwrap_or_default()).ok().flatten();
+            let plan = plan.filter(|(owner, _, _)| *owner == grant.id).map(|(_, p, _)| super::words::command(&p));
+            plan.unwrap_or_else(|| "a plan that is not there".into())
+        }
+        _ => args["command"].as_str().unwrap_or_default().trim().trim_start_matches("moi ").to_string(),
+    };
+    let mut asked = args.clone();
+    if let Some(map) = asked.as_object_mut() {
+        map.remove("command");
+    }
+    let data = json!({
+        "tool": tool,
+        "line": cut(&here.loaded.masker.mask(&line), 600),
+        "asked": if asked.as_object().is_some_and(|m| !m.is_empty()) { asked } else { Value::Null },
+    });
+    let _ = c.execute("DELETE FROM mcp_entries WHERE at < ?1", [here.now - KEPT]);
+    let _ = c.execute("DELETE FROM mcp_boards WHERE at < ?1", [here.now - KEPT]);
+    let sql = format!(
+        "INSERT INTO mcp_entries (grant_id, chat, at, rev, state, data) VALUES (?1, ?2, ?3, {NEXT}, 'running', ?4)"
+    );
+    c.execute(&sql, params![grant.id, chat, here.now, here.loaded.masker.mask(&data.to_string())]).ok()?;
+    Some(c.last_insert_rowid())
+}
+
+/// A call has its answer: what the list says of it from now on.
+pub fn finish(db: &crate::state::db::Db, id: i64, words: &str, value: &Value, took: Option<Duration>) {
+    let c = db.conn();
+    let Ok(Some(text)) =
+        c.query_row("SELECT data FROM mcp_entries WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()
+    else {
+        return;
+    };
+    let mut data: Value = serde_json::from_str(&text).unwrap_or(json!({}));
+    let state = state_of(value);
+    let kept = |key: &str| value.get(key).filter(|v| !v.is_null()).cloned();
+    data["says"] = json!(says(words, value));
+    data["output"] = json!(cut(&output(words, value), OUTPUT));
+    for key in ["problem", "link", "until", "why", "reason", "exit", "approved", "window", "kind"] {
+        if let Some(v) = kept(key) {
+            data[key] = v;
+        }
+    }
+    // a command that only reads is read, whichever tool was asked
+    if value.get("answer").is_some() {
+        data["read"] = json!(true);
+    }
+    let changes = [&value["changes"], &value["plan"]["changes"], &value["wanted"]]
+        .into_iter()
+        .find(|c| c.as_array().is_some_and(|c| !c.is_empty()));
+    if let Some(changes) = changes.and_then(Value::as_array) {
+        let short: Vec<Value> = changes
+            .iter()
+            .take(40)
+            .map(|c| {
+                let side = |key: &str| c[key].as_str().map(|t| cut(t.lines().next().unwrap_or_default(), 200));
+                json!({ "what": c["what"], "before": side("before"), "after": side("after"), "undo": side("undo") })
+            })
+            .collect();
+        data["changes"] = json!(short);
+    }
+    if let Some(waits) = value["plan"]["waits"].as_str() {
+        data["waits"] = json!(waits);
+    }
+    let asks: Vec<&str> = value["plan"]["asked"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|q| q["text"].as_str()?.lines().last().map(str::trim))
+        .collect();
+    if !asks.is_empty() {
+        data["asks"] = json!(asks);
+    }
+    if let Some(took) = took {
+        data["ms"] = json!(took.as_millis());
+    }
+    // what it waits for: an approval, a job, a look that goes on
+    let waits_for = matches!(state, "waiting" | "running")
+        .then(|| value["waiting"].as_str().or_else(|| value["id"].as_str()))
+        .flatten();
+    let _ = c.execute(
+        &format!("UPDATE mcp_entries SET state = ?2, data = ?3, ref = ?4, rev = {NEXT} WHERE id = ?1"),
+        params![id, state, data.to_string(), waits_for],
+    );
+}
+
+fn state_of(value: &Value) -> &'static str {
+    if value["waiting"].is_string() {
+        return "waiting";
+    }
+    match value["state"].as_str() {
+        // of a job or a look that goes on
+        Some("waiting") => "running",
+        Some("denied") => "denied",
+        Some("expired") => "expired",
+        Some("done") | None if value["ok"] != false => "done",
+        _ => "failed",
+    }
+}
+
+/// What an answer comes down to, in a line.
+fn says(words: &str, value: &Value) -> String {
+    let first = |text: &str| cut(text.trim().lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim(), 200);
+    if let Some(answer) = value.get("answer") {
+        if let Some(error) = value["error"].as_str() {
+            return first(error);
+        }
+        let said = gist(answer);
+        return if said.is_empty() { "Read.".into() } else { said };
+    }
+    if value["kind"] == "exec" && value["state"] == "done" {
+        let output = first(value["output"].as_str().unwrap_or_default());
+        return if output.is_empty() { "It printed nothing.".into() } else { output };
+    }
+    // the command is beside it already
+    let words = words.strip_prefix("Plan of ").and_then(|w| w.split_once("`: ")).map_or(words, |(_, said)| said);
+    first(words)
+}
+
+/// The gist of what a command printed: its first line, or how many of what it lists.
+fn gist(answer: &Value) -> String {
+    match answer {
+        Value::String(text) => cut(text.trim().lines().next().unwrap_or_default(), 200),
+        Value::Array(all) => count(all.len(), "entry", "entries"),
+        Value::Object(map) => {
+            let lists: Vec<String> = map
+                .iter()
+                .filter_map(|(k, v)| Some((k, v.as_array()?.len())))
+                .filter(|(_, n)| *n > 0)
+                .take(3)
+                .map(|(k, n)| {
+                    let k = k.replace('_', " ");
+                    format!("{n} {}", if n == 1 { k.trim_end_matches('s') } else { &k })
+                })
+                .collect();
+            if !lists.is_empty() {
+                return lists.join(" · ");
+            }
+            map.iter()
+                .filter(|(k, v)| *k != "ok" && (v.is_string() || v.is_number() || v.is_boolean()))
+                .take(3)
+                .map(|(k, v)| {
+                    let v = v.as_str().map_or_else(|| v.to_string(), |t| cut(t.lines().next().unwrap_or_default(), 60));
+                    format!("{} {v}", k.replace('_', " "))
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        }
+        _ => String::new(),
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What came out, as the list opens it.
+fn output(words: &str, value: &Value) -> String {
+    match value.get("answer") {
+        Some(Value::String(text)) if !text.trim().is_empty() => text.clone(),
+        Some(answer) if !answer.is_null() && *answer != json!("") => {
+            serde_json::to_string_pretty(answer).unwrap_or_default()
+        }
+        _ => {
+            let printed = value["output"].as_str().or_else(|| value["plan"]["output"].as_str()).unwrap_or_default();
+            if let Some(help) = value["help"].as_str() {
+                help.to_string()
+            } else if let Some(list) = value["commands"].as_array() {
+                list.iter().filter_map(|c| c["command"].as_str()).collect::<Vec<_>>().join("\n")
+            } else if printed.trim().is_empty() {
+                words.to_string()
+            } else {
+                printed.to_string()
+            }
+        }
+    }
+}
+
+fn cut(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(most).collect();
+    format!("{kept} …")
+}
+
+/// What was waited for has an answer: its entry says it. The chat's own `moi_wait` and the widget's
+/// questions both end here.
+pub fn settled(db: &crate::state::db::Db, grant: &str, waited: &str, words: &str, value: &Value) {
+    if state_of(value) == "running" && value["state"].is_string() {
+        return;
+    }
+    let mut statement = match db.conn().prepare("SELECT id FROM mcp_entries WHERE ref = ?1 AND grant_id = ?2") {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let ids: Vec<i64> =
+        statement.query_map([waited, grant], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
+    for id in ids {
+        finish(db, id, words, value, None);
+    }
+}
+
+/// `moi_board`: a list for this chat from here on, with what came just before it.
+pub fn open(here: &Here<'_>, grant: &Grant, chat: &str) -> (String, Value, bool) {
+    let c = here.db.conn();
+    let Ok(id) = store::random(here.host(), 12) else {
+        return said::no(Kind::Failed, "No random bytes.");
+    };
+    // the calls of a chat that has no list yet began before it: the last few minutes are its own
+    let last: Option<i64> = c
+        .query_row(
+            "SELECT MAX(b.at, IFNULL((SELECT MAX(e.at) FROM mcp_entries e WHERE e.grant_id = b.grant_id AND e.chat = b.chat AND e.id >= b.first), 0))
+             FROM mcp_boards b WHERE b.grant_id = ?1 AND b.chat = ?2 ORDER BY b.rowid DESC LIMIT 1",
+            [&grant.id, chat],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let since = if last.is_some_and(|at| here.now - at < BEFORE) { here.now + 1 } else { here.now - BEFORE };
+    let made = c.execute(
+        "INSERT INTO mcp_boards (id, grant_id, chat, at, first) VALUES (?1, ?2, ?3, ?4,
+           IFNULL((SELECT MIN(id) FROM mcp_entries WHERE grant_id = ?2 AND chat = ?3 AND at >= ?5),
+                  (SELECT IFNULL(MAX(id), 0) + 1 FROM mcp_entries)))",
+        params![id, grant.id, chat, here.now, since],
+    );
+    if let Err(e) = made {
+        return said::no(Kind::Failed, format!("The list could not be kept: {e}"));
+    }
+    (
+        "The list is in the chat. Each call of moi's tools shows there by itself, with what went in and what came out."
+            .into(),
+        json!({ "ok": true, "board": id }),
+        false,
+    )
+}
+
+struct Board {
+    grant: String,
+    chat: String,
+    first: i64,
+    end: i64,
+}
+
+fn board(db: &crate::state::db::Db, id: &str) -> Option<Board> {
+    db.conn()
+        .query_row(
+            "SELECT b.grant_id, b.chat, b.first,
+               IFNULL((SELECT MIN(n.first) FROM mcp_boards n WHERE n.grant_id = b.grant_id AND n.chat = b.chat AND n.rowid > b.rowid), 9223372036854775807)
+             FROM mcp_boards b WHERE b.id = ?1",
+            [id],
+            |r| Ok(Board { grant: r.get(0)?, chat: r.get(1)?, first: r.get(2)?, end: r.get(3)? }),
+        )
+        .ok()
+}
+
+/// `moi_board_feed`: the entries of a list that changed since `after`, as soon as there are any, or
+/// after `seconds` with none.
+pub fn feed(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
+    let id = args["board"].as_str().unwrap_or_default();
+    let after = args["after"].as_i64().unwrap_or(0);
+    let limit = Duration::from_secs(args["seconds"].as_u64().unwrap_or(0).min(HELD));
+    let Some(b) = board(&here.db, id).filter(|b| b.grant == grant.id) else {
+        return said::no(Kind::Missing, "This list is not kept any more: moi keeps one for a week.");
+    };
+    let start = here.host().monotonic();
+    loop {
+        refresh(here, grant, &b);
+        let (rev, entries) = changed(&here.db, &b, after);
+        let over = b.end != i64::MAX || board(&here.db, id).is_none_or(|now| now.end != b.end);
+        if !entries.is_empty() || over || here.host().monotonic().saturating_sub(start) >= limit {
+            return (
+                String::new(),
+                json!({ "ok": true, "rev": rev.max(after), "entries": entries, "over": over, "now": store::now(here.host()) }),
+                false,
+            );
+        }
+        here.host().sleep(Duration::from_millis(400));
+    }
+}
+
+fn changed(db: &crate::state::db::Db, b: &Board, after: i64) -> (i64, Vec<Value>) {
+    let read = || -> Result<Vec<(i64, Value)>, rusqlite::Error> {
+        let mut st = db.conn().prepare(
+            "SELECT * FROM (SELECT id, at, rev, state, data FROM mcp_entries
+              WHERE grant_id = ?1 AND chat = ?2 AND id >= ?3 AND id < ?4 AND rev > ?5 ORDER BY id DESC LIMIT ?6) ORDER BY id",
+        )?;
+        let rows = st.query_map(params![b.grant, b.chat, b.first, b.end, after, ENTRIES], |r| {
+            let mut data: Value = serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or(json!({}));
+            data["id"] = json!(r.get::<_, i64>(0)?);
+            data["at"] = json!(r.get::<_, i64>(1)?);
+            data["state"] = json!(r.get::<_, String>(3)?);
+            Ok((r.get::<_, i64>(2)?, data))
+        })?;
+        rows.collect()
+    };
+    let found = read().unwrap_or_default();
+    (found.iter().map(|(rev, _)| *rev).max().unwrap_or(0), found.into_iter().map(|(_, data)| data).collect())
+}
+
+/// Look at what the entries of a list wait for, whether or not the chat asks: the user's yes, or a job's end.
+fn refresh(here: &Here<'_>, grant: &Grant, b: &Board) {
+    let open: Vec<(i64, String, String)> = here
+        .db
+        .conn()
+        .prepare(
+            "SELECT id, ref, state FROM mcp_entries WHERE grant_id = ?1 AND chat = ?2 AND id >= ?3 AND id < ?4
+               AND ref IS NOT NULL AND state IN ('waiting', 'running')",
+        )
+        .and_then(|mut st| {
+            let rows =
+                st.query_map(params![b.grant, b.chat, b.first, b.end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect()
+        })
+        .unwrap_or_default();
+    for (id, waited, state) in open {
+        match super::tools::look(here, grant, &waited) {
+            super::tools::Look::Ended((words, mut value, _)) => {
+                said::same(&mut value);
+                finish(&here.db, id, &words, &value, None);
+            }
+            super::tools::Look::Runs if state == "waiting" => {
+                let sql = format!("UPDATE mcp_entries SET state = 'running', rev = {NEXT} WHERE id = ?1");
+                let _ = here.db.conn().execute(&sql, [id]);
+            }
+            _ => {}
+        }
+    }
+}
