@@ -1,14 +1,15 @@
-// moi's widget in the chat (MCP Apps): it shows the answer of one of moi's tools, and changes in place
-// while an approval waits, until the user answers. Every value is put in with textContent.
+// moi's list in the chat (MCP Apps): every call of moi's tools with what went in and what came out, what
+// waits for the user, what was changed. It opens empty, asks moi_board_feed for what is new for as long as
+// something happens, and changes in place. Every value is put in with textContent.
 // ARCHITECTURE.md § The connector (In the chat).
 (() => {
   "use strict";
   const root = document.getElementById("w"), P = window.moiPrints;
-  let asked = 0;
-  const pending = new Map();
-  let waitingFor = null;
   const pictures = P.load(Promise.resolve(Uint8Array.from(atob(PRINTS), (c) => c.charCodeAt(0))));
 
+  // ------------------------------------------------------------------ the chat it is in
+  let asked = 0;
+  const pending = new Map();
   const post = (message) => window.parent.postMessage(message, "*");
   const request = (method, params) =>
     new Promise((resolve) => {
@@ -25,221 +26,363 @@
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
   };
+  const svg = (tag, set) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(set)) node.setAttribute(k, v);
+    return node;
+  };
+  const button = (cls, text, then) => {
+    const node = el("button", cls, text);
+    node.type = "button";
+    node.addEventListener("click", then);
+    return node;
+  };
+  const time = (at) => (typeof at === "number" ? at * 1000 : Date.parse(at));
   const hhmm = (at) => {
-    const d = typeof at === "number" ? new Date(at * 1000) : new Date(at);
+    const d = new Date(time(at));
     return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   };
   const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
-  const shown = (words) => String(words || "").replace(/^moi /, "");
-  const by = (sc) => sc.by || {};
+  const took = (ms) => (ms === undefined || ms < 1000 ? "" : ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`);
 
-  // the prints: as moi's pages choose them, one for each change
-  const ofChange = (what) => (PICTURES.changes.find(([words]) => words.some((w) => String(what).toLowerCase().includes(w))) || [0, "computer"])[1];
-  const ofCommand = (line) => (PICTURES.commands.find(([words]) => words.includes(shown(line).split(/\s/)[0])) || [0, "computer"])[1];
-  const PLANNED = ["pa", "pb", "pc"], MADE = ["a", "e", "c", "b", "d", "h", "f"], NOT = ["ghost"];
-  const counted = (sc, inks, thin) => {
-    const changes = sc.changes?.length ? sc.changes : sc.wanted?.length ? sc.wanted : sc.plan?.changes || [];
-    const names = sc.kind === "exec" ? ["match"] : changes.length ? changes.slice(0, 8).map((c) => ofChange(c.what)) : [ofCommand(sc.command || (sc.plan?.words || []).join(" "))];
-    return names.map((n, i) => [n, sc.kind === "exec" && inks === MADE ? "g" : inks[i % inks.length], thin]);
+  // each object means one thing, as in moi's app; what is only looked at is the loupe
+  const OBJECT = { route: "tag", certificate: "tag", monitors: "bell", data: "safe", archive: "safe", log: "safe", diff: "safe", backup: "safe", undo: "safe", keep: "safe", firewall: "bricks", updates: "box", boot: "box", apps: "box", secret: "envelope", ssh: "door", cloudflare: "tunnel", mcp: "ticket", app: "phone", adguard: "sign", status: "computer", screen: "computer", doctor: "computer", metrics: "computer", devbox: "computer", config: "computer" };
+  const INKS = ["a", "e", "c", "b", "d", "h", "f"], PLANNED = ["pa", "pb", "pc"];
+  const ofChange = (what) => (PICTURES.changes.find(([words]) => words.some((w) => String(what).toLowerCase().includes(w))) || [0, ""])[1];
+  const pictureOf = (e) => (e.tool === "moi_exec" ? "match" : (e.changes && ofChange(e.changes[0].what)) || OBJECT[String(e.line).split(" ")[0]] || "loupe");
+
+  // ------------------------------------------------------------------ how a call stands, in a word
+  const PROBLEM = { access: "Not allowed", not_offered: "Not offered", usage: "Not valid", missing: "Not found", failed: "Failed" };
+  const failed = (e) => e.state === "failed" || (e.exit !== undefined && e.exit !== null && e.exit !== 0);
+  const word = (e) => {
+    if (e.state === "running") return "Running";
+    if (e.state === "waiting") return "Waits for you";
+    if (e.state === "denied") return "Denied";
+    if (e.state === "expired") return "Ran out";
+    if (e.state === "failed") return PROBLEM[e.problem] || "Failed";
+    if (failed(e)) return `Exit ${e.exit}`;
+    if (e.tool === "moi_plan" && !e.read) return "Planned";
+    return e.approved ? "Approved" : "Done";
   };
-  const chip = (text, waits) => el("span", waits ? "chip w" : "chip", text);
-  const stamp = (word, blue) => el("span", blue ? "stamp b" : "stamp", word);
-  /** A card: its prints, its title with what stands beside it, then the rest. */
-  const card = (prints, title, beside, ...rest) => {
-    const w = el("div", "wg"), series = el("div", "series"), body = el("div", "wb"), top = el("div", "wt");
+  const tone = (e) => (failed(e) ? "bad" : e.state === "running" ? "run" : e.state === "waiting" ? "wait" : e.state === "denied" || e.state === "expired" ? "not" : "ok");
+
+  // ------------------------------------------------------------------ the list's own parts
+  const calls = new Map(); // by entry id: { e, row, … }
+  let which = "all", follow = true, slot = 0, app = "";
+  const strip = [["loupe", "a"], ["computer", "e"], ["tag", "c"], ["safe", "b"]].map(([n, v]) => {
+    const cv = el("canvas", "pr");
+    Object.assign(cv.dataset, { n, v });
+    cv.addEventListener("click", () => P.touch(cv));
+    return cv;
+  });
+  const title = el("h2", "", "What moi was asked"), chip = el("span", "chip", "opening");
+  const dots = svg("svg", { class: "calls", "aria-hidden": "true" });
+  const needs = el("div", "needs"), pick = el("div", "pick"), list = el("div", "list"), none = el("p", "none"), found = el("p", "q sm");
+  const search = Object.assign(el("input", "find"), { type: "search", placeholder: "Search the calls", autocomplete: "off" });
+  search.setAttribute("aria-label", "Search the calls");
+  const again = button("btn s", "Play again", () => (playing ? skip() : play()));
+  const kinds = [["all", "All"], ["ok", "Done"], ["bad", "Failed"]].map(([key, says]) => {
+    const b = button("", says, () => { which = key; sift(); list.scrollTop = 0; });
+    b.value = key;
+    return b;
+  });
+  const wg = el("div", "wg board");
+
+  function build() {
+    const series = el("div", "series"), body = el("div", "wb"), top = el("div", "wt"), tools = el("div", "tools"), end = el("div", "end");
     series.setAttribute("aria-hidden", "true");
-    for (const [n, v, thin] of prints) {
-      const cv = el("canvas", "pr");
-      Object.assign(cv.dataset, { n, v, ...(thin ? { thin } : {}) });
-      series.append(cv);
-    }
-    top.append(el("h2", "", title), ...(beside ? [beside] : []));
-    body.append(top, ...rest);
-    w.append(series, body);
-    return w;
-  };
-  const rows = (list, two) => {
-    const box = el("div", two ? "two" : "blocks");
-    for (const item of list) {
-      const row = el("div", "card row"), g = el("div", "g");
-      row.append(el("i", item.on ? "st on" : "st"));
-      g.append(el("b", "", item.title), el("span", "q sm", item.line));
-      row.append(g);
-      if (item.code) row.append(el("span", "mono q", item.code));
-      box.append(row);
-    }
+    series.append(...strip);
+    top.append(title, chip);
+    pick.setAttribute("role", "group");
+    pick.setAttribute("aria-label", "Which calls");
+    pick.append(...kinds);
+    tools.append(pick, search);
+    list.tabIndex = 0;
+    list.setAttribute("role", "region");
+    list.setAttribute("aria-label", "The calls");
+    list.append(none);
+    found.setAttribute("aria-live", "polite");
+    end.append(found, again);
+    body.append(top, dots, needs, tools, list, end);
+    wg.append(series, body);
+    root.replaceChildren(wg);
+    for (const e of ["wheel", "touchstart", "pointerdown"]) list.addEventListener(e, () => (follow = false), { passive: true });
+    list.addEventListener("scroll", () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 8) follow = true; }, { passive: true });
+    search.addEventListener("input", sift);
+    sift();
+    pictures.then(() => strip.forEach((cv, i) => P.develop(cv, i * 90)));
+  }
+
+  // ------------------------------------------------------------------ one call
+  const block = (name, node) => {
+    const box = el("div");
+    box.append(el("p", "", name), node);
     return box;
   };
-  const foot = (text) => el("p", "q sm after", text);
-  /** Time left as a line of dots, as the pages have it. */
-  const drain = (left, says, then) => {
-    const box = el("div", "drain"), ft = el("div", "ft"), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    ft.append(el("span", "", says), el("span", "", then));
-    svg.setAttribute("viewBox", "0 0 576 9");
-    svg.setAttribute("aria-hidden", "true");
-    for (let i = 0; i < 64; i++) {
-      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle"), of = Math.max(0, Math.min(1, left * 64 - i));
-      for (const [k, v] of Object.entries({ cx: i * 9 + 4.5, cy: 4.5, r: (0.9 + 3.1 * of).toFixed(2) })) c.setAttribute(k, v);
-      if (of > 0 && left * 64 - i <= 1) c.setAttribute("class", "lit");
-      svg.append(c);
+  const sides = (c) => `${c.before || "none"} → ${c.after || "none"}`;
+  const undo = (c) => (/^`?moi undo (\S+?)`?(?:\s|$)/.exec(c.undo || "") || [])[1] || "";
+  function inside(e) {
+    const io = el("div", "io");
+    const given = e.asked ? `\n${JSON.stringify(e.asked, null, 2)}` : "";
+    const line = e.tool === "moi_exec" ? `# ${e.line}` : `moi ${e.line}`.trim();
+    io.append(block("Input", el("div", "term pad", `${e.tool}  ${line}${given}`)));
+    if (e.state === "waiting" || e.why || e.waits) {
+      const why = e.why || e.waits;
+      io.append(el("p", "say", e.state === "waiting" ? `It waits for you, because ${why}.` : e.tool === "moi_plan" ? `It would wait for you, because ${why}.` : `It waited for you, because ${why}.`));
     }
-    box.append(ft, svg);
-    return box;
-  };
-  // as moi's pages word them: the first line of each side; the code that follows `moi undo`
-  const side = (v) => (typeof v === "string" ? v.split("\n")[0] : "none");
-  const beforeAfter = (c) => `${side(c.before)} → ${side(c.after)}`;
-  const undoCode = (c) => {
-    const m = /^`?moi undo (\S+)/.exec(c.undo || "");
-    return m ? m[1].replace(/`$/, "") : "";
-  };
-  const made = (sc) => (sc.changes || []).map((c) => ({ title: c.what, line: beforeAfter(c), code: undoCode(c), on: true }));
-
-  // ------------------------------------------------------------------ views
-  function plan(sc) {
-    const p = sc.plan || {};
-    const left = sc.until && by(sc).at ? Math.max(0, Math.round((sc.until - by(sc).at) / 60)) : null;
-    const changes = (p.changes || []).map((c) => ({ title: c.what, line: beforeAfter(c) }));
-    const nothing = [{ title: p.error ? "It ends with an error" : "Nothing changes", line: p.error || "" }];
-    const then = p.error ? "Nothing would change." : p.waits ? `It would wait for you: ${p.waits}.` : "Runs at once with this grant.";
-    const on = [by(sc).server && `On ${by(sc).server}`, by(sc).at && `as of ${hhmm(by(sc).at)}`].filter(Boolean).join(", ");
-    return card(counted(sc, PLANNED), shown((p.words || []).join(" ")), chip(left === null ? "not made yet" : `not made yet · ${left} min`), rows(changes.length ? changes : nothing), foot(`${on}${on ? ". " : ""}${then}`));
-  }
-
-  function waiting(sc) {
-    const at = by(sc).at, left = sc.until && at ? sc.until - at : 3600;
-    const sent = (sc.sent || []).length ? `sent ${hhmm(at)}` : "on Needs you";
-    const open = el("button", "btn k s", "Open the approval page");
-    open.addEventListener("click", () => request("ui/open-link", { url: sc.link }));
-    return card(counted(sc, PLANNED), sc.kind === "exec" ? "a command as root" : shown(sc.command), chip("waits for you", true), el("p", "q", `It waits because ${sc.why || "it needs your yes"}. Answer on your phone, or here.`), drain(Math.min(1, left / 3600), `${Math.round(left / 60)} min left`, sent), open);
-  }
-
-  function done(sc) {
-    if (sc.kind === "exec") return exec(sc);
-    const list = made(sc), b = by(sc);
-    const inside = sc.window ? " · inside your write window" : "";
-    return card(counted(sc, MADE), shown(sc.command), sc.approved ? stamp("APPROVED") : chip("done"), rows(list.length ? list : [{ title: "Nothing changed", line: "the server was already as asked", on: true }]), foot(`In moi log as ${b.name} · ${b.level} on ${b.server} · ${sc.seconds || 0} s${inside}`));
-  }
-
-  function exec(sc) {
-    const code = sc.exit === null || sc.exit === undefined ? "–" : sc.exit;
-    const term = el("div", "term pad");
-    term.append(el("b", "", `$ ${sc.command || ""}`), document.createTextNode(sc.output || ""));
-    return card([["match", "g"]], `root, on ${by(sc).server}`, chip(`exit ${code} · ${sc.seconds || 0} s`), term);
-  }
-
-  function denied(sc) {
-    const p = el("p", "q", sc.reason ? "Nothing changed. You said:" : "Nothing changed.");
-    return card(counted(sc, NOT, 35), shown(sc.command), stamp("DENIED", true), p, ...(sc.reason ? [el("p", "quote", sc.reason)] : []));
-  }
-
-  function expired(sc) {
-    return card(counted(sc, NOT, 50), shown(sc.command), chip("ran out"), el("p", "q", "Nobody answered within the hour, so nothing changed."));
-  }
-
-  function failed(sc) {
-    const changed = sc.state === "changed", list = made(sc);
-    const words = changed ? "The server changed since the plan, so nothing was applied. A new plan is on your phone." : String(sc.output || "").trim().split("\n").pop() || "It did not finish.";
-    return card(changed || !list.length ? counted(sc, NOT, 35) : counted(sc, MADE), shown(sc.command || (sc.plan?.words || []).join(" ")), chip(changed ? "changed" : sc.state), el("p", "q", words), ...(list.length ? [el("div", "after"), rows(list)] : []));
-  }
-
-  function status(sc) {
-    const a = sc.answer || {};
-    const jobs = Array.isArray(a.jobs) ? a.jobs : [];
-    const checks = jobs.filter((j) => String(j.name).startsWith("check:"));
-    const passing = checks.filter((j) => j.last && j.last.status === "up").length;
-    const backup = jobs.find((j) => j.name === "backup");
-    const broken = (a.not_working || []).length + (checks.length - passing);
-    const waits = sc.waits_for_you || [];
-    let title = a.running === false ? "moi's daemon is not running" : broken ? `${plural(broken, "thing")} to look at` : "All well";
-    if (waits.length) title += waits.length === 1 ? ", one thing waits" : `, ${waits.length} things wait`;
-    const list = [], prints = [];
-    const add = (picture, inks, title, line, on) => { list.push({ title, line, on }); prints.push([picture, inks]); };
-    if (checks.length) add("loupe", passing < checks.length ? "g" : "h", "Checks", `${passing} of ${checks.length} passing`, passing === checks.length);
-    if (backup && backup.last) add("safe", "c", "Backups", backup.last.status === "ok" ? `last ran ${hhmm(backup.last.at)}` : backup.last.message, backup.last.status === "ok");
-    for (const line of a.not_working || []) add("computer", "g", "Not working", line);
-    if (a.running === false) add("computer", "g", "The daemon", "not running: `moi doctor --fix` starts it");
-    for (const line of a.reminders || []) add("bulb", "e", "Reminder", line);
-    for (const command of waits) add("phone", "b", "Waiting for you", command);
-    if (!list.length) add("computer", "d", "Nothing to say", "moi has nothing waiting or wrong", true);
-    return card(prints.slice(0, 6), title, chip(`read ${hhmm(by(sc).at)}`), rows(list, true));
-  }
-
-  function read(sc) {
-    if (/^moi status\b/.test(sc.command || "")) return status(sc);
-    const box = el("div", "term pad", typeof sc.answer === "string" ? sc.answer : JSON.stringify(sc.answer, null, 2));
-    return card([["loupe", "h"]], shown(sc.command), chip(`read ${hhmm(by(sc).at)}`), box);
-  }
-
-  function refused(result) {
-    const words = ((result.content || [])[0] || {}).text || "";
-    return card([["plug", "ghost"]], "Refused", null, el("p", "q", words.split("\n\n")[0]));
-  }
-
-  function view(result) {
-    const sc = result.structuredContent || {};
-    if (sc.ok === false && !sc.state) return refused(result);
-    if (sc.plan && !sc.state) return plan(sc);
-    if (typeof sc.waiting === "string") return waiting(sc);
-    if (sc.state === "waiting") return null;
-    if (sc.state === "done") return done(sc);
-    if (sc.state === "denied") return denied(sc);
-    if (sc.state === "expired") return expired(sc);
-    if (sc.state) return failed(sc);
-    if ("answer" in sc) return read(sc);
-    return refused(result);
-  }
-
-  // ------------------------------------------------------------------ showing and waiting
-  function show(result) {
-    const next = view(result);
-    if (!next) return;
-    const was = P.large(root).map(P.rests);
-    next.querySelector(".wb").classList.add("arrive");
-    root.replaceChildren(next);
-    const prints = P.large(next);
-    // while the pictures are unpacked, and when nothing was there: out of the even dots
-    if (!was.length) prints.forEach(P.wait);
-    pictures.then(() => prints.forEach((cv, i) => {
-      const is = P.rests(cv), old = was[i % was.length];
-      if (!old) P.develop(cv, i * 90);
-      else if (old.n !== is.n) P.morph(cv, old, i * 40);
-      else if (is.v === "ghost" && old.v !== "ghost") P.lift(cv, old.v, i * 120);
-      else if (old.v !== is.v) { P.turnInto(cv, { v: old.v, thin: null }); P.ink(cv, is.v, i * 160); }
-      else P.settle(cv.parentElement);
-    }));
-    size();
-    const sc = result.structuredContent || {};
-    if (typeof sc.waiting === "string" && sc.waiting !== waitingFor) {
-      waitingFor = sc.waiting;
-      follow(sc);
-    }
-  }
-
-  // while an approval waits, ask moi_wait again and again; when the user answers, change in place
-  async function follow(sc) {
-    const id = sc.waiting;
-    for (;;) {
-      if (waitingFor !== id) return;
-      const answer = await request("tools/call", { name: "moi_wait", arguments: { id, seconds: 50 } });
-      if (!answer || answer.error) {
-        await new Promise((r) => setTimeout(r, 5000));
-        continue;
+    if (e.reason) io.append(el("p", "quote", e.reason));
+    if (e.changes) {
+      const box = el("div", "made");
+      for (const c of e.changes) {
+        const row = el("div");
+        row.append(el("b", "", c.what), el("span", "", sides(c)));
+        if (undo(c)) row.append(el("code", "", `moi undo ${undo(c)}`));
+        box.append(row);
       }
-      const state = (answer.structuredContent || {}).state;
-      if (state === "waiting") continue;
-      if (state) {
-        waitingFor = null;
-        const next = answer.structuredContent;
-        next.by = next.by || sc.by;
-        next.command = next.command || sc.command;
-        show(answer);
+      const name = e.tool === "moi_plan" ? "Would change" : e.state === "waiting" || e.state === "denied" || e.state === "expired" ? "Asked for" : "Changed";
+      io.append(block(name, box));
+    }
+    if (e.asks) io.append(block("Asks", el("div", "term pad", e.asks.join("\n"))));
+    if (e.state !== "running" && e.state !== "waiting") io.append(block("Output", el("div", "term pad", e.output || e.says || "Nothing.")));
+    io.append(el("p", "q sm", [hhmm(e.at), took(e.ms), e.window ? "inside your window" : ""].filter(Boolean).join(" · ")));
+    return io;
+  }
+
+  function make(e) {
+    const row = el("div", "call"), top = button("", null, () => {
+      follow = false;
+      const on = row.classList.toggle("open");
+      top.setAttribute("aria-expanded", String(on));
+      if (c.e.state !== "running") P.puff(cv, 0, [0, 0.5]);
+    });
+    const cv = el("canvas", "pr s"), g = el("span", "g"), says = el("span", "says"), how = el("span", "how"), fold = el("div", "fold"), inner = el("div");
+    top.setAttribute("aria-expanded", "false");
+    cv.setAttribute("aria-hidden", "true");
+    Object.assign(cv.dataset, { n: pictureOf(e), v: "ghost" });
+    g.append(el("b", "", e.line || (e.tool === "moi_commands" ? "every command" : e.tool)), says);
+    top.append(cv, g, how);
+    fold.append(inner);
+    row.append(top, fold);
+    const c = { e, row, top, cv, says, how, inner, i: calls.size, mark: svg("circle", { r: 0.9 }) };
+    calls.set(e.id, c);
+    list.append(row);
+    return c;
+  }
+
+  const inkOf = (c) => (c.e.tool === "moi_plan" && word(c.e) === "Planned" ? PLANNED[c.i % 3] : INKS[c.i % 7]);
+  /** A call as it stands: its word, its line, its print and its dot. */
+  function put(c, moving) {
+    const e = c.e, how = tone(e);
+    c.how.className = `how ${how}${moving && how !== "run" ? " set" : ""}`;
+    c.how.textContent = word(e);
+    c.says.textContent = e.state === "running" ? "" : e.says || "";
+    c.inner.replaceChildren(inside(e));
+    const mark = failed(e) ? svg("path", {}) : svg("circle", { r: how === "run" ? 3.4 : 3.6, class: how === "run" || how === "wait" ? "lit" : how === "not" ? "not" : "" });
+    c.mark.replaceWith(mark);
+    c.mark = mark;
+    spot(c);
+    if (how === "run") {
+      P.turnInto(c.cv, { v: "ghost", thin: null });
+      if (moving) P.wait(c.cv);
+    } else {
+      P.turnInto(c.cv, how === "bad" || how === "not" ? { n: pictureOf(e), v: "ghost", thin: 35 } : { n: pictureOf(e), v: inkOf(c), thin: null });
+      if (moving) pictures.then(() => P.develop(c.cv));
+      else pictures.then(() => P.settle(c.top));
+    }
+  }
+
+  const COLS = 35;
+  function spot(c) {
+    const x = (c.i % COLS) * 9 + 4.5, y = ((c.i / COLS) | 0) * 10 + 4.5;
+    if (c.mark.nodeName === "path") c.mark.setAttribute("d", `M${x - 2.6} ${y - 2.6}l5.2 5.2M${x + 2.6} ${y - 2.6}l-5.2 5.2`);
+    else for (const [k, v] of [["cx", x], ["cy", y]]) c.mark.setAttribute(k, v);
+  }
+
+  // the four large prints: each new kind of call turns the next one into its object
+  function large(c) {
+    const n = pictureOf(c.e), same = strip.find((s) => s.dataset.n === n);
+    if (same) {
+      if (failed(c.e)) P.no(same, () => P.settle(same.parentElement));
+      return;
+    }
+    const cv = strip[slot++ % strip.length], was = P.rests(cv);
+    P.turnInto(cv, { n, v: INKS[(slot * 2 + 1) % 7], thin: null });
+    P.morph(cv, was);
+  }
+
+  // ------------------------------------------------------------------ the whole list
+  const shows = (c) => {
+    const e = c.e, q = search.value.trim().toLowerCase();
+    if (which === "bad" && !failed(e)) return false;
+    if (which === "ok" && (failed(e) || e.state !== "done")) return false;
+    return !q || [e.tool, e.line, e.says, e.output, word(e), JSON.stringify(e.changes || "")].join(" ").toLowerCase().includes(q);
+  };
+  function sift() {
+    const all = [...calls.values()], bad = all.filter((c) => failed(c.e)).length, runs = all.filter((c) => c.e.state === "running").length;
+    let n = 0;
+    for (const c of all) {
+      const on = shows(c);
+      c.row.classList.toggle("out", !on);
+      if (on) n += 1;
+    }
+    const ok = all.filter((c) => c.e.state === "done" && !failed(c.e)).length;
+    [["All", all.length], ["Done", ok], ["Failed", bad]].forEach(([says, many], i) => {
+      kinds[i].textContent = `${says} ${many}`;
+      kinds[i].setAttribute("aria-pressed", String(kinds[i].value === which));
+    });
+    none.hidden = n > 0;
+    none.textContent = all.length ? "No call says that." : "Nothing yet. What moi is asked comes in here.";
+    chip.textContent = !all.length ? "listening" : [plural(all.length, "call"), runs ? `${runs} running` : bad ? `${bad} failed` : ""].filter(Boolean).join(" · ");
+    found.textContent = stopped || (n === all.length ? (n ? "Tap a call for what went in and what came out." : "") : plural(n, "call"));
+    again.hidden = all.length < 2 && !stopped;
+    again.textContent = playing ? "Skip to the end" : stopped && !over ? "Look again" : "Play again";
+    dots.setAttribute("viewBox", `0 0 ${COLS * 9} ${Math.max(1, Math.ceil(all.length / COLS)) * 10}`);
+    waits(all.filter((c) => c.e.state === "waiting"));
+    size();
+  }
+
+  /** What waits for the user stands above the list, with the way to answer it. */
+  let standing = "";
+  function waits(all) {
+    const now = all.map((c) => c.e.id).join();
+    if (now === standing) return;
+    standing = now;
+    needs.replaceChildren(...all.map((c) => {
+      const e = c.e, box = el("div", "card need new"), g = el("div", "g");
+      const left = Math.max(0, Math.round((time(e.until) - Date.now() - ahead) / 60000));
+      g.append(el("b", "", e.tool === "moi_exec" ? "A command as root" : e.line), el("span", "q sm", `It waits because ${e.why || "it needs your yes"}. ${left ? `${left} min left. ` : ""}Answer on your phone, or here.`));
+      box.append(g, button("btn k s", "Open the approval page", () => request("ui/open-link", { url: e.link })));
+      return box;
+    }));
+  }
+
+  /** What the feed gave: new calls, and calls that stand differently now. */
+  function take(entries, first) {
+    entries.forEach((e, i) => {
+      const had = calls.get(e.id), moving = !P.still.matches && (!first || entries.length - i <= 12);
+      if (had) {
+        had.e = e;
+        put(had, moving);
         return;
       }
-      await new Promise((r) => setTimeout(r, 5000));
+      const c = make(e);
+      dots.append(c.mark);
+      if (moving) c.row.classList.add("new");
+      put(c, moving);
+      if (moving) pictures.then(() => large(c));
+    });
+    sift();
+    if (follow) list.scrollTop = list.scrollHeight;
+  }
+
+  // ------------------------------------------------------------------ played again
+  let playing = false, timer = 0;
+  function skip() {
+    clearTimeout(timer);
+    playing = false;
+    for (const c of calls.values()) {
+      c.row.classList.remove("yet");
+      put(c, false);
+    }
+    strip.forEach((cv, i) => P.puff(cv, i * 110));
+    sift();
+  }
+  function play() {
+    if (stopped && !over) return look();
+    const all = [...calls.values()];
+    playing = follow = true;
+    for (const c of all) {
+      c.row.classList.remove("open", "new");
+      c.row.classList.add("yet");
+      c.top.setAttribute("aria-expanded", "false");
+      c.mark.setAttribute("class", "yet");
+    }
+    sift();
+    const step = (i) => {
+      if (!playing) return;
+      if (i >= all.length) return skip();
+      all[i].row.classList.remove("yet");
+      all[i].row.classList.add("new");
+      put(all[i], true);
+      large(all[i]);
+      list.scrollTop = list.scrollHeight;
+      timer = setTimeout(step, i < 5 ? 560 : 210, i + 1);
+    };
+    step(0);
+  }
+
+  // ------------------------------------------------------------------ what is new
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const seen = () => new Promise((resolve) => {
+    if (!document.hidden) return resolve();
+    const look = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", look); resolve(); } };
+    document.addEventListener("visibilitychange", look);
+  });
+  let ahead = 0; // how far the server's clock is from this one, in milliseconds
+  let board = "", rev = 0, looking = false, stopped = "", over = false;
+  const HOLD = 20, QUIET = 10 * 60 * 1000, LONG = 60 * 60 * 1000;
+  async function look() {
+    if (looking || !board || over) return;
+    looking = true;
+    stopped = "";
+    let last = Date.now(), wrong = 0, first = !calls.size;
+    sift();
+    while (looking) {
+      await seen();
+      const quiet = Date.now() - last;
+      const open = [...calls.values()].some((c) => c.e.state === "waiting" || c.e.state === "running");
+      if (quiet > LONG) { stopped = "Nothing new for an hour, so moi stopped looking."; break; }
+      // a chat that rests is asked for now and then, and holds nothing open on the server
+      const rests = quiet > QUIET && !open;
+      if (rests) await wait(30000);
+      const began = Date.now();
+      const answer = await request("tools/call", { name: "moi_board_feed", arguments: { board, after: rev, seconds: rests ? 0 : HOLD } });
+      const sc = (answer && answer.structuredContent) || {};
+      if (sc.ok !== true) {
+        if (sc.problem === "missing") { over = true; stopped = sc.error; break; }
+        wrong += 1;
+        if (wrong > 5) { stopped = "moi does not answer here."; break; }
+        await wait(2000 * wrong);
+        continue;
+      }
+      wrong = 0;
+      if (sc.now) ahead = sc.now * 1000 - Date.now();
+      rev = Math.max(rev, sc.rev || 0);
+      if ((sc.entries || []).length) {
+        last = Date.now();
+        if (playing) skip();
+        take(sc.entries, first);
+      } else if (Date.now() - began < 1000) await wait(1000);
+      first = false;
+      if (sc.over && ![...calls.values()].some((c) => c.e.state === "waiting" || c.e.state === "running")) { over = true; break; }
+      // the list's end is known, and what waits in it is still looked at
+      if (sc.over) await wait(3000);
+    }
+    looking = false;
+    sift();
+  }
+
+  function open(result) {
+    const sc = result.structuredContent || {};
+    const by = sc.by || {};
+    app = by.app || app;
+    if (app) title.textContent = `What ${app} asked`;
+    if (typeof sc.board === "string" && sc.board !== board) {
+      looking = false;
+      over = false;
+      rev = 0;
+      board = sc.board;
+      for (const c of calls.values()) { c.row.remove(); c.mark.remove(); }
+      calls.clear();
+      look();
+    } else if (!board) {
+      stopped = sc.error || "moi's list did not open.";
+      over = true;
+      sift();
     }
   }
 
+  // ------------------------------------------------------------------ size, light and dark
   let lastHeight = 0;
   function size() {
     const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
@@ -252,12 +395,13 @@
 
   function theme(context) {
     const t = context && context.theme;
-    document.documentElement.classList.toggle("dark", t === "dark");
-    document.documentElement.classList.toggle("light", t === "light");
+    if (t) {
+      document.documentElement.classList.toggle("dark", t === "dark");
+      document.documentElement.classList.toggle("light", t === "light");
+    }
     pictures.then(() => P.settle(root));
   }
 
-  root.addEventListener("click", (event) => event.target.nodeName === "CANVAS" && P.touch(event.target));
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent) return;
     const m = event.data;
@@ -268,17 +412,19 @@
       resolve(m.error ? { error: m.error } : m.result);
       return;
     }
-    if (m.method === "ui/notifications/tool-result") show(m.params || {});
+    if (m.method === "ui/notifications/tool-result") open(m.params || {});
     else if (m.method === "ui/notifications/host-context-changed") theme(m.params);
     else if (m.method === "ui/resource-teardown") {
-      waitingFor = null;
+      looking = false;
+      over = true;
       if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} });
     }
   });
 
+  build();
   request("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "moi", version: "2" },
+    appInfo: { name: "moi", version: "3" },
     appCapabilities: {},
   }).then((answer) => {
     theme((answer && answer.hostContext) || {});

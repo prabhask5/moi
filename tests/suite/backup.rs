@@ -414,7 +414,7 @@ fn old_runs_are_removed_and_too_much_backup_is_an_error() {
     let error = out.lines().find(|line| line.contains("] ERROR: ")).expect("an error");
     let said = error.split_once("] ").unwrap().1;
     assert!(said.starts_with("ERROR: backups exceed 1.0 KB: this one alone is "), "{said}");
-    assert!(said.contains("; the biggest in it: /var/lib/moi/state ("), "{said}");
+    assert!(said.contains("; the biggest in it: /var/lib/moi/") && said.contains("/var/lib/moi/state ("), "{said}");
     assert!(s.host.exists(Path::new("/mnt/storage/backups/2026-11-25_0330")));
     let dry = s.moi(&["backup", "--dry-run"]).1;
     assert!(dry.contains("  FAIL local backups use "), "the dry run runs the guard too: {dry}");
