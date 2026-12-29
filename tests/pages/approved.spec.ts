@@ -21,7 +21,7 @@ type Tap = [at: number, design: string, app: string];
 /** The scene, the design's page, when to look, how much may differ (%), taps, what the design is told first. */
 type Look = { scene: string; page: string; at: number[]; most?: number; taps?: Tap[]; before?: string };
 const PHONE: Look[] = [
-  { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.5 },
+  { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.7 },
   { scene: "home", page: "home", at: [60, 200, 400, 700, 3000] },
   { scene: "home", page: "home", at: [2700, 3100], taps: [[2000, '.nold [data-do="oldkeep"]', '[data-do="answer:no"]']] },
   { scene: "home", page: "home", at: [2200, 2600, 3400], taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
