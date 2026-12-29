@@ -71,10 +71,12 @@ fn a_new_database_gets_the_current_schema() {
             "context_shares",
             "heal_cooldowns",
             "mcp_approvals",
+            "mcp_boards",
             "mcp_calls",
             "mcp_challenges",
             "mcp_clients",
             "mcp_codes",
+            "mcp_entries",
             "mcp_grants",
             "mcp_jobs",
             "mcp_plans",
@@ -313,4 +315,19 @@ fn a_grant_goes_on_when_its_server_is_no_longer_written_down() {
         )
         .unwrap();
     assert_eq!(kept, ("laptop".to_string(), "write".to_string(), 9));
+}
+
+/// The daemon and a command open a new database at the same moment: each change of its schema is made once.
+#[test]
+fn a_database_opened_twice_at_once_gets_each_change_once() {
+    let host = common::minimal_rw("db-at-once");
+    let s = StateDir::new("/var/lib/moi");
+    s.ensure(host.as_ref()).unwrap();
+    std::thread::scope(|scope| {
+        let all: Vec<_> =
+            (0..8).map(|_| scope.spawn(|| s.open_db(host.as_ref()).map(|db| db.schema_version()))).collect();
+        for one in all {
+            assert_eq!(one.join().unwrap().unwrap().unwrap(), MIGRATIONS.last().unwrap().version);
+        }
+    });
 }

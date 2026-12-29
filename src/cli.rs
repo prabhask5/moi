@@ -4732,6 +4732,10 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             if !change.changed {
                 let _ = writeln!(out, "nothing changed: {}", change.summary);
             }
+            // a plan has opened nothing yet: its change says what would be
+            if host.planning() {
+                return Ok(());
+            }
             let _ = writeln!(
                 out,
                 "{} is {} by {} now",

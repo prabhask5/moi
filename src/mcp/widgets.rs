@@ -1,6 +1,6 @@
-//! What moi's tools show in the chat (MCP Apps): one small page, served as the `ui://` resource every
-//! tool names, that shows the tool's answer from its structured content and, while an approval waits,
-//! asks `moi_wait` until the user answers and changes in place. The pages' own stylesheet and prints come
+//! What moi shows in the chat (MCP Apps): one page, served as the `ui://` resource that `moi_board`
+//! alone names. It lists every call of moi's tools with what went in and what came out, asks
+//! `moi_board_feed` for what is new, and changes in place. The pages' own stylesheet and prints come
 //! first, so the chat has the pages' look.
 //!
 //! Spec: ARCHITECTURE.md § The connector (In the chat).
@@ -8,7 +8,7 @@
 use serde_json::{Value, json};
 
 /// The widget's address.
-pub const URI: &str = "ui://moi/answer.html";
+pub const URI: &str = "ui://moi/board.html";
 
 /// What MCP Apps names a page of this kind.
 pub const MIME: &str = "text/html;profile=mcp-app";
@@ -32,8 +32,8 @@ pub fn page() -> String {
 pub fn list() -> Vec<Value> {
     vec![json!({
         "uri": URI,
-        "name": "moi's answer",
-        "description": "What one of moi's tools answered: a plan, a change waiting for the user or done, a command run as root, what moi read",
+        "name": "moi's list",
+        "description": "Every call of moi's tools in this chat, with its input and output: what moi read, plans, what waits for the user, changes made, commands run as root",
         "mimeType": MIME
     })]
 }
