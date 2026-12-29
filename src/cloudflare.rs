@@ -460,12 +460,7 @@ pub fn keep_records(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &c
 pub fn half_made(db: &crate::state::db::Db) -> Vec<String> {
     let book = crate::routes::Book::load(db);
     let pieces = pieces::Pieces::load(db);
-    pieces
-        .routes
-        .into_iter()
-        .filter(|r| r.through_proxy && book.entry(&r.hostname).is_none())
-        .map(|r| r.hostname)
-        .collect()
+    pieces.routes.into_iter().filter(|r| r.web() && book.entry(&r.hostname).is_none()).map(|r| r.hostname).collect()
 }
 
 /// What is said of a name that was left halfway.

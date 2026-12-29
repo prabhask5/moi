@@ -915,6 +915,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             task: one.task,
             home: None,
             key: false,
+            direct: false,
         };
         wanted.push(name.clone());
         let booked = book.entry(name).cloned();
@@ -1076,6 +1077,10 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     }
     // the public names: the route in the proxy only; what is at Cloudflare has its own daily look
     for mut entry in book.names.clone().into_iter().filter(|e| e.public) {
+        if entry.direct {
+            kept.names += 1;
+            continue;
+        }
         let was = crate::proxy::before(opened.proxy.as_ref(), &entry.name);
         let put = opened.proxy.put(&entry.route());
         if let Ok(applied) = &put
@@ -1213,6 +1218,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
                 task: one.task,
                 home: None,
                 key: false,
+                direct: false,
             };
             opened.proxy.put_over(&entry.route(), &kept).map_err(|e| e.to_string())?;
             crate::talk::changed(

@@ -173,10 +173,14 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             let loaded = crate::config::load(core.host.as_ref(), paths)?;
             let cx = crate::routes::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
             let docker = crate::docker::Docker::new(Arc::clone(&core.host));
+            let straight = crate::init::app::keep_name(&cx);
             let kept = crate::routes::lan::keep(&cx, &docker, false);
             crate::proxy::own::look(core.host.as_ref(), &docker, &db);
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
             let job = [("job", "routes")];
+            if let Err(why) = straight {
+                log.warn(&format!("moi's app is not reached through its public name: {why}"), &job);
+            }
             // the names saved, asked as they are served: a wrong one is said once, and stays on the screen
             let before = crate::routes::recheck::kept(&db);
             let book = crate::routes::Book::load(&db);

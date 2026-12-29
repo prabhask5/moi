@@ -132,8 +132,8 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `heal[].when` | `docker_event`, `path_changed` | nothing by default; no question yet | a rule of another kind |
 | `heal[].when` | `failing`, `network_hang` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
 | `homepage` | `enabled` | asked (homepage) | whether moi keeps a card in Homepage for every name at home |
-| `app` | `enabled` | asked (app) | the app at moi.<cloudflare.domain> |
-| `app` | `hostname` | default | moi.<cloudflare.domain> |
+| `app` | `enabled` | asked (app) | the app, at a public name of its own |
+| `app` | `hostname` | asked (app) | its public name: server.<cloudflare.domain>, or what you type |
 | `app` | `listen` | default | it listens on this machine only, behind moi's tunnel |
 | `app` | `pages` | asked (app) | the whole server, or only what the connector needs |
 | `app` | `signed_in` | default | 30 days: a device not used for that long signs in again |

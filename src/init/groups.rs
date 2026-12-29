@@ -42,6 +42,8 @@ pub struct Flags {
     pub alerts_flags: super::monitors::Answers,
     /// The answers of the group "Homepage".
     pub homepage_flags: super::homepage::Answers,
+    /// The answers of the group "The app".
+    pub app_flags: super::app::Answers,
     /// The answers of the group "Beszel".
     pub beszel_flags: super::beszel::Answers,
     /// The answers of the group "AdGuard Home".
@@ -274,6 +276,7 @@ pub fn run_one(host: &Arc<dyn Host>, paths: &Paths, key: &str, out: &mut dyn Wri
         out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     ask(&mut session)?;
     for open in std::mem::take(&mut session.open) {
@@ -308,6 +311,8 @@ pub struct Session<'a> {
     /// Why the cleanup at the end offered nothing for removal, when it did not: one sentence at the
     /// end of the run, never a skip without a word.
     pub cleanup: Option<String>,
+    /// The link that makes the app's passkey was printed in this run.
+    pub linked: bool,
 }
 
 impl std::fmt::Debug for Session<'_> {
@@ -710,7 +715,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
         let names: Vec<String> = pieces
             .routes
             .iter()
-            .filter(|r| r.through_proxy && (r.hostname == *old || r.hostname.ends_with(&format!(".{old}"))))
+            .filter(|r| r.web() && (r.hostname == *old || r.hostname.ends_with(&format!(".{old}"))))
             .map(|r| r.hostname.clone())
             .collect();
         if !names.is_empty() {

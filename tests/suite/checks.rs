@@ -1048,6 +1048,7 @@ fn a_name_at_home_does_not_fail_the_services_check_when_its_containers_public_na
         task: false,
         home: None,
         key: false,
+        direct: false,
     };
     let message = |s: &Server| checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
     // only a name at home: the services check is what watches it, and it is down

@@ -1265,12 +1265,37 @@ fn an_ed25519_passkey_works_too() {
     assert!(cestmoi::mcp::webauthn::verify(&answer, "other", &party, &[made]).is_err());
 }
 
-/// `moi init mcp`, named, with `--yes`: on, its user and unit, its public name, the first passkey's
-/// link; no ntfy topic in Uptime Kuma yet, so that is left open, and said.
-#[test]
-fn init_mcp_sets_up_the_connector_in_one_go() {
+/// `moi init app` or `moi init mcp`, named, with `--yes` and perhaps a name: what it said and left open.
+fn set_up(s: &crate::routes::Server, groups_asked: &[&str], name: Option<&str>, change: bool) -> (String, Vec<String>) {
     use cestmoi::init::groups;
-    let s = crate::routes::Server::open("connector-init");
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    let found = cestmoi::init::Found::default();
+    let app_flags = cestmoi::init::app::Answers { app_name: name.map(str::to_string) };
+    let flags = groups::Flags { yes: true, app_flags, ..groups::Flags::default() };
+    let mut out = Vec::new();
+    let mut session = groups::Session {
+        host: &s.host,
+        paths: &paths,
+        flags: &flags,
+        found: &found,
+        change,
+        first: false,
+        out: &mut out,
+        open: Vec::new(),
+        cleanup: None,
+        linked: false,
+    };
+    for key in groups_asked {
+        let group = groups::GROUPS.iter().find(|g| g.key == *key).unwrap();
+        (group.ask.unwrap())(&mut session).unwrap();
+    }
+    let open = session.open.clone();
+    (String::from_utf8(out).unwrap(), open)
+}
+
+/// A server with a domain, a token and the user's address, on which the app can be set up.
+fn ready_for_the_app(name: &str) -> crate::routes::Server {
+    let s = crate::routes::Server::open(name);
     s.public();
     // moi knows the user's address from a name made before
     assert_eq!(s.add().0, 0);
@@ -1278,33 +1303,46 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
         "useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin moi-app",
         "systemctl daemon-reload",
         "systemctl enable --now moi-app.service",
+        "systemctl enable --now moi-terminal.socket",
+        "systemctl try-restart moi-app.service moi-terminal.service",
         "systemctl restart moi.service",
     ] {
         s.fixture.add_command(line, 0, "");
     }
-    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
-    let found = cestmoi::init::Found::default();
-    let flags = groups::Flags { yes: true, ..groups::Flags::default() };
-    let mut out = Vec::new();
-    let mut session = groups::Session {
-        host: &s.host,
-        paths: &paths,
-        flags: &flags,
-        found: &found,
-        change: true,
-        first: false,
-        out: &mut out,
-        open: Vec::new(),
-        cleanup: None,
-    };
-    let group = groups::GROUPS.iter().find(|g| g.key == "mcp").unwrap();
-    (group.ask.unwrap())(&mut session).unwrap();
-    let open = session.open.clone();
-    let said = String::from_utf8(out).unwrap();
-    assert!(said.contains("https://moi.example.com/setup/"), "{said}");
+    s
+}
+
+/// Where the tunnel sends a name: its first rule that matches.
+fn tunnel_sends(s: &crate::routes::Server, name: &str) -> String {
+    let everything = s.api.everything();
+    let rules = everything["tunnels"][0]["config"]["ingress"].as_array().cloned().unwrap_or_default();
+    let fits = |h: &str| h.is_empty() || h == name || h.strip_prefix('*').is_some_and(|end| name.ends_with(end));
+    rules
+        .iter()
+        .find(|r| fits(r["hostname"].as_str().unwrap_or_default()))
+        .and_then(|r| r["service"].as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// `moi init mcp`, named, with `--yes`: on, its user and unit, its public name, the first passkey's
+/// link; no ntfy topic in Uptime Kuma yet, so that is left open, and said.
+#[test]
+fn init_mcp_sets_up_the_connector_in_one_go() {
+    let s = ready_for_the_app("connector-init");
+    // at no moment does the tunnel lead to the app without the sign-in in front of it
+    s.api.state().watch = Some(crate::fakes::cloudflare::Watch(Arc::new(|state, request| {
+        let named = |v: &Value| v.to_string().contains("\"server.example.com\"");
+        let led = state.tunnels.iter().any(|t| named(&t.config["ingress"]));
+        let guarded = state.apps.iter().any(|a| a["type"] == "self_hosted" && a["name"] == "server.example.com (moi)");
+        assert!(!led || guarded, "open to everybody after {request}");
+    })));
+    let (said, open) = set_up(&s, &["mcp"], None, true);
+    assert!(said.contains("https://server.example.com/setup/"), "{said}");
     assert!(open.is_empty(), "{open:?}");
     let config = s.read("/etc/moi/moi.toml");
     assert!(config.contains("[mcp]") && config.contains("enabled = true"), "{config}");
+    assert!(config.contains("hostname = \"server.example.com\""), "{config}");
     let unit = s.read("/etc/systemd/system/moi-app.service");
     assert!(
         unit.contains("User=moi-app")
@@ -1315,23 +1353,23 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     let ran = s.fixture.commands_run();
     assert!(ran.iter().any(|c| c.starts_with("useradd --system")), "{ran:?}");
     assert!(ran.iter().any(|c| c == "systemctl enable --now moi-app.service"));
-    assert_eq!(s.api.records_of("moi.example.com").len(), 1, "{said}");
-    let file = s.file();
-    assert!(
-        file.contains("Host(`moi.example.com`)") && file.contains("127.0.0.1:8471") || file.contains("moi.example.com"),
-        "{file}"
-    );
+    assert_eq!(s.api.records_of("server.example.com").len(), 1, "{said}");
+    // moi-app listens on this machine only: the tunnel, which runs here, leads to it, and no proxy does
+    assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
+    assert!(tunnel_sends(&s, "other.example.com").starts_with("https://"), "the proxy has the others");
+    assert!(!s.file().contains("server.example.com"), "{}", s.file());
     // the demo: one path more in front of the sign-in, and gone again
     let open_now = |s: &crate::routes::Server| {
         let apps = s.api.state().apps.clone();
-        apps.iter().any(|a| a.to_string().contains("moi.example.com/demo"))
+        apps.iter().any(|a| a.to_string().contains("server.example.com/demo"))
     };
     let set_up = s.api.state().apps.len();
     assert!(!open_now(&s));
     assert_eq!(s.moi(&["app", "demo"]).0, 0);
     let (code, out) = s.moi(&["app", "demo", "on"]);
-    assert!(code == 0 && out.contains("The demo is on: https://moi.example.com/demo"), "{out}");
+    assert!(code == 0 && out.contains("The demo is on: https://server.example.com/demo"), "{out}");
     assert!(s.read("/etc/moi/moi.toml").contains("demo = true") && open_now(&s));
+    assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
     // again: it is on already, and that is no failure
     let (code, out) = s.moi(&["app", "demo", "on"]);
     assert!(code == 0 && out.contains("The demo is on"), "{out}");
@@ -1339,9 +1377,136 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
     assert!(code == 0 && out.contains("The demo is off."), "{out}");
     assert!(!open_now(&s), "{:?}", s.api.state().apps);
     assert_eq!(s.api.state().apps.len(), set_up);
+    // its name, port and paths are the app's own; who may open it is not touched by a refusal
+    for flags in [["--port", "9000"], ["--name", "other"], ["--block", "/mcp"], ["--only", "/"]] {
+        let (code, out) = s.moi(&["route", "edit", "server.example.com", flags[0], flags[1]]);
+        assert!(code != 0 && out.contains("`moi init app` gives it another name"), "{flags:?}: {out}");
+    }
     // the group is set now; named again with a no, it turns off
-    let (_, _, db) = (0, 0, s.db());
-    assert_eq!(db.setting(cestmoi::init::app::ASKED_MCP).as_deref(), Some("yes"));
+    assert_eq!(s.db().setting(cestmoi::init::app::ASKED_MCP).as_deref(), Some("yes"));
+    // taken away, nothing leads to it: not the tunnel, not a record, not an application
+    let (code, out) = s.moi(&["route", "remove", "server.example.com"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, log) = s.moi(&["log", "--json"]);
+    let log: Value = serde_json::from_str(&log).unwrap();
+    let rule = |c: &&Value| c["what"].to_string().contains("rule for server.example.com") && c["after"].is_null();
+    let gone = log["changes"].as_array().unwrap().iter().find(rule).unwrap_or_else(|| panic!("{log}"));
+    assert_eq!(gone["undo"], "`moi init app` makes it again");
+    assert!(tunnel_sends(&s, "server.example.com").starts_with("https://"));
+    assert!(s.api.records_of("server.example.com").is_empty());
+    assert!(!s.api.state().apps.iter().any(|a| a.to_string().contains("server.example.com")));
+}
+
+/// The app and the connector set up in one run: one name, asked once, and one link, because a second one
+/// would end the first before anybody scanned it.
+#[test]
+fn one_run_makes_one_name_and_prints_one_link() {
+    let s = ready_for_the_app("connector-one-link");
+    let (said, open) = set_up(&s, &["app", "mcp"], Some("phone"), true);
+    assert_eq!(said.matches("/setup/").count(), 1, "{said}");
+    assert!(said.contains("https://phone.example.com/setup/") && open.is_empty(), "{said}{open:?}");
+    assert!(said.contains("https://phone.example.com/mcp"), "{said}");
+    let code = said.split("/setup/").nth(1).unwrap().split_whitespace().next().unwrap();
+    let db = s.db();
+    let kept = cestmoi::mcp::store::Store::new(&db).secret("setup").unwrap().unwrap();
+    assert_eq!(kept.0, cestmoi::mcp::store::hash(code), "the link that was printed is the one that works");
+}
+
+/// Another name: the new one leads to the app, the old one is gone everywhere, and with it what a browser
+/// or a chat gives to the old name only. A name that cannot be made leaves everything as it was.
+#[test]
+fn the_app_gets_another_name() {
+    let s = ready_for_the_app("connector-renamed");
+    let _ = set_up(&s, &["app", "mcp"], None, true);
+    let db = s.db();
+    let store = cestmoi::mcp::store::Store::new(&db);
+    let now = cestmoi::mcp::store::now(s.host.as_ref());
+    store.add_client("c1", "Claude", &["https://claude.ai/cb".to_string()], now).unwrap();
+    store.add_grant("g1", "c1", "Claude, laptop", cestmoi::mcp::store::Level::Write, now, now + 86_400).unwrap();
+    let passkey = cestmoi::mcp::webauthn::Credential { id: "FAKEkey".into(), key: vec![1], alg: -7, sign_count: 0 };
+    store.add_passkey(&passkey, "iPhone", now).unwrap();
+    cestmoi::app::devices::sign_in(s.host.as_ref(), &db, "iPhone", Some("FAKEkey"), now).unwrap();
+    let belongs = || {
+        let sessions = cestmoi::app::devices::sessions(&db).len();
+        (store.passkeys().unwrap().len(), store.grants(now).unwrap().len(), sessions)
+    };
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        set_up(&s, &["app"], Some("server.elsewhere.example"), true)
+    }));
+    assert!(refused.is_err(), "a name outside the domain is refused");
+    // Cloudflare says no halfway: the app stays where it is
+    s.api.state().fail = Some(format!("POST /client/v4/zones/{}/dns_records", crate::fakes::cloudflare::ZONE));
+    let (said, open) = set_up(&s, &["app"], Some("house"), true);
+    assert!(said.contains("house.example.com has no route yet") && open.len() == 1, "{said}{open:?}");
+    assert!(!said.contains("/setup/"), "{said}");
+    assert!(s.read("/etc/moi/moi.toml").contains("hostname = \"server.example.com\""));
+    assert!(s.api.records_of("house.example.com").is_empty());
+    assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
+    assert_eq!(belongs(), (1, 1, 1));
+
+    let (said, open) = set_up(&s, &["app"], Some("house"), true);
+    assert_eq!(belongs(), (0, 0, 0));
+    assert!(open.is_empty(), "{open:?} {said}");
+    assert!(said.contains("moi's app is at house.example.com now, and server.example.com is"), "{said}");
+    assert!(said.contains("https://house.example.com/setup/"), "{said}");
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(config.contains("hostname = \"house.example.com\"") && !config.contains("server.example.com"), "{config}");
+    assert_eq!(tunnel_sends(&s, "house.example.com"), "http://127.0.0.1:8471");
+    assert!(tunnel_sends(&s, "server.example.com").starts_with("https://"));
+    assert!(s.api.records_of("server.example.com").is_empty());
+    assert_eq!(s.api.records_of("house.example.com").len(), 1);
+    assert!(!s.api.state().apps.iter().any(|a| a.to_string().contains("server.example.com")));
+    // named again without a name, it keeps the one it has
+    let (said, _) = set_up(&s, &["app"], None, true);
+    assert!(said.contains("https://house.example.com/setup/"), "{said}");
+}
+
+/// A route of the app that goes through the proxy, which reaches this machine from a container and finds
+/// nobody there: the daemon leads the tunnel straight to it, and takes the route away.
+#[test]
+fn the_daemon_leads_the_app_s_name_straight_to_it() {
+    let s = ready_for_the_app("connector-straight");
+    let toml = s.read("/etc/moi/moi.toml");
+    s.fixture
+        .write(std::path::Path::new("/etc/moi/moi.toml"), format!("{toml}\n[app]\nenabled = true\n").as_bytes(), 0o644)
+        .unwrap();
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    let loaded = cestmoi::config::load(s.host.as_ref(), &paths).unwrap();
+    let (state, db) = (cestmoi::state::StateDir::new("/var/lib/moi"), s.db());
+    let cx = cestmoi::routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+    // the name of an app that is on with no name written down
+    let docker = cestmoi::docker::Docker::new(Arc::clone(&s.host));
+    let asked = cestmoi::routes::public::Asked {
+        name: Some("moi.example.com".into()),
+        on_host: Some((8471, cestmoi::init::app::APP.into())),
+        who: Some(cestmoi::routes::Who::Me),
+        health: Some("none".into()),
+        open: Some("/mcp".into()),
+        yes: true,
+        ..Default::default()
+    };
+    let cestmoi::routes::public::Planned::Go(plan) = cestmoi::routes::public::plan(&cx, &docker, &asked).unwrap()
+    else {
+        panic!("no plan");
+    };
+    let opened = cestmoi::routes::open(&cx, &docker, false).unwrap();
+    cestmoi::routes::public::apply(&cx, &opened, &plan).unwrap();
+    assert!(s.file().contains("moi.example.com"));
+    let record = s.api.records_of("moi.example.com");
+
+    cestmoi::init::app::keep_name(&cx).unwrap();
+    assert_eq!(tunnel_sends(&s, "moi.example.com"), "http://127.0.0.1:8471");
+    assert!(!s.file().contains("moi.example.com"), "{}", s.file());
+    assert_eq!(s.api.records_of("moi.example.com"), record, "its record stays");
+    let entry = cestmoi::routes::Book::load(&db).entry("moi.example.com").cloned().unwrap();
+    assert!(entry.direct && entry.open == ["/mcp"], "{entry:?}");
+    // the look at the names leaves the proxy alone, and a second one changes nothing
+    let kept = cestmoi::routes::lan::keep(&cx, &docker, false);
+    assert!(kept.problems.is_empty(), "{:?}", kept.problems);
+    assert!(!s.file().contains("moi.example.com"));
+    let asked_before = s.api.state().requests.len();
+    cestmoi::init::app::keep_name(&cx).unwrap();
+    assert_eq!(s.api.state().requests.len(), asked_before, "nothing is asked where it is right");
 }
 
 /// A browser's end of Web Push: its keys, and every push its push service was given.

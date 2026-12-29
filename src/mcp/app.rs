@@ -1,4 +1,4 @@
-//! Every request to `moi.<domain>`: the app's files, what its pages ask, the connector and OAuth.
+//! Every request to moi's public name ([app] `hostname`): the app's files, what its pages ask, the connector and OAuth.
 //!
 //! Spec: ARCHITECTURE.md § The app (The front door) and § The connector. [`handle`] takes one request
 //! and gives one response: moi-app hands it the requests from outside (over the daemon's socket), tests

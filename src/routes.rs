@@ -103,6 +103,11 @@ pub struct Entry {
     /// app publishes). Never a secret key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub key: bool,
+    /// The tunnel leads it straight to a service of moi's own on this server, which listens on this machine
+    /// only: the reverse proxy, perhaps a container that cannot reach it, has no route for it
+    /// (ARCHITECTURE.md § Routes, moi's own app).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 impl Entry {
@@ -113,6 +118,9 @@ impl Entry {
     /// record's change and `moi uninstall` name it.
     #[must_use]
     pub fn add_command(&self) -> String {
+        if self.direct {
+            return "`moi init app`".to_string();
+        }
         let mut words = vec!["moi route add".to_string()];
         if !self.container.is_empty() {
             words.push(self.container.clone());

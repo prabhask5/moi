@@ -70,7 +70,9 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
     let host = cx.host;
     let name = entry.name.as_str();
     let mut stages: Vec<Stage> = Vec::new();
-    let order: &[&'static str] = if entry.public {
+    let order: &[&'static str] = if entry.direct {
+        &["DNS", "Cloudflare", "tunnel", "Access", "container"]
+    } else if entry.public {
         &["DNS", "Cloudflare", "tunnel", "Access", "proxy", "container"]
     } else {
         &["proxy", "container"]
@@ -135,10 +137,17 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
                             || text.contains("Bad gateway")
                             || text.contains("error code: 502")) =>
                 {
-                    Err(format!(
-                        "the tunnel's connector does not reach the proxy (HTTP {}): is the proxy's HTTPS port up?",
-                        answer.status
-                    ))
+                    Err(if entry.direct {
+                        format!(
+                            "the tunnel's connector does not reach {} on this server (HTTP {}): does its service run?",
+                            entry.app, answer.status
+                        )
+                    } else {
+                        format!(
+                            "the tunnel's connector does not reach the proxy (HTTP {}): is the proxy's HTTPS port up?",
+                            answer.status
+                        )
+                    })
                 }
                 _ => Ok("the tunnel carries the request".to_string()),
             }
@@ -159,14 +168,18 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
             }
         });
     }
-    run("proxy", &mut || {
-        let opened = opened.map_err(Clone::clone)?;
-        match opened.proxy.put(&entry.route()) {
-            Ok(applied) if applied.in_force => Ok(format!("{} answers for the name", opened.found.container)),
-            Ok(applied) => Err(applied.why_not.unwrap_or_else(|| "the proxy does not answer for the name".to_string())),
-            Err(e) => Err(e.to_string()),
-        }
-    });
+    if !entry.direct {
+        run("proxy", &mut || {
+            let opened = opened.map_err(Clone::clone)?;
+            match opened.proxy.put(&entry.route()) {
+                Ok(applied) if applied.in_force => Ok(format!("{} answers for the name", opened.found.container)),
+                Ok(applied) => {
+                    Err(applied.why_not.unwrap_or_else(|| "the proxy does not answer for the name".to_string()))
+                }
+                Err(e) => Err(e.to_string()),
+            }
+        });
+    }
     run("container", &mut || {
         let (at, port, what) = match &entry.to {
             To::Container { name, port } => {

@@ -56,6 +56,7 @@ fn session<T>(server: &Server, flags: &Flags, change: bool, work: impl FnOnce(&m
         out: &mut out,
         open: Vec::new(),
         cleanup: None,
+        linked: false,
     };
     let result = work(&mut session);
     (result, String::from_utf8(out).unwrap())
@@ -797,6 +798,7 @@ fn name_of(name: &str, public: bool, container: &str, port: u16) -> cestmoi::rou
         task: false,
         home: None,
         key: false,
+        direct: false,
     }
 }
 
