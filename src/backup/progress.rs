@@ -12,8 +12,11 @@ use crate::state::db::Db;
 const RUNNING: &str = "backup.running";
 const FAILED: &str = "backup.failed";
 const DATABASES: &str = "backup.databases";
-/// A run that said nothing for this long is over, however it ended.
-const SILENT: i64 = 6 * 3600;
+/// A run that said nothing for this long is over, however it ended: a first copy off the server can take a day.
+const SILENT: i64 = 72 * 3600;
+/// No run is late before this, and none that has no other before it before a day.
+const EARLY: i64 = 3 * 3600;
+const FIRST: i64 = 24 * 3600;
 
 /// The steps of a run, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,11 +128,7 @@ pub fn read(host: &dyn Host, db: &Db) -> Option<Value> {
     if took > SILENT || !lives {
         return None;
     }
-    let last: Option<i64> = db
-        .conn()
-        .query_row("SELECT duration_s FROM backup_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
-        .ok()
-        .filter(|s| *s > 0);
+    let last = last_took(db);
     let steps = value["steps"].as_array().map_or(1, Vec::len).max(1);
     let done = value["done"].as_u64().unwrap_or(0);
     #[allow(clippy::cast_precision_loss)] // seconds and steps
@@ -138,8 +137,28 @@ pub fn read(host: &dyn Host, db: &Db) -> Option<Value> {
         None => done as f64 / steps as f64,
     };
     value["share"] = json!((share * 100.0).round() / 100.0);
-    value["left"] = json!(last.map(|last| (last - took).max(5) / 5 * 5));
+    // far past what the last one took, nobody knows how long it still is
+    value["left"] = json!(last.filter(|last| took < 2 * last).map(|last| (last - took).max(5) / 5 * 5));
     Some(value)
+}
+
+/// How long the last good run took, in seconds.
+fn last_took(db: &Db) -> Option<i64> {
+    db.conn()
+        .query_row("SELECT duration_s FROM backup_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+        .ok()
+        .filter(|s| *s > 0)
+}
+
+/// The run that goes on, where it goes on for far too long: when it began, and how long the last one took.
+/// Nothing ends it, since a copy off the server takes as long as it takes, but moi's own update and the
+/// next night's backup wait for it, so somebody has to know.
+#[must_use]
+pub fn late(host: &dyn Host, db: &Db) -> Option<(i64, Option<i64>)> {
+    let started = read(host, db)?["started"].as_i64()?;
+    let last = last_took(db);
+    let long = last.map_or(FIRST, |last| (4 * last).max(EARLY));
+    (crate::host::unix_seconds(host.now()) - started > long).then_some((started, last))
 }
 
 /// How the last run that failed ended.

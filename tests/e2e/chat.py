@@ -29,7 +29,7 @@ class Chat:
         verifier = b64(os.urandom(48))
         form = {"client_id": client, "redirect_uri": BACK, "response_type": "code", "code_challenge_method": "S256", "state": "e2e",
                 "code_challenge": b64(hashlib.sha256(verifier.encode()).digest()), "level": level, "days": "1", "name": self.name}
-        go = phone.let_in({**phone.proof(f"grant:{client}"), "form": form})["go"]
+        go = phone.let_in("grant", {"proof": phone.proof(f"grant:{client}"), "form": form})["go"]
         code = urllib.parse.parse_qs(go.split("?", 1)[1])["code"][0]
         self.client = client
         self.take({"grant_type": "authorization_code", "code": code, "redirect_uri": BACK, "client_id": client, "code_verifier": verifier})

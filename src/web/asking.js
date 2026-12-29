@@ -1,6 +1,6 @@
-/* What asks something of the user: an approval, the first device, signing in, the PIN, and a chat that
-   wants to use moi. ARCHITECTURE.md § The app (The pages). */
-import { GHOST, button, card, choice, code, h2, left, list, one, row, series, small, step, timeLeft } from "./parts.js";
+/* What asks something of the user: an approval, setting a device up, and a chat that wants to use moi. Where a
+   passcode is typed, the page is a `gate` (gate.js). ARCHITECTURE.md § The app (The pages). */
+import { GHOST, button, card, choice, code, h2, icon, left, list, one, row, series, small, step, timeLeft } from "./parts.js";
 import { print } from "./dots.js";
 import { typed } from "./pages.js";
 import { stamp } from "./stamp.js";
@@ -67,7 +67,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
         art: each(made, wide, wide ? 200 : 170, (i, c) => (c.made ? FULL[i % 3] : GHOST)),
         title: "It stopped half way",
         sub: esc(a.why_failed),
-        body: `${list(made.map((c) => change(c, step(c.made ? "on" : c.failed ? "bad" : ""), c.undo ? code(c.undo) : "")))}<p class="quiet small over">${esc(a.who)} was told. What was made can be undone in Logs.</p>`,
+        body: `${list(made.map((c) => change(c, step(c.made ? "on" : c.failed ? "bad" : ""), c.made && c.undo ? code(c.undo) : "")))}<p class="quiet small over">${esc(a.who)} was told. What was made can be undone in Logs.</p>`,
         tab: "home",
       };
     case "denied":
@@ -124,7 +124,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
   if (wide)
     return {
       art,
-      body: `<div class="ask"><div><h1>${title}</h1><p class="quiet sub">${sub}</p>${time}${wants(a, plan, moved)}${answered(a)}${a.root ? `<p class="quiet over">It runs as root on ${esc(a.where)}, for ${esc(a.limit)} at most.</p>` : `<p class="quiet over">The command: <span class="mono">moi ${esc(a.command)}</span></p>`}</div><div class="card why"><h2 class="first">Why it waits</h2><p class="quiet">${esc(capital(a.why))}.${undoable(a)}</p><div class="dash"></div>${secret ? `${a.secrets.map((s) => typed(s, `secret:${s.name}`)).join("")}<div class="dash"></div>` : ""}${window ? `<b class="then">And then let it write without asking?</b>${window}<p class="quiet small over">Root, secrets and data gone for good still ask.</p>` : ""}<textarea class="field reason" rows="2" name="reason" placeholder="Reason, if you deny (${esc(a.who.split(",")[0])} is told)" aria-label="Your reason, if you deny"></textarea><div class="pair">${button("Deny", { b: 1, do: "deny", on: a.id })}${button(moved ? approve : `${approve} with ${ui.verifier}`, { b: 1, k: 1, do: "approve", on: a.id })}</div></div></div>`,
+      body: `<div class="ask"><div><h1>${title}</h1><p class="quiet sub">${sub}</p>${time}${wants(a, plan, moved)}${answered(a)}${a.root ? `<p class="quiet over">It runs as root on ${esc(a.where)}, for ${esc(a.limit)} at most.</p>` : `<p class="quiet over">The command: <span class="mono">moi ${esc(a.command)}</span></p>`}</div><div class="card why"><h2 class="first">Why it waits</h2><p class="quiet">${esc(capital(a.why))}.${undoable(a)}</p><div class="dash"></div>${secret ? `${a.secrets.map((s) => typed(s, `secret:${s.name}`)).join("")}<div class="dash"></div>` : ""}${window ? `<b class="then">And then let it write without asking?</b>${window}<p class="quiet small over">Root, secrets and data gone for good still ask.</p>` : ""}<textarea class="field reason" rows="2" name="reason" placeholder="Reason, if you deny (${esc(a.who.split(",")[0])} is told)" aria-label="Your reason, if you deny"></textarea><div class="pair">${button("Deny", { b: 1, do: "deny", on: a.id })}${button(approve, { b: 1, k: 1, do: "approve", on: a.id })}</div></div></div>`,
       back: HOME,
       right: "",
     };
@@ -143,10 +143,23 @@ export const approval = ({ D, ui, wide, now, arg }) => {
 const steps = (n) => `<div class="steps" role="img" aria-label="Step ${n} of 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</div>`;
 const big = (n, v) => one(n, v, 300, { cell: 5.4, fit: 1 });
 const number = (n) => `<b class="serif nb">${n}</b>`;
-export const setup = ({ ui, now }) => {
+/** The pages with the lock and the keypad: gate.js draws them. */
+export const signin = () => ({ gate: "signin", alone: true });
+export const another = () => ({ gate: "another", alone: true });
+const PASSKEY = '<svg class="pk-sign" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2.5 20c0-4 3-6 6.5-6 1.300 0 2.500.3 3.500.8"/><circle cx="17.500" cy="13" r="2.800"/><path d="M17.500 15.800V21l1.600-1.300M17.500 18l1.600-1"/></svg>';
+/** After a passcode was chosen, once: a passkey beside it. */
+export const offer = ({ wide }) => ({
+  alone: true,
+  right: "",
+  middle: true,
+  art: wide ? "" : series(["a", "b", "c", "d"].map((v) => ["key", v]), 98),
+  body: `<div class="offer">${PASSKEY}<h1>Add a passkey?</h1><p class="quiet">Then Face ID or Touch ID opens moi here. Your passcode goes on working, on every device.</p><p class="tells" role="alert"></p></div>`,
+  acts: `${button(`${icon("passkey")}Add a passkey`, { b: 1, k: 1, do: "offer:yes" })}${button("Not now", { b: 1, do: "offer:no" })}<p class="quiet small center">You can add one later, in Settings under Passcode.</p>`,
+});
+export const setup = ({ ui }) => {
   const s = ui.setup;
   const plain = { alone: true, logo: true, large: true };
-  if (s.gone) return { ...plain, art: big("key", GHOST), title: "This link no longer works", sub: "It works once, for 15 minutes. On the server, this makes a new one:", body: '<div class="field mono over">moi mcp passkey</div>' };
+  if (s.gone) return { ...plain, art: big("key", GHOST), title: "This link no longer works", sub: "It works once, for ten minutes. On the server, this makes a new one:", body: '<div class="field mono over">moi app passcode</div>' };
   if (s.step === 1)
     return {
       ...plain,
@@ -157,16 +170,7 @@ export const setup = ({ ui, now }) => {
       body: list(row(number(1), "Tap Share", "in Safari's bar, the square with the arrow"), row(number(2), "Add to Home Screen", "then open moi from there")),
       acts: '<p class="quiet small center">This page goes on when moi is opened from the Home Screen.</p>',
     };
-  if (s.step === 2)
-    return {
-      ...plain,
-      art: big("key", "b"),
-      before: steps(2),
-      title: "Make your key",
-      sub: `A passkey, kept on this ${esc(ui.device)}. From now on only it opens moi and approves what a session asks for.`,
-      body: left(Math.max(0, (s.until - now) / 900), `this link works ${Math.max(0, Math.ceil((s.until - now) / 60))} more minutes`, "once"),
-      acts: `${button(ui.verifier === "your passkey" ? "Make a passkey" : `Make a passkey with ${ui.verifier}`, { b: 1, k: 1, do: "setup:key" })}<p class="quiet small center"><button class="plain" data-go="/pin">${ui.verifier === "your passkey" ? "None can be made here" : `No ${ui.verifier} here`}? Use a PIN</button></p>`,
-    };
+  if (s.step === 2) return { gate: "setup", alone: true };
   if (s.step === 3)
     return {
       ...plain,
@@ -183,29 +187,7 @@ export const setup = ({ ui, now }) => {
     logo: true,
     title: s.rang ? "It rang" : "You are in",
     sub: s.rang ? `This ${esc(ui.device)} is set up. E-mails go on as before.` : `This ${esc(ui.device)} is set up, and stays quiet.`,
-    body: `${list(ui.standalone && row(step("on"), "On your Home Screen", "moi"), row(step("on"), "Your passkey", ui.verifier === "your passkey" ? "kept on this device" : ui.verifier), row(step(s.rang ? "on" : ""), "Pushes", s.rang ? `arrived in ${s.rang.toFixed(1)} s` : "off on this device"))}<div class="over wideish">${button("Open moi", { b: 1, k: 1, do: "setup:done" })}</div>`,
-  };
-};
-export const signin = ({ ui, wide }) => ({
-  alone: true,
-  large: true,
-  logo: true,
-  art: series(["a", "b", "c", "d"].map((v) => ["key", v]), wide ? 190 : 98),
-  title: "Welcome back",
-  sub: ui.again ? "You last opened moi here more than 30 days ago." : "This device is not signed in.",
-  body: "",
-  acts: `${button(`Sign in with ${ui.verifier}`, { b: 1, k: 1, do: "signin" })}<p class="quiet small center"><button class="plain" data-go="/pin">Use your PIN</button></p>`,
-});
-const LOCKS = ["b", "a", "c", "e", "d", "h"];
-export const pin = ({ ui }) => {
-  const p = ui.pin, keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, "", 0, "⌫"];
-  return {
-    alone: true,
-    logo: true,
-    art: series([0, 1, 2, 3, 4, 5].map((i) => ["lock", i < p.typed.length ? LOCKS[i] : GHOST, { cell: 2.3, fit: 1.12 }]), 92),
-    title: p.locked ? "The PIN is locked" : p.setting ? (p.setting === 1 ? "A new PIN" : "Once more") : "Your moi PIN",
-    sub: p.locked ? `5 wrong tries. It opens again in ${span(p.locked - ui.now)}, and every device rang.` : p.setting ? "6 digits, for a device where no passkey works." : p.wrong ? `That is not it. ${plural(p.left, "try", "tries")} left.` : `For this device, which has no passkey. ${p.left} tries, then it locks for 15 minutes.`,
-    body: p.locked ? "" : `<div class="pad-keys">${keys.map((k) => (k === "" ? "<span></span>" : `<button class="key" data-key="${k}" aria-label="${k === "⌫" ? "Delete" : k}">${k}</button>`)).join("")}</div>`,
+    body: `${list(ui.standalone && row(step("on"), "On your Home Screen", "moi"), row(step("on"), "Your passcode", "it opens moi on every device"), s.key && row(step("on"), "A passkey", ui.verifier === "your passkey" ? "kept on this device" : ui.verifier), row(step(s.rang ? "on" : ""), "Pushes", s.rang ? `arrived in ${s.rang.toFixed(1)} s` : "off on this device"))}<div class="over wideish">${button("Open moi", { b: 1, k: 1, do: "setup:done" })}</div>`,
   };
 };
 
@@ -225,23 +207,7 @@ export const adding = ({ ui, wide }) => {
     logo: true,
     title: `What may ${esc(g.app)} do?`,
     sub: "You can change or end this any time, on MCP.",
-    body: `${levels}<p class="quiet small over">${LEVEL_SAYS[on]}</p>${choose("Until", g.days.map((d) => `${d} d`), g.until, "until")}${h2("Its name")}<input class="field" name="name" value="${esc(g.name)}" aria-label="Its name" autocomplete="off">${wide ? `<div class="pair low">${button("Cancel", { b: 1, do: "grant:no" })}${button(`Allow with ${ui.verifier}`, { b: 1, k: 1, do: "grant:yes" })}</div>` : ""}`,
-    acts: wide ? "" : button("Cancel", { b: 1, do: "grant:no" }) + button(`Allow with ${ui.verifier}`, { b: 1, k: 1, do: "grant:yes" }),
-  };
-};
-/** An app that asks to be let in: the same six signs on both sides. */
-export const SIGNS = ["phone", "key", "lock", "pencil", "match", "loupe", "scissors", "envelope", "plug", "bell", "computer", "sign", "tag", "door", "bulb", "safe"];
-export const pairing = ({ ui, wide }) => {
-  const p = ui.pair;
-  if (p.state === "in") return { art: series(p.signs.map((s, i) => [s, LOCKS[i]]), wide ? 130 : 92), title: `${esc(p.name)} is in`, sub: "It can do what this app does. Settings takes it away again.", body: "", back: ["/settings", "Settings"], right: "" };
-  if (p.state === "gone") return { art: series([0, 1, 2, 3, 4, 5].map(() => ["key", GHOST]), 92), title: "Nobody asks to be let in", sub: "The question ran out, or was answered.", body: "", back: ["/settings", "Settings"], right: "" };
-  return {
-    art: series(p.signs.map((s, i) => [s, LOCKS[i]]), wide ? 130 : 92, { cell: wide ? 4 : 2.3 }),
-    title: `Let ${esc(p.name)} in?`,
-    sub: "It shows six signs. Let it in only if they are these, in this order.",
-    body: card(`<ol class="signs">${p.signs.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`),
-    back: ["/settings", "Settings"],
-    right: "",
-    acts: button("No", { b: 1, do: "pair:no" }) + button("They are the same", { b: 1, k: 1, do: "pair:yes" }),
+    body: `${levels}<p class="quiet small over">${LEVEL_SAYS[on]}</p>${choose("Until", g.days.map((d) => `${d} d`), g.until, "until")}${h2("Its name")}<input class="field" name="name" value="${esc(g.name)}" aria-label="Its name" autocomplete="off">${wide ? `<div class="pair low">${button("Cancel", { b: 1, do: "grant:no" })}${button("Allow it", { b: 1, k: 1, do: "grant:yes" })}</div>` : ""}`,
+    acts: wide ? "" : button("Cancel", { b: 1, do: "grant:no" }) + button("Allow it", { b: 1, k: 1, do: "grant:yes" }),
   };
 };

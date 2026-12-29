@@ -65,7 +65,7 @@ export class Server {
   }
 
   setupLink(): string {
-    return this.moi("mcp", "passkey").split("/setup/")[1].split(/\s/)[0];
+    return this.moi("app", "passcode").split("/setup/")[1].split(/\s/)[0];
   }
 
   stop() {
@@ -138,19 +138,34 @@ export async function passkey(context: BrowserContext, page: Page, from?: Keys):
 }
 export type Keys = { cdp: CDPSession; authenticatorId: string };
 
-/** The user's first passkey, made with the one-time link, and the app open. */
-export async function setUp(page: Page, context: BrowserContext, s: Server) {
+/** The passcode of the tests. */
+export const PASSCODE = "402711";
+/** Type it, or another one, on the keypad that is there. */
+export async function types(page: Page, digits = PASSCODE) {
+  const pad = page.locator(".pad-keys").last();
+  await pad.locator('[data-pad="0"]').waitFor();
+  for (const d of digits) await pad.locator(`[data-pad="${d}"]`).click();
+}
+
+/** The passcode, chosen with the one-time link; a passkey beside it, where it is wanted; and the app open. */
+export async function setUp(page: Page, context: BrowserContext, s: Server, { key = true } = {}) {
   const keys = await passkey(context, page);
   await page.goto(`${s.origin}/setup/${s.setupLink()}`);
   // an iPhone starts with the Home Screen, where no test can go: its second step is the same page
-  await title(page).waitFor();
-  if ((await title(page).innerText()) === "Put moi on your Home Screen") await page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => { m.ui.setup.step = 2; m.refresh(); })`);
-  await page.locator('[data-do="setup:key"]').click();
+  await page.locator(".gate-pad h1, #stage h1").first().waitFor();
+  if (await page.getByRole("heading", { name: "Put moi on your Home Screen" }).isVisible()) await page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => { m.ui.setup.step = 2; m.go(location.pathname, { replace: true }); })`);
+  await page.getByRole("heading", { name: "Choose a passcode" }).waitFor();
+  await types(page);
+  await page.getByRole("heading", { name: "Once more" }).waitFor();
+  await page.waitForTimeout(400);
+  await types(page);
+  await page.getByRole("heading", { name: "Add a passkey?" }).waitFor();
+  await page.locator(`[data-do="offer:${key ? "yes" : "no"}"]`).click();
   await page.getByRole("heading", { name: "Let it ring" }).waitFor();
   return keys;
 }
 
-/** Signed in with the first passkey, and an app given a grant of `level`. */
+/** Signed in with the first passcode, and an app given a grant of `level`. */
 export async function signedIn(page: Page, context: BrowserContext, s: Server, level = "write") {
   await setUp(page, context, s);
   const app = await new App(s).signUp();
@@ -162,6 +177,7 @@ export async function signedIn(page: Page, context: BrowserContext, s: Server, l
   await page.goto(app.authorizeUrl());
   await page.locator(`.level[data-on="${["read", "plan", "write", "exec"].indexOf(level)}"]`).click();
   await page.locator('[data-do="grant:yes"]').click();
+  await types(page);
   await page.waitForURL((u) => u.hostname === "claude.example");
   await app.swap(redirected || page.url());
   return app;
@@ -182,9 +198,6 @@ export async function waiting(app: App, command: string): Promise<string> {
   const applied = await app.call("moi_apply", { plan: plan.id });
   return applied.structuredContent.waiting;
 }
-
-/** The moi PIN 246810, as `moi mcp pin` keeps it: that command needs a terminal. */
-export const pin = (s: Server) => sql(s, "INSERT OR REPLACE INTO mcp_secrets (name, value) VALUES ('pin', '$argon2id$v=19$m=65536,t=3,p=1$MDEyMzQ1Njc4OWFiY2RlZg$PkA3UPgnC/4bRcK0twVtkUk5lf9oEbVrLniIviP3fEE')");
 
 /** Change a row of the server's moi.db, as time or another hand would: an approval that ran out. */
 export function sql(s: Server, statement: string) {

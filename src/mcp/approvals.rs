@@ -1,7 +1,7 @@
 //! Approvals, grants and windows: what waits for the user, how it is answered, what it lets through.
 //!
 //! Spec: ARCHITECTURE.md § The connector (Approvals). An approval is
-//! answered once, with a passkey or the PIN, on moi's own page; approving applies the exact plan it
+//! answered once, with the passcode or a passkey, on moi's own page; approving applies the exact plan it
 //! showed, made again first. A write window lets a grant's writes through for up to 12 hours, but
 //! never root, secrets, undos, questions or data gone for good; a root window lets a grant's exec commands on the
 //! real server run without asking. Only the user opens either, on moi's page.

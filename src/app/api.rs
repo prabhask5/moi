@@ -1,11 +1,11 @@
-//! What the pages ask, and an app that was let in: the state, the stream, a graph, an approval, and
-//! every button.
+//! The API: what the pages ask, and the iPhone app or a script with a token. The state, the stream, a
+//! graph, an approval, and every button.
 //!
-//! Spec: ARCHITECTURE.md § The app (Getting in). `/api/…` answers a signed-in browser of moi's own
-//! pages only: its cookie is never sent by another site, and a POST must come from moi's own page.
-//! `/api/v1/…` answers the token of an app that was let in, and nothing else: a cookie is worth nothing
-//! there, so no page can use it. Both reach the same answers, and both need a passkey made for the act
-//! where it is sensitive.
+//! Spec: ARCHITECTURE.md § The app (Getting in, The API). There is one, `/api/v1/…`, for the pages and
+//! for tokens alike. A browser is known by its cookie, which another site cannot send, and a POST of
+//! its must come from moi's own page; whoever has a token sends it with every request, and no cookie
+//! counts then. [`ROUTES`] says who may ask for what, `openapi.json` describes each to who writes a
+//! client, and a test holds the two together.
 
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ use crate::mcp::{auth, words};
 pub enum Who {
     /// A browser that is signed in.
     Browser(Session),
-    /// An app that was let in.
+    /// Whoever has a token of the user's: the iPhone app, a script.
     Token { id: String, name: String },
 }
 
@@ -66,10 +66,64 @@ impl Who {
     }
 }
 
-/// Who sent this request: by its cookie, and under `/api/v1` by its token alone.
+/// Who may ask for something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum May {
+    /// Anybody: it says nothing of the server, or carries a proof of its own.
+    Anybody,
+    /// A browser that is signed in, or a token.
+    User,
+    /// Only a browser that is signed in: it is about the browser itself, or about who may come in.
+    Browser,
+    /// It is moi-terminal's, which asks for a proof itself.
+    Terminal,
+}
+
+/// Every address of the API, below `/api/v1/`.
+pub const ROUTES: &[(&str, &str, May)] = &[
+    ("GET", "instance", May::Anybody),
+    ("GET", "openapi.json", May::Anybody),
+    ("GET", "challenge", May::Anybody),
+    ("POST", "signin", May::Anybody),
+    ("GET", "setup/{code}", May::Anybody),
+    ("POST", "setup", May::Anybody),
+    ("GET", "adding", May::Anybody),
+    ("POST", "grant", May::Anybody),
+    ("GET", "state", May::User),
+    ("GET", "live", May::User),
+    ("GET", "graph", May::User),
+    ("GET", "approval/{id}", May::User),
+    ("GET", "feed/{grant}/{kind}", May::User),
+    ("POST", "act", May::User),
+    ("POST", "signout", May::Browser),
+    ("POST", "passcode", May::Browser),
+    ("POST", "passkeys", May::Browser),
+    ("GET", "push", May::Browser),
+    ("POST", "push", May::Browser),
+    ("POST", "rang", May::Browser),
+    ("GET", "terminal/challenge", May::Terminal),
+    ("POST", "terminal/open", May::Terminal),
+    ("GET", "terminal/live", May::Terminal),
+];
+
+/// The route of this address, and whether another method has it.
+fn route(method: &str, rest: &[&str]) -> Result<(&'static str, May), bool> {
+    let is = |path: &str| {
+        let parts: Vec<&str> = path.split('/').collect();
+        parts.len() == rest.len() && parts.iter().zip(rest).all(|(p, r)| p.starts_with('{') || p == r)
+    };
+    let mut here = ROUTES.iter().filter(|(_, path, _)| is(path)).peekable();
+    let known = here.peek().is_some();
+    here.find(|(m, ..)| *m == method).map(|(_, path, may)| (*path, *may)).ok_or(known)
+}
+
+/// The API as a client's author reads it.
+pub const OPENAPI: &str = include_str!("openapi.json");
+
+/// Who sent this request: by its token where it has one, else by its cookie.
 pub fn who(here: &Here<'_>) -> Option<Who> {
-    if here.req.path.starts_with("/api/v1/") {
-        let token = here.req.header("authorization")?.strip_prefix("Bearer ")?.trim();
+    if let Some(given) = here.req.header("authorization") {
+        let token = given.split_once(' ').filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer"))?.1.trim();
         let found = devices::token(&here.db, token, here.now)?;
         return Some(Who::Token { id: found.id, name: found.name });
     }
@@ -77,59 +131,98 @@ pub fn who(here: &Here<'_>) -> Option<Who> {
     devices::session(&here.db, cookie, here.loaded.config.app.signed_in, here.now).map(Who::Browser)
 }
 
-fn signed_out(here: &Here<'_>) -> Response {
-    // a browser that was in before is asked to come back, not to begin
-    let again = here.req.cookie(COOKIE).is_some();
-    Response::json(401, &json!({ "ok": false, "error": "sign in first", "signin": true, "again": again }))
+/// What there is at this address, for whoever has no token yet: nothing of the user's.
+fn instance(here: &Here<'_>) -> Value {
+    let passcode = super::passcode::shape(&here.db, here.now);
+    let passkeys = here.store().passkeys().is_ok_and(|k| !k.is_empty());
+    json!({
+        "name": "moi",
+        "version": env!("CARGO_PKG_VERSION"),
+        "api_version": 1,
+        "now": here.now,
+        "configured": passcode.is_some() || passkeys,
+        // which files the pages are made of: another one means that a newer moi runs
+        "build": crate::web::version(),
+        "passcode": passcode.map(|p| json!({ "digits": p.digits, "wait_until": p.wait })),
+        "passkeys": passkeys,
+        "pages": if here.loaded.config.app.pages == Pages::Mcp { "mcp" } else { "all" },
+        "demo": here.loaded.config.app.demo,
+    })
 }
 
-/// Answer `/api/…` or `/api/v1/…`: `rest` is what follows.
+/// Answer `/api/v1/…`: `rest` is what follows.
 pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
-    let method = here.req.method.as_str();
-    // what nobody needs to be signed in for
-    match (method, rest) {
-        ("GET", ["webauthn"]) => return auth::begin(here),
-        ("POST", ["webauthn"]) => return auth::finish(here),
-        ("GET", ["pin"]) => return auth::pin_now(here),
-        ("POST", ["pin"]) => return auth::pin(here),
-        ("GET", ["setup", code]) => return setup(here, code),
-        ("GET", ["adding"]) => return crate::mcp::oauth::adding(here),
-        ("POST", ["pair"]) => return pair(here),
+    let (path, may) = match route(here.req.method.as_str(), rest) {
+        Ok(found) => found,
+        Err(true) => return refuse(405, "this address takes another method: /api/v1/openapi.json says which"),
+        Err(false) => return refuse(404, "moi's API has no such address: /api/v1/openapi.json describes it"),
+    };
+    if here.req.method == "POST" && !here.req.body.is_empty() && !here.req.json().is_object() {
+        return refuse(400, "what was sent is no JSON object");
+    }
+    let arg = |i: usize| rest.get(i).copied().unwrap_or_default();
+    match path {
+        "instance" => return Response::json(200, &instance(here)),
+        "openapi.json" => return Response::with(200, "application/json", OPENAPI),
+        "challenge" => return auth::challenge(here),
+        "signin" => return auth::signin(here),
+        "setup/{code}" => return setup(here, arg(1)),
+        "setup" => return auth::setup(here),
+        "adding" => return crate::mcp::oauth::adding(here),
+        "grant" => return auth::grant(here),
         _ => {}
     }
-    let Some(who) = who(here) else { return signed_out(here) };
-    let answer = match (method, rest) {
-        ("GET", ["state"]) => {
+    let Some(who) = who(here) else {
+        let words = match here.req.header("authorization") {
+            Some(_) => "this token is no good any more: make another in moi, Settings, API tokens",
+            None => "sign in first",
+        };
+        return refuse(401, words);
+    };
+    if may == May::Browser && who.session().is_none() {
+        return Response::refused(
+            403,
+            "not_for_tokens",
+            "a token can't do this: it is done in moi itself, in Settings",
+        );
+    }
+    let answer = match (here.req.method.as_str(), path) {
+        (_, "state") => {
             let now = here.cx.live.numbers(here.host());
             let text = super::live::with_numbers(&state::whole(here, &who).to_string(), &now, here.now);
-            let answer = Response::with(200, "application/json", text);
-            return remember(here, &who, answer);
+            return remember(here, &who, Response::with(200, "application/json", text));
         }
         // its body is poured by whoever holds the connection
-        ("GET", ["live"]) => return Response::with(200, STREAM, "").header("x-accel-buffering", "no"),
-        ("GET", ["graph"]) => graph(here),
-        ("GET", ["approval", id]) => Ok(approval(here, id)),
-        ("GET", ["feed", grant, kind]) => Ok(feed(here, grant, kind)),
-        ("GET", ["pairing"]) => {
-            let q = |k: &str| here.req.query.get(k).map_or("", String::as_str);
-            devices::asks(&here.db, q("name"), q("challenge"), here.now)
-        }
-        ("GET", ["push"]) => super::push::key(here),
-        ("POST", ["push"]) => super::push::subscribe(here, &who),
-        ("POST", ["rang"]) => super::push::rang(here, &who),
-        ("POST", ["signout"]) => {
-            devices::sign_out(&here.db, who.session().unwrap_or_default());
-            here.cx.live.stir();
-            return Response::json(200, &json!({ "ok": true }))
-                .header("set-cookie", format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"));
-        }
-        ("POST", ["act"]) => return act(here, &who),
-        _ => return refuse(404, "moi has no such address"),
+        (_, "live") => return Response::with(200, STREAM, "").header("x-accel-buffering", "no"),
+        (_, "graph") => graph(here),
+        (_, "approval/{id}") => Ok(approval(here, arg(1))),
+        (_, "feed/{grant}/{kind}") => Ok(feed(here, arg(1), arg(2))),
+        ("GET", "push") => super::push::key(here),
+        ("POST", "push") => super::push::subscribe(here, &who),
+        (_, "rang") => super::push::rang(here, &who),
+        (_, "passcode") => return auth::change(here),
+        (_, "passkeys") => return auth::passkey(here),
+        (_, "signout") => return signout(here, &who),
+        (_, "act") => return act(here, &who),
+        _ => return refuse(404, "moi's API has no such address"),
     };
     match answer {
         Ok(value) => Response::json(200, &value),
         Err(e) => refuse(409, &e),
     }
+}
+
+/// Sign this browser out, or every one that is signed in. Tokens go on working.
+fn signout(here: &Here<'_>, who: &Who) -> Response {
+    if here.req.json()["everywhere"] == true {
+        devices::sign_out_all(&here.db);
+    } else {
+        devices::sign_out(&here.db, who.session().unwrap_or_default());
+    }
+    super::terminal::close_all(here);
+    here.cx.live.stir();
+    Response::json(200, &json!({ "ok": true }))
+        .header("set-cookie", format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"))
 }
 
 /// What the stream is sent as: what holds the connection knows it by this.
@@ -153,15 +246,25 @@ pub fn cookie_line(cookie: &str, days: u64) -> String {
     format!("{COOKIE}={cookie}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={}", days * 86_400)
 }
 
-/// A button. What is sensitive carries a passkey's answer that was made for it.
+/// A button. What is risky carries its proof: the passcode, or a passkey's answer that was made for it.
 fn act(here: &Here<'_>, who: &Who) -> Response {
     let body = here.req.json();
     let (what, about) = (body["what"].as_str().unwrap_or_default(), &body["about"]);
     if here.loaded.config.app.pages == Pages::Mcp && !FOR_MCP.contains(&what) {
         return refuse(404, "moi's app shows only its sessions here: `moi init app` turns on the rest");
     }
-    if let Some(purpose) = acts::sensitive(what, about)
-        && let Err(refused) = auth::proven(here, who, &purpose, &body["proof"])
+    if !acts::ALL.contains(&what) {
+        return refuse(404, "moi knows no such button: /api/v1/openapi.json has them all");
+    }
+    if acts::OWNER.contains(&what) && who.session().is_none() {
+        return Response::refused(
+            403,
+            "not_for_tokens",
+            "a token can't do this: it is done in moi itself, in Settings",
+        );
+    }
+    if let Some(purpose) = acts::risky(what, about)
+        && let Err(refused) = auth::proven(here, &purpose, &body["proof"])
     {
         return refused;
     }
@@ -186,9 +289,9 @@ const FOR_MCP: &[&str] = &[
     "app devices test",
     "push down",
     "passkey remove",
-    "pin set",
-    "pair",
-    "app remove",
+    "device out",
+    "token make",
+    "token stop",
 ];
 
 fn graph(here: &Here<'_>) -> Result<Value, String> {
@@ -206,21 +309,11 @@ fn graph(here: &Here<'_>) -> Result<Value, String> {
     metrics::graph(&here.cx.host, &here.loaded, &here.db, q("metric"), q("range"), app.as_ref()).map(|g| json!(g))
 }
 
-/// The first device's link, while it works.
+/// The one-time link, while it works.
 fn setup(here: &Here<'_>, code: &str) -> Response {
     match auth::setup_until(here, code) {
-        Some(until) => Response::json(200, &json!({ "ok": true, "until": until })),
-        None => Response::json(410, &json!({ "ok": false, "error": "this link was used or ran out", "until": 0 })),
-    }
-}
-
-/// An app fetches its token, with what it kept to itself.
-fn pair(here: &Here<'_>) -> Response {
-    let body = here.req.json();
-    match devices::fetch(here.host(), &here.db, body["verifier"].as_str().unwrap_or_default(), here.now) {
-        Ok(Some((name, token))) => Response::json(200, &json!({ "ok": true, "name": name, "token": token })),
-        Ok(None) => Response::json(202, &json!({ "ok": true, "waits": true })),
-        Err(e) => refuse(403, &e),
+        Some(until) => Response::json(200, &json!({ "until": until })),
+        None => refuse(410, "this link was used or ran out: `moi app passcode` on the server prints another"),
     }
 }
 

@@ -64,6 +64,11 @@ const RECORDED: &[(&str, &str)] = &[
 
 /// The other readers of a record: what they read is no comparison with now. Grouped by what it is.
 const NO_VERDICT: &[(&str, &str)] = &[
+    ("src/app/terminal.rs::keep_keys", "when somebody was signed out last: without it, no open shell is closed for it"),
+    (
+        "src/init/app.rs::keep_name",
+        "the paths moi opened last without the sign-in: without it, they are opened once more",
+    ),
     // an answer of the user's, remembered so that it is not asked again: without it, moi asks
     ("src/audit/etc.rs::declined", "a no of the user's"),
     ("src/audit/large.rs::declined", "a no of the user's"),

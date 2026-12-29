@@ -790,6 +790,7 @@ fn problem(what: &str, command: &str) -> Value {
     let (head, note) = what.split_once(": ").unwrap_or((what, ""));
     let (title, go, icon) = match head {
         "backup" => ("The backup failed", Some("/server/backups"), Picture::Safe),
+        "a backup that does not end" => ("The backup doesn't end", Some("/server/backups"), Picture::Safe),
         "resources" => ("The server is short of something", Some("/server/metrics"), Picture::Computer),
         "storage" => ("A disk needs a look", Some("/server/metrics"), Picture::Computer),
         "services" => ("Something does not run", None, Picture::Box),
@@ -882,24 +883,32 @@ fn settings(here: &Here<'_>, who: &Who, links: &Value) -> Value {
     let session = who.session();
     let ring = devices::all(&here.db);
     let mine = ring.iter().find(|d| Some(d.session.as_str()) == session);
-    let devices: Vec<Value> = ring
+    let ringing: Vec<Value> = ring
         .iter()
         .map(|d| json!({ "id": d.id, "name": d.name, "here": Some(d.session.as_str()) == session, "last": d.pushed, "rings": d.failed.is_none() }))
         .collect();
+    let signed_in: Vec<Value> = devices::sessions(&here.db)
+        .iter()
+        .map(|d| json!({ "id": d.id(), "name": d.name(), "here": Some(d.hash.as_str()) == session, "last": d.used }))
+        .collect();
+    let tokens: Vec<Value> = devices::tokens(&here.db)
+        .iter()
+        .map(|t| json!({ "id": t.id, "name": t.name, "starts": t.starts, "last": t.used }))
+        .collect();
     let keys = s.passkeys().unwrap_or_default();
-    let inks = ["b", "c", "h", "d", "e", "a", "f"];
     json!({
+        "version": env!("CARGO_PKG_VERSION"),
         "rings_down": mine.is_none_or(|d| d.down),
         "here_rings": mine.is_some_and(|d| d.failed.is_none()),
-        "here_key": who.passkey().is_some() || matches!(who, Who::Token { .. }),
-        "pin": s.secret("pin").ok().flatten().is_some(),
+        "passcode": super::passcode::shape(&here.db, here.now).map(|p| json!({ "digits": p.digits, "mark": super::passcode::mark(&here.db) })),
         // told only where a device rang once and none does now: before the first, Settings offers it
         "none_rings": !ring.is_empty() && ring.iter().all(|d| d.failed.is_some()),
         "demo": here.loaded.config.app.demo,
-        "devices": devices,
+        "ringing": ringing,
+        "devices": signed_in,
+        "tokens": tokens,
         "links": if links.is_array() { links.clone() } else { json!([]) },
-        "passkeys": keys.iter().enumerate().map(|(i, k)| json!({ "id": k.credential.id, "name": k.name, "inks": inks[i % inks.len()], "used": k.used })).collect::<Vec<_>>(),
-        "apps": devices::tokens(&here.db).iter().map(|t| json!({ "id": t.id, "name": t.name, "last": t.used })).collect::<Vec<_>>(),
+        "passkeys": keys.iter().map(|k| json!({ "id": k.credential.id, "name": k.name, "made": k.made, "used": k.used })).collect::<Vec<_>>(),
     })
 }
 

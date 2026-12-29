@@ -164,8 +164,9 @@ const groundDots = (w, h, dpr, W, H, pitch, hex) => {
 
 // ------------------------------------------------------------------ one print
 const sizes = new WeakMap();
-const waiting = { moving: () => false, again: () => {} };
-/** What draws a canvas again when its place grew, and whether it is moving (moves.js says both). */
+const waiting = { moving: () => false, again: () => {}, seen: true };
+/** What draws a canvas again when its place grew, and whether it is moving (moves.js says both); and whether
+ * anybody sees the page: for nobody nothing is drawn (the demo, on a jump). */
 export const watch = (w) => Object.assign(waiting, w);
 const resized = new ResizeObserver((seen) => {
   for (const { target: cv } of seen) {
@@ -175,13 +176,16 @@ const resized = new ResizeObserver((seen) => {
     if (!waiting.moving(cv)) waiting.again(cv);
   }
 });
+/** Once for each: Safari begins anew with one it is told of again, and then keeps its next change to itself. */
+const observed = new WeakSet();
 /** A canvas at its size on the page: its context, set to points, and its width, height and pixels to a point. */
 export const fitted = (cv, most = 3) => {
+  if (!waiting.seen) return null;
   let size = sizes.get(cv);
   const dpr = Math.max(1, Math.min(most, devicePixelRatio || 1));
-  if (!size || size.dpr !== dpr) {
-    const w = cv.clientWidth || cv.fixed || 0, h = cv.clientHeight || cv.fixed || 0;
-    if (!cv.fixed) resized.observe(cv);
+  if (!size || size.dpr !== dpr || (cv.fixed?.length && (size.w !== cv.fixed[0] || size.h !== cv.fixed[1]))) {
+    const [fw, fh] = [cv.fixed || 0].flat().concat(cv.fixed || 0), w = cv.clientWidth || fw, h = cv.clientHeight || fh;
+    if (!cv.fixed && !observed.has(cv)) observed.add(cv) && resized.observe(cv);
     if (!w || !h) return null;
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);

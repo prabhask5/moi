@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { App, Server, deny, signedIn } from "./helpers";
+import { App, Server, deny, signedIn, types } from "./helpers";
 
 let s: Server;
 test.beforeEach(async () => {
@@ -136,6 +136,7 @@ test("a plan, the wait for the user and their yes are in the list", async ({ pag
   await expect.poll(() => host.links).toEqual([`${s.origin}/approve/${applied.structuredContent.waiting}`]);
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
   await page.locator('[data-do="approve"]').click();
+  await types(page);
   // the chat asked nothing more: the list finds the user's yes itself
   await expect(w.locator(".how").nth(1)).toHaveText("Approved", { timeout: 20000 });
   await expect(w.locator(".need")).toHaveCount(0);

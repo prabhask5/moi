@@ -1,11 +1,11 @@
 //! moi-terminal: the server's own shell, for the app. It runs as the server's user, apart from moi, so
 //! it opens also when moi has stopped, and it lets nobody in but by the user's passkey, which it checks
-//! itself.
+//! itself, or by the passcode, which moi checks.
 //!
 //! Spec: ARCHITECTURE.md § The app (Terminal). It holds no secret: the public halves of the passkeys are
 //! in a file only root writes ([`keep_keys`]). A passkey's answer opens a pass, which is good while a page
 //! shows the shell and for `[app] terminal_lock` after it. moi-app hands it what comes under
-//! `/terminal/…`, over a socket only moi-app may open.
+//! `/api/v1/terminal/…`, over a socket only moi-app may open.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -23,14 +23,24 @@ use crate::host::{Conn, Host, Listener};
 use crate::mcp::http::{self, Request, Response};
 use crate::mcp::store::{hash, random};
 use crate::mcp::webauthn::{Credential, Party, verify};
-use crate::mcp::{app::hostname, b64};
+use crate::mcp::{
+    app::{hostname, refuse},
+    b64,
+};
 use crate::state::db::Db;
 
 /// Where moi-app reaches it.
 pub const SOCKET: &str = "/run/moi-terminal.sock";
 /// The passkeys that open it, their public halves; root writes it.
 pub const KEYS: &str = "/var/lib/moi-terminal/keys.json";
-/// The passes moi gave for a PIN, which only moi can check; root writes them.
+/// What is asked of it: a challenge for the passkey, its answer, and the shell itself.
+pub const PATH: &str = "/api/v1/terminal/";
+const CHALLENGED: &str = "/api/v1/terminal/challenge";
+const OPEN: &str = "/api/v1/terminal/open";
+const LIVE: &str = "/api/v1/terminal/live";
+/// moi.db: passes from before this moment open nothing any more.
+const CUT: &str = "app.terminal.cut";
+/// The passes moi gave for a passcode, which only moi can check; root writes them.
 const PASSES: &str = "/run/moi-terminal";
 /// How long a challenge may be answered, and a pass of moi's be used first.
 const CHALLENGE: i64 = 120;
@@ -55,6 +65,9 @@ struct Keys {
     origin: String,
     /// How long a pass is good after the last page is gone, in seconds.
     lock: i64,
+    /// Passes from before this moment are worth nothing: somebody was signed out then.
+    #[serde(default)]
+    cut: i64,
     keys: Vec<Key>,
 }
 
@@ -83,6 +96,7 @@ pub fn keep_keys(host: &dyn Host, loaded: &Loaded, db: &Db, origin: Option<&str>
         origin: origin.map_or_else(|| format!("https://{name}"), str::to_string),
         host: origin.and_then(|o| o.split("://").nth(1)?.split(':').next().map(str::to_string)).unwrap_or(name),
         lock: i64::try_from(app.terminal_lock).unwrap_or(15) * 60,
+        cut: db.setting(CUT).and_then(|at| at.parse().ok()).unwrap_or(0),
         keys: keys
             .into_iter()
             .map(|k| k.credential)
@@ -99,12 +113,19 @@ pub fn keep_keys(host: &dyn Host, loaded: &Loaded, db: &Db, origin: Option<&str>
     let _ = host.write(Path::new(KEYS), text.as_bytes(), 0o644);
 }
 
-/// A pass for whoever typed the PIN: on a device where no passkey works, moi checks and moi-terminal
-/// takes its word, a file that only root can have written.
+/// Shut every shell that is open: somebody was signed out, or a token was stopped, and a shell on their
+/// screen must not outlast it. Who may still come in proves it once more.
+pub fn close_all(here: &crate::mcp::app::Here<'_>) {
+    here.db.set_setting(CUT, &here.now.to_string());
+    here.keys_changed();
+}
+
+/// A pass for whoever typed the passcode: moi checks it and moi-terminal takes its word, a file that
+/// only root can have written.
 ///
 /// # Errors
 /// When it cannot be written.
-pub fn pass_for_pin(host: &dyn Host) -> Result<String, String> {
+pub fn pass_for_passcode(host: &dyn Host) -> Result<String, String> {
     let pass = random(host, 32).map_err(|e| e.to_string())?;
     let dir = Path::new(PASSES);
     host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot make {PASSES}: {e}"))?;
@@ -125,8 +146,9 @@ pub fn pass_for_pin(host: &dyn Host) -> Result<String, String> {
 #[derive(Debug, Clone)]
 struct Pass {
     hash: String,
-    /// The passkey that opened it; `None` for the PIN's.
+    /// The passkey that opened it; `None` for the passcode's.
     key: Option<String>,
+    made: i64,
     until: i64,
     /// How many pages show the shell with it now.
     open: usize,
@@ -143,10 +165,6 @@ struct Kept {
 pub struct Shells {
     host: Arc<dyn Host>,
     kept: Mutex<Kept>,
-}
-
-fn refuse(status: u16, why: &str) -> Response {
-    Response::json(status, &json!({ "ok": false, "error": why }))
 }
 
 impl Shells {
@@ -171,20 +189,21 @@ impl Shells {
     pub fn answer(&self, req: &Request) -> Response {
         let Some(keys) = self.keys() else { return refuse(503, "Terminal is off: `moi init app` turns it on") };
         match (req.method.as_str(), req.path.as_str()) {
-            ("GET", "/terminal/challenge") => self.challenge(&keys),
-            ("POST", "/terminal/open") if req.header("origin") != Some(keys.origin.as_str()) => {
+            ("GET", CHALLENGED) => self.challenge(&keys),
+            ("POST", OPEN) if !ours(req, &keys) => {
                 refuse(403, "a request from another site: moi takes its own pages' only")
             }
-            ("POST", "/terminal/open") => self.opened(&keys, &req.json()),
+            ("POST", OPEN) => self.opened(&keys, &req.json()),
             _ => refuse(404, "moi has no such address"),
         }
     }
 
     fn challenge(&self, keys: &Keys) -> Response {
         if keys.keys.is_empty() {
-            return refuse(
+            return Response::refused(
                 409,
-                "moi has no passkey yet: run `moi mcp passkey` on the server for a link that makes one",
+                "no_passkey",
+                "there is no passkey for this address: the passcode opens Terminal",
             );
         }
         let Ok(challenge) = random(self.host.as_ref(), 32) else { return refuse(503, "no random bytes") };
@@ -197,7 +216,7 @@ impl Shells {
         kept.challenges.push((hash(&challenge), now + CHALLENGE));
         Response::json(
             200,
-            &json!({ "ok": true, "get": {
+            &json!({ "get": {
                 "challenge": challenge, "rpId": keys.host, "userVerification": "required", "timeout": 120_000,
                 "allowCredentials": keys.keys.iter().map(|k| json!({ "type": "public-key", "id": k.id })).collect::<Vec<_>>(),
             } }),
@@ -229,8 +248,8 @@ impl Shells {
         let Ok(pass) = random(self.host.as_ref(), 32) else { return refuse(503, "no random bytes") };
         let mut kept = self.kept();
         kept.passes.retain(|p| p.open > 0 || p.until > now);
-        kept.passes.push(Pass { hash: hash(&pass), key: Some(proved.id), until: now + keys.lock, open: 0 });
-        Response::json(200, &json!({ "ok": true, "pass": pass }))
+        kept.passes.push(Pass { hash: hash(&pass), key: Some(proved.id), made: now, until: now + keys.lock, open: 0 });
+        Response::json(200, &json!({ "pass": pass }))
     }
 
     /// Whether a pass opens the shell: one page more shows it then.
@@ -238,13 +257,13 @@ impl Shells {
         let (hash, now) = (hash(pass), self.now());
         let mut kept = self.kept();
         if !kept.passes.iter().any(|p| p.hash == hash) {
-            // one moi gave for the PIN: only root can have put it there
+            // one moi gave for the passcode: only root can have put it there
             let root = self.host.metadata(Path::new(PASSES)).is_ok_and(|m| m.uid == 0 && m.mode & 0o022 == 0);
             let until = self.host.read_to_string(&Path::new(PASSES).join(&hash)).ok()?.parse::<i64>().ok()?;
             if !root || until < now {
                 return None;
             }
-            kept.passes.push(Pass { hash: hash.clone(), key: None, until, open: 0 });
+            kept.passes.push(Pass { hash: hash.clone(), key: None, made: until - CHALLENGE, until, open: 0 });
         }
         let p = kept.passes.iter_mut().find(|p| p.hash == hash)?;
         if p.open == 0 && p.until <= now || !holds(p, keys) {
@@ -276,7 +295,7 @@ impl Shells {
             let _ = http::write_response(conn, &refuse(status, why), false);
         };
         let Some(keys) = self.keys() else { return refused(&mut conn, 503, "Terminal is off") };
-        if req.path != "/terminal/live" || req.header("origin") != Some(keys.origin.as_str()) {
+        if req.path != LIVE || !ours(req, &keys) {
             return refused(&mut conn, 403, "a request from another site: moi takes its own pages' only");
         }
         let Some(head) = ws::accepted(req) else { return refused(&mut conn, 400, "not a WebSocket of a browser's") };
@@ -441,7 +460,13 @@ impl Shells {
 }
 
 fn holds(pass: &Pass, keys: &Keys) -> bool {
-    pass.key.as_ref().is_none_or(|id| keys.keys.iter().any(|k| k.id == *id))
+    pass.made >= keys.cut && pass.key.as_ref().is_none_or(|id| keys.keys.iter().any(|k| k.id == *id))
+}
+
+/// Whether a request comes from moi's own pages, or from no browser at all: every browser says where a
+/// WebSocket or a POST comes from, and the iPhone app has no page to name.
+fn ours(req: &Request, keys: &Keys) -> bool {
+    req.header("origin").is_none_or(|origin| origin == keys.origin)
 }
 
 /// How one session on a page ended.

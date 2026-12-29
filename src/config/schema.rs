@@ -1583,7 +1583,7 @@ impl App {
         let pages = t.checked(cx, "pages", which_pages);
         let signed_in = t.int_or(cx, "signed_in", 30, 1, 365);
         let terminal_lock = t.int_or(cx, "terminal_lock", 15, 1, 24 * 60);
-        let demo = t.bool_or(cx, "demo", false);
+        let demo = t.bool_or(cx, "demo", true);
         t.finish(cx);
         let pages = if pages.as_deref() == Some("mcp") { Pages::Mcp } else { Pages::All };
         Self { enabled, hostname, listen, pages, signed_in, terminal_lock, demo }

@@ -1,7 +1,7 @@
 /* Home, Apps, MCP and Server's pages: each a function of how the server stands (`D`, what the server
    sends) and of what is chosen on this device (`ui`). ARCHITECTURE.md § The app (The pages).
    A page is { art, title, sub, end, body, back, right, acts }: app.js lays it out. */
-import { GHOST, METRICS, RANGES, button, card, check, choice, code, crowd, day, dot, facts, gap, graph, h2, left, list, measure, meter, most, one, row, says, series, small, state, step, timeLeft, toggle } from "./parts.js";
+import { GHOST, METRICS, RANGES, button, card, check, choice, code, coming, crowd, day, dot, facts, gap, graph, h2, left, list, measure, meter, most, one, row, says, series, small, state, step, timeLeft, toggle } from "./parts.js";
 import { capital, clock, count, dayAndClock, dayOf, esc, plural, roughly, share, size, sizes, span, when } from "./words.js";
 
 const grid = (columns, ...a) => `<div class="grid" style="--columns:${columns}">${a.flat().filter(Boolean).join("")}</div>`;
@@ -73,6 +73,9 @@ export const noPhone = ({ D, ui }) => ({
   body: says(`This ${esc(ui.device)}`, esc(D.settings.push_why || `Notifications are off for moi${ui.device === "iPhone" ? " in iOS Settings" : ""}.`), button("Turn them on", { b: 1, k: 1, do: "push:on" })),
 });
 
+/** What an address led to is not there: its picture without the colours, and the way on. */
+const none = (picture, title, sub, back, wide) => ({ art: one(picture, GHOST, wide ? 190 : 170, { cell: 4.2, fit: 1.04, thin: 0.35 }), title, sub, body: `<div class="wideish">${button(`To ${back[1]}`, { b: 1, k: 1, go: back[0] })}</div>`, back });
+
 // ------------------------------------------------------------------ apps
 export const WHO = { you: "only you", anyone: "anyone", home: "at home" };
 const who = (a) => esc(WHO[a.who] || a.who);
@@ -80,7 +83,7 @@ const inks = (a) => (["up", "unwatched"].includes(a.state) ? a.inks : GHOST);
 const busy = (a) => a.state === "starting" || a.state === "updating" || !!a.work;
 const MARK = { up: ["up", "up"], down: ["down", "down"], starting: ["wait", "starting"], updating: ["wait", "updating"], stopped: ["off", "stopped"], unwatched: ["off", "not watched"] };
 export const appState = (a) => state(...(MARK[a.state] || MARK.down));
-const box = (a) => ({ ...(a.state === "starting" || a.state === "updating" ? { wait: 1 } : {}), ...(a.state === "down" ? { fell: 1 } : {}) });
+const box = (a) => ({ ...(a.state === "starting" || a.state === "updating" ? { wait: 1, takes: a.state === "updating" ? 60 : 15 } : {}), ...(a.state === "down" ? { fell: 1 } : {}) });
 const gb = (n) => (n == null ? "–" : n < 1 ? `${Math.round(n * 1000)} MB` : `${n.toFixed(1)} GB`);
 const percent = (n) => (n == null ? "–" : `${Math.round(n)} %`);
 /** 0.4 %, 12 % */
@@ -114,7 +117,7 @@ export const apps = ({ D, wide, now }) => {
 };
 export const app = ({ D, wide, now, arg }) => {
   const a = D.apps.find((x) => x.id === arg);
-  if (!a) return { title: "No app has this name", sub: "It may have been removed.", body: "", back: ["/apps", "Apps"] };
+  if (!a) return none("box", "No app has this name", "It may have been removed.", ["/apps", "Apps"], wide);
   const top = busy(a) ? card(work(a)) : a.state === "down" ? says("Restart it", esc(a.down_note || "It may come back by itself."), [button("Restart", { k: 1, do: "restart", on: a.id }), mute(a, now)]) : a.next && a.updates && a.state !== "stopped" ? says(`${esc(a.version)} → ${esc(a.next)}`, "Its data is copied first. About a minute.", button("Update", { b: 1, k: 1, do: "update", on: a.id })) : "";
   const was = card(`${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot quiet small near"><span>last 30 days</span><span>${share(a.up30, 2)}</span></div>`);
   const graphs = list(...["ping", "amem", "acpu"].filter((m) => !(a.no || []).includes(m)).map((m) => graph(m, { app: a.id, h: 74, of: m === "ping" ? "asked every minute" : "" })));
@@ -155,10 +158,10 @@ export const mcp = ({ D, ui, wide, now }) => {
   };
 };
 const grantOf = (D, id, kind) => D.mcp.windows.find((w) => w.grant === id && w.kind === kind);
-const ended = (what) => ({ art: "", title: `This ${what} has ended`, sub: "What was done in it is in Activity and in Logs.", body: button("To MCP", { b: 1, go: "/mcp-sessions" }), back: ["/mcp-sessions", "MCP"] });
+const ended = (what, picture, wide) => none(picture, `This ${what} has ended`, "What was done in it is in Activity and in Logs.", ["/mcp-sessions", "MCP"], wide);
 export const root = ({ D, ui, wide, now, arg }) => {
   const w = grantOf(D, arg, "root");
-  if (!w) return ended("root window");
+  if (!w) return ended("root window", "match", wide);
   const lines = (ui.feed || []).map((c) => `<div class="ln" data-k="c${c.id}"><span class="quiet">${c.running ? "now" : clock(c.at)}</span><span class="cmd">${esc(c.command)}</span>${c.running ? step("run") : `<span class="x${c.exit ? " bad" : ""}">${c.exit}</span>`}</div>`);
   return {
     art: one("match", "g", wide ? 190 : 200, { cell: 4.2, fit: 0.96 }),
@@ -172,7 +175,7 @@ export const root = ({ D, ui, wide, now, arg }) => {
 };
 export const writes = ({ D, ui, wide, now, arg }) => {
   const w = grantOf(D, arg, "write");
-  if (!w) return ended("write window");
+  if (!w) return ended("write window", "pencil", wide);
   const feed = ui.feed || [];
   return {
     art: one("pencil", "d", wide ? 190 : 180, { cell: 4.2, fit: 1.02 }),
@@ -193,7 +196,7 @@ const cards = (D, now) => {
     m && ["metrics", "Metrics", `${gb(numbers(D).mem)}, ${percent(numbers(D).cpu)}`, "bricks", "a", worst(m.checks)],
     b && ["backups", "Backups", b.running ? "running now" : b.failed ? "last night's failed" : b.last ? dayAndClock(b.last, now) : "none yet", "safe", "h", b.failed || worst(b.checks) === "down" ? "down" : "up"],
     g && ["adguard", "AdGuard", g.state === "works" ? `${percent(g.blocked_share * 100)} blocked` : "set up wrong", "door", g.state === "works" ? "d" : GHOST, g.state === "works" ? worst(g.checks) : "down"],
-    s && ["secrets", "Secrets", refused ? (amiss(s.list).includes("not set") ? amiss(s.list) : `${refused} ${refused === 1 ? "is" : "are"} refused`) : `all ${s.list.length} work`, "envelope", "c", refused ? "down" : "up"],
+    s && ["secrets", "Secrets", refused ? (amiss(s.list).includes("not set") ? amiss(s.list) : `${refused} ${refused === 1 ? "is" : "are"} refused`) : s.list.length === 1 ? "it works" : `all ${s.list.length} work`, "envelope", "c", refused ? "down" : "up"],
     ["logs", "Logs", D.logs.today ? `${plural(D.logs.today, "change", "changes")} today` : "nothing today", "pencil", "b", ""],
     d && ["devbox", "devbox", d.state === "awake" ? "awake" : d.state === "waking" ? "waking" : d.state === "down" ? "doesn't answer" : "asleep", "computer", d.state === "awake" ? "e" : GHOST, d.state === "awake" ? "up" : d.state === "down" ? "down" : d.state === "waking" ? "wait" : "off"],
   ].filter(Boolean);
@@ -293,7 +296,7 @@ export const secrets = ({ D, ui, wide, now }) => {
   return {
     art: series([["envelope", "a"], ["envelope", "h"], ["envelope", "c"]], 118),
     title: refused ? `${plural(L.length, "secret", "secrets")}, ${amiss(L)}` : L.length === 1 ? "The one secret works" : `All ${L.length} secrets work`,
-    sub: `Showing one asks for ${ui.verifier} every time. The keys to your backups are never here.`,
+    sub: `Showing one asks for your ${D.settings.passcode ? "passcode" : "passkey"} every time. The keys to your backups are never here.`,
     body: wide ? grid(2, L.map(one)) : list(L.map(one)),
     back: BACK,
   };
@@ -301,9 +304,9 @@ export const secrets = ({ D, ui, wide, now }) => {
 const permissions = (r) => (r.link ? `<p class="small over"><a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">Make one with these filled in</a></p>` : "");
 /** A secret that is typed: on its own page, and in an approval that needs one. */
 export const typed = (r, name = "secret") => card(`<b>${esc(r.label)}</b><p class="quiet small under">${esc(r.permissions || "")}</p><input class="field mono" type="password" name="${esc(name)}" aria-label="${esc(r.label)}" autocomplete="off" autocapitalize="off" spellcheck="false">${permissions(r)}<p class="small bad" data-error></p>`);
-export const replace = ({ D, arg, ui }) => {
+export const replace = ({ D, arg, ui, wide }) => {
   const s = D.secrets.list.find((x) => x.id === arg);
-  if (!s) return { title: "moi has no such secret", sub: "", body: "", back: ["/server/secrets", "Secrets"] };
+  if (!s) return none("envelope", "moi has no such secret", "What it needs is asked for when it is needed.", ["/server/secrets", "Secrets"], wide);
   const r = s.replace;
   return {
     art: one("envelope", "h", 190, { cell: 4.8, fit: 1.05 }),
@@ -333,28 +336,16 @@ export const logs = ({ D, ui, wide, now }) => {
   };
 };
 export const devbox = ({ D, wide, now }) => {
-  const d = D.devbox, awake = d.state === "awake", waking = d.state === "waking";
+  const d = D.devbox, awake = d.state === "awake", waking = d.state === "waking", busy = waking ? 10 : d.updating ? 60 : 0;
   const G = (b) => Math.round((b / 1073741824) * 10) / 10;
   return {
-    art: one("computer", awake ? "e" : GHOST, 190, { cell: 4.6, fit: 1.04, ...(waking ? { wait: 1 } : {}) }),
-    title: d.state === "down" ? "devbox doesn't answer" : `devbox is ${awake ? "awake" : "asleep"}`,
-    sub: d.state === "down" ? esc(d.why || "") : waking ? "About 10 seconds." : awake ? `Since ${d.since ? when(d.since, now) : "a moment ago"}.` : `Since ${now - d.since < 86400 ? clock(d.since) : when(d.since, now)}. It wakes when you use it.`,
-    end: state(awake ? "up" : waking ? "wait" : d.state === "down" ? "down" : "off", waking ? "waking" : d.state === "down" ? "down" : d.state),
-    body: halves(wide, `<div class="two flush lower">${button(awake ? "Put it to sleep" : "Wake it", { b: 1, k: 1, do: awake ? "sleep" : "wake", off: waking })}</div>${d.next || d.updated ? row(small("ticket", d.updating || d.updated ? "a" : "d"), d.next ? `${esc(d.version)} → ${esc(d.next)}` : esc(d.version), d.updating ? "updating, about a minute" : d.updated ? "updated just now" : `ready since ${when(d.next_since, now).replace(/^\d.*/, "today")}`, d.updating || !d.next ? "" : button("Update", { do: "devbox:update" }), { key: "devbox-update" }) + gap : ""}${facts([["Memory", !awake ? "none while it sleeps" : d.memory[1] ? `${G(d.memory[0])} of ${G(d.memory[1])} GB` : `${G(d.memory[0])} GB`], ["Disk", d.disk[1] ? `${G(d.disk[0])} of ${G(d.disk[1])} GB` : null], ["Opens at", esc(d.names.join(", "))], ["At home", esc((d.home || []).join(", "))]])}`, checks(d.checks, now)),
+    art: one("computer", awake ? "e" : GHOST, 190, { cell: 4.6, fit: 1.04, ...(busy ? { wait: 1, takes: busy } : {}) }),
+    title: d.state === "down" ? "devbox doesn't answer" : `devbox is ${waking ? "waking up" : d.updating ? "being updated" : awake ? "awake" : "asleep"}`,
+    sub: d.state === "down" ? esc(d.why || "") : waking ? "Its memory comes back as it was." : d.updating ? "What runs in it comes back afterwards." : awake ? `Since ${d.since ? when(d.since, now) : "a moment ago"}.` : `Since ${now - d.since < 86400 ? clock(d.since) : when(d.since, now)}. It wakes when you use it.`,
+    end: state(busy ? "wait" : awake ? "up" : d.state === "down" ? "down" : "off", waking ? "waking" : d.updating ? "updating" : d.state),
+    body: halves(wide, `${waking ? card(coming("Waking it", 10)) + gap : d.updating ? card(coming(`Updating it to ${esc(d.next || "the newest")}`, 60)) + gap : ""}<div class="two flush lower">${button(awake ? "Put it to sleep" : "Wake it", { b: 1, k: 1, do: awake ? "sleep" : "wake", off: !!busy })}</div>${!d.updating && (d.next || d.updated) ? row(small("ticket", d.updated ? "a" : "d"), d.next ? `${esc(d.version)} → ${esc(d.next)}` : esc(d.version), d.updated ? "updated just now" : `ready since ${when(d.next_since, now).replace(/^\d.*/, "today")}`, d.next ? button("Update", { do: "devbox:update", off: waking }) : "", { key: "devbox-update" }) + gap : ""}${facts([["Memory", !awake ? "none while it sleeps" : d.memory[1] ? `${G(d.memory[0])} of ${G(d.memory[1])} GB` : `${G(d.memory[0])} GB`], ["Disk", d.disk[1] ? `${G(d.disk[0])} of ${G(d.disk[1])} GB` : null], ["Opens at", esc(d.names.join(", "))], ["At home", esc((d.home || []).join(", "))]])}`, checks(d.checks, now)),
     back: BACK,
   };
 };
 
-// ------------------------------------------------------------------ settings
-export const settings = ({ D, ui, now }) => {
-  const s = D.settings, inApp = D.pages !== "mcp";
-  const device = (d) => row(dot(d.rings ? "up" : "off"), d.here ? `This ${esc(d.name)}` : esc(d.name), d.last ? `last push ${when(d.last, now)}` : "no push yet", button("Test", { do: "push:test", on: d.id }), { key: `device-${d.id}` });
-  return {
-    art: series([["bell", "b"], ["key", "c"], ["lock", "a"]], 110),
-    title: "Settings",
-    body: `${h2("Pushes")}${list(inApp && row("", "Something is down", "and when it is up again", toggle(s.rings_down, "push:down", "Something is down")), row("", "A session asks you", "always rings"))}${s.devices.length ? h2("Devices that ring") + list(s.devices.map(device)) : ""}${s.here_rings ? "" : `<div class="over">${button("Let this device ring", { b: 1, k: !s.devices.length, do: "push:on" })}</div>`}${inApp ? h2("Context links") + (s.links.length ? list(s.links.map((l) => row(small("tunnel", "c"), `Made at ${clock(l.made)}`, `ends in ${roughly(l.until - now)}${l.opened == null ? "" : ` · opened ${l.opened === 1 ? "once" : l.opened === 2 ? "twice" : l.opened ? `${l.opened} times` : "never"}`}`, button("Revoke", { do: "link:revoke", on: l.id }), { key: `link-${l.id}` }))) : '<p class="quiet">None is open.</p>') : ""}${h2("Getting in")}${list(s.passkeys.map((k) => row(small("key", k.inks || "b"), esc(k.name), `passkey, ${k.used ? `used ${dayOf(k.used, now) || (now - k.used < 3600 ? clock(k.used) : "today")}` : "not used yet"}`, s.passkeys.length > 1 ? button("Remove", { do: "passkey:remove", on: k.id }) : "", { key: `key-${k.id}` })), row(small("lock", "a"), "PIN", "for a device without a passkey", button(s.pin ? "Change" : "Set one", { do: "pin:set" })))}<div class="two apart">${s.here_key ? "" : button("Add this device", { b: 1, do: "passkey:add" })}${button("Sign out", { b: 1, do: "signout" })}</div>${s.apps?.length ? h2("Apps you let in") + list(s.apps.map((a) => row(small("plug", "c"), esc(a.name), a.last ? `last used ${when(a.last, now)}` : "not used yet", button("Take away", { do: "app:remove", on: a.id }), { key: `in-${a.id}` }))) : ""}${s.demo ? h2("Demo") + list(row("", "Show moi with invented things", "on this device; nothing in it is real", toggle(ui.demo, "demo", "Demo"))) : ""}`,
-    bare: true,
-    right: button("Done", { go: D.pages === "mcp" ? "/mcp-sessions" : "/" }),
-  };
-};
 export { METRICS };

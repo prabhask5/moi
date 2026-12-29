@@ -128,11 +128,12 @@ export const fresh = () => ({
   },
   devbox: { state: "asleep", since: when(22, 40, 23), version: "1.15.0", next: "1.16.0", next_since: when(6, 0), memory: [3.1 * 1073741824, 8 * 1073741824], disk: [61 * 1073741824, 120 * 1073741824], names: [`code.${DOMAIN}`, `dev.${DOMAIN}`], home: ["code.home", "dev.home"], checks: [CHECK("Devbox", "answers when it is asked"), CHECK("Devbox Updates", "looked for every day")] },
   settings: {
-    rings_down: true, here_rings: true, here_key: true, pin: true, none_rings: false, demo: true,
-    devices: [{ id: "iphone", name: "iPhone", here: true, last: when(9, 38), rings: true }, { id: "mac", name: "MacBook", last: when(21, 10, 23), rings: true }],
+version: "2.2.0", rings_down: true, here_rings: true, none_rings: false, demo: true, passcode: { digits: 6, mark: "demo" },
+    ringing: [{ id: "iphone", name: "iPhone", here: true, last: when(9, 38), rings: true }, { id: "mac", name: "MacBook", last: when(21, 10, 23), rings: true }],
+    devices: [{ id: "d1", name: "Safari on iPhone", here: true, last: START }, { id: "d2", name: "moi on iPhone", last: START - 240 }, { id: "d3", name: "Chrome on Mac", last: when(18, 0, 23) }],
+    tokens: [{ id: "t1", name: "Morning script", starts: "moi_x2Af", last: when(6, 0) }],
     links: [{ id: "l1", made: when(9, 20), until: START + 39 * 60 + 20, opened: 2 }],
-    passkeys: [{ id: "k1", name: "iPhone", inks: "b", used: START - 60 }, { id: "k2", name: "MacBook", inks: "c", used: START - 7000 }],
-    apps: [],
+    passkeys: [{ id: "k1", name: "iPhone", made: when(12, 0, 3), used: START - 60 }, { id: "k2", name: "MacBook", made: when(12, 0, 3), used: when(18, 0, 23) }],
   },
 });
 
@@ -292,20 +293,23 @@ export const answers = ({ W, sends, after, now }) => {
     },
     "context share revoke": ({ id }) => (W().settings.links = W().settings.links.filter((l) => l.id !== id)),
     "app devices test": ({ device }) => {
-      W().settings.devices.find((d) => d.id === device).last = now();
+      W().settings.ringing.find((d) => d.id === device).last = now();
       after(500, () => W().pushes?.({ icon: "phone", inks: "a", title: "moi", words: "Test push. It works.", at: "now" }));
     },
     "push down": ({ on }) => (W().settings.rings_down = on),
     "passkey remove": ({ id }) => (W().settings.passkeys = W().settings.passkeys.filter((k) => k.id !== id)),
-    "app remove": ({ id }) => (W().settings.apps = W().settings.apps.filter((a) => a.id !== id)),
-    "pin set": () => (W().settings.pin = true),
-    pair: ({ yes }) => yes && W().settings.apps.push({ id: "p1", name: "moi for iPhone", last: null }),
+    "device out": ({ id }) => (W().settings.devices = W().settings.devices.filter((d) => d.id !== id)),
+    "token make": ({ name }) => {
+      W().settings.tokens.unshift({ id: `t${now()}`, name, starts: "moi_FAKE", last: null });
+      return { token: "moi_FAKEvTn6Yw3bLx9RdE5mHs7J", address: `https://moi.${DOMAIN}` };
+    },
+    "token stop": ({ id }) => (W().settings.tokens = W().settings.tokens.filter((t) => t.id !== id)),
   };
   return async (what, about) => {
     const verb = verbs[what];
     if (!verb) return fail(`the demo does not know ${what}`);
     const r = await verb(about);
     sends();
-    return r && typeof r === "object" && (r.value || r.link) ? r : {};
+    return r && typeof r === "object" && (r.value || r.link || r.token) ? r : {};
   };
 };

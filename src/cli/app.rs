@@ -52,7 +52,10 @@ pub enum AdguardCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum AppCommand {
-    /// The devices that ring, the browsers signed in, and the apps you let in
+    /// A link, good once and for ten minutes, that opens the page where you choose a passcode: the first
+    /// time, and when you forgot it. Nothing else is lost
+    Passcode,
+    /// The devices that ring, the browsers signed in, and the API tokens
     Devices {
         #[command(subcommand)]
         action: Option<DevicesCommand>,
@@ -422,6 +425,29 @@ pub(super) fn terminal(host: &Arc<dyn Host>) -> Result<(), Error> {
     Ok(())
 }
 
+fn passcode(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let w = with(cli, host.as_ref())?;
+    if !w.loaded.config.app.enabled {
+        return Err(Error::Usage("moi's app is off: `moi init app` sets it up".into()));
+    }
+    let name = crate::mcp::app::hostname(&w.loaded)
+        .ok_or_else(|| Error::Usage("moi's app has no name: `moi init app` gives it one".into()))?;
+    let link = crate::mcp::auth::link(host.as_ref(), &w.db, &name).map_err(Error::Usage)?;
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "link": link, "seconds": crate::mcp::auth::SETUP }));
+        return Ok(());
+    }
+    writeln!(out, "Open this and choose your passcode. It works once, for ten minutes:\n\n  {link}\n")?;
+    // for a phone's camera, where somebody looks at it
+    if host.at_terminal()
+        && let Some(code) = crate::qr::encode(&link)
+    {
+        writeln!(out, "{}", crate::qr::drawn(&code))?;
+    }
+    writeln!(out, "Your devices, passkeys and tokens stay as they are.")?;
+    Ok(())
+}
+
 fn demo(cli: &Cli, to: Option<Switch>, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let w = with(cli, host.as_ref())?;
     if !w.loaded.config.app.enabled {
@@ -454,13 +480,14 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
                 .map_err(|e| Error::host(format!("cannot serve on {listen}"), e));
         }
         AppCommand::Demo { to } => return demo(cli, *to, host, out),
+        AppCommand::Passcode => return passcode(cli, host, out),
         AppCommand::Devices { action } => action,
     };
     let w = with(cli, host.as_ref())?;
     let now = crate::host::unix_seconds(host.now());
     match action {
         None => {
-            let (ring, apps) = (devices::all(&w.db), devices::tokens(&w.db));
+            let (ring, tokens) = (devices::all(&w.db), devices::tokens(&w.db));
             let signed_in = devices::sessions(&w.db);
             if cli.json {
                 let ring: Vec<_> = ring
@@ -469,10 +496,13 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
                     .collect();
                 let signed: Vec<_> = signed_in
                     .iter()
-                    .map(|s| json!({ "id": &s.hash[..12], "name": s.device, "since": s.made, "used": s.used, "pin": s.passkey.is_none() }))
+                    .map(|s| json!({ "id": &s.hash[..12], "name": s.device, "since": s.made, "browser": s.browser, "used": s.used, "passkey": s.passkey.is_some() }))
                     .collect();
-                let apps: Vec<_> = apps.iter().map(|a| json!({ "id": a.id, "name": a.name, "used": a.used })).collect();
-                print_json(out, &json!({ "ok": true, "devices": ring, "signed_in": signed, "apps": apps }));
+                let tokens: Vec<_> = tokens
+                    .iter()
+                    .map(|t| json!({ "id": t.id, "name": t.name, "starts": t.starts, "used": t.used }))
+                    .collect();
+                print_json(out, &json!({ "ok": true, "devices": ring, "signed_in": signed, "tokens": tokens }));
                 return Ok(());
             }
             let ago = |at: Option<i64>| {
@@ -486,10 +516,10 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
                 writeln!(out, "{}  {}  rings, last push {}{off}", d.id, d.name, ago(d.pushed))?;
             }
             for s in &signed_in {
-                writeln!(out, "{}  {}  signed in, used {}", &s.hash[..12], s.device, ago(Some(s.used)))?;
+                writeln!(out, "{}  {}  signed in, used {}", s.id(), s.name(), ago(Some(s.used)))?;
             }
-            for a in &apps {
-                writeln!(out, "{}  {}  let in, used {}", a.id, a.name, ago(a.used))?;
+            for t in &tokens {
+                writeln!(out, "{}  {}  token {}…, used {}", t.id, t.name, t.starts, ago(t.used))?;
             }
             Ok(())
         }
@@ -505,7 +535,7 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
                 devices::sessions(&w.db).into_iter().find(|s| s.hash.starts_with(id.as_str()) && id.len() >= 12);
             let what = if let Some(s) = session {
                 devices::sign_out(&w.db, &s.hash);
-                s.device
+                s.name()
             } else {
                 let name = devices::tokens(&w.db).into_iter().find(|t| t.id == *id).map(|t| t.name);
                 let gone = devices::remove_token(&w.db, id);

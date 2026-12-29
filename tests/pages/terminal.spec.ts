@@ -1,8 +1,10 @@
-// Terminal on a server: a real tmux with a shell and a home of its own, behind the passkey, drawn by
+// Terminal on a server: a real tmux with a shell and a home of its own, behind the passcode, drawn by
 // xterm.js in the page. ARCHITECTURE.md § The app (Terminal).
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { troubles } from "./demo";
-import { Server, passkey, setUp, title, view } from "./helpers";
+import { Server, setUp, title, types, view } from "./helpers";
 
 let s: Server;
 test.beforeEach(async () => {
@@ -20,10 +22,11 @@ const type = async (page: Page, what: string) => {
 };
 const open = async (page: Page) => {
   await page.goto(`${s.origin}/terminal`);
+  await types(page);
   await expect(screen(page)).toContainText("$", { timeout: 15_000 });
 };
 
-test("the shell opens after the passkey, and what is typed runs", async ({ page, context }) => {
+test("the shell opens after the passcode, and what is typed runs", async ({ page, context }) => {
   const wrong = troubles(page);
   await setUp(page, context, s);
   await open(page);
@@ -51,7 +54,7 @@ test("a reload and a lost connection lose nothing, and a job goes on meanwhile",
   await expect(screen(page)).toContainText("back");
 });
 
-test("it opens again after another page, without the passkey, and says so when it can't", async ({ page, context }) => {
+test("it opens again after another page, without asking, and says so when it can't", async ({ page, context }) => {
   await setUp(page, context, s);
   await open(page);
   await type(page, "kept=here; echo first\n");
@@ -64,13 +67,16 @@ test("it opens again after another page, without the passkey, and says so when i
   }
   await type(page, "echo still $kept\n");
   await expect(screen(page)).toContainText("still here");
-  // what goes wrong is said where the shell would be, with a way on
+  // what goes wrong is said, on the page it was opened from
   await page.locator('[data-go="/server"]').last().click();
   await page.reload();
-  await page.route("**/terminal/open", (r) => r.fulfill({ status: 503, json: { ok: false, error: "tmux is gone" } }), { times: 1 });
+  await page.route("**/api/v1/act", (r) => r.fulfill({ status: 409, json: { error: { code: "not_done", message: "tmux is gone." } } }), { times: 1 });
   await page.locator('[data-go="/terminal"]').last().click();
-  await expect(view(page).locator(".closed")).toContainText("did not open", { timeout: 10_000 });
-  await view(page).getByRole("button", { name: "Try again" }).click();
+  await types(page);
+  await expect(page.locator(".say.bad")).toContainText("Tmux is gone.", { timeout: 10_000 });
+  await expect(page).toHaveURL(`${s.origin}/server`);
+  await page.locator('[data-go="/terminal"]').last().click();
+  await types(page);
   await expect(screen(page)).toContainText("still here", { timeout: 15_000 });
 });
 
@@ -86,14 +92,13 @@ test("exit ends the session, and a new one opens at once", async ({ page, contex
 });
 
 test("two devices share one session, each at its own width", async ({ page, context }) => {
-  const keys = await setUp(page, context, s);
+  await setUp(page, context, s);
   await open(page);
   await type(page, "echo from the first\n");
   await expect(screen(page)).toContainText("from the first");
   const own = await page.evaluate(() => document.querySelector(".xterm-rows")!.getBoundingClientRect().width);
   const other = await context.newPage();
   await other.setViewportSize({ width: phone() ? 700 : 900, height: 700 });
-  await passkey(context, other, keys);
   await open(other);
   // the same session, with everything in it
   await expect(screen(other)).toContainText("from the first");
@@ -115,14 +120,18 @@ test("two devices share one session, each at its own width", async ({ page, cont
   expect(own).toBeGreaterThan(0);
 });
 
-test("a service that starts again asks for the passkey, and the session is where it was", async ({ page, context }) => {
+test("a service that starts again asks for the passcode, and the session is where it was", async ({ page, context }) => {
   await setUp(page, context, s);
   await open(page);
   await type(page, "here=still; echo waits\n");
   await expect(screen(page)).toContainText("waits");
   s.halt();
+  // the pass of a passcode is good for two minutes: after that it opens nothing
+  rmSync(join(s.overlay, "run/moi-terminal"), { recursive: true });
   await page.waitForTimeout(1500);
   await s.go();
+  await page.getByRole("dialog").waitFor({ timeout: 30_000 });
+  await types(page);
   await expect(screen(page)).toContainText("waits", { timeout: 30_000 });
   await type(page, "echo $here\n");
   await expect.poll(() => shows(page), { timeout: 10_000 }).toContain("\nstill");
@@ -130,10 +139,12 @@ test("a service that starts again asks for the passkey, and the session is where
 
 test("the shell opens also when moi has stopped, and a command another page asked for is typed, not run", async ({ page, context }) => {
   await setUp(page, context, s);
-  await page.route("**/api/{state,live}", (r) => r.fulfill({ status: 502, contentType: "application/json", body: '{"ok":false,"stopped":true,"error":"x"}' }));
+  await page.route("**/api/v1/{state,live}", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"stopped","message":"moi has stopped."}}' }));
   await page.goto(`${s.origin}/`);
   await expect(title(page)).toHaveText("moi has stopped");
   await view(page).locator('[data-do="terminal"]').click();
+  // the passcode is moi's to check, and moi has stopped: the passkey, which Terminal checks itself, opens it
+  await view(page).getByRole("dialog").getByRole("button", { name: "Use a passkey" }).click();
   await expect(screen(page)).toContainText("sudo systemctl restart moi", { timeout: 15_000 });
   // it waits for the user's return
   await page.waitForTimeout(500);

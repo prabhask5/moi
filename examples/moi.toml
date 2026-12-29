@@ -14,7 +14,7 @@ heal = []
 [adguard]
 
 [app]
-demo = false
+demo = true
 enabled = false
 listen = "127.0.0.1:8471"
 pages = "all"

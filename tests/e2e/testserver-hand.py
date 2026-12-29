@@ -28,7 +28,7 @@ if what == "token":
     chat = Chat(p, about[0], "by hand")
     print(json.dumps({"token": chat.token, "level": about[0], "at": f"http://{p.at}/mcp", "host": p.rp}))
 elif what == "waiting":
-    for need in good(p.ask("GET", "/api/state"))["needs"]:
+    for need in good(p.ask("GET", "/api/v1/state"))["needs"]:
         if need["kind"] == "approval":
             print(json.dumps(need))
 elif what == "yes":

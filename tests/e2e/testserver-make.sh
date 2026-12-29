@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The test server (testserver.toml): a fresh server with everything of moi on it, its app and the connector
-# included, a phone that is let in and a PIN. What stands in for the services outside starts again with the
+# included, a phone that is let in and its passcode. What stands in for the services outside starts again with the
 # machine. Runs as root inside a throwaway VM; never on a machine anyone cares about.
 set -euxo pipefail
 # shellcheck source=tests/e2e/lib.sh
@@ -44,13 +44,11 @@ fi
 moi route add notes --name journal --yes
 moi keep fake-cloudflare.service
 
-# the phone, let in with a one-time link, and the PIN typed at the terminal
+# the phone, let in with a one-time link: its passcode, and a passkey
 listen=$(python3 /root/phone.py "server.$zone")
 for _ in $(seq 30); do curl -fsS "http://$listen/health" > /dev/null && break; sleep 1; done
-link=$(moi mcp passkey | grep -o 'https://.*/setup/.*')
+link=$(moi app passcode | grep -o 'https://.*/setup/.*')
 python3 -c 'import sys; from phone import Phone; Phone(*sys.argv[1:3], "/root/phone.json").first(sys.argv[3])' "$listen" "https://server.$zone" "$link"
-{ sleep 2; echo 402711; sleep 2; echo 402711; sleep 2; } | script -qec 'moi mcp pin' /dev/null | tr -d '\r' | tee /root/pin.txt
-grep -q 'The moi PIN is set' /root/pin.txt
 
 # the daemon's first round: the app's name at home is there
 for _ in $(seq 60); do moi route list 2>&1 | grep -q 'notes.home' && break; sleep 5; done

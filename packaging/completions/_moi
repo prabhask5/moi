@@ -535,7 +535,20 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:moi-app-command-$line[1]:"
         case $line[1] in
-            (devices)
+            (passcode)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(devices)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
@@ -2192,32 +2205,6 @@ _arguments "${_arguments_options[@]}" : \
 ':grant -- The grant'\''s id, from `moi mcp grants`:_default' \
 && ret=0
 ;;
-(passkey)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(pin)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
         esac
     ;;
 esac
@@ -2333,7 +2320,8 @@ _moi__subcmd__adguard__subcmd__status_commands() {
 (( $+functions[_moi__subcmd__app_commands] )) ||
 _moi__subcmd__app_commands() {
     local commands; commands=(
-'devices:The devices that ring, the browsers signed in, and the apps you let in' \
+'passcode:A link, good once and for ten minutes, that opens the page where you choose a passcode\: the first time, and when you forgot it. Nothing else is lost' \
+'devices:The devices that ring, the browsers signed in, and the API tokens' \
 'demo:The demo\: every page, state and movement of the app on an invented server, at \`/demo\`' \
 'serve:moi-app\: the app'\''s and the connector'\''s front door, as moi-app.service runs it' \
     )
@@ -2361,6 +2349,11 @@ _moi__subcmd__app__subcmd__devices__subcmd__remove_commands() {
 _moi__subcmd__app__subcmd__devices__subcmd__test_commands() {
     local commands; commands=()
     _describe -t commands 'moi app devices test commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__app__subcmd__passcode_commands] )) ||
+_moi__subcmd__app__subcmd__passcode_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi app passcode commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__app__subcmd__serve_commands] )) ||
 _moi__subcmd__app__subcmd__serve_commands() {
@@ -2747,8 +2740,6 @@ _moi__subcmd__mcp_commands() {
 'commands:Every command and what it is to a session\: read, write, waits for you, or not offered' \
 'grants:Who holds which grant, and the windows open' \
 'revoke:End a grant\: its next call is refused, a running exec command stopped' \
-'passkey:A one-time link that makes a passkey for moi'\''s app, for a new device or when every one is lost' \
-'pin:Set or change the moi PIN, for devices where no passkey works' \
     )
     _describe -t commands 'moi mcp commands' commands "$@"
 }
@@ -2761,16 +2752,6 @@ _moi__subcmd__mcp__subcmd__commands_commands() {
 _moi__subcmd__mcp__subcmd__grants_commands() {
     local commands; commands=()
     _describe -t commands 'moi mcp grants commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__passkey_commands] )) ||
-_moi__subcmd__mcp__subcmd__passkey_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp passkey commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__mcp__subcmd__pin_commands] )) ||
-_moi__subcmd__mcp__subcmd__pin_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi mcp pin commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__mcp__subcmd__revoke_commands] )) ||
 _moi__subcmd__mcp__subcmd__revoke_commands() {
@@ -2938,7 +2919,7 @@ _moi__subcmd__secret_commands() {
     local commands; commands=(
 'set:Store a secret\: asked for without echo, or from --stdin or --from-file' \
 'list:List the secrets and the settings that use them (never their values)' \
-'show:Show a secret'\''s value\: at the server'\''s terminal only (or in moi'\''s app, after your passkey)' \
+'show:Show a secret'\''s value\: at the server'\''s terminal only (or in moi'\''s app, after your passcode)' \
 'unset:Remove a secret' \
     )
     _describe -t commands 'moi secret commands' commands "$@"

@@ -225,9 +225,8 @@ pub const TABLE: &[Row] = &[
     row("mcp commands", Read, "this table"),
     row("mcp grants", Read, "who holds which grant"),
     row("mcp revoke", Waits(Access), "any grant can be named"),
-    row("mcp passkey", NotATool("at the terminal only: a one-time link to add a passkey"), ""),
-    row("mcp pin", NotATool("at the terminal only: the PIN is typed there"), ""),
     row("app", Read, ""),
+    row("app passcode", NotATool("at the terminal only: a one-time link to choose the passcode"), ""),
     row("app devices", Read, "the devices that ring"),
     row("app devices test", Write, ""),
     row("app devices remove", Waits(Access), "a device goes out"),
@@ -408,10 +407,10 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
     }
     let flags: Vec<&str> =
         words.iter().filter(|w| w.starts_with("--")).map(|w| w.split('=').next().unwrap_or(w)).collect();
-    // it prints the one-time link that makes a passkey, as `mcp passkey` does
+    // it prints the one-time link that sets the passcode, as `app passcode` does
     if row.path == "init" && words.iter().flat_map(|w| w.split(',')).any(|w| w.trim().eq_ignore_ascii_case("mcp")) {
         return Err(
-            "`moi init mcp` is not offered here: at the terminal only, it prints a link that adds a passkey".into()
+            "`moi init mcp` is not offered here: at the terminal only, it prints a link that sets the passcode".into(),
         );
     }
     if words.iter().any(|w| w == "-h") {

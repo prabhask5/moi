@@ -1,21 +1,15 @@
-//! Who may use the app: the browsers that are signed in, the devices that ring, and the apps that were
-//! let in with a token of their own.
+//! Who may use the app: the browsers that are signed in, the devices that ring, and the tokens that the
+//! iPhone app or a script comes with.
 //!
-//! Spec: ARCHITECTURE.md § The app (Getting in). A cookie, a token and what pairs an app are kept as
-//! their hash only. A browser stays signed in until it was not used for `[app] signed_in`; an app is
-//! let in once, after the user compared six signs, and until they take it away.
-
-use serde_json::{Value, json};
-use sha2::Digest;
+//! Spec: ARCHITECTURE.md § The app (Getting in). A cookie and a token are kept as their hash only. A
+//! browser stays signed in until it was not used for `[app] signed_in`, a token until it is stopped.
 
 use crate::host::Host;
 use crate::mcp::store::{hash, random};
 use crate::state::db::Db;
 
-/// How long an app may ask to be let in, and fetch its token after the yes.
-pub const PAIRING: i64 = 10 * 60;
-/// How long the PIN that signed a browser in also answers for what is sensitive.
-pub const PIN_FOR: i64 = 10 * 60;
+/// What every token of moi's begins with.
+pub const TOKEN: &str = "moi_";
 
 /// A signed-in browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,22 +17,49 @@ pub struct Session {
     pub hash: String,
     /// What it is: `iPhone`, `Mac`.
     pub device: String,
-    /// The passkey it signed in with; none: the PIN.
+    /// Which browser: `Safari`; `moi` where it is on the Home Screen; nothing where that is not known.
+    pub browser: String,
+    /// The passkey it signed in with; none: the passcode.
     pub passkey: Option<String>,
     pub made: i64,
     pub used: i64,
+}
+
+impl Session {
+    /// What the user knows it by: `Safari on iPhone`.
+    #[must_use]
+    pub fn name(&self) -> String {
+        if self.browser.is_empty() { self.device.clone() } else { format!("{} on {}", self.browser, self.device) }
+    }
+
+    /// What it is called in an address: part of its hash, which opens nothing.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.hash[..12]
+    }
+}
+
+fn session_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
+    Ok(Session {
+        hash: r.get(0)?,
+        device: r.get(1)?,
+        browser: r.get(2)?,
+        passkey: r.get(3)?,
+        made: r.get(4)?,
+        used: r.get(5)?,
+    })
 }
 
 /// Sign a browser in: the cookie it keeps.
 ///
 /// # Errors
 /// When there are no random bytes, or moi.db cannot be written.
-pub fn sign_in(host: &dyn Host, db: &Db, device: &str, passkey: Option<&str>, now: i64) -> Result<String, String> {
+pub fn sign_in(host: &dyn Host, db: &Db, agent: &str, passkey: Option<&str>, now: i64) -> Result<String, String> {
     let cookie = random(host, 32).map_err(|e| e.to_string())?;
     db.conn()
         .execute(
-            "INSERT INTO app_sessions (hash, device, passkey, made, used) VALUES (?1, ?2, ?3, ?4, ?4)",
-            (hash(&cookie), device, passkey, now),
+            "INSERT INTO app_sessions (hash, device, browser, passkey, made, used) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            (hash(&cookie), named(agent), browser(agent), passkey, now),
         )
         .map_err(|e| e.to_string())?;
     Ok(cookie)
@@ -50,11 +71,9 @@ pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> Option<Session> {
     let found = db
         .conn()
         .query_row(
-            "SELECT hash, device, passkey, made, used FROM app_sessions WHERE hash = ?1 AND used > ?2",
+            "SELECT hash, device, browser, passkey, made, used FROM app_sessions WHERE hash = ?1 AND used > ?2",
             (hash(cookie), oldest),
-            |r| {
-                Ok(Session { hash: r.get(0)?, device: r.get(1)?, passkey: r.get(2)?, made: r.get(3)?, used: r.get(4)? })
-            },
+            session_of,
         )
         .ok()?;
     if now - found.used > 300 {
@@ -74,13 +93,8 @@ pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> Option<Session> {
 #[must_use]
 pub fn sessions(db: &Db) -> Vec<Session> {
     db.conn()
-        .prepare("SELECT hash, device, passkey, made, used FROM app_sessions ORDER BY used DESC")
-        .and_then(|mut s| {
-            s.query_map([], |r| {
-                Ok(Session { hash: r.get(0)?, device: r.get(1)?, passkey: r.get(2)?, made: r.get(3)?, used: r.get(4)? })
-            })
-            .map(|rows| rows.flatten().collect())
-        })
+        .prepare("SELECT hash, device, browser, passkey, made, used FROM app_sessions ORDER BY used DESC")
+        .and_then(|mut s| s.query_map([], session_of).map(|rows| rows.flatten().collect()))
         .unwrap_or_default()
 }
 
@@ -94,6 +108,11 @@ pub fn moved(db: &Db, old: &str, cookie: &str) {
 pub fn sign_out(db: &Db, session: &str) {
     let _ = db.conn().execute("DELETE FROM app_devices WHERE session = ?1", [session]);
     let _ = db.conn().execute("DELETE FROM app_sessions WHERE hash = ?1", [session]);
+}
+
+/// Sign every browser out.
+pub fn sign_out_all(db: &Db) {
+    let _ = db.conn().execute_batch("DELETE FROM app_devices; DELETE FROM app_sessions;");
 }
 
 /// Sign out every browser that came in with a passkey that is removed.
@@ -117,6 +136,21 @@ pub fn named(agent: &str) -> &'static str {
     .iter()
     .find(|(word, _)| agent.contains(word))
     .map_or("A device", |(_, name)| name)
+}
+
+/// Which browser it is, from how it names itself. On an iPhone's Home Screen it names none: that is moi.
+#[must_use]
+pub fn browser(agent: &str) -> &'static str {
+    let known = [
+        ("Edg", "Edge"),
+        ("FxiOS", "Firefox"),
+        ("Firefox", "Firefox"),
+        ("CriOS", "Chrome"),
+        ("Chrome", "Chrome"),
+        ("Safari/", "Safari"),
+    ];
+    let found = known.iter().find(|(word, _)| agent.contains(word)).map(|(_, name)| *name);
+    found.unwrap_or(if agent.contains("iPhone") || agent.contains("iPad") { "moi" } else { "" })
 }
 
 // ------------------------------------------------------------------------------- what rings
@@ -171,145 +205,63 @@ pub fn all(db: &Db) -> Vec<Device> {
         .unwrap_or_default()
 }
 
-// ------------------------------------------------------------------------- apps let in
+// ------------------------------------------------------------------------------- tokens
 
-/// An app that was let in.
+/// A token: what the iPhone app or a script comes with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub id: String,
     pub name: String,
+    /// How it begins, which is what is shown of it.
+    pub starts: String,
+    pub made: i64,
     pub used: Option<i64>,
+}
+
+const TOKENS: &str = "SELECT id, name, starts, made, used FROM app_tokens";
+
+fn token_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Token> {
+    Ok(Token { id: r.get(0)?, name: r.get(1)?, starts: r.get(2)?, made: r.get(3)?, used: r.get(4)? })
 }
 
 #[must_use]
 pub fn tokens(db: &Db) -> Vec<Token> {
     db.conn()
-        .prepare("SELECT id, name, used FROM app_tokens ORDER BY made")
-        .and_then(|mut s| {
-            s.query_map([], |r| Ok(Token { id: r.get(0)?, name: r.get(1)?, used: r.get(2)? }))
-                .map(|rows| rows.flatten().collect())
-        })
+        .prepare(&format!("{TOKENS} ORDER BY made, id"))
+        .and_then(|mut s| s.query_map([], token_of).map(|rows| rows.flatten().collect()))
         .unwrap_or_default()
 }
 
-/// The app a token belongs to. Using it counts.
+/// Make a token for something the user names: the token itself, which is told once.
+///
+/// # Errors
+/// When there are no random bytes, or moi.db cannot be written.
+pub fn make_token(host: &dyn Host, db: &Db, name: &str, now: i64) -> Result<(Token, String), String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let name = if name.trim().is_empty() { "iPhone app".to_string() } else { name.trim().to_string() };
+    let id = random(host, 9).map_err(|e| e.to_string())?;
+    let token = format!("{TOKEN}{}", random(host, 32).map_err(|e| e.to_string())?);
+    let starts = token[..TOKEN.len() + 4].to_string();
+    db.conn()
+        .execute(
+            "INSERT INTO app_tokens (id, name, hash, starts, made) VALUES (?1, ?2, ?3, ?4, ?5)",
+            (&id, &name, hash(&token), &starts, now),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok((Token { id, name, starts, made: now, used: None }, token))
+}
+
+/// Which token this is. Using it counts.
 pub fn token(db: &Db, token: &str, now: i64) -> Option<Token> {
     let hash = hash(token);
-    let found = db
-        .conn()
-        .query_row("SELECT id, name, used FROM app_tokens WHERE hash = ?1", [&hash], |r| {
-            Ok(Token { id: r.get(0)?, name: r.get(1)?, used: r.get(2)? })
-        })
-        .ok()?;
+    let found = db.conn().query_row(&format!("{TOKENS} WHERE hash = ?1"), [&hash], token_of).ok()?;
     if found.used.is_none_or(|used| now - used > 60) {
         let _ = db.conn().execute("UPDATE app_tokens SET used = ?2 WHERE hash = ?1", (&hash, now));
     }
     Some(found)
 }
 
-/// Take an app's token away.
+/// Stop a token: whatever comes with it is shut out from here on.
 pub fn remove_token(db: &Db, id: &str) -> bool {
     db.conn().execute("DELETE FROM app_tokens WHERE id = ?1", [id]).is_ok_and(|n| n > 0)
-}
-
-/// The pictures the six signs are drawn from, in the order `asking.js` has them.
-pub const SIGNS: [&str; 16] = [
-    "phone", "key", "lock", "pencil", "match", "loupe", "scissors", "envelope", "plug", "bell", "computer", "sign",
-    "tag", "door", "bulb", "safe",
-];
-
-/// The six signs of an app that asks to be let in: both sides work them out from the challenge, so two
-/// that differ are not the same app.
-#[must_use]
-pub fn signs(challenge: &str) -> Vec<&'static str> {
-    let digest = sha2::Sha256::digest(format!("moi signs {challenge}").as_bytes());
-    digest.iter().take(6).map(|b| SIGNS[usize::from(*b) % SIGNS.len()]).collect()
-}
-
-/// A challenge is the SHA-256 of what the app keeps to itself, as base64url.
-fn is_challenge(text: &str) -> bool {
-    text.len() == 43 && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
-/// An app asks to be let in: what the page shows of it.
-///
-/// # Errors
-/// When what it sent is not how an app asks.
-pub fn asks(db: &Db, name: &str, challenge: &str, now: i64) -> Result<Value, String> {
-    if !is_challenge(challenge) {
-        return Err("this app's request is not right: open it again from the app".into());
-    }
-    let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
-    let name = if name.trim().is_empty() { "An app".to_string() } else { name.trim().to_string() };
-    let c = db.conn();
-    let _ = c.execute("DELETE FROM app_pairs WHERE until <= ?1", [now]);
-    // one that was answered stays answered: the page read again shows the same
-    c.execute(
-        "INSERT OR IGNORE INTO app_pairs (challenge, name, until) VALUES (?1, ?2, ?3)",
-        (challenge, &name, now + PAIRING),
-    )
-    .map_err(|e| e.to_string())?;
-    let (name, answer): (String, Option<String>) = c
-        .query_row("SELECT name, answer FROM app_pairs WHERE challenge = ?1", [challenge], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-    let state = match answer.as_deref() {
-        Some("yes") => "in",
-        Some(_) => "no",
-        None => "asks",
-    };
-    Ok(json!({ "id": challenge, "name": name, "state": state, "signs": signs(challenge) }))
-}
-
-/// The user's answer to an app that asks.
-///
-/// # Errors
-/// When it no longer waits.
-pub fn answer(db: &Db, challenge: &str, yes: bool, now: i64) -> Result<(), String> {
-    let n = db
-        .conn()
-        .execute(
-            "UPDATE app_pairs SET answer = ?2, until = ?3 WHERE challenge = ?1 AND answer IS NULL AND until > ?4",
-            (challenge, if yes { "yes" } else { "no" }, now + PAIRING, now),
-        )
-        .map_err(|e| e.to_string())?;
-    if n == 1 { Ok(()) } else { Err("that app no longer waits: open it again from the app".into()) }
-}
-
-/// The app fetches its token with what it kept to itself: once, after the yes. `None` while the user
-/// has not answered.
-///
-/// # Errors
-/// When nobody let it in.
-pub fn fetch(host: &dyn Host, db: &Db, verifier: &str, now: i64) -> Result<Option<(String, String)>, String> {
-    if !(43..=128).contains(&verifier.len()) {
-        return Err("not let in".into());
-    }
-    let challenge = crate::mcp::b64::url(&sha2::Sha256::digest(verifier.as_bytes()));
-    let c = db.conn();
-    let found: Option<(String, Option<String>)> = c
-        .query_row("SELECT name, answer FROM app_pairs WHERE challenge = ?1 AND until > ?2", (&challenge, now), |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .ok();
-    let Some((name, answer)) = found else { return Err("not let in".into()) };
-    match answer.as_deref() {
-        None => Ok(None),
-        Some("yes") => {
-            let (id, token) =
-                (random(host, 9).map_err(|e| e.to_string())?, random(host, 32).map_err(|e| e.to_string())?);
-            // the pair is gone before the token exists, so it is given once
-            if c.execute("DELETE FROM app_pairs WHERE challenge = ?1", [&challenge]).unwrap_or(0) != 1 {
-                return Err("not let in".into());
-            }
-            c.execute(
-                "INSERT INTO app_tokens (id, name, hash, made) VALUES (?1, ?2, ?3, ?4)",
-                (&id, &name, hash(&token), now),
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(Some((name, token)))
-        }
-        Some(_) => Err("not let in".into()),
-    }
 }

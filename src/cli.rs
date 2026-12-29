@@ -1102,7 +1102,7 @@ pub enum SecretCommand {
     },
     /// List the secrets and the settings that use them (never their values)
     List,
-    /// Show a secret's value: at the server's terminal only (or in moi's app, after your passkey)
+    /// Show a secret's value: at the server's terminal only (or in moi's app, after your passcode)
     Show {
         /// The name, as `moi secret list` has it
         name: String,
@@ -1125,10 +1125,6 @@ pub enum McpCommand {
         /// The grant's id, from `moi mcp grants`
         grant: String,
     },
-    /// A one-time link that makes a passkey for moi's app, for a new device or when every one is lost
-    Passkey,
-    /// Set or change the moi PIN, for devices where no passkey works
-    Pin,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1157,7 +1153,7 @@ fn mcp_commands(cli: &Cli, out: &mut dyn Write) -> Result<(), Error> {
 }
 
 fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::mcp::{auth, store};
+    use crate::mcp::store;
     let paths = cli.paths();
     let loaded = crate::config::load(host.as_ref(), &paths)?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -1192,36 +1188,6 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
             } else {
                 Err(Error::Usage(format!("no grant {grant} is live: `moi mcp grants` lists them")))
             }
-        }
-        McpCommand::Passkey => {
-            let name = crate::mcp::app::hostname(&loaded)
-                .ok_or_else(|| Error::Usage("moi's app has no name: `moi init app` gives it one".into()))?;
-            let link = format!("https://{name}/setup/{}", auth::setup_link(host.as_ref(), &db).map_err(Error::Usage)?);
-            writeln!(out, "Open this on the device to add, within 15 minutes; it works once:\n\n  {link}\n")?;
-            // for a phone's camera, where somebody looks at it
-            if host.at_terminal()
-                && let Some(code) = crate::qr::encode(&link)
-            {
-                writeln!(out, "{}", crate::qr::drawn(&code))?;
-            }
-            Ok(())
-        }
-        McpCommand::Pin => {
-            if !host.at_terminal() {
-                return Err(Error::Usage("the PIN is typed at a terminal: run `moi mcp pin` there".into()));
-            }
-            let question = crate::talk::Question::secret("Your moi PIN", "PIN", "the PIN stays as it is.").now(
-                "moi's pages ask for it only on a device where no passkey works: 6 digits; 5 wrong tries lock it for 15 minutes.",
-            );
-            let Some(first) = crate::talk::ask_line(host.as_ref(), &question) else { return Ok(()) };
-            let again = crate::talk::Question::secret("The same PIN again", "PIN", "the PIN stays as it is.");
-            let Some(second) = crate::talk::ask_line(host.as_ref(), &again) else { return Ok(()) };
-            if first != second {
-                return Err(Error::Usage("the two PINs are not the same: nothing changed".into()));
-            }
-            auth::set_pin(host.as_ref(), &db, first.trim()).map_err(Error::Usage)?;
-            writeln!(out, "The moi PIN is set.")?;
-            Ok(())
         }
         McpCommand::Commands => Ok(()),
     }
