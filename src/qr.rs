@@ -329,28 +329,61 @@ pub fn encode(text: &str) -> Option<Code> {
     best.map(|(_, modules)| Code { size, modules })
 }
 
-/// The code as lines for a terminal: two modules in the height of one character, a margin of two
-/// modules around it, light modules drawn (as `qrencode -t UTF8` and devbox draw them: on the dark
-/// background most terminals have, that is dark on light, which every scanner reads).
-pub fn terminal(code: &Code) -> String {
-    const MARGIN: usize = 2;
+/// The margin around a drawn code, in modules.
+const MARGIN: usize = 2;
+
+/// The two modules of every character of a drawn code, line by line: whether the upper one and the lower
+/// one are light.
+fn cells(code: &Code) -> Vec<Vec<(bool, bool)>> {
     let side = code.size + 2 * MARGIN;
     let light = |x: usize, y: usize| {
         let inside = (MARGIN..MARGIN + code.size).contains(&x) && (MARGIN..MARGIN + code.size).contains(&y);
         !(inside && code.dark(x - MARGIN, y - MARGIN))
     };
+    let line = |y: usize| (0..side).map(|x| (light(x, y), y + 1 < side && light(x, y + 1))).collect();
+    (0..side).step_by(2).map(line).collect()
+}
+
+/// The code as lines for a terminal: two modules in the height of one character, a margin of two
+/// modules around it, light modules drawn (as `qrencode -t UTF8` and devbox draw them: on the dark
+/// background most terminals have, that is dark on light, which every scanner reads).
+#[must_use]
+pub fn terminal(code: &Code) -> String {
     let mut out = String::new();
-    for y in (0..side).step_by(2) {
-        for x in 0..side {
-            let (upper, lower) = (light(x, y), y + 1 < side && light(x, y + 1));
-            out.push(match (upper, lower) {
-                (true, true) => '█',
-                (true, false) => '▀',
-                (false, true) => '▄',
-                (false, false) => ' ',
-            });
-        }
+    for line in cells(code) {
+        out.extend(line.into_iter().map(|cell| match cell {
+            (true, true) => '█',
+            (true, false) => '▀',
+            (false, true) => '▄',
+            (false, false) => ' ',
+        }));
         out.push('\n');
     }
     out
+}
+
+/// The same in black and white whatever the terminal's own colours are. The background of a character fills
+/// its whole line, also the space many terminals leave between two, which cuts [`terminal`]'s blocks apart.
+#[must_use]
+pub fn coloured(code: &Code) -> String {
+    let shade = |light: bool| if light { 231 } else { 16 };
+    let mut out = String::new();
+    for line in cells(code) {
+        let mut last = None;
+        for (upper, lower) in line {
+            if last != Some((upper, lower)) {
+                out.push_str(&format!("\x1b[38;5;{};48;5;{}m", shade(lower), shade(upper)));
+                last = Some((upper, lower));
+            }
+            out.push(if upper == lower { ' ' } else { '▄' });
+        }
+        out.push_str("\x1b[0m\n");
+    }
+    out
+}
+
+/// The code for where moi writes now: in colour where stdout has it.
+#[must_use]
+pub fn drawn(code: &Code) -> String {
+    if crate::ui::current().style().color { coloured(code) } else { terminal(code) }
 }

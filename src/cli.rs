@@ -1174,11 +1174,14 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
         McpCommand::Passkey => {
             let name = crate::mcp::app::hostname(&loaded)
                 .ok_or_else(|| Error::Usage("moi's app has no name: `moi init app` gives it one".into()))?;
-            let code = auth::setup_link(host.as_ref(), &db).map_err(Error::Usage)?;
-            writeln!(
-                out,
-                "Open this on the device to add, within 15 minutes; it works once:\n\n  https://{name}/setup/{code}\n"
-            )?;
+            let link = format!("https://{name}/setup/{}", auth::setup_link(host.as_ref(), &db).map_err(Error::Usage)?);
+            writeln!(out, "Open this on the device to add, within 15 minutes; it works once:\n\n  {link}\n")?;
+            // for a phone's camera, where somebody looks at it
+            if host.at_terminal()
+                && let Some(code) = crate::qr::encode(&link)
+            {
+                writeln!(out, "{}", crate::qr::drawn(&code))?;
+            }
             Ok(())
         }
         McpCommand::Pin => {

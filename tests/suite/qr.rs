@@ -36,6 +36,34 @@ fn the_code_for_a_terminal_is_the_one_a_decoder_read() {
     common::assert_golden(&golden, &drawn);
 }
 
+/// In colour: the same modules, each said by a colour and never left to the terminal's own.
+#[test]
+fn the_code_in_colour_is_the_same_code() {
+    let code = qr::encode(ADDRESS).unwrap();
+    let mut plain = String::new();
+    for line in qr::coloured(&code).lines() {
+        let (mut upper, mut lower) = (None, None);
+        for part in line.split("\x1b[").skip(1) {
+            let (colours, text) = part.split_once('m').unwrap();
+            if let Some((fore, back)) = colours.split_once(";48;5;") {
+                (upper, lower) = (Some(back == "231"), Some(fore == "38;5;231"));
+            }
+            for c in text.chars() {
+                assert_eq!(c == ' ', upper == lower, "a space shows the background alone");
+                plain.push(match (upper.unwrap(), lower.unwrap()) {
+                    (true, true) => '█',
+                    (true, false) => '▀',
+                    (false, true) => '▄',
+                    (false, false) => ' ',
+                });
+            }
+        }
+        assert!(line.ends_with("\x1b[0m"), "the colours end with the line");
+        plain.push('\n');
+    }
+    assert_eq!(plain, qr::terminal(&code));
+}
+
 /// Not a check: writes one image of every size for a decoder (`zbarimg`), when asked to.
 #[test]
 fn images_for_a_decoder() {

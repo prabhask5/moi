@@ -1407,9 +1407,24 @@ fn one_run_makes_one_name_and_prints_one_link() {
     assert!(said.contains("https://phone.example.com/setup/") && open.is_empty(), "{said}{open:?}");
     assert!(said.contains("https://phone.example.com/mcp"), "{said}");
     let code = said.split("/setup/").nth(1).unwrap().split_whitespace().next().unwrap();
+    // the picture is the link's, module for module: a space that is lost makes it one no camera reads
+    let link = format!("https://phone.example.com/setup/{code}");
+    let drawn = cestmoi::qr::terminal(&cestmoi::qr::encode(&link).unwrap());
+    assert!(said.contains(&drawn), "{said}");
     let db = s.db();
     let kept = cestmoi::mcp::store::Store::new(&db).secret("setup").unwrap().unwrap();
     assert_eq!(kept.0, cestmoi::mcp::store::hash(code), "the link that was printed is the one that works");
+    // a link for another device is drawn too, where somebody is there to scan it, and is a line of text to a program
+    for there in [true, false] {
+        if there {
+            s.fixture.answer("nothing is asked");
+        }
+        let (code, out) = s.moi(&["mcp", "passkey"]);
+        let link = out.split_whitespace().find(|w| w.contains("/setup/")).unwrap();
+        let drawn = cestmoi::qr::terminal(&cestmoi::qr::encode(link).unwrap());
+        assert_eq!((code, out.contains(&drawn), out.contains('█')), (0, there, there), "{out}");
+        let _ = s.host.ask("", Duration::ZERO);
+    }
 }
 
 /// Another name: the new one leads to the app, the old one is gone everywhere, and with it what a browser

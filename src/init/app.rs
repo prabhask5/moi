@@ -404,10 +404,13 @@ fn set_up(s: &mut Session<'_>, mcp: bool) -> Result<(), Error> {
         s.linked = true;
         let code = crate::mcp::auth::setup_link(s.host.as_ref(), &db).map_err(Error::Usage)?;
         let link = format!("https://{name}/setup/{code}");
-        let drawn = crate::qr::encode(&link).map(|c| crate::qr::terminal(&c)).unwrap_or_default();
         s.tell(&format!(
-            "Open this link on your phone within 15 minutes; it works once. It puts moi on the Home Screen, makes your passkey and lets the phone ring:\n\n  {link}\n\n{drawn}"
+            "Open this link on your phone within 15 minutes; it works once. It puts moi on the Home Screen, makes your passkey and lets the phone ring:\n\n  {link}\n"
         ));
+        // as it is drawn, never wrapped: every space in it is a part of the code
+        if let Some(code) = crate::qr::encode(&link) {
+            s.say(&crate::qr::drawn(&code));
+        }
     }
     if !mcp {
         s.tell("`moi app demo on` shows every page of it on an invented server, for anybody who has the address.");
