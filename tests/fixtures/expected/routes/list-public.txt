@@ -41,6 +41,15 @@ open to everybody, with no sign-in in front (Cloudflare Access) and no line in i
   https://logs.example.com/healthcheck
   https://metrics.example.com/api/4/status
 
+not in moi's book (`moi route test <name>` follows one):
+  compass.example.com: to compass-ui-a5b6, by dokploy
+  dokploy.home: by dokploy
+  jellyfin.home: to jellyfin, by somebody else
+  shelfmark.example.com: to shelfmark-app-p9q1, by dokploy
+  stencil.example.com: to stencil-planner-x7k2, by dokploy
+  tv.example.com: to jellyfin, by somebody else
+  uptime.home: to uptime-kuma, by somebody else
+
 without a name:
   compass-ui-a5b6: deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it
   dokploy-beacon-c7d8: deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it

@@ -2464,7 +2464,9 @@ fn diff(cli: &Cli, rev: &str, show_secrets: bool, host: Arc<dyn Host>, out: &mut
     }
     let Some((history, masker)) = open_history(cli, &host, out)? else { return Ok(()) };
     let (commit, changes) = history.show(rev)?;
-    let shown = |text: &str| if show_secrets { text.to_string() } else { masker.mask(&crate::redact::text(text)) };
+    let shown = |path: &str, text: &str| {
+        if show_secrets { text.to_string() } else { masker.mask(&crate::redact::text_of(path, text)) }
+    };
     let as_text = |bytes: &Option<Vec<u8>>| match bytes {
         None => Some(String::new()),
         Some(b) if !b.iter().take(8192).any(|x| *x == 0) => Some(String::from_utf8_lossy(b).into_owned()),
@@ -2475,7 +2477,7 @@ fn diff(cli: &Cli, rev: &str, show_secrets: bool, host: Arc<dyn Host>, out: &mut
     for c in changes.iter().filter(|c| c.path != "snapshot/files.manifest.tsv") {
         let path = history::host_path(&c.path).unwrap_or(&c.path).to_string();
         let body = match (as_text(&c.old), as_text(&c.new)) {
-            (Some(old), Some(new)) => shown(&crate::state::diff::unified(&old, &new, 3)),
+            (Some(old), Some(new)) => shown(&path, &crate::state::diff::unified(&old, &new, 3)),
             _ => "Binary file changed\n".to_string(),
         };
         files.push((c.status, path, body));
@@ -6405,7 +6407,17 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             } else {
                 Vec::new()
             };
-            devbox::run(host.as_ref(), |front| commands::log(front, more, (word.as_deref(), json), out))?
+            match word.as_deref().filter(|_| json) {
+                // devbox's JSON is the whole record, whatever word it is given
+                Some(word) => {
+                    let mut all = Vec::new();
+                    let done =
+                        devbox::run(host.as_ref(), |front| commands::log(front, more, (Some(word), json), &mut all))?;
+                    print_json(out, &json!(devbox::that_say(&all, word)));
+                    done
+                }
+                None => devbox::run(host.as_ref(), |front| commands::log(front, more, (word.as_deref(), json), out))?,
+            }
         }
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => {
@@ -7208,13 +7220,20 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
         RouteCommand::Test { name } => {
             let book = routes::Book::load(&db);
             let short = |e: &&routes::Entry| e.name.split('.').next() == Some(name.as_str());
-            let Some(entry) = book.entry(name).or_else(|| book.names.iter().find(short)) else {
-                return Err(Error::Usage(format!(
-                    "{name} is not a name of moi's, so there is nothing to follow: `moi route list` shows the names"
-                )));
-            };
             let opened = routes::open(&cx, &docker, true);
-            let way = routes::test::follow(&cx, &docker, opened.as_ref(), entry);
+            let way = match book.entry(name).or_else(|| book.names.iter().find(short)) {
+                Some(entry) => routes::test::follow(&cx, &docker, opened.as_ref(), entry),
+                // one another tool or a person made is followed as far as moi can see it
+                None => {
+                    let others = opened.as_ref().map(|o| routes::others::list(&cx, &docker, o, &book));
+                    let Some(other) = others.unwrap_or_default().into_iter().find(|o| o.name == *name) else {
+                        return Err(Error::Usage(format!(
+                            "nothing on this server answers for {name}, so there is nothing to follow: `moi route list` shows the names"
+                        )));
+                    };
+                    routes::others::follow(&cx, &docker, &other)
+                }
+            };
             if cli.json {
                 print_json(out, &json!({ "ok": way.ok(), "name": way.name, "stages": way.stages }));
             } else {

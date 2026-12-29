@@ -1571,6 +1571,11 @@ fn route_test_follows_a_name_from_outside_to_its_container_and_says_where_it_sto
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("proxy") && out.contains("container") && !out.contains("DNS"), "{out}");
     assert_eq!(s.moi(&["route", "test", "nothing.home"]).0, 2);
+    // a name another tool made is followed too: its address, what answers there, and its container
+    s.fixture.set_http_at("compass.example.com:443", Arc::new(|_, _| answer(200, "a page")));
+    let (_, out) = s.moi(&["route", "test", "compass.example.com"]);
+    assert!(out.contains("  ✓ DNS        compass.example.com is "), "{out}");
+    assert!(out.contains("  ✓ answer     it answers HTTP 200"), "{out}");
 }
 
 #[test]

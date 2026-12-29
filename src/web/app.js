@@ -671,7 +671,7 @@ const copy = async (words) => {
 async function link(_, b) {
   const made = source.act("context share", {}).catch((e) => (wrong(e), null));
   // Safari copies only what it was given while the finger was down, so it gets the promise
-  if (navigator.clipboard?.write && window.ClipboardItem) navigator.clipboard.write([new ClipboardItem({ "text/plain": made.then((r) => new Blob([r?.link || ""], { type: "text/plain" })) })]).catch(() => made.then((r) => r && copy(r.link)));
+  if (navigator.clipboard?.write && window.ClipboardItem) navigator.clipboard.write([new ClipboardItem({ "text/plain": made.then((r) => (r ? new Blob([r.link], { type: "text/plain" }) : Promise.reject(new Error("no link")))) })]).catch(() => made.then((r) => r && copy(r.link)));
   else made.then((r) => r && copy(r.link));
   const r = b.querySelector(".icon").getBoundingClientRect(), p = stage.getBoundingClientRect(), X = r.left - p.left + 9, Y = r.top - p.top + 9;
   if (!calm())

@@ -41,6 +41,8 @@ pub enum FileKind {
 pub struct Metadata {
     pub kind: FileKind,
     pub size: u64,
+    /// What a large file takes on the disk: less than its size where it has holes (a virtual disk).
+    pub on_disk: u64,
     /// Permission bits only (`0o7777` mask).
     pub mode: u32,
     pub uid: u32,

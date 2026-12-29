@@ -57,6 +57,9 @@ pub struct Facts {
     pub cpu: Option<(u64, u64)>,
     /// Where each vital becomes a problem.
     pub limits: BTreeMap<String, u64>,
+    /// Vitals over their limit that are no problem now: a full swap that nobody reads back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calm: Vec<String>,
     /// The last 24 hours of each vital, one average per hour, the latest last; `None` where nothing ran.
     pub graphs: BTreeMap<String, Vec<Option<u64>>>,
     /// How many checks are on, and how many of them have not run yet.
@@ -430,9 +433,10 @@ fn services(
     if let Some(elapsed) = verify::settling(host.as_ref(), db) {
         add("last boot", State::Unknown, verify::starting(elapsed), None);
     } else if let Some(boot) = verify::last(db) {
-        // with when it was judged: a verdict of days ago is read as one
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
-        add("last boot", good(boot.failed.is_empty()), says, Some(boot.at));
+        // the time beside it is the boot's: the verdict can be of a look long after it
+        let at = crate::boot::booted(host.as_ref()).unwrap_or(boot.at);
+        add("last boot", good(boot.failed.is_empty()), says, Some(at));
     }
     // a firewall of the system's own: what the last look at it stored (the daily job, the boot, and
     // every port moi opens or closes); the screen asks no firewall itself
@@ -975,9 +979,9 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
             ("swap", limits.swap_limit),
             ("heat", limits.temp_limit),
         ]
-        // a full swap that nobody reads back is no alarm, however full
-        .map(|(name, limit)| (name.to_string(), if name == "swap" && !swap_busy { 1000 } else { u64::from(limit) }))
+        .map(|(name, limit)| (name.to_string(), u64::from(limit)))
         .into(),
+        calm: if swap_busy { Vec::new() } else { vec!["swap".to_string()] },
         graphs: graphs(checked.get("resources").map_or(&[][..], Vec::as_slice), now),
         checks: enabled.len(),
         unchecked: checked.values().filter(|runs| runs.is_empty()).count(),

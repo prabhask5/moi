@@ -224,6 +224,43 @@ fn what_is_sensitive_is_named_as_the_page_names_it() {
     }
 }
 
+/// The copied link is the one that was made, whole, and "Revoke" ends it by the id it came with.
+#[test]
+fn a_context_link_comes_back_whole_and_is_revoked_by_its_id() {
+    let (mut s, _) = signed_in("app-context-link", "");
+    let kept: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&kept);
+    s.fixture.set_http_at(
+        "FAKE-share-endpoint.r2.example.com:443",
+        Arc::new(move |_, request| {
+            let line = String::from_utf8_lossy(request).lines().next().unwrap_or_default().to_string();
+            seen.lock().unwrap().push(line);
+            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()
+        }),
+    );
+    let (status, made) = s.act(None, "context share", json!({}));
+    assert_eq!(status, 200, "{made}");
+    let link = made["link"].as_str().unwrap();
+    let (place, signed) = link.split_once('?').unwrap();
+    assert!(place.starts_with("https://FAKE-share-endpoint.r2.example.com/") && place.ends_with(".md"), "{link}");
+    let signature = signed.split_once("X-Amz-Signature=").unwrap().1;
+    assert!(signature.len() == 64 && signature.bytes().all(|b| b.is_ascii_hexdigit()), "{link}");
+    assert!(!link.contains("***") && !link.contains('…'), "{link}");
+
+    let (status, said) = s.act(None, "context share revoke", json!({ "id": made["id"] }));
+    assert_eq!(status, 200, "{said}");
+    let object = place.rsplit('/').next().unwrap();
+    assert!(kept.lock().unwrap().iter().any(|l| l.starts_with("DELETE ") && l.contains(object)));
+    assert!(cestmoi::context::share::open_links(&db(&s), 0).is_empty());
+}
+
+/// Claude takes a connector's address only with its scheme.
+#[test]
+fn the_connector_s_address_is_one_to_paste() {
+    let (s, _) = signed_in("app-connector-address", "");
+    assert_eq!(s.json("/api/state")["mcp"]["address"], format!("{ORIGIN}/mcp"));
+}
+
 /// Every sensitive button is refused by moi without the passkey, and with one asked for another thing.
 #[test]
 fn a_sensitive_button_is_refused_without_its_own_passkey() {

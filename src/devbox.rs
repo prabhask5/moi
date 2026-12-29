@@ -929,6 +929,14 @@ pub fn made_by_moi(db: &Db, host: &dyn Host) -> Result<Vec<crate::talk::Kept>, E
     Ok(mine)
 }
 
+/// Of the changes `devbox log --json` printed, the ones that say `word`, as the list for people has them.
+pub fn that_say(printed: &[u8], word: &str) -> Vec<crate::talk::Kept> {
+    let word = word.to_lowercase();
+    let mut all: Vec<crate::talk::Kept> = serde_json::from_slice(printed).unwrap_or_default();
+    all.retain(|kept| kept.change.line().to_lowercase().contains(&word));
+    all
+}
+
 /// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.
 pub fn updates(host: &dyn Host) -> Vec<devbox_core::kept::Update> {
     let system = DevboxHost(host);

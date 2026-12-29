@@ -611,7 +611,7 @@ fn the_daemon_snapshots_once_after_a_burst_and_keeps_up_with_continuous_change()
     assert_eq!(
         (snapshot.status.as_str(), snapshot.message.as_str()),
         // Traefik's files in /etc/dokploy are Dokploy's data
-        ("ok", "154 files changed: initial snapshot of atlas; state bundle pushed")
+        ("ok", "153 files changed: initial snapshot of atlas; state bundle pushed")
     );
     assert_eq!(next(&daemon, "snapshot"), i64::MAX);
     s.fixture.advance(Duration::from_secs(600));
@@ -1405,6 +1405,30 @@ fn moi_daemon_writes_down_what_it_changes_itself() {
         cestmoi::talk::stored(&db, Some("moi"), 10).unwrap().iter().any(|k| k.change.what == "moi")
     });
     assert!(written, "the update is not in moi log");
+}
+
+/// What the terminal in a browser left goes when the daemon starts: nobody has to run `moi ssh up` again.
+#[test]
+fn what_the_terminal_in_a_browser_left_goes_as_the_daemon_starts() {
+    let s = server("daemon-browser-terminal");
+    let left = [cestmoi::ssh::ACCESS_CA, cestmoi::ssh::ACCESS_DROP_IN, cestmoi::ssh::ACCESS_SESSION].map(Path::new);
+    for file in left {
+        s.host.write(file, b"x\n", 0o644).unwrap();
+    }
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    let second = "me:x:1000:1000:alex, signing in through Cloudflare Access (moi):/home/alex:/bin/bash\n";
+    s.host.write(Path::new("/etc/passwd"), format!("{passwd}{second}").as_bytes(), 0o644).unwrap();
+    s.fixture.add_command("userdel -f me", 0, "");
+    s.fixture.add_command("systemctl try-reload-or-restart ssh.service", 0, "");
+    let host = s.host.clone();
+    std::thread::spawn(move || cli::execute(&cli::parse(&["daemon"]).unwrap(), host, &mut Vec::new()));
+    let gone = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(25));
+        cestmoi::talk::stored(&s.db(), None, 20).unwrap().iter().any(|k| k.change.what.starts_with("user name me "))
+    });
+    assert!(gone, "the second name is not said to be gone in moi log");
+    assert!(left.iter().all(|f| !s.host.exists(f)));
+    assert!(s.fixture.commands_run().iter().any(|c| c == "userdel -f me"));
 }
 
 /// A container that stops (the user's `docker stop`) or starts again has its monitors looked at within

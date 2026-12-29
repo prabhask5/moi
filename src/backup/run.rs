@@ -114,6 +114,25 @@ pub fn tree_size(host: &dyn Host, dir: &Path) -> u64 {
     total
 }
 
+/// What a directory takes on its disk: a file with holes by the blocks it has, and nothing of another
+/// file system that is mounted in it.
+pub fn size_on_disk(host: &dyn Host, dir: &Path) -> u64 {
+    let on = host.symlink_metadata(dir).map_or(0, |meta| meta.dev);
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        match host.symlink_metadata(&path) {
+            Ok(meta) if meta.dev != on => {}
+            Ok(meta) if meta.kind == FileKind::Dir => {
+                stack.extend(host.read_dir(&path).unwrap_or_default().into_iter().map(|n| path.join(n)))
+            }
+            Ok(meta) => total += meta.on_disk,
+            Err(_) => {}
+        }
+    }
+    total
+}
+
 /// When a run directory was made, from its name (`2026-11-26_0330`, local time).
 fn run_time(name: &str, zone: &Zone) -> Option<i64> {
     let b = name.as_bytes();

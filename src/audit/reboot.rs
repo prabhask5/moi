@@ -136,7 +136,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         .map(|(u, st)| (u.to_string(), st.trim().to_string()))
         .collect();
     let triggered: BTreeMap<String, String> = view
-        .lines("systemd/triggered-by.txt")
+        .volatile_lines("triggered-by.txt")
         .iter()
         .filter_map(|l| l.split_once(' '))
         .map(|(u, by)| (u.to_string(), by.trim().to_string()))

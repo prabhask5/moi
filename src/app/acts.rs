@@ -255,6 +255,12 @@ fn run(here: &Here<'_>, who: &Who, lines: Vec<Vec<String>>, touches: &'static [&
 
 /// One command, as at the terminal but asking nothing. The error is what the page shows.
 fn command(cx: &Cx, by: &str, line: &[String]) -> Result<String, String> {
+    whole(cx, by, line).map(|said| crate::redact::text(&said))
+}
+
+/// The same with its answer as it is, for the one whose answer is a key itself: a context link is signed, and
+/// masked it opens nothing. What went wrong is masked here too.
+fn whole(cx: &Cx, by: &str, line: &[String]) -> Result<String, String> {
     let mut args = vec![
         "--config".to_string(),
         cx.paths.config.display().to_string(),
@@ -267,11 +273,12 @@ fn command(cx: &Cx, by: &str, line: &[String]) -> Result<String, String> {
     let mut out = Vec::new();
     let label = format!("{by}: {}", cli.command.label());
     let (result, _) = crate::cli::execute_by(&cli, Arc::clone(&cx.host), &mut out, &label);
-    let said = crate::redact::text(&String::from_utf8_lossy(&out));
+    let said = String::from_utf8_lossy(&out).into_owned();
     match result {
         Ok(()) => Ok(said),
         // a command that worked and found problems said them itself
         Err(crate::error::Error::ProblemsFound) => {
+            let said = crate::redact::text(&said);
             Err(said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("it did not work").to_string())
         }
         Err(e) => Err(crate::redact::text(&e.to_string())),
@@ -390,9 +397,10 @@ fn share(here: &Here<'_>, who: &Who) -> Result<Value, String> {
     if here.loaded.config.context.share.endpoint.is_none() {
         return Err("moi has no bucket to share it from: `moi cloudflare r2`, at the terminal, makes one".into());
     }
-    let out = command(here.cx, &who.words(), &words(&["context", "share", "--ttl", "1h", "--json"]))?;
+    let out = whole(here.cx, &who.words(), &words(&["context", "share", "--ttl", "1h", "--json"]))?;
     let answer: Value = serde_json::from_str(&out).map_err(|_| "the link was not made".to_string())?;
     here.cx.live.stale(&["links", "logs"]);
-    let link = answer["url"].as_str().ok_or("the link was not made")?;
-    Ok(json!({ "link": link }))
+    let made = |field: &str| answer["share"][field].as_str().ok_or("the link was not made");
+    // the id is the one the state names the link by: what "Revoke" sends back
+    Ok(json!({ "link": made("url")?, "id": &crate::mcp::store::hash(made("key")?)[..12] }))
 }
