@@ -389,7 +389,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     std::fs::create_dir_all(env.parent().unwrap_or(&overlay)).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(
         &env,
-        "SECRET_KEY=FAKEoutlinesecretkey00000000000000\nPOSTGRES_PASSWORD=FAKEnewpassword99\nLOG_LEVEL=debug\n",
+        "SECRET_KEY=FAKEoutlinesecretkey00000000000000\nPOSTGRES_PASSWORD=FAKEnewpassword99\nLOG_LEVEL=debug\nWIDGET=FAKE51Habcdefghijk0123456789\n",
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let third = moi_with_overlay(&overlay, &["snapshot", "--json"]);
@@ -416,6 +416,19 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     assert!(!shown.contains("files.manifest.tsv"), "{shown}");
     assert!(shown.ends_with("(secrets are masked; `moi diff HEAD --show-secrets` shows them)\n"), "{shown}");
 
+    // no hash of a password is shown either, of an account that is new or one that changed
+    std::fs::create_dir_all(overlay.join("etc")).unwrap_or_else(|e| panic!("{e}"));
+    let shadow = "root:!:20400:0:99999:7:::\nalex:$y$j9T$FAKEnewsalt$FAKEnewhash:20500:0:99999:7:::\nsam:$6$FAKEsalt$FAKEhash:20500:0:99999:7:::\n";
+    std::fs::write(overlay.join("etc/shadow"), shadow).unwrap_or_else(|e| panic!("{e}"));
+    let changed = moi_with_overlay(&overlay, &["snapshot"]);
+    assert!(text(&changed.stdout).contains("/etc/shadow"), "{}", text(&changed.stdout));
+    for args in [&["diff"][..], &["--json", "diff"]] {
+        let shown = moi_with_overlay(&overlay, args);
+        let shown = text(&shown.stdout);
+        assert!(shown.contains("alex:***:20500") && shown.contains("sam:***:20500"), "{shown}");
+        assert!(!shown.contains("FAKE") && !shown.contains("$y$") && !shown.contains("$6$"), "{shown}");
+    }
+
     // --show-secrets is for root only
     let refused = moi_with_overlay(&overlay, &["diff", "--show-secrets"]);
     assert_eq!(refused.status.code(), Some(2));
@@ -423,7 +436,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     std::fs::create_dir_all(overlay.join("proc/self")).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(overlay.join("proc/self/status"), "Name:\tmoi\nUid:\t0\t0\t0\t0\n")
         .unwrap_or_else(|e| panic!("{e}"));
-    let as_root = moi_with_overlay(&overlay, &["diff", "--show-secrets"]);
+    let as_root = moi_with_overlay(&overlay, &["diff", "HEAD~1", "--show-secrets"]);
     assert!(text(&as_root.stdout).contains("+POSTGRES_PASSWORD=FAKEnewpassword99\n"), "{}", text(&as_root.stdout));
 
     let bad = moi_with_overlay(&overlay, &["diff", "HEAD~7"]);

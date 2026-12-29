@@ -15,6 +15,28 @@ fn harmless_env_keys_are_kept() {
         assert_eq!(env_entry(e), e);
     }
     assert!(!is_sensitive_key("PGDATA"));
+    assert!(!is_sensitive_key("org.opencontainers.image.licenses"));
+    assert!(is_sensitive_key("PLEX_LICENSE"));
+}
+
+/// A secret whose value is a common word hides no other setting that has the same.
+#[test]
+fn a_word_every_setting_can_have_is_no_secret() {
+    let masker = redact::Masker::new(["auto".to_string(), "FAKEtoken01".to_string()]);
+    assert_eq!(masker.mask("auto"), "auto");
+    assert_eq!(masker.mask("FAKEtoken01"), "***");
+}
+
+/// In an env file a value can be a secret under any name.
+#[test]
+fn an_env_file_keeps_no_value_that_looks_like_a_key() {
+    let shown = redact::text_of(
+        "/opt/shop/.env",
+        "+DB_PASSWORD=hunter2\n+STRIPE=FAKE_51Habcdefghijk0123456789\n PORT=8080\n IMAGE=ghcr.io/example/shop/web:1.2.0\n",
+    );
+    assert_eq!(shown, "+DB_PASSWORD=***\n+STRIPE=***\n PORT=8080\n IMAGE=ghcr.io/example/shop/web:1.2.0\n");
+    let other = "+id = FAKE_51Habcdefghijk0123456789\n";
+    assert_eq!(redact::text_of("/etc/shop.conf", other), other);
 }
 
 #[test]

@@ -395,6 +395,7 @@ fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
     assert_eq!(s.mode(screen::FACTS), 0o644, "no root needed to look");
     let facts = screen::read(s.host.as_ref()).unwrap();
     assert_eq!(facts.server, "atlas");
+    assert_eq!((facts.limits["swap"], facts.calm.as_slice()), (80, &["swap".to_string()][..]), "its own limit, calm");
     assert_eq!(facts.graphs["memory"].last().unwrap(), &Some(38));
     assert_eq!(facts.graphs["memory"].iter().flatten().count(), 1, "hours nobody looked in are gaps");
     assert_eq!(facts.disks.iter().map(|d| d.mount.as_str()).collect::<Vec<_>>(), ["/", "/mnt/storage"]);
@@ -416,7 +417,7 @@ fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
         (problem.what.as_str(), problem.since),
         ("resources: swap read back at 21 MB/s for 5+ min (memory pressure)", Some(before + 10))
     );
-    assert_eq!(facts.limits["swap"], 80, "a swap that is read back is shown as the alarm it is");
+    assert!(facts.calm.is_empty(), "a swap that is read back is shown as the alarm it is");
     // where the kernel swaps early, the problem names the setting, and `moi doctor` the command
     s.host.create_dir_all(Path::new("/proc/sys/vm"), 0o755).unwrap();
     s.host.write(Path::new("/proc/sys/vm/swappiness"), b"60\n", 0o644).unwrap();

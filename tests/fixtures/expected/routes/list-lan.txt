@@ -14,6 +14,20 @@ sonarr.home     works  sonarr          8989  lan  /ping               -         
 supabase.home   works  supabase-envoy  8000  lan  /storage/v1/status  -            -        -
 STATE is what the daemon's look found, Nov 26 12:00 EST.
 
+not in moi's book (`moi route test <name>` follows one):
+  books.example.com: to bookorbit, by somebody else
+  compass.example.com: to compass-ui-a5b6, by dokploy
+  database.example.com: to supabase-envoy, by somebody else
+  dokploy.home: by dokploy
+  jellyfin.home: to jellyfin, by somebody else
+  media.example.com: to jellyfin, by somebody else
+  notes.example.com: to outline, by somebody else
+  shelfmark.example.com: to shelfmark-app-p9q1, by dokploy
+  stencil.example.com: to stencil-planner-x7k2, by dokploy
+  studio.home: to supabase-studio, by somebody else
+  tv.example.com: to jellyfin, by somebody else
+  uptime.home: to uptime-kuma, by somebody else
+
 without a name:
   bookorbit-db: it is PostgreSQL, a database: it has no web page
   cloudflared: no web page was found on its ports

@@ -879,6 +879,25 @@ fn every_line_the_audit_prints_names_the_command_that_closes_it_and_the_screen_c
     );
 }
 
+/// containerd is Docker's, and a drop-in that names it is not what brings it.
+#[test]
+fn a_drop_in_is_never_named_as_what_brings_a_program() {
+    let s = server("audit-listener-drop-in");
+    s.host.create_dir_all(Path::new("/etc/systemd/system/docker.service.d"), 0o755).unwrap();
+    let drop_in = Path::new("/etc/systemd/system/docker.service.d/10-order.conf");
+    s.host.write(drop_in, b"[Unit]\nAfter=containerd.service widgetd.service\n", 0o644).unwrap();
+    s.recan("ss -tulpnH", |out| {
+        format!(
+            "{out}tcp   LISTEN 0 4096 127.0.0.1:41873 0.0.0.0:* users:((\"containerd\",pid=901,fd=9))\ntcp   LISTEN 0 4096 127.0.0.1:41874 0.0.0.0:* users:((\"widgetd\",pid=902,fd=9))\n"
+        )
+    });
+    let audit = s.audit();
+    let all: Vec<String> =
+        [Level::Ok, Level::Info].into_iter().flat_map(|level| texts(&audit, "listeners", level)).collect();
+    assert!(!all.iter().any(|t| t.contains("containerd") || t.contains("10-order.conf")), "{all:#?}");
+    assert!(all.iter().any(|t| t.contains("127.0.0.1:41874 — widgetd: make sure a package")), "{all:#?}");
+}
+
 /// The dnsmasq incus starts for one of its bridges is incus's, made again with the network: known, never
 /// one to review. Another dnsmasq still is.
 #[test]
@@ -900,4 +919,18 @@ fn incus_s_own_dnsmasq_is_known_and_another_is_reviewed() {
     let review = texts(&audit, "listeners", Level::Info);
     assert_eq!(review.len(), 1, "{review:#?}");
     assert!(review[0].contains("192.168.1.20%eth0:5353 — dnsmasq"), "{review:#?}");
+}
+
+/// A virtual disk is sized by the blocks it has, not by how large it could grow.
+#[test]
+fn a_file_with_holes_is_as_large_as_what_it_takes_on_the_disk() {
+    let root = common::scratch("size-on-disk");
+    std::fs::create_dir_all(root.join("root/srv/machines")).unwrap();
+    let disk = std::fs::File::create(root.join("root/srv/machines/disk.img")).unwrap();
+    disk.set_len(1 << 30).unwrap();
+    std::fs::write(root.join("root/srv/machines/notes"), "12345").unwrap();
+    let host = FixtureHost::open(&root).unwrap();
+    let dir = Path::new("/srv/machines");
+    assert!(cestmoi::backup::run::size_on_disk(&host, dir) < 1 << 20);
+    assert_eq!(cestmoi::backup::run::tree_size(&host, dir), (1 << 30) + 5);
 }

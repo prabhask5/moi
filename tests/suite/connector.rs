@@ -659,6 +659,10 @@ fn a_grant_never_does_more_than_it_says() {
             "mcp passkey",
             "devbox passkey",
             "mcp pin",
+            "diff --show-secrets",
+            "diff HEAD --show-secrets",
+            "--json diff --show-secrets",
+            "audit --forget /srv",
         ] {
             let r = call(&s, &app, "moi_read", json!({ "command": never }));
             assert_eq!(r["isError"], true, "{level} read `{never}`: {r}");

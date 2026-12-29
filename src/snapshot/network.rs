@@ -53,7 +53,9 @@ fn bridge_as_set(line: &str, bridges: &std::collections::BTreeMap<String, &'stat
     let rest = &line[start + state.len()..];
     let rest = match rest.rsplit_once('<') {
         Some((before, flags)) => {
+            // `ip` leaves a blank behind the flags
             let kept: Vec<&str> = flags
+                .trim_end()
                 .trim_end_matches('>')
                 .split(',')
                 .filter(|flag| !matches!(*flag, "NO-CARRIER" | "LOWER_UP"))

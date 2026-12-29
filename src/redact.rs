@@ -27,6 +27,10 @@ const SENSITIVE_KEY_PARTS: &[&str] = &[
 /// True if an environment variable with this name holds a secret.
 pub fn is_sensitive_key(key: &str) -> bool {
     let upper = key.to_ascii_uppercase();
+    // an image's label that names its licence ("MIT") is no licence key
+    if upper.ends_with("IMAGE.LICENSES") {
+        return false;
+    }
     SENSITIVE_KEY_PARTS.iter().any(|part| upper.contains(part))
 }
 
@@ -52,6 +56,10 @@ pub fn mask_token(token: &str) -> String {
 /// a 3-character password inside ordinary text would mangle the text without protecting anything.
 const MIN_SUBSTRING_LEN: usize = 6;
 
+/// Values `secrets.toml` can hold that are no secret by themselves: what a setting is commonly set to
+/// (a storage region is `auto`). Masked, they would hide every other setting with the same value.
+const PLAIN_WORDS: &[&str] = &["auto", "default", "none", "off", "on", "true", "false", "yes", "no"];
+
 /// Masks secret values that are known exactly (everything resolved from `secrets.toml` and
 /// `MOI_SECRET_*`). Applied to every string that leaves the process: logs, effective config, `--json`.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -62,7 +70,8 @@ pub struct Masker {
 
 impl Masker {
     pub fn new(values: impl IntoIterator<Item = String>) -> Self {
-        let mut values: Vec<String> = values.into_iter().filter(|v| !v.is_empty()).collect();
+        let mut values: Vec<String> =
+            values.into_iter().filter(|v| !v.is_empty() && !PLAIN_WORDS.contains(&v.as_str())).collect();
         values.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         values.dedup();
         Self { values }
@@ -118,6 +127,36 @@ pub fn text(input: &str) -> String {
         out.push_str(newline);
     }
     out
+}
+
+/// [`text`], for a file whose settings are often secrets under any name (`.env`): every value that looks
+/// like a token is masked too.
+pub fn text_of(path: &str, input: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let masked = text(input);
+    if !(name.starts_with(".env") || name.ends_with(".env")) {
+        return masked;
+    }
+    let mut out = String::with_capacity(masked.len());
+    for line in masked.split_inclusive('\n') {
+        match line.trim_end_matches('\n').split_once('=') {
+            Some((key, value)) if looks_random(value.trim().trim_matches(['"', '\''])) => {
+                out.push_str(&format!("{key}={MASK}{}", if line.ends_with('\n') { "\n" } else { "" }));
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// Whether a value reads like a key somebody was given: long, one word, letters and digits mixed.
+fn looks_random(value: &str) -> bool {
+    value.len() >= 20
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || "_-+/=.".contains(c))
+        && value.chars().any(|c| c.is_ascii_digit())
+        && value.chars().any(|c| c.is_ascii_alphabetic())
+        && !value.starts_with(['/', '.'])
+        && value.matches(['/', '.']).count() <= 2
 }
 
 /// Mask secrets in one line of text.
