@@ -413,6 +413,18 @@ test("turning to Activity keeps the page where it is, and its picture is never h
   expect(await whole()).toEqual({ full: true, alike: true });
 });
 
+test("moi opens over all of the window, with the places at the left too", async ({ page, context }) => {
+  const s = await Server.start("demo = true\n");
+  await setUp(page, context, s);
+  await open(context, page, s, "/");
+  await play(page, "opens");
+  const at = await page.locator(".opening").evaluate((e) => ((b) => [b.left, b.right, b.bottom])(e.getBoundingClientRect()));
+  const size = page.viewportSize()!;
+  expect(at).toEqual([0, size.width, size.height]);
+  await expect(page.locator(".opening")).toHaveCount(0, { timeout: 6000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
 test("what runs once a night says when, never a share of the day", async ({ page, context }) => {
   const s = await Server.start("demo = true\n");
   await setUp(page, context, s);

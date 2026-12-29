@@ -120,6 +120,7 @@ p.lower, .lower { margin-bottom: 12px; }
 .line { display: flex; align-items: center; gap: 12px; }
 .change { padding: 11px 14px; }
 .change .quiet { display: block; }
+.tell { text-align: left; }
 .change .pr { border-radius: 9px; margin: 0 0 0 -3px; flex: none; }
 .change b { line-height: 1.3; overflow-wrap: anywhere; }
 .change .cause { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

@@ -959,7 +959,7 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     return press(e.key === "Backspace" ? "⌫" : e.key);
   }
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"],[role="button"]')) {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"]')) {
     e.preventDefault();
     e.target.click();
   }
@@ -1144,7 +1144,7 @@ export const boot = async () => {
 export const opens = async (then) => {
   await opening.load(HERE).catch(() => {});
   let page = null;
-  return new Promise((ok) => opening.opens(stage, () => ((page = then()), ok(page))));
+  return new Promise((ok) => opening.opens(() => ((page = then()), ok(page))));
 };
 boot();
 export { find, night, print, list };
