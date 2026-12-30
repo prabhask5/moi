@@ -112,8 +112,8 @@ const appCard = (a, now, D) => {
 /** Which ones moi can't call up: one by its name, more by how many. */
 const offs = (off) =>
   off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "unwatched" ? "not watched" : off[0].state}.` : `${[["stopped", "stopped"], ["starting", "starting"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
-export const apps = ({ D, wide, now }) => {
-  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => ["stopped", "unwatched"].includes(a.state) || (a.state === "starting" && !wasDown(a)));
+export const apps = ({ D, ui, wide, now }) => {
+  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = !!ui?.updates || D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => ["stopped", "unwatched"].includes(a.state) || (a.state === "starting" && !wasDown(a)));
   const sorted = [...D.apps].sort((a, b) => wasDown(b) - wasDown(a) || a.order - b.order);
   return {
     art: n ? crowd(sorted.map((a) => ["box", inks(a), box(a)]), wide) : "",
@@ -148,6 +148,8 @@ const LEVEL = { read: ["loupe", "c"], plan: ["bulb", "b"], write: ["pencil", "d"
 const KINDS = ["tag", "loupe", "box", "match", "bell", "safe", "computer", "door", "pencil", "ticket"];
 const openNow = (w, now) => (w.kind === "root" ? row(small("match", "g"), `${esc(w.name)} has root`, `${span(w.until - now)} left`, button("End", { do: "end:root", on: w.grant }), { key: `root-${w.grant}`, go: `/mcp-sessions/${w.grant}/root` }) : row(small("pencil", "d"), `${esc(w.name)} writes without asking`, `${span(w.until - now)} left · ${plural(w.changes, "change", "changes")}`, button("End", { do: "end:writes", on: w.grant }), { key: `writes-${w.grant}`, go: `/mcp-sessions/${w.grant}/writes` }));
 const call = (c, now) => row(small(c.icon, c.inks), esc(c.command), `${when(c.at, now)} · ${esc([c.who, c.note].filter(Boolean).join(" · "))}`, "", { key: `call-${c.id}` });
+/** Claude, ChatGPT: the names without the devices they are on. */
+const whom = (L) => [...new Set(L.map((g) => esc(g.name.split(",")[0])))].join(", ").replace(/, ([^,]*)$/, " and $1");
 export const mcp = ({ D, ui, wide, now }) => {
   const L = D.mcp.grants, activity = ui.choice.mcp === 1, W = D.mcp.windows, calls = D.mcp.calls || [];
   const sessions = list(L.map((g) => row("", esc(g.name), `${g.level} · ${roughly(g.until - now)} left`, button("End", { do: "end:grant", on: g.id }), { key: `grant-${g.id}`, cls: "grant" })));
@@ -160,7 +162,7 @@ export const mcp = ({ D, ui, wide, now }) => {
   return {
     art: activity ? `<div class="series" style="--n:5">${KINDS.map((k, i) => (calls[i] ? [calls[i].icon, calls[i].inks] : [k, GHOST])).map(([n, v]) => one(n, v, wide ? 95 : 65, { cell: wide ? 3 : 2.2, fit: 1 })).join("")}</div>` : !L.length ? series(["read", "write", "exec"].map((l) => [LEVEL[l][0], GHOST]), wide ? 190 : 130, wide ? { cell: 5 } : {}) : series(L.slice(0, 8).map((g) => [...LEVEL[g.level], { key: esc(g.id) }]), wide ? 190 : 130, wide ? { cell: 5 } : {}),
     title: activity ? "What they did" : L.length ? plural(L.length, "session can use moi", "sessions can use moi") : "Nobody can use moi",
-    sub: activity ? "Every call, newest first. Changes are in Logs too." : L.length ? "Claude and ChatGPT, each with what you let it do." : "Claude or ChatGPT, once you let one in.",
+    sub: activity ? "Every call, newest first. Changes are in Logs too." : L.length ? `${whom(L)}, ${L.length > 1 ? "each " : ""}with what you let it do.` : "Claude or ChatGPT, once you let one in.",
     end: wide ? `<div class="pick">${pick}</div>` : "",
     body: `${wide ? "" : `${pick}<div class="under"></div>`}${activity ? (calls.length ? (wide ? grid(2, calls.map((c) => call(c, now))) : list(calls.map((c) => call(c, now)))) : card('<p class="quiet">Nothing yet.</p>')) : halves(wide, `${waits}${sessions}${wide ? add : ""}`, `${windows}${root}${wide ? "" : add}`)}`,
   };

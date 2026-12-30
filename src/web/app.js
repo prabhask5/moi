@@ -486,7 +486,10 @@ const verbs = {
     return act("apps start", { app: id });
   },
   update: (id) => act("updates now", { app: id }),
-  "update:all": () => act("updates now", { all: true }),
+  "update:all": async () => {
+    ui.updates = now();
+    if (!(await act("updates now", { all: true }))) ui.updates = null;
+  },
   watch: (id) => (gone("undo"), act("monitors resume", { app: id })),
   unwatch: async (id) => (await act("monitors pause", { app: id })) && undoes(`Nobody watches ${appOf(id).name}.`, () => act("monitors resume", { app: id })),
   mute: (id) => question(`Mute ${esc(appOf(id).name)} for how long?`, "It still shows as down. It only stops ringing.", `<div class="list over">${[["1 hour", "1h"], ["Until tomorrow, 08:00", "morning"], ["Until it is up again", "up"]].map(([t, k]) => button(t, { b: 1, do: `mute:${k}`, on: id })).join("")}</div>`, "bell", "b"),
@@ -575,7 +578,10 @@ const verbs = {
     await pause(1000);
     if (here === view) go("/server/secrets");
   },
-  undo: (code) => act("undo", { code }, ["Take it back?", "It will be as it was before."]),
+  undo: (code) => {
+    const c = D.logs.changes?.find((x) => x.undo === code);
+    return act("undo", { code }, ["Take it back?", `${c ? `${esc(c.what)}. ` : ""}It will be as it was before.`]);
+  },
   earlier: () => act("log earlier"),
   wake: () => act("devbox wake"),
   sleep: () => act("devbox sleep"),
@@ -602,7 +608,7 @@ const verbs = {
     const hours = [0, 1, 4, 12][ui.choice.window || 0];
     try {
       const { who, shown } = ui.approval, changes = ui.approval.changes?.filter((c) => !c.dropped);
-      await prove("Approve it?", `${esc(who)} asked: ${changes?.length ? plural(changes.length, "change", "changes") : "one command, as root"}.`, `approve:${id}`, (proof) => source.act("approve", { id, shown, hours, secrets }, proof), "Not yet");
+      await prove("Approve it?", `${esc(who)} asked: ${changes?.length ? plural(changes.length, "change", "changes") : "one command, as root"}${hours ? `, then to write without asking for ${plural(hours, "hour", "hours")}` : ""}.`, `approve:${id}`, (proof) => source.act("approve", { id, shown, hours, secrets }, proof), "Not yet");
       ui.choice.window = 0;
     } catch (e) {
       // called off: what was chosen stays as it is
@@ -1124,6 +1130,9 @@ export const take = (state) => {
   waiting.splice(0).forEach((ok) => ok());
   const before = D, was = ui.away;
   D = state;
+  // between two apps of an update of all nothing is under way for a moment
+  if (ui.updates && D.apps.some((a) => a.state === "updating")) ui.updates = now();
+  else if (ui.updates && now() - ui.updates > 5) ui.updates = null;
   skew = 0;
   remembers();
   gates?.learns(D.settings.passcode);

@@ -395,3 +395,38 @@ test("a message that is no longer true goes", async ({ page }) => {
   await page.locator('[data-do="ring"]').first().click();
   await expect(page.locator(".say .do")).toHaveCount(0);
 });
+
+test("a picture that waited is there again when it is over", async ({ page }) => {
+  await at(page, "/server/devbox");
+  const view = page.locator(".view:last-of-type"), cv = view.locator(".art canvas").first();
+  const drawn = () => cv.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  await page.waitForTimeout(1800);
+  const was = await drawn();
+  await view.locator('[data-do="devbox:update"]').click();
+  await expect(view).toContainText("updated just now", { timeout: 15_000 });
+  await expect.poll(drawn, { timeout: 5000 }).toBe(was);
+  await page.waitForTimeout(1200);
+  expect(await drawn()).toBe(was);
+});
+
+test("Update all stays away until all are done", async ({ page }) => {
+  await at(page, "/apps", "(W) => (W.needs = [], Object.assign(W.apps[0], { state: 'up', since: null }))");
+  const all = page.locator('[data-do="update:all"]');
+  await all.click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const w = window as unknown as { back: boolean };
+    const look = () => ((w.back ||= !!document.querySelector('.view:last-of-type [data-do="update:all"]')), requestAnimationFrame(look));
+    look();
+  });
+  await expect(page.locator(".view:last-of-type")).toContainText("Everything is up to date", { timeout: 25_000 });
+  expect(await page.evaluate(() => (window as unknown as { back: boolean }).back)).toBe(false);
+});
+
+test("Settings tells of the first link that ends, and who uses moi is who is there", async ({ page }) => {
+  await at(page, "/settings", "(W) => { W.settings.links.unshift({ id: 'l2', made: 1798123200, until: W.settings.links[0].until + 1200, opened: 0 }); W.mcp.grants = W.mcp.grants.slice(2); }");
+  const view = page.locator(".view:last-of-type");
+  await expect(view).toContainText("2 open, the first ends in 39 min");
+  await page.evaluate("h.open('/mcp-sessions')");
+  await expect(view).toContainText("ChatGPT, with what you let it do.");
+});

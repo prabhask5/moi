@@ -32,7 +32,7 @@ export const settings = ({ D, ui, now, wide }) => {
       leads("Devices", others ? `This one and ${plural(others, "other", "others")}` : "Only this one", "/settings/devices"),
       leads("API tokens", s.tokens.length ? `${s.tokens.length} in use` : "None yet", "/settings/tokens"),
       leads("Apps you let in", D.mcp.grants.length ? esc([...new Set(D.mcp.grants.map((g) => g.name.split(",")[0]))].join(" and ")) : "Claude and ChatGPT, when you add them", "/mcp-sessions"),
-      all && leads("Context links", link ? `${plural(s.links.length, "open", "open")}, ends in ${roughly(link.until - now)}` : "None is open", "/settings/links"),
+      all && leads("Context links", link ? `${plural(s.links.length, "open", "open")}, ${s.links.length > 1 ? "the first " : ""}ends in ${roughly(Math.min(...s.links.map((l) => l.until)) - now)}` : "None is open", "/settings/links"),
       s.demo && row("", "Demo mode", "Invented things, to show somebody.", button("Open", { do: "demo" }), { key: "demo" }),
       leads("About", `moi ${esc(s.version)}`, "/settings/about"),
     ),
@@ -47,7 +47,7 @@ export const passcode = ({ D, ui, now }) => {
   return column({
     title: "Passcode",
     sub: has ? "It opens moi on every device." : "You have none yet: a passkey lets you in.",
-    body: `${list(leads(has ? "Change it" : "Choose one", has ? "6 to 12 digits. It asks for the one you have first." : "6 to 12 digits. Then moi opens on every device.", "/settings/passcode/new"), row("", "Ask for it", "When you come back after", soon, { key: "soon" }))}${h2("Passkeys")}${list(s.passkeys.map((k) => row("", name(k), `Added ${seen(k.made, now)}, ${k.used ? `used ${seen(k.used, now)}` : "not used yet"}`, has || s.passkeys.length > 1 ? button("Remove", { do: "passkey:remove", on: k.id }) : "", { key: `key-${k.id}` })))}<div class="over">${button(`<span class="plus">+</span>Add a passkey`, { b: 1, do: "passkey:add" })}</div><p class="quiet small over">Face ID, Touch ID or a security key. A passkey is optional: the passcode always works too.</p><p class="quiet small over">Forgotten your passcode? Run <span class="mono">moi app passcode</span> on the server for a new link.</p>`,
+    body: `${list(leads(has ? "Change it" : "Choose one", has ? "6 to 12 digits. It asks for the one you have first." : "6 to 12 digits. Then moi opens on every device.", "/settings/passcode/new"), row("", "Ask for it", "When you come back after", soon, { key: "soon" }))}${h2("Passkeys")}${list(s.passkeys.map((k) => row("", name(k), `Added ${seen(k.made, now)}, ${k.used ? `used ${seen(k.used, now)}` : "not used yet"}`, has || s.passkeys.length > 1 ? button("Remove", { do: "passkey:remove", on: k.id }) : "", { key: `key-${k.id}` })))}<div class="over">${button(`<span class="plus">+</span>Add a passkey`, { b: 1, do: "passkey:add" })}</div><p class="quiet small over">Face ID, Touch ID or a security key.${has ? " A passkey is optional: the passcode always works too." : ""}</p><p class="quiet small over">${has ? "Forgotten your passcode?" : "No way in any more?"} Run <span class="mono">moi app passcode</span> on the server for a new link.</p>`,
     back: BACK,
     right: "",
   });

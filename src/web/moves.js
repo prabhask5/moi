@@ -205,7 +205,8 @@ export const turn = (cv, was) => {
   else if (is.v !== was.v) {
     ink(cv, { ...was, v: bare(was) ? "ghost" : was.v });
     if (bare(was)) after(650, () => cv.isConnected && !isMoving(cv) && puff(cv, 0, [0.5, 0.5], 600));
-  } else rest(cv);
+  } else if (was.wait) develop(cv, 0, 700);
+  else rest(cv);
 };
 
 // ------------------------------------------------------------------ what arrives on a page

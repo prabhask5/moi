@@ -35,11 +35,11 @@ const booting = (W) => {
   W.needs = [];
   W.apps.forEach((a) => (a.state = a.id === "radio" ? "stopped" : "starting"));
 };
-const FAILED = () => ({ title: "Not off this server", says: "Last night's copy stayed at home.", done: 2, steps: [["Databases", "4 dumped, 210 MB"], ["Files", "212 files, 1.2 GB"], ["To Cloudflare", "no answer for 10 min, at 03:31"], ["Check it", "not reached"]].map(([name, note]) => ({ name, note })) });
+const FAILED = () => ({ title: "Not off this server", says: "Last night's copy stayed at home.", done: 2, steps: [["Databases", "4 dumped, 210 MB"], ["Files", "212 files, 1.2 GB"], ["To Cloudflare", "no answer for 10 min, at 03:41"], ["Check it", "not reached"]].map(([name, note]) => ({ name, note })) });
 /** Last night's copy stayed at home, on every page that tells of it. */
 const stayed = (W) => {
   const b = W.backups, night = START - 22260;
-  Object.assign(b, { failed: FAILED(), last: night, away: false, runs: b.runs.filter((r) => r.at <= night).map((r) => (r.at === night ? { ...r, ok: false } : r)) });
+  Object.assign(b, { failed: FAILED(), last: night, away: false, runs: b.runs.filter((r) => r.at <= night).map((r) => (r.at === night ? { ...r, ok: false, took: 660 } : r)) });
   Object.assign(b.checks[0], { state: "down", why: "last night's copy did not leave this server", last: night, up: 0.97 });
   W.lately = W.lately.filter((l) => l.what !== "Backup made");
 };
@@ -151,7 +151,7 @@ export const JOURNEYS = [
       { says: "You type it here.", does: async (h) => (await yes(h, '[data-do="approve"]'), await h.rest(3400)) },
       { part: "As root", says: "A command stands whole, as it will run.", does: async (h) => (await h.open("/approve/photos", (W) => (W.approval = AS_ROOT())), await h.rest(1200), await h.scroll(), await h.press('[data-do="approve"]'), await h.rest(1700), await h.tap("Not yet")) },
       { part: "Too late", says: "Answered on another device.", does: async (h) => (await h.open("/approve/photos", asks()), await h.rest(1200), h.change((W) => Object.assign(W.approval, { state: "denied", answered: START, reason: "" }))) },
-      { says: "After an hour it runs out.", does: (h) => h.open("/approve/photos", (W) => (asks({ state: "expired", until: START - 60 })(W), drop(W, "photos"))), hold: 2600 },
+      { says: "After an hour it runs out.", does: (h) => h.open("/approve/photos", (W) => (asks({ state: "expired", at: START - 3660, until: START - 60 })(W), drop(W, "photos"))), hold: 2600 },
       { says: "The session itself has ended.", does: (h) => h.open("/approve/photos", (W) => (asks({ state: "ended" })(W), drop(W, "photos"))) },
       { says: "An old link leads nowhere.", does: (h) => h.open("/approve/older") },
     ],
