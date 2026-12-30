@@ -160,6 +160,7 @@ pub fn sizes() -> Vec<(&'static str, usize)> {
 pub fn page(base: &str, status: u16) -> Response {
     let name = if base.is_empty() { "moi" } else { "moi demo" };
     let text = SHELL.replace("{base}", base).replace("{version}", version()).replace("{name}", name);
+    let text = text.replace("{number}", env!("CARGO_PKG_VERSION"));
     Response::with(status, "text/html; charset=utf-8", text)
 }
 

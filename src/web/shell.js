@@ -5,21 +5,24 @@ const c = (n, t) => `\x1b[${n}m${t}\x1b[0m`;
 /** The screen and what was above it, cleared. */
 const CLEAR = ["2J", "3J", "H"].map((x) => `\x1b[${x}`).join("");
 const PROMPT = `${c(95, "alex")} ${c(94, "~")} ${c("1;95", "❯")} `;
-const up = (W) => W.apps[0].state === "up";
+const media = (W) => W.apps.find((a) => a.id === "media"), up = (W) => media(W)?.state !== "down";
+const time = (t) => new Date(t * 1000).toTimeString().slice(0, 5);
+const ready = (W) => W.apps.filter((a) => a.next && a.updates).map((a) => a.id);
 const SAYS = {
   ls: () => `${c(94, "apps  backups  media")}  notes.md`,
   uptime: () => " 09:41:10 up 41 days, load 0.42",
   "systemctl is-active moi": (W) => (W.stopped ? c(91, "inactive") : c(92, "active")),
-  "moi status": (W) => W.stopped ? c(91, "moi has stopped") : `${c(92, "Well")}${up(W) ? "" : ", but one app is down: media"}\r\nBackup   03:30, also off this server\r\nUpdates  2 ready: photos, recipes`,
+  "moi status": (W) => W.stopped ? c(91, "moi has stopped") : `${c(92, "Well")}${up(W) ? "" : ", but one app is down: media"}\r\nBackup   ${W.backups.last ? `${time(W.backups.last)}${W.backups.away ? ", also off this server" : ""}` : "none yet"}\r\nUpdates  ${ready(W).length ? `${ready(W).length} ready: ${ready(W).join(", ")}` : "none"}`,
   "docker compose ps": (W) => `NAME       STATUS\r\nphotos     ${c(92, "Up 3 days")}\r\nphotos-db  ${c(92, "Up 3 days")}\r\nmedia      ${up(W) ? c(92, "Up a minute") : c(91, "Exited (1) 3 minutes ago")}`,
   "df -h /mnt/media": () => "Size  Used  Avail  Use%\r\n3.6T  2.6T  1.1T    71%",
   "moi backup": () => `Databases  ${c(92, "done")}\r\nFiles      ${c(92, "done")}\r\nAway       ${c(92, "done")}  84 MB`,
-  "moi log": () => "09:22  photos added       Claude, laptop\r\n03:12  notes 1.8 → 1.9    moi",
+  "moi log": (W) => W.logs.changes.slice(0, 6).map((x) => `${time(x.at)}  ${x.what}`).join("\r\n") || "Nothing has changed yet.",
+  "moi apps": (W) => W.apps.map((a) => `${a.name.padEnd(9)}${a.state === "up" ? c(92, "up".padEnd(9)) : c(a.state === "down" ? 91 : 90, a.state.padEnd(9))}${a.address}`).join("\r\n") || "No app has a name yet.",
   "sudo systemctl restart moi": (W) => {
     W.stopped = false;
     return "";
   },
-  help: () => "ls  uptime  moi status  moi log  moi backup  docker compose ps  clear  exit",
+  help: () => "In the demo these answer:\r\nls  uptime  moi status  moi apps  moi log  moi backup\r\ndocker compose ps  clear  exit",
 };
 const BEFORE = ["ls", "uptime", "systemctl is-active moi", "moi status", "docker compose ps", "df -h /mnt/media"];
 export class Shell {
@@ -72,7 +75,8 @@ export class Shell {
     if (line) this.old.push(line);
     if (line === "clear") return this.to.data(`${CLEAR}${PROMPT}`);
     if (line === "exit") return this.ends();
-    const says = !line ? "" : (SAYS[line]?.(this.W) ?? c(91, `${line.split(" ")[0]}: command not found`));
+    const asks = /^moi( --help| -h| help)?$/.test(line) ? "help" : line, first = line.split(" ")[0];
+    const says = !line ? "" : (SAYS[asks]?.(this.W) ?? (first === "moi" ? `moi in the demo doesn't know that one. ${c(1, "help")} says what it knows.` : c(91, `${first}: command not found`)));
     this.to.data(`\r\n${says}${says ? "\r\n" : ""}${PROMPT}`);
   }
   ends() {

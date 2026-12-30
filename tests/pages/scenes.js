@@ -7,6 +7,8 @@ const well = (W) => {
   W.needs = [];
   Object.assign(media(W), { state: "up", since: null });
 };
+/** Media is down with its container running, as the design has it: every check of the server is well. */
+const runs = (W) => (W.apps[0].why = "It answers 502.");
 const refused = (W) => {
   Object.assign(W.secrets.list[0], { state: "refused", since: START - 3 * 86400 });
   W.secrets.list[0].replace.why = "devbox uses it to open pull requests. The one you have was refused on Monday.";
@@ -134,12 +136,12 @@ const GROUPS = [
     s("add-yes", "Allowed", "", "/oauth/authorize", { out: true, play: async (h) => (await h.rest(900), await h.press('.level:nth-child(1)'), await h.rest(700), await h.press('.level:nth-child(3)'), await h.rest(700), h.tap("Allow")) }),
   ]],
   ["Server", [
-    s("server", "Server", "A card for each thing moi looks after.", "/server"),
-    s("server-bad", "One secret is refused", "The first line says what is wrong.", "/server", { set: refused }),
+    s("server", "Server", "A card for each thing moi looks after.", "/server", { set: runs }),
+    s("server-bad", "One secret is refused", "The first line says what is wrong.", "/server", { set: (W) => (runs(W), refused(W)) }),
     s("server-worse", "Several things are wrong", "", "/server", { set: (W) => (refused(W), (W.backups.failed = FAILED()), Object.assign(W.metrics.checks[1], { state: "down", why: "the media disk is 93 % full", up: 0.94 })) }),
     s("server-less", "A server with less", "No Beszel, AdGuard or devbox: no card.", "/server", { set: (W) => ((W.adguard = null), (W.devbox = null), Object.assign(W.metrics, { source: "moi", by_memory: [], by_cpu: [] })) }),
     s("server-card", "A card becomes its page", "Its print grows into the page's picture.", "/server", { play: async (h) => (await h.rest(900), h.press('[data-k="hub-backups"]')) }),
-    s("metrics", "Metrics", "All of it moves while you look.", "/server/metrics"),
+    s("metrics", "Metrics", "All of it moves while you look.", "/server/metrics", { set: runs }),
     s("metrics-range", "Another time range", "One curve turns into the other.", "/server/metrics", { play: async (h) => { for (const r of ["7 d", "30 d", "1 h", "24 h"]) (await h.rest(1500), await h.tap(r)); } }),
     s("metrics-jump", "Load jumps", "", "/server/metrics", { play: async (h) => (await h.rest(2600), h.jump({ mem: 1, cpu: 1, heat: 1 })) }),
     s("metrics-own", "Without Beszel", "The last 24 hours, and how to get the rest.", "/server/metrics", { set: (W) => Object.assign(W.metrics, { source: "moi" }) }),
@@ -164,7 +166,7 @@ const GROUPS = [
     s("logs", "Logs", "Changes, each with Undo.", "/server/logs"),
     s("logs-undo", "Undo", "A line is drawn through it, the print loses its inks.", "/server/logs", { play: async (h) => (await h.rest(900), h.tap("Undo")) }),
     s("logs-jobs", "Jobs", "What moi ran by itself.", "/server/logs", { play: async (h) => (await h.rest(900), h.tap("Jobs")) }),
-    s("devbox", "devbox, asleep", "", "/server/devbox"),
+    s("devbox", "devbox, asleep", "", "/server/devbox", { set: (W) => Object.assign(W.devbox, { names: ["code.example.com", "dev.example.com"], home: ["code.home", "dev.home"] }) }),
     s("devbox-free", "devbox without a limit", "It may use all the memory there is.", "/server/devbox", { set: (W) => ((W.devbox.state = "awake"), (W.devbox.memory = [4.6e9, 0])) }),
     s("devbox-wakes", "It wakes", "Dots swell, then the inks go down.", "/server/devbox", { play: async (h) => (await h.rest(1000), h.tap("Wake it")) }),
     s("devbox-sleeps", "It goes to sleep", "The inks lift.", "/server/devbox", { set: (W) => (W.devbox.state = "awake"), play: async (h) => (await h.rest(1200), h.tap("Put it to sleep")) }),

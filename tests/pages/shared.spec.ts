@@ -9,7 +9,11 @@ let s: Server;
 test.beforeEach(async () => {
   s = await Server.start();
 });
-test.afterEach(() => s.stop());
+test.afterEach(async ({ page }) => {
+  // a request that a test holds back is let go before its server stops
+  await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
+  await s.stop();
+});
 const digits = (page: Page) => page.locator(".digits").last();
 const full = (page: Page) => digits(page).locator("i.on").count();
 const signOut = (page: Page) => page.context().clearCookies();

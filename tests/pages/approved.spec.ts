@@ -29,7 +29,7 @@ const PHONE: Look[] = [
   { scene: "home-phone", page: "noring", at: [2500] },
   { scene: "stopped", page: "daemon", at: [2500] },
   { scene: "apps", page: "apps", at: [300, 3000] },
-  { scene: "apps", page: "apps", at: [2100, 2250, 2500, 3500], most: 1, taps: [[2000, '[data-go="app:Photos"]', '[data-go="/apps/photos"]']] },
+  { scene: "apps", page: "apps", at: [2100, 2250, 2500, 3500], most: 1.1, taps: [[2000, '[data-go="app:Photos"]', '[data-go="/apps/photos"]']] },
   { scene: "app-page", page: "app:Photos", at: [3000] },
   { scene: "app-down", page: "app:Media", at: [3000] },
   { scene: "ask-moved", page: "changed", at: [2500] },
@@ -39,7 +39,8 @@ const PHONE: Look[] = [
   { scene: "ask-done", page: "done", at: [800, 1200, 1600, 3000] },
   { scene: "mcp", page: "mcp", at: [3000], most: 2 },
   { scene: "mcp", page: "mcp", at: [2200, 3000], most: 2, taps: [[2000, '.gr:nth-child(2) [data-do="endg"]', '[data-do="end:grant"][data-on="checks"]']] },
-  { scene: "writes", page: "writes", at: [3000] },
+  // what the window did is what Logs and Activity say, not what the design wrote in it
+  { scene: "writes", page: "writes", at: [3000], most: 1.7 },
   { scene: "server", page: "srv", at: [400, 3000], most: 1.2 },
   { scene: "server", page: "srv", at: [2150, 2400, 3400], taps: [[2000, '[data-go="backups"]', '[data-go="/server/backups"]']] },
   { scene: "metrics", page: "metrics", at: [3000] },

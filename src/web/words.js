@@ -66,4 +66,6 @@ export const share = (f, digits = 1) => {
 };
 export const count = (n) => (n == null ? "–" : n.toLocaleString("en"));
 /** Everything that comes from outside is text, never markup. */
+/** Words with an address in them: it goes on the next line whole, and one longer than a line breaks after a dot. */
+export const named = (t) => esc(t).replace(/[^\s;]+\.[a-z\d][^\s&]*/gi, (a) => `<span class="nm">${a.replace(/\.(?=[a-z\d])/gi, ".<wbr>")}</span>`);
 export const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

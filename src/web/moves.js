@@ -26,6 +26,11 @@ export const after = (ms, then) => {
   const t = setTimeout(then, calm() ? Math.min(ms, 400) : ms / rate);
   return () => clearTimeout(t);
 };
+/** After `ms` of being there: how long something stands to be read or pressed is as long with Reduce Motion. */
+export const stood = (ms, then) => {
+  const t = setTimeout(then, ms / (still.matches ? 1 : rate));
+  return () => clearTimeout(t);
+};
 /** Wait that long. */
 export const pause = (ms) => new Promise((ok) => after(ms, ok));
 

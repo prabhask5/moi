@@ -4,7 +4,7 @@ import { GHOST, button, card, choice, code, h2, icon, left, list, one, row, seri
 import { print } from "./dots.js";
 import { typed } from "./pages.js";
 import { stamp } from "./stamp.js";
-import { capital, clock, esc, plural, span, stamped } from "./words.js";
+import { capital, clock, esc, named, plural, span, stamped } from "./words.js";
 
 const PROOF = ["pa", "pb", "pc"], FULL = ["a", "e", "c"];
 const HOME = ["/", "Home"];
@@ -14,7 +14,7 @@ const each = (changes, wide, h, inks, more = () => ({})) => {
   const each = lines === 1 ? h : Math.round(h * 0.6);
   return `<div class="series" style="--n:${across}">${some.map((c, i) => print(c.icon, inks(i, c), each, { fit: 0.96, ...(wide ? { cell: 4.6 } : lines === 2 ? { cell: 2.3 } : {}), ...more(i, c) })).join("")}</div>`;
 };
-const change = (c, mark, end = "") => row(mark, esc(c.what), esc(c.note), end, { key: c.id });
+const change = (c, mark, end = "") => row(mark, named(c.what), esc(c.note), end, { key: c.id });
 /** What moi does if the user says yes: a command of root's stands whole, as it will run; a change is a line. */
 const wants = (a, plan, moved = "") =>
   a.root ? `${h2("The command, whole")}<pre class="card pad mono whole" tabindex="0">${esc(a.command)}</pre>` : `${h2(moved ? "What changes now" : "What changes")}${plan}`;
@@ -97,7 +97,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
   if (deny && !wide)
     return {
       art: each(live, wide, tall, (i) => PROOF[i % 3]),
-      title: esc(a.asks),
+      title: named(a.asks),
       sub: about(a),
       body: `${h2("Say why, if you like")}<textarea class="field" rows="3" name="reason" aria-label="Your reason"></textarea><p class="quiet over">${esc(a.who.split(",")[0])} is told, word for word.</p>`,
       back: [null, "Back", "undeny"],
@@ -115,9 +115,9 @@ export const approval = ({ D, ui, wide, now, arg }) => {
       acts: button("Not now", { b: 1, do: "denying" }) + button("Save and approve", { b: 1, k: 1, do: "approve", on: a.id }),
     };
   const dots = wide ? 64 : 40;
-  const plan = `${list(live.map((c) => change(c, step())))}${dropped.length ? `<div class="faded over-list">${list(dropped.map((c) => change({ ...c, what: c.what }, step("on")).replace(`<b>${esc(c.what)}</b>`, `<b><s>${esc(c.what)}</s></b>`)))}</div>` : ""}`;
+  const plan = `${list(live.map((c) => change(c, step())))}${dropped.length ? `<div class="faded over-list">${list(dropped.map((c) => change({ ...c, what: c.what }, step("on")).replace(`<b>${named(c.what)}</b>`, `<b><s>${named(c.what)}</s></b>`)))}</div>` : ""}`;
   const window = a.window ? choice(["No", "1 h", "4 h", "12 h"], ui.choice.window || 0, "window") : "";
-  const title = moved ? "The server changed, so here is the new plan" : esc(a.asks), sub = moved ? esc(moved) : about(a);
+  const title = moved ? "The server changed, so here is the new plan" : named(a.asks), sub = moved ? esc(moved) : about(a);
   const approve = `${moved ? "Approve the new plan" : "Approve"}`;
   const art = each(made, wide, tall, (i, c) => (c.dropped ? GHOST : PROOF[i % 3]), (i, c) => (c.dropped ? { thin: 0.5 } : {}));
   const time = timeLeft(a.until, a.lasts, now, (t) => `${t} left to answer`, nothing, dots);

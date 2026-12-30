@@ -2,7 +2,7 @@
    sends) and of what is chosen on this device (`ui`). ARCHITECTURE.md § The app (The pages).
    A page is { art, title, sub, end, body, back, right, acts }: app.js lays it out. */
 import { GHOST, METRICS, RANGES, button, card, check, choice, code, coming, crowd, day, dot, facts, gap, graph, h2, left, list, measure, meter, most, one, row, says, series, small, state, step, timeLeft, toggle } from "./parts.js";
-import { capital, clock, count, dayAndClock, dayOf, esc, plural, roughly, share, size, sizes, span, when } from "./words.js";
+import { capital, clock, count, dayAndClock, dayOf, esc, named, plural, roughly, share, size, sizes, span, when } from "./words.js";
 
 const grid = (columns, ...a) => `<div class="grid" style="--columns:${columns}">${a.flat().filter(Boolean).join("")}</div>`;
 /** Two halves: under each other on a phone, side by side on a computer. */
@@ -18,16 +18,16 @@ export const need = (n, D, now, wide = false) => {
   const o = { key: `need-${n.id}`, cls: "need" };
   switch (n.kind) {
     case "approval":
-      return row(small("sign", "b"), esc(n.title), `${esc(n.who)} · ${span(n.until - now)} left`, button("See", { k: 1, go: `/approve/${n.id}` }), o);
+      return row(small("sign", "b"), named(n.title), `${esc(n.who)} · ${span(n.until - now)} left`, button("See", { k: 1, go: `/approve/${n.id}` }), o);
     case "down": {
       const a = D.apps.find((x) => x.id === n.app);
-      return row(small("bell", "b"), `${esc(n.title)} is down`, a && muted(a, now) ? mutedWords(a, now) : `since ${when(n.since, now)} · ${esc(whyShort(n.why))}`, button("See", { k: 1, go: `/apps/${n.app}` }), o);
+      return row(small("bell", "b"), `${named(n.title)} is down`, a && muted(a, now) ? mutedWords(a, now) : `since ${when(n.since, now)} · ${esc(whyShort(n.why))}`, button("See", { k: 1, go: `/apps/${n.app}` }), o);
     }
     case "wrong":
-      return row(small(n.icon || "loupe", n.inks || "a"), esc(n.title), esc(n.note), n.command ? button("Fix it", { k: 1, do: "terminal", on: n.command }) : button("See", { k: 1, go: n.go }), o);
+      return row(small(n.icon || "loupe", n.inks || "a"), named(n.title), esc(n.note), n.command ? button("Fix it", { k: 1, do: "terminal", on: n.command }) : button("See", { k: 1, go: n.go }), o);
     default:
-      if (wide) return row(small(n.icon || "scissors", "a"), esc(n.title), esc(n.note), `<div class="two flush">${button(esc(n.yes.replace(/ it$/, "")), { do: "answer:yes", on: n.id })}${button(esc(n.no.replace(/ it$/, "")), { do: "answer:no", on: n.id })}</div>`, o);
-      return card(`<div class="line">${small(n.icon || "scissors", "a")}<div class="grow"><b>${esc(n.title)}</b><span class="quiet small">${esc(n.note)}</span></div></div><div class="two">${button(esc(n.yes), { do: "answer:yes", on: n.id })}${button(esc(n.no), { do: "answer:no", on: n.id })}</div>`, "pad r need", { key: `need-${n.id}` });
+      if (wide) return row(small(n.icon || "scissors", "a"), named(n.title), esc(n.note), `<div class="two flush">${button(esc(n.yes.replace(/ it$/, "")), { do: "answer:yes", on: n.id })}${button(esc(n.no.replace(/ it$/, "")), { do: "answer:no", on: n.id })}</div>`, o);
+      return card(`<div class="line">${small(n.icon || "scissors", "a")}<div class="grow"><b>${named(n.title)}</b><span class="quiet small">${esc(n.note)}</span></div></div><div class="two">${button(esc(n.yes), { do: "answer:yes", on: n.id })}${button(esc(n.no), { do: "answer:no", on: n.id })}</div>`, "pad r need", { key: `need-${n.id}` });
   }
 };
 const telephones = (n, wide) => {
@@ -92,7 +92,7 @@ const finely = (n) => (n == null ? "–" : `${n < 10 ? +n.toFixed(1) : Math.roun
 const wasDown = (a) => isDown(a) || (!!a.work && a.since != null);
 const line = (a, now) => {
   if (a.state === "stopped") return "You stopped it. Nobody can open it.";
-  if (wasDown(a)) return `${esc((a.why || "It does not answer").replace(/\.$/, ""))} since ${when(a.since, now)}.`;
+  if (wasDown(a)) return `${esc((a.why || "It does not answer").replace(/\.$/, ""))} since ${when(a.since, now)}.${muted(a, now) ? ` ${capital(mutedWords(a, now))}.` : ""}`;
   if (a.next) return `${esc(a.next)} is ready${a.version ? `, you have ${esc(a.version)}` : ""}.`;
   return "";
 };
@@ -107,15 +107,18 @@ const elsewhere = (a, D) => (inDevbox(a, D) ? button("Open devbox", { go: "/serv
 const appCard = (a, now, D) => {
   const l = line(a, now);
   const buttons = !runs(a) ? elsewhere(a, D) + (a.state === "down" ? mute(a, now) : "") : a.state === "stopped" ? button("Start", { k: 1, do: "start", on: a.id }) : a.state === "down" ? button("Restart", { k: 1, do: "restart", on: a.id }) + mute(a, now) : (a.next && a.updates ? button("Update", { k: 1, do: "update", on: a.id }) : "") + button("Restart", { do: "restart", on: a.id });
-  return `<div class="card app r" data-k="app-${a.id}" data-go="/apps/${a.id}" role="link" tabindex="0"><div class="line">${one("box", inks(a), 52, { w: 52, cell: 1.9, fit: 1, off: [1, 0.8], ...box(a) })}<div class="grow"><b>${esc(a.name)}</b><span class="quiet small">${[esc(a.address), who(a)].filter(Boolean).join(" · ")}</span></div>${appState(a)}</div>${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot more"><span>${l || (a.memory == null && !runs(a) ? where(a, D) : `${gb(a.memory)} memory`)}</span>${l || a.memory == null && !runs(a) ? "" : `<span>${percent(a.cpu)} processor</span>`}</div>${busy(a) ? work(a) : buttons && `<div class="two">${buttons}</div>`}</div>`;
+  return `<div class="card app r" data-k="app-${a.id}" data-go="/apps/${a.id}" role="link" tabindex="0"><div class="line">${one("box", inks(a), 52, { w: 52, cell: 1.9, fit: 1, off: [1, 0.8], ...box(a) })}<div class="grow"><b>${esc(a.name)}</b><span class="quiet small">${[named(a.address), who(a)].filter(Boolean).join(" · ")}</span></div>${appState(a)}</div>${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot more"><span>${l || (a.memory == null && !runs(a) ? where(a, D) : `${gb(a.memory)} memory`)}</span>${l || a.memory == null && !runs(a) ? "" : `<span>${percent(a.cpu)} processor</span>`}</div>${busy(a) ? work(a) : buttons && `<div class="two">${buttons}</div>`}</div>`;
 };
+/** Which ones moi can't call up: one by its name, more by how many. */
+const offs = (off) =>
+  off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "stopped" ? "stopped" : "not watched"}.` : `${[["stopped", "stopped"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
 export const apps = ({ D, wide, now }) => {
-  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating");
+  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => a.state === "stopped" || a.state === "unwatched");
   const sorted = [...D.apps].sort((a, b) => wasDown(b) - wasDown(a) || a.order - b.order);
   return {
     art: n ? crowd(sorted.map((a) => ["box", inks(a), box(a)]), wide) : "",
-    title: !n ? "No app has a name yet" : down ? `${down} of ${n} ${down === 1 ? "is" : "are"} down` : n === 1 ? "It is up" : `All ${n} are up`,
-    sub: !n ? "Give one a name, and it is here." : ready ? plural(ready, "update is ready", "updates are ready") : "Everything is up to date",
+    title: !n ? "No app has a name yet" : down ? `${down} of ${n} ${down === 1 ? "is" : "are"} down` : off.length ? `${n - off.length} of ${n} ${n - off.length === 1 ? "is" : "are"} up` : n === 1 ? "It is up" : `All ${n} are up`,
+    sub: !n ? "Give one a name, and it is here." : `${off.length && !down ? `${offs(off)} ` : ""}${ready ? plural(ready, "update is ready", "updates are ready") : "Everything is up to date"}`,
     end: ready && !working ? button("Update all", { k: !down && !wide, do: "update:all" }) : "",
     body: !n ? says("A name for an app", "This gives a running app an address, for you, for others or at home.", terminal("moi route add")) : wide ? grid(3, sorted.map((a) => appCard(a, now, D))) : list(sorted.map((a) => appCard(a, now, D))),
   };
@@ -126,7 +129,7 @@ export const app = ({ D, wide, now, arg }) => {
   const top = busy(a) ? card(work(a)) : a.state === "down" ? says(runs(a) ? "Restart it" : "It does not answer", esc(a.down_note || "It may come back by itself."), [runs(a) ? button("Restart", { k: 1, do: "restart", on: a.id }) : elsewhere(a, D), mute(a, now)]) : a.next && a.updates && a.state !== "stopped" ? says(`${esc(a.version)} → ${esc(a.next)}`, "Its data is copied first. About a minute.", button("Update", { b: 1, k: 1, do: "update", on: a.id })) : "";
   const was = card(`${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot quiet small near"><span>last 30 days</span><span>${share(a.up30, 2)}</span></div>`);
   const graphs = list(...["ping", "amem", "acpu"].filter((m) => !(a.no || []).includes(m)).map((m) => graph(m, { app: a.id, h: 74, of: m === "ping" ? "asked every minute" : "" })));
-  const about = facts([["Address", esc(a.address)], ...(a.home && a.home !== a.address ? [["At home", esc(a.home)]] : []), ["Who may open it", who(a)], ["Version", esc(a.version)], ["Runs", a.containers == null ? null : !runs(a) ? where(a, D).slice(5, -1) : plural(a.containers, "container", "containers")], ["Backed up", a.backed_up ? dayAndClock(a.backed_up, now) : a.fungible ? "no, it can be made again" : null], ["Named by", a.by && a.by !== "moi" ? esc(a.by) : null]]);
+  const about = facts([["Address", named(a.address)], ...(a.home && a.home !== a.address ? [["At home", esc(a.home)]] : []), ["Who may open it", who(a)], ["Version", esc(a.version)], ["Runs", a.containers == null ? null : !runs(a) ? where(a, D).slice(5, -1) : plural(a.containers, "container", "containers")], ["Backed up", a.backed_up ? dayAndClock(a.backed_up, now) : a.fungible ? "no, it can be made again" : null], ["Named by", a.by && a.by !== "moi" ? esc(a.by) : null]]);
   const buttons = `<div class="two apart">${!runs(a) ? elsewhere(a, D) : button("Restart", { do: "restart", on: a.id }) + (a.state === "stopped" ? button("Start", { do: "start", on: a.id }) : button("Stop", { do: "stop", on: a.id }))}${a.monitor === false ? "" : button(a.state === "unwatched" ? "Watch again" : "Stop watching", { do: a.state === "unwatched" ? "watch" : "unwatch", on: a.id })}</div>`;
   const l = busy(a) ? `Away for about ${a.state === "updating" ? "a minute" : "20 seconds"}.` : line(a, now) || (a.up_since ? `Up for ${roughly(now - a.up_since)}.` : "");
   return {
@@ -151,7 +154,7 @@ export const mcp = ({ D, ui, wide, now }) => {
   const windows = W.length ? h2("Open now") + list(W.map((w) => openNow(w, now))) : "";
   const candidates = L.filter((g) => g.level === "exec" && !W.some((w) => w.kind === "root" && w.grant === g.id));
   const root = !candidates.length ? "" : `${h2("Root on this server")}${card(`<p class="quiet lower">Off. While it is on, that session's commands run as root without asking.</p>${choice(["1 hour", "4 hours", "12 hours"], ui.choice.root ?? 1, "root")}${candidates.map((g) => button(`Turn it on for ${esc(g.name)}`, { b: 1, k: 1, do: "root", on: g.id })).join("")}`, "pad root")}`;
-  const add = `${h2("Add a chat")}${card(`<p class="quiet lower">In Claude or ChatGPT, add a connector with this address.</p><div class="field mono" data-do="copy:address">${esc(D.mcp.address)}</div>`)}`;
+  const add = `${h2("Add a chat")}${card(`<p class="quiet lower">In Claude or ChatGPT, add a connector with this address.</p><div class="field mono" role="button" tabindex="0" title="Copy" data-do="copy:address">${esc(D.mcp.address)}</div>`)}`;
   const pick = choice(["Sessions", "Activity"], activity ? 1 : 0, "mcp");
   const waits = D.pages === "mcp" && D.needs.length ? list(D.needs.map((n) => need(n, D, now))) + h2("Sessions") : "";
   return {
