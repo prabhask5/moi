@@ -305,6 +305,8 @@ export const go = async (to, how = {}) => {
   if (next.name !== "secrets") hidden(false);
   const fed = ["root", "writes"].includes(next.name) && feed(next.arg, next.name, true);
   show(next, how);
+  // whoever is in is no longer told to sign in
+  if (!OPEN.includes(next.name)) gone("out");
   // there they all stand
   if (next.name === "home") (told.clear(), gone("more"));
   if (fed) fed.then(() => at === next && refresh());
@@ -585,7 +587,7 @@ const verbs = {
   "token:stop!": async (id) => {
     shut();
     const t = D.settings.tokens.find((x) => x.id === id);
-    if ((await act("token stop", { id })) && ui.token?.token.startsWith(t.starts)) ui.token = null;
+    if ((await act("token stop", { id })) && t.starts && ui.token?.token.startsWith(t.starts)) ui.token = null;
   },
   night: () => {
     const on = !night(), root = document.documentElement.classList;
@@ -810,7 +812,7 @@ const mounts = async (v) => {
       return show(find("/passkey"));
     });
   if (v.gate === "another") {
-    const has = !!D.settings.passcode, then = () => (go("/settings/passcode"), done("Done.", "Only the new passcode opens moi now."));
+    const has = !!D.settings.passcode, then = () => (go("/settings/passcode"), done("Done.", has ? "The passcode before it no longer opens moi." : "It opens moi on every device."));
     keypad = g.another(el, wide, { then, not: ["Not now", () => (keep("asked", "1"), go(history.state?.n > 1 ? "/settings/passcode" : "/"))], proof: has ? null : async () => (await source.prove("passcode"))() });
   }
 };
