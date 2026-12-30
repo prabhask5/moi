@@ -17,7 +17,7 @@ self.addEventListener("push", (e) => {
   const p = e.data?.json() || { title: "moi", words: "", go: "/" };
   e.waitUntil(
     Promise.all([
-      self.registration.showNotification(p.title, { body: p.words, tag: p.about, renotify: true, icon: "{base}/app/{version}/icon-180.png", data: { go: p.go } }),
+      self.registration.showNotification(p.title, { body: p.words, tag: p.about, renotify: true, icon: "{base}/app/{version}/icon-192.png", data: { go: p.go } }),
       p.needs ? self.navigator.setAppBadge?.(p.needs) : null,
       p.about === "test" ? self.clients.matchAll({ includeUncontrolled: true }).then((all) => all.forEach((c) => c.postMessage("rang"))) : null,
     ]),
