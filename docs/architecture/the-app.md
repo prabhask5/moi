@@ -78,7 +78,7 @@ An app that is stopped stays off: its containers' restart policy becomes `no` an
 
 **The lock** (`gate.js`) is off until the user switches it on, and asks after the app was out of sight for as long as chosen. It opens with no signal: the device keeps a check of the passcode (PBKDF2-SHA256, 600,000 rounds), which it makes when the passcode was right, and drops when another one was chosen since. *What it is for:* somebody who picks up a phone that is unlocked. It is a door in the page; what guards the server is the sign-in and the proof that each risky button needs.
 
-**A page of an earlier version** that is still open when moi was updated is led to the new one: where the version it reads is not its own it loads itself anew, and an address below `/api` that is no more (`/api/state`) answers a page with a redirect, on which every version of the app loads itself anew. A script is told where the API is instead.
+**A page that was open while moi was updated** turns into the new one: where the version it reads is not its own it loads itself anew, and where it asks below `/api` for an address the API does not have (`/api/state`) it gets a redirect, on which the app loads itself anew too. A script is told where the API is instead.
 
 **Opening and loading.** After the opening, where the state isn't there yet, a wide print of moi's own passes in the middle (`way.js`), fetched only then. A wrong address and a page that breaks each have a picture and a way out, and what breaks takes only its own page with it.
 
