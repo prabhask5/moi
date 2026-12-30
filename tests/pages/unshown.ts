@@ -9,8 +9,11 @@ const FINGERS = "Two real fingers, or one that holds and drags. terminal.spec.ts
 const SAME = "The same button with the same movement, and it is shown on another thing.";
 const RARE = "The passcode was changed on another device in the moment between. shared.spec.ts does it.";
 const NOTHING = "Nothing of it is to be seen: it takes back what was said, or gives the clipboard no link.";
+const EMPTY = "The demo's server has been looked after for a while. worlds.spec.ts has one with nothing yet.";
 
 export const UNSHOWN: Unshown[] = [
+  ["pages", "nothing measured yet", EMPTY],
+  ["pages", "none kept", EMPTY],
   ["pages", "It does not answer", INSTEAD],
   ["pages", "Starting it", INSTEAD],
   ["pages", "It may come back by itself.", INSTEAD],

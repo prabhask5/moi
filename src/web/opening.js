@@ -119,9 +119,17 @@ export const opens = (page) => {
     e.stopPropagation();
     end();
   });
-  run(cv, 1, 0, (ms) => {
+  // the time a phone needs to build the page behind it is no part of it: it goes on from where it was
+  let lost = 0, built = 0;
+  run(cv, 1, 0, (at) => {
+    if (built) lost += at - built;
+    built = 0;
+    const ms = at - lost;
     if (ms >= END) return end();
-    if (ms >= OPENS) home();
+    if (ms >= OPENS && !there) {
+      home();
+      built = at;
+    }
     const W = cv.clientWidth, H = cv.clientHeight;
     moment(cv, ms, W, H, Math.min(330, W * 0.85));
   }, null, true);
