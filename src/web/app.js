@@ -1249,9 +1249,10 @@ export const boot = async () => {
   setInterval(() => refresh(), 1000);
   here();
   addEventListener("visibilitychange", () => (document.hidden ? remembers(true) : here()));
-  // once, in Safari on an iPhone: only an app on the Home Screen rings, and opens whole
+  // once, in Safari on an iPhone: only an app on the Home Screen rings, and opens whole. It waits as long with
+  // Reduce Motion, so it is no `after`
   if (phone && !ui.standalone && !kept("home"))
-    after(20000, () => D && !ui.away && !document.hidden && !kept("home") && (keep("home", "1"), say("home", MSG.home())));
+    setTimeout(() => D && !ui.away && !document.hidden && !kept("home") && (keep("home", "1"), say("home", MSG.home())), 20000);
   // a tap on a push while moi is open goes to its page
   navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});
