@@ -33,7 +33,7 @@ export const settings = ({ D, ui, now, wide }) => {
       leads("API tokens", s.tokens.length ? `${s.tokens.length} in use` : "None yet", "/settings/tokens"),
       leads("Apps you let in", D.mcp.grants.length ? esc([...new Set(D.mcp.grants.map((g) => g.name.split(",")[0]))].join(" and ")) : "Claude and ChatGPT, when you add them", "/mcp-sessions"),
       all && leads("Context links", link ? `${plural(s.links.length, "open", "open")}, ends in ${roughly(link.until - now)}` : "None is open", "/settings/links"),
-      s.demo && !ui.demo && row("", "Demo mode", "Invented things, to show somebody.", button("Open", { do: "demo" }), { key: "demo" }),
+      s.demo && row("", "Demo mode", "Invented things, to show somebody.", button("Open", { do: "demo" }), { key: "demo" }),
       leads("About", `moi ${esc(s.version)}`, "/settings/about"),
     ),
     back: [D.pages === "mcp" ? "/mcp-sessions" : "/", "moi"],

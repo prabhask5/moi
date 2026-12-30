@@ -25,7 +25,6 @@ export const ui = {
   verifier: phone ? "Face ID" : pad || /Macintosh/.test(agent) ? "Touch ID" : "your passkey",
   device: phone ? "iPhone" : pad ? "iPad" : /Macintosh/.test(agent) ? "Mac" : /Android/.test(agent) ? "phone" : "computer",
   standalone: matchMedia("(display-mode: standalone)").matches || navigator.standalone === true,
-  demo: BASE !== "",
 };
 /** Text is as large as this device has it set: on an iPhone or iPad its own text size, elsewhere the
  * browser's. */
@@ -289,7 +288,7 @@ export const go = async (to, how = {}) => {
   if (!to.startsWith("/")) return;
   const [bare, query = ""] = to.split("?"), next = find(bare);
   // from a page that is open to anybody (the setup's last step), where nothing of the server is here yet
-  if (!D && !OPEN.includes(next.name)) return start(to);
+  if (!D && ![...OPEN, "missing"].includes(next.name)) return start(to);
   // the page that is there already: its beginning, not the same page once more
   if (!how.stay && !how.replace && view?.isConnected && at?.path === bare && !query && !ui.lost) return scroller()?.scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
   if (!how.stay) history[how.replace ? "replaceState" : "pushState"]({ n: (history.state?.n || 0) + 1 }, "", BASE + bare + (query ? `?${query}` : ""));
@@ -622,7 +621,7 @@ const verbs = {
     }
   },
   "passkey:remove": (id) => act("passkey remove", { id }, [`Remove “${esc(D.settings.passkeys.find((k) => k.id === id).name)}”?`, "Whoever came in with it is signed out."]),
-  demo: () => (location.href = "/demo"),
+  demo: () => source.demo(),
   "grant:level": (i) => {
     ui.grant.level = +i;
     ui.grant.until = ui.grant.first[+i];
@@ -1088,7 +1087,7 @@ export const lost = (last) => {
 };
 const ago = (s) => (s < 90 ? "a minute" : s < 3600 ? plural(Math.round(s / 60), "minute", "minutes") : s < 86400 ? plural(Math.round(s / 3600), "hour", "hours") : plural(Math.round(s / 86400), "day", "days"));
 const nothing = () => {
-  ui.lost ||= { to: BASE ? "/" : path() + location.search };
+  ui.lost ||= { to: path() + location.search };
   const off = navigator.onLine === false, w = document.createElement("section");
   w.className = "view lost";
   w.innerHTML = lay({ art: one("plug", "a", 260, { cell: 6, fit: 1, off: [22, 13], thin: 0.12 }), title: off ? "No signal" : "moi isn't answering", bare: true, sub: off ? "moi opens as soon as there is one." : `Your ${ui.device} has signal, but the server doesn't reply. If it stays off, an e-mail tells you.`, body: `${row(step("run"), "It keeps trying", "")}<div class="over wideish">${button("Try now", { b: 1, do: "again" })}</div>`, right: "" }, "");
@@ -1248,13 +1247,11 @@ export const boot = async () => {
   document.documentElement.classList.add("ready");
   source.begun?.();
   setInterval(() => refresh(), 1000);
-  if (!BASE) {
-    here();
-    addEventListener("visibilitychange", () => (document.hidden ? remembers(true) : here()));
-  }
+  here();
+  addEventListener("visibilitychange", () => (document.hidden ? remembers(true) : here()));
   // once, in Safari on an iPhone: only an app on the Home Screen rings, and opens whole
-  if (phone && !ui.standalone && !BASE && !kept("home"))
-    after(20000, () => D && !ui.away && !document.hidden && (keep("home", "1"), say("home", MSG.home())));
+  if (phone && !ui.standalone && !kept("home"))
+    after(20000, () => D && !ui.away && !document.hidden && !kept("home") && (keep("home", "1"), say("home", MSG.home())));
   // a tap on a push while moi is open goes to its page
   navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});

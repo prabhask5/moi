@@ -15,13 +15,12 @@ test.afterAll(() => s.stop());
 test("the demo is there for anybody at its own address, and says that it is one", async ({ page }) => {
   await page.goto(`${s.origin}/demo`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("3 things need you");
-  await expect(page).toHaveTitle("moi demo");
-  await expect(page.locator(".demo-sign")).toBeVisible();
+  await expect(page).toHaveTitle("moi");
+  await expect(page.locator(".demo-sign .pill")).toBeVisible();
   // an iPhone keeps the first colour of what is fixed at the page's top behind its clock
   expect(await page.evaluate(() => [...document.querySelectorAll("body, body *")].filter((e) => getComputedStyle(e).position === "fixed" && !e.classList.contains("off-page")).map((e) => e.tagName + e.className))).toEqual([]);
   await page.goto(`${s.origin}/demo/apps/photos`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Photos");
-  await expect(page).toHaveTitle("moi demo");
 });
 
 /** What of a journey's player the tests use. */
@@ -124,9 +123,10 @@ test("the bar: the line, back as a music player has it, a touch that holds, the 
   const last = await page.evaluate(() => (window as unknown as Demo).demo.player.parts().length - 1);
   expect((await now()).part).toBe(last);
   await expect(key("The next part")).toBeDisabled();
-  // the circle at the top right, 48 wide, and out of it again
+  // the dot in the page's margin, and out of it again
+  const dot = test.info().project.name === "computer" ? 20 : 15;
   await key("Collapse").click();
-  await expect.poll(() => box(".journey .box")).toEqual([48, 48]);
+  await expect.poll(() => box(".journey .box")).toEqual([dot, dot]);
   await page.getByRole("button", { name: "Open the bar" }).click();
   await expect.poll(async () => (await box(".journey .box"))[1]).toBe(108);
   // Stop leaves one where one is, in a demo that can be used
@@ -134,10 +134,13 @@ test("the bar: the line, back as a music player has it, a touch that holds, the 
   await expect(page.locator(".journey, .pane, .hand")).toHaveCount(0);
   await page.locator('[data-go="/apps"]').last().click();
   await expect(page.locator("#stage .view").last().getByRole("heading", { level: 1 })).toHaveText("All 6 are up");
+  // the touch on the page folded the sign
+  await page.getByRole("button", { name: "Open the demo's sign" }).click();
   await page.getByRole("button", { name: "Journeys" }).click();
   await expect(page.getByRole("button", { name: "Go on with 2, A quiet day" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".demo-list")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open the demo's sign" }).click();
   await page.getByRole("button", { name: "Exit" }).click();
   await expect(page).toHaveURL(`${s.origin}/`);
 });
@@ -150,7 +153,7 @@ test("with Reduce Motion the bar changes its form at once, and the journeys stil
   await expect.poll(() => page.evaluate(() => (window as unknown as Demo).demo.player.now()?.going), { timeout: 20_000 }).toBe(false);
   await page.getByRole("button", { name: "Collapse" }).click();
   await page.waitForTimeout(120);
-  expect(await page.locator(".journey .box").evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(48);
+  expect(await page.locator(".journey .box").evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(test.info().project.name === "computer" ? 20 : 15);
   await expect.poll(() => page.evaluate(() => (window as unknown as Demo).demo.player.now()!.moment), { timeout: 30_000 }).toBeGreaterThan(1);
 });
 

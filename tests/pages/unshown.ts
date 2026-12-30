@@ -16,7 +16,6 @@ export const UNSHOWN: Unshown[] = [
   ["pages", "It may come back by itself.", INSTEAD],
   ["pages", "the newest", INSTEAD],
   ["settings", "Five minutes", INSTEAD],
-  ["settings", "Demo mode", "It leads into the demo, so the demo hasn't got it."],
   ["settings", "your server", INSTEAD],
   ["asking", "kept on this device", DEVICE],
   ["gate", "Not that one.\"); }", RARE],

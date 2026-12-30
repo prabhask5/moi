@@ -5,8 +5,10 @@
 //! comes from Beszel, where there is one. A reading nobody took is `None`: a gap in the graph, never a
 //! line drawn over it.
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -49,6 +51,49 @@ pub struct Counters {
     cpu: Option<(u64, u64)>,
     /// When, in seconds, and the bytes all disks moved until then.
     disks: Option<(f64, u64)>,
+}
+
+/// How far back one number looks. A single second says 69 percent, then 27, then 63 of a machine that is as
+/// busy as before.
+pub const OVER: Duration = Duration::from_secs(15);
+/// A look that is older says nothing of now.
+const OLD: Duration = Duration::from_secs(90);
+
+/// The last looks at the machine: what the processor, the heat and the disks are measured over.
+#[derive(Debug, Default)]
+pub struct Looks(VecDeque<Look>);
+
+#[derive(Debug)]
+struct Look {
+    at: Duration,
+    counters: Counters,
+    heat: Option<f64>,
+}
+
+impl Looks {
+    /// Keep one, and let go of what no number looks back to any more.
+    pub fn keep(&mut self, at: Duration, counters: Counters, heat: Option<f64>) {
+        self.0.push_back(Look { at, counters, heat });
+        while self.0.get(1).is_some_and(|next| next.at + OVER <= at)
+            || self.0.front().is_some_and(|first| first.at + OLD < at)
+        {
+            self.0.pop_front();
+        }
+    }
+
+    /// The machine now: how busy it was, how warm, and what its disks moved, since [`OVER`] ago.
+    pub fn now(&mut self, host: &dyn Host) -> Numbers {
+        let at = host.monotonic();
+        self.0.retain(|look| look.at + OLD >= at);
+        let mut counters = self.0.front().map(|look| look.counters).unwrap_or_default();
+        let mut numbers = now(host, &mut counters);
+        self.keep(at, counters, numbers.heat);
+        let heats: Vec<f64> = self.0.iter().filter_map(|look| look.heat).collect();
+        if numbers.heat.is_some() {
+            numbers.heat = Some((heats.iter().sum::<f64>() / heats.len() as f64 * 10.0).round() / 10.0);
+        }
+        numbers
+    }
 }
 
 /// The bytes all physical disks have read and written since the boot.
@@ -113,12 +158,15 @@ pub fn minute(cx: &crate::mcp::app::Cx, before: &mut Counters) {
     let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
     let Ok(db) = state.open_db(cx.host.as_ref()) else { return };
     let at = crate::host::unix_seconds(cx.host.now());
-    keep(&db, at, &now(cx.host.as_ref(), before));
+    let numbers = now(cx.host.as_ref(), before);
+    keep(&db, at, &numbers);
+    // whoever opens a page now sees at once how busy the last minute was
+    cx.live.looked(cx.host.monotonic(), *before, numbers.heat);
     if loaded.config.app.pages != crate::config::Pages::All {
         return;
     }
     // looked at each minute, so that how busy an app is can be said of the last one at any moment
-    let used = cx.live.used(&cx.host, std::time::Duration::from_secs(APPS_EVERY.unsigned_abs()));
+    let used = cx.live.used(&cx.host, Duration::from_secs(APPS_EVERY.unsigned_abs()));
     let last: i64 =
         db.conn().query_row("SELECT IFNULL(MAX(at), 0) FROM app_metrics", [], |r| r.get(0)).unwrap_or_default();
     if at / APPS_EVERY > last / APPS_EVERY

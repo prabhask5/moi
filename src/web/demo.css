@@ -1,12 +1,22 @@
-/* The demo's own: the bar of a journey, the hand, the card of a jump, the sign and the list; the phone's lock
-   screen, and a push as it slides in. */
+/* The demo's own: the sign, the list and the bar of a journey, the hand, the card of a jump; the phone's lock
+   screen, and a push as it slides in. All of it lies over the page and takes no room of it, and none of it names
+   anything of the app's to change it. ARCHITECTURE.md § The app (The demo).
+   What folds, folds into one dot in the page's margin: `--dot` wide, `--off` from the edge, 42 % down, with
+   `--room` (the margin) to be touched in. Where the margin is narrow the dot is small. */
+body { --dot: 20px; --off: 2px; --room: 24px; }
+@media (max-width: 899px) {
+  body { --dot: 15px; --room: 20px; }
+  body:has(.tty) { --dot: 6px; --off: 1px; --room: 8px; }
+}
+/* nothing of it is behind the clock, nor in the strip that iOS blurs over an app on the Home Screen */
+[data-over] { --head: calc(max(var(--top), var(--strip, 0px)) + 6px); }
 .journey { position: absolute; inset: 0; z-index: 90; pointer-events: none; font-size: 13.5px; }
 .journey > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.journey .box { fill: var(--ink); filter: drop-shadow(3px 3px 0 var(--pink)); pointer-events: auto; }
+.journey .box { fill: var(--ink); pointer-events: auto; }
 .journey g path { fill: none; stroke: color-mix(in srgb, var(--paper) 27%, transparent); }
 .journey g .done { stroke: var(--pink); }
 .journey .stands { fill: var(--paper); opacity: 0; }
-.journey .j-face { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 6px); left: 50%; width: min(386px, 100vw - 12px); height: 108px; margin-left: calc(min(386px, 100vw - 12px) / -2); padding: 0 6px; border-radius: 14px; color: var(--paper); transform-origin: 50% 0; pointer-events: auto; }
+.journey .j-face { position: absolute; top: var(--head); left: 50%; width: min(386px, 100vw - 12px); height: 108px; margin-left: calc(min(386px, 100vw - 12px) / -2); padding: 0 6px; border-radius: 14px; color: var(--paper); transform-origin: 50% 0; pointer-events: auto; }
 .journey .j-words { height: 46px; display: flex; align-items: center; padding-left: 10px; }
 .journey .j-words p { flex: 1; min-width: 0; margin: 0; font-weight: 600; line-height: 17px; }
 .journey .j-words span { display: block; animation: said .24s cubic-bezier(.2, 1, .3, 1); }
@@ -18,7 +28,9 @@
 @media (hover: hover) { .journey .j-face button:not(:disabled):hover { background: color-mix(in srgb, var(--paper) 13%, transparent); } }
 .journey button svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
 .journey .along { position: absolute; left: 10px; right: 10px; bottom: 0; height: 20px; cursor: pointer; touch-action: none; }
-.journey .ring { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 46px); right: 12px; width: 48px; height: 48px; border-radius: 50%; pointer-events: auto; }
+.journey .ring { position: absolute; top: 42%; right: 0; width: var(--room); height: 72px; margin-top: -36px; pointer-events: auto; }
+.demo-sign .spot { position: absolute; top: 0; right: 0; width: var(--room); height: 72px; pointer-events: auto; }
+.journey .at { position: absolute; top: 42%; right: var(--off); width: var(--dot); height: var(--dot); margin-top: calc(var(--dot) / -2); }
 .journey .ring[inert] { pointer-events: none; }
 .journey :focus-visible { outline: 3px solid var(--pink); outline-offset: 1px; }
 .pane { position: absolute; inset: 0; z-index: 85; width: 100%; cursor: default; }
@@ -33,15 +45,35 @@
 .hand { position: absolute; left: 0; top: 0; z-index: 83; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: color-mix(in srgb, var(--pink) 72%, transparent); border: 1.5px solid var(--line); box-shadow: 2px 3px 0 color-mix(in srgb, var(--ink) 22%, transparent); pointer-events: none; opacity: 0; scale: 1.25; transition: opacity .22s, scale .13s, background-color .13s; }
 .hand.on { opacity: 1; scale: 1; }
 .hand.down { scale: .78; background: var(--pink); }
-.demo-sign { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 6px); left: 50%; z-index: 92; translate: -50% 0; height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 16px; border-radius: 12px; background: var(--ink); color: var(--paper); box-shadow: 3px 3px 0 var(--pink); font-weight: 600; font-size: 15px; animation: signs .34s cubic-bezier(.2, 1.2, .3, 1) both; }
-@keyframes signs { from { translate: -50% -70px; } }
+/* the sign is one pill, of which nothing is seen but the dot where it is folded: it grows out of it */
+.demo-sign { position: absolute; top: 42%; right: 0; z-index: 89; display: flex; align-items: center; height: 72px; margin-top: -36px; padding-right: 8px; pointer-events: none; color: var(--paper); font-weight: 600; font-size: 15px; filter: drop-shadow(3px 3px 0 var(--pink)); transition: filter .26s; }
+.demo-sign .pill { height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 2px 0 16px; background: var(--ink); clip-path: inset(0 round 12px); pointer-events: auto; transition: clip-path .26s cubic-bezier(.3, .9, .3, 1), translate .26s cubic-bezier(.3, .9, .3, 1); }
+.demo-sign .pill > * { transition: opacity .16s .08s; white-space: nowrap; }
+.demo-sign.folded { filter: drop-shadow(1.5px 1.5px 0 var(--pink)); }
+.demo-sign.folded .pill { clip-path: inset(calc(22px - var(--dot) / 2) 0 calc(22px - var(--dot) / 2) calc(100% - var(--dot)) round calc(var(--dot) / 2)); translate: calc(8px - var(--off)); pointer-events: none; }
+.demo-sign.folded .pill > * { opacity: 0; transition: opacity .08s; }
+.demo-sign .spot[inert] { pointer-events: none; }
 .demo-sign .lists { height: 44px; padding: 0 12px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
 .demo-sign .exit { height: 32px; padding: 0 12px; border-radius: 8px; background: var(--paper); color: var(--ink); position: relative; }
-.demo-sign .exit::after { content: ""; position: absolute; inset: -6px; }
-.demo-list { position: absolute; inset: 0; z-index: 91; overflow: auto; padding: calc(env(safe-area-inset-top, 0px) + 64px) 20px calc(env(safe-area-inset-bottom, 0px) + 30px); background: var(--paper) var(--grain); color: var(--ink); outline: 0; }
+.demo-sign .exit::after { content: ""; position: absolute; inset: -6px 0; }
+.demo-sign .fold { display: grid; place-items: center; width: 42px; height: 44px; }
+.demo-sign .fold svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.demo-sign .code { display: none; }
+/* a page asks for the passcode: it says it, at the top of the screen, until it is typed */
+.demo-sign.tells-code { top: var(--head); right: 50%; height: 44px; margin: 0; padding: 0; translate: 50% 0; transition: none; animation: signs .26s cubic-bezier(.3, .9, .3, 1) both; }
+.demo-sign.tells-code .pill { padding: 0 6px 0 16px; transition: none; }
+.demo-sign.tells-code .code { display: block; margin: 0 8px 0 6px; font-variant-numeric: tabular-nums; }
+.demo-sign.tells-code :is(.lists, .fold) { display: none; }
+@keyframes signs { from { translate: 50% -70px; } }
+.demo-sign :focus-visible, .demo-list :focus-visible { outline: 3px solid var(--pink); outline-offset: -3px; }
+/* the list is a page like the app's own */
+.demo-list { position: absolute; inset: 0; z-index: 91; overflow: hidden auto; background: var(--paper) var(--grain); color: var(--ink); outline: 0; }
+.demo-list header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: center; height: calc(var(--top) + 50px); padding: var(--top) var(--side) 0; background: var(--paper) var(--grain); }
+.demo-list .shut { height: 44px; padding: 0 0 0 20px; font-weight: 600; }
+.demo-list .in { padding: 30px var(--side) calc(var(--bottom) + 30px); }
 .demo-list h1 { margin: 0 0 8px; }
-.demo-list > p { margin: 0 0 16px; }
-.demo-list > .btn { margin-bottom: 10px; }
+.demo-list .in > p { margin: 0 0 16px; }
+.demo-list .in > .btn { margin-bottom: 10px; }
 .demo-list ol { list-style: none; margin: 8px 0 0; padding: 0; }
 .demo-list li { border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
 .demo-list li:last-child { border: 0; }
@@ -50,17 +82,17 @@
 .demo-list li button > b { width: 28px; flex: none; }
 .demo-list small { display: block; margin-top: 2px; font-size: 14px; line-height: 19px; color: var(--ink2); }
 @media (min-width: 900px) {
-  .journey .j-face { top: 12px; width: 420px; margin-left: -210px; }
-  .journey .ring { top: 5px; }
-  .demo-sign { top: 12px; }
-  .demo-list { inset: 32px auto auto 50%; width: 460px; max-height: calc(100vh - 64px); translate: -50% 0; padding: 44px 20px 14px; border-radius: 16px; box-shadow: 0 18px 60px rgba(0, 0, 0, .2), 0 0 0 1.5px var(--line); }
+  .journey .j-face { width: 420px; margin-left: -210px; }
+  .demo-list header { height: 0; padding: 0; overflow: visible; }
+  .demo-list .shut { position: absolute; top: 20px; right: var(--side); }
+  .demo-list .in { width: 640px; max-width: 100%; margin: 0 auto; padding-top: 26px; }
 }
-@media (prefers-reduced-motion: reduce) { .journey .j-words span, .demo-sign { animation: none; } .hand, .jump, .pane span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .journey .j-words span, .demo-sign.tells-code { animation: none; } .hand, .jump, .pane span { transition: none; } }
 .lockscreen { position: absolute; inset: 0; z-index: 55; background: var(--paper) var(--grain); overflow: hidden; }
 .lockscreen .ringer { position: absolute; left: 0; right: 0; bottom: 0; }
 .lock-time { position: relative; text-align: center; padding-top: 38px; }
 .lock-time .serif { font-size: 84px; line-height: 1; text-shadow: 3px 2px 0 var(--mis); }
-.lockscreen .list { position: relative; margin: 26px 14px 0; }
+.lockscreen .list { position: relative; margin: 26px var(--side) 0; }
 /* on a computer */
 .pushes { position: absolute; top: 12px; right: 24px; width: 380px; z-index: 70; display: grid; gap: 10px; }
 .push { align-items: flex-start; width: 100%; }

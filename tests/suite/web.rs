@@ -21,7 +21,10 @@ fn the_demo_is_the_app_under_its_own_address_for_anybody() {
         let r = ask("GET", path, &[]);
         assert_eq!((r.status, r.get("set-cookie")), (200, None), "{path}");
         let page = body(&r);
-        assert!(page.contains("/demo/app/") && page.contains("<title>moi demo</title>"), "{path}");
+        assert!(
+            page.contains("/demo/app/") && page.contains(r#"apple-mobile-web-app-title" content="moi demo""#),
+            "{path}"
+        );
     }
     assert_eq!(ask("DELETE", "/demo/apps", &[]).status, 405);
     assert_eq!(ask("POST", "/demo/", &[]).status, 405);
