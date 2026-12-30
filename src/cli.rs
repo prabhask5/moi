@@ -1091,7 +1091,18 @@ fn mcp(cli: &Cli, command: &McpCommand, host: Arc<dyn Host>, out: &mut dyn Write
 /// A command that needs root, started by another user, is started again through sudo
 /// ([`crate::elevate`]); this process then only waits for it and passes its exit code on.
 pub fn run() -> ExitCode {
-    let cli = command_line(std::env::args_os().collect()).unwrap_or_else(|e| e.exit());
+    let given: Vec<_> = std::env::args_os().collect();
+    let as_json = given.iter().take_while(|arg| *arg != "--").any(|arg| arg == "--json");
+    let cli = command_line(given).unwrap_or_else(|e| {
+        // whoever reads documents gets one, also where the line itself is wrong
+        if as_json && e.use_stderr() {
+            let said = e.to_string();
+            let message = said.lines().next().unwrap_or_default().trim_start_matches("error: ");
+            let error = json!({ "kind": "usage", "message": message.trim_end_matches(':'), "exit_code": 2 });
+            print_json(&mut std::io::stdout(), &json!({ "ok": false, "error": error }));
+        }
+        e.exit()
+    });
     let ui = install_terminal(&cli);
     let stdout = std::io::stdout();
     let mut locked = stdout.lock();
