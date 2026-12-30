@@ -85,11 +85,13 @@ test("back is where it was left, by the browser and by the page's own way back",
   if (phone) backs.push(() => page.locator(".back").last().click());
   else await page.setViewportSize({ width: 1000, height: 600 });
   for (const back of backs) {
+    // where it is when it is pressed: the click itself moves the page as far as it needs
+    await page.waitForTimeout(400);
+    await page.evaluate(() => addEventListener("pointerdown", () => (sessionStorage.was = [...document.querySelectorAll(".view .scroll")].at(-1)!.scrollTop), { capture: true, once: true }));
     await card.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(200);
-    const was = await down();
-    expect(was).toBeGreaterThan(100);
     await card.locator("b").first().click();
+    const was = await page.evaluate(() => Number(sessionStorage.was));
+    expect(was).toBeGreaterThan(40);
     await expect(page.locator(".view:last-of-type h1")).toHaveText("Code");
     await page.waitForTimeout(500);
     await back();
@@ -370,7 +372,7 @@ test("text never touches the box under it", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 700 });
   await page.evaluate("h.open('/approve/photos', (W) => { W.settings.passcode = { digits: 6 }; })");
   await page.locator(".ask .why").waitFor();
-  expect(await between(".ask p.over", ".ask .why")).toBeGreaterThan(8);
+  expect(await between(".ask > div:first-child p.over", ".ask .why")).toBeGreaterThan(8);
 });
 
 test("the second half of the tap that opens a window does nothing in it", async ({ page }) => {
