@@ -188,6 +188,7 @@ export const JOURNEYS = [
       { part: "What nobody needs", says: "An old job. moi asks before it removes it.", does: async (h) => (await h.rest(900), await h.press('[data-do="answer:yes"]'), await h.rest(1500), await h.tap("Stay")) },
       { says: "With your passcode it is gone.", does: async (h) => (await yes(h, '[data-do="answer:yes"]'), await h.rest(900)) },
       { part: "A secret", says: "GitHub refuses its secret.", does: async (h) => (await h.press('.need [data-go="/server/secrets"]'), await h.rest(1500), await h.press('[data-go="/server/secrets/github"]')) },
+      { says: "An empty field says so.", does: async (h) => (await h.press('[data-do="save"]'), await h.rest(1200)) },
       { says: "A wrong one is not taken.", does: async (h) => (await h.write("input[type=password]", "wrong"), await yes(h, '[data-do="save"]'), await h.rest(900)) },
       { says: "A good one is kept.", does: async (h) => (await h.write("input[type=password]", "FAKE-new-token"), await yes(h, '[data-do="save"]'), await h.rest(3400)) },
       { says: "Shown for half a minute.", does: async (h) => (await yes(h, '[data-do="show"][data-on="adguard"]'), await h.rest(2600), await h.tap("Copy"), await h.rest(1100), await h.tap("Hide")) },

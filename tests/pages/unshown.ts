@@ -22,6 +22,8 @@ export const UNSHOWN: Unshown[] = [
   ["settings", "your server", INSTEAD],
   ["asking", "kept on this device", DEVICE],
   ["gate", "Not that one.\"); }", RARE],
+  ["gate", "Nobody has a passcode yet", "A server where nobody chose one, or whoever came in with a passkey only. app.spec.ts signs in there."],
+  ["app", "It could not be loaded. Try again.", "The signal went in the first three seconds, before the window that asks was here."],
   ["gate", "Choose a passcode first, in Settings.", "Whoever is signed in has a passcode or a passkey."],
   ["gate", "The new passcode is checked by your server.", RARE],
   ["passcode", "Backspace", KEYBOARD],

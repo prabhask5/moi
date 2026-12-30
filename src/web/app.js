@@ -432,14 +432,17 @@ const CLIP = { true: "It is gone from the clipboard in a minute.", false: "It st
 /** What only some pages need is fetched when it is needed, once: where that failed, it is tried again. */
 const parts = {};
 const part = (name) =>
-  (parts[name] ??= import(name).catch((e) => {
+  (parts[name] ??= import(name).catch(() => {
     delete parts[name];
-    throw e;
+    throw new Error(navigator.onLine === false ? "There is no signal. Try again when there is." : "It could not be loaded. Try again.");
   }));
 /** Who gets in, the lock and the window of a risky action: fetched when one of them is needed. */
 let gating = null, gates = null;
 const gate = () =>
-  (gating ??= part("./gate.js").then((m) => (gates = m.make({ ui, source, data, keep, kept, sheet, shut, start, wide: () => computer.matches }))));
+  (gating ??= part("./gate.js").then((m) => (gates = m.make({ ui, source, data, keep, kept, sheet, shut, start, wide: () => computer.matches }))).catch((e) => {
+    gating = null;
+    throw e;
+  }));
 /** Ask for the passcode, or a passkey: `run(proof)` does what is asked, in the same window. */
 export const prove = async (title, line, purpose, run, stay, meanwhile) => {
   try {
@@ -584,7 +587,10 @@ const verbs = {
   save: async (id) => {
     const here = view, f = $("input[type=password]", view), e = $("[data-error]", view), value = f?.value.trim();
     if (!f) return;
-    if (!value) return f.focus();
+    if (!value) {
+      e.textContent = "Type or paste the new one first.";
+      return f.focus();
+    }
     e.textContent = "";
     const s = D.secrets.list.find((x) => x.id === id);
     try {
@@ -720,7 +726,7 @@ const verbs = {
     }
   },
   "push:down": () => act("push down", { on: !D.settings.rings_down }),
-  "push:test": (id) => act("app devices test", { device: id }),
+  "push:test": async (id) => (await act("app devices test", { device: id })) && done("The test is on its way.", `${D.settings.ringing.find((d) => d.id === id)?.name || "It"} rings in a moment.`),
   link,
   "link:revoke": (id) => {
     gone("undo");
@@ -1311,7 +1317,13 @@ export const start = async (to, how = {}) => {
 let early = null;
 const opened = async (to, how = {}) => {
   const next = find(to.split("?")[0]);
-  if (next.name === "missing" && !D) return go(to, { replace: true });
+  // the places are there on a wrong address too, for whoever is in
+  if (next.name === "missing" && !D) {
+    D = await (early || source.state()).catch(() => null);
+    early = null;
+    if (D && !D.seen_at) source.listen(tells);
+    return go(to, { replace: true });
+  }
   // signed out while there was no signal: the server is told before anything else
   if (kept("left")) {
     const done = await source.signout(kept("left") === "all").then(() => true, (e) => !e.away && !e.stopped);
@@ -1428,6 +1440,8 @@ export const boot = async () => {
     };
     setTimeout(tip, 20000);
   }
+  // the window that asks is here before it is needed, also when the signal goes meanwhile
+  setTimeout(() => gate().catch(() => {}), 3000);
   // a tap on a push while moi is open goes to its page
   navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});

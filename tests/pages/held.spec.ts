@@ -447,7 +447,11 @@ test("a graph draws only what moves, and looks as if all of it had been drawn", 
     let differs = 0;
     const same = () => {
       const [a, b] = two.map((g) => g.cv.getContext("2d").getImageData(0, 0, g.cv.width, g.cv.height).data);
-      for (let i = 0; i < a.length; i++) differs = Math.max(differs, Math.abs(a[i] - b[i]));
+      // as it is seen: the colour of what is hardly there is hardly seen
+      for (let i = 0; i < a.length; i++) {
+        const o = i | 3;
+        differs = Math.max(differs, i === o ? Math.abs(a[i] - b[i]) : Math.abs(a[i] * a[o] - b[i] * b[o]) / 255);
+      }
     };
     two.forEach((g) => g.stands(was));
     let now = was;
@@ -474,4 +478,24 @@ test("a graph draws only what moves, and looks as if all of it had been drawn", 
   expect(is.differs).toBeLessThan(12);
   if (process.env.SAYS) console.log(is);
   expect(is.share).toBeLessThan(0.5);
+});
+
+test("a card stays as high while its app updates", async ({ page }) => {
+  await at(page, "/apps");
+  const card = page.locator('[data-k="app-photos"] .line'), high = () => card.evaluate((e) => e.getBoundingClientRect().height);
+  const before = await high();
+  await page.locator('[data-do="update"][data-on="photos"]').click();
+  await expect(card).toContainText("updating");
+  expect(Math.abs((await high()) - before)).toBeLessThan(1);
+});
+
+test("a wrong address has the places and what waits, and an empty field says so", async ({ page }) => {
+  await at(page, "/");
+  await page.goto(`${s.origin}/demo/nowhere`);
+  await expect(page.locator(".view:last-of-type h1")).toHaveText("moi has no such page");
+  const wide = test.info().project.name === "computer";
+  await expect(page.locator(wide ? '#rail [data-go="/"]' : '.tabs [data-go="/"]').last()).toContainText("3");
+  await at(page, "/server/secrets/github");
+  await page.locator('[data-do="save"]').click();
+  await expect(page.locator("[data-error]").last()).toHaveText("Type or paste the new one first.");
 });

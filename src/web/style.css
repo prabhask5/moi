@@ -250,7 +250,8 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
 .app .day { margin-top: 14px; }
 .app .pr { border-radius: 10px; flex: none; }
 .app .line .grow b { font-size: calc(16 * var(--t)); overflow-wrap: anywhere; }
-.app .line .grow { overflow-wrap: anywhere; }
+/* a third line takes the room of the picture beside it: a card does not grow while its app updates */
+.app .line .grow { overflow-wrap: anywhere; margin-block: calc(-7 * var(--t)); }
 .foot { display: flex; justify-content: space-between; margin-top: 7px; }
 .foot.near { margin-top: 2px; }
 .foot.more { margin-top: 11px; font-size: calc(14 * var(--t)); }
