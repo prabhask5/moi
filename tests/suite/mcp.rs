@@ -3,9 +3,15 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::path::Path;
+
 use cestmoi::cli::Cli;
+use cestmoi::host::{FixtureHost, Host};
+use cestmoi::mcp::lock;
 use cestmoi::mcp::tiers::{self, Tier, Why};
 use clap::CommandFactory;
+
+use crate::common;
 
 fn paths(cmd: &clap::Command, prefix: &str, out: &mut Vec<String>) {
     for sub in cmd.get_subcommands() {
@@ -338,4 +344,43 @@ fn what_reads_reads_with_every_flag() {
             assert_eq!(reads, only_reads.iter().any(|r| line.starts_with(r)), "`{line}`");
         }
     }
+}
+
+/// `moi devbox update` runs `devbox up`, which runs `moi firewall apply`: a process of its own, whose
+/// parents lead to the one that holds the lock and waits for it.
+#[test]
+fn a_command_that_a_change_started_through_another_program_is_part_of_it() {
+    let host = FixtureHost::open(&common::fixture_dir("minimal"))
+        .unwrap()
+        .with_overlay(&common::scratch("change-inside-a-change"))
+        .unwrap();
+    let write = |path: &str, text: &str| host.write(Path::new(path), text.as_bytes(), 0o644).unwrap();
+    for of in ["self", "4200"] {
+        host.create_dir_all(Path::new(&format!("/proc/{of}")), 0o555).unwrap();
+    }
+    let held = host.lock(Path::new(lock::LOCK)).unwrap().unwrap();
+    write(lock::WHO, "moi devbox update\n4100\n");
+    write("/proc/self/stat", "4300 (moi) S 4200 4100 1 0");
+    write("/proc/4200/stat", "4200 (a program) of (brackets) S 4100 4100 1 0");
+    assert!(
+        lock::take(&host, "moi firewall apply", "moi firewall apply").unwrap().is_none(),
+        "it takes no lock of its own"
+    );
+
+    // one started from somewhere else waits, and says for whom
+    write("/proc/4200/stat", "4200 (bash) S 1 4200 1 0");
+    let said = lock::take(&host, "moi firewall apply", "moi firewall apply").unwrap_err().to_string();
+    assert!(said.contains("another change is running (`moi devbox update`): moi waited a minute"), "{said}");
+
+    // and so does everything while a job of the daemon's holds it, which names no process
+    write("/proc/4200/stat", "4200 (devbox) S 4100 4100 1 0");
+    write(lock::WHO, "the daemon's job routes\n\n");
+    assert!(lock::take(&host, "moi firewall apply", "moi firewall apply").is_err());
+    drop(held);
+    let own = lock::take(&host, "moi firewall apply", "moi firewall apply").unwrap();
+    assert!(own.is_some());
+    assert_eq!(
+        host.read_to_string(Path::new(lock::WHO)).unwrap(),
+        format!("moi firewall apply\n{}\n", std::process::id())
+    );
 }
