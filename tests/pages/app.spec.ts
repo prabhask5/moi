@@ -26,6 +26,57 @@ test("Demo mode in Settings leads from the server into the demo", async ({ page,
   await expect(page.locator(".demo-sign")).toBeVisible();
 });
 
+test("a page that is left while it asks for the passcode takes its question with it", async ({ page }) => {
+  const s = await Server.start("demo = true\n");
+  try {
+    await page.addInitScript(() => (sessionStorage.setItem("moi/demo:open", "1"), sessionStorage.setItem("moi/demo:dot", "1")));
+    await page.goto(`${s.origin}/demo/`);
+    await expect(title(page)).toBeVisible();
+    const terminal = page.locator('[data-go="/terminal"]:visible'), asked = view(page).locator(".over-page .asks");
+    for (const _ of [1, 2]) {
+      await terminal.click();
+      await expect(asked).toBeVisible();
+      await page.goBack();
+      await expect(asked).toHaveCount(0);
+      // what is typed now is meant for nobody
+      await page.keyboard.type("402711");
+      await page.waitForTimeout(1500);
+      await expect(view(page).locator(".screen")).toHaveCount(0);
+      expect(new URL(page.url()).pathname).toBe("/demo/");
+    }
+    // a button that asked can be pressed again on the way back to its page
+    await page.goto(`${s.origin}/demo/mcp-sessions/laptop/writes`);
+    await does(page, "more").click();
+    await expect(asked).toBeVisible();
+    await page.goBack();
+    await expect(asked).toHaveCount(0);
+    await page.goForward();
+    await page.waitForTimeout(400);
+    await expect(does(page, "more")).not.toHaveAttribute("aria-busy", "true");
+    await does(page, "more").click();
+    await expect(asked).toBeVisible();
+  } finally {
+    await s.stop();
+  }
+});
+
+test("a place in the rail never takes over the waiting of the button that stood there", async ({ page }) => {
+  test.skip(phone(), "a phone has no rail");
+  const s = await Server.start("demo = true\n");
+  try {
+    await page.addInitScript(() => (sessionStorage.setItem("moi/demo:open", "1"), sessionStorage.setItem("moi/demo:dot", "1")));
+    await page.goto(`${s.origin}/demo/mcp-sessions`);
+    const settings = page.locator('#rail [data-go="/settings"]');
+    await expect(settings).toBeVisible();
+    // as it is when a row of the rail goes while one of its buttons is on its way
+    await settings.evaluate((b) => b.setAttribute("aria-busy", "true"));
+    await view(page).locator('[data-choice="mcp"] button').last().click();
+    await expect(settings).not.toHaveAttribute("aria-busy", "true");
+  } finally {
+    await s.stop();
+  }
+});
+
 test("a first passcode, then moi opens, and every page draws what this server has", async ({ page, context }) => {
   const wrong = troubles(page);
   await setUp(page, context, s);

@@ -125,6 +125,7 @@ const drawRail = () => {
   const h = `<span class="logo">moi</span>${all() ? TABS.map(([k, t, go]) => `<button class="${k === tab ? "on" : ""}" data-go="${go}"${k === tab ? ' aria-current="page"' : ""}>${icon(k)}<span>${t}</span><em>${k === "home" && needs() ? needs() : ""}</em></button>`).join("") : `<button class="${tab === "mcp" ? "on" : ""}" data-go="/mcp-sessions">${icon("mcp")}<span>MCP</span><em>${needs() || ""}</em></button>`}<div class="grow"></div>${w}${all() ? `<button data-do="link">${icon("link")}<span>Context link</span></button>` : ""}<button class="${at.path.startsWith("/settings") ? "on" : ""}" data-go="/settings">${icon("settings")}<span>Settings</span></button>`;
   if (rail.childElementCount) patch(rail, h);
   else rail.innerHTML = h;
+  marks();
 };
 const missing = () => ({ art: one("plug", GHOST, 200, { cell: 4.6 }), title: "moi has no such page", sub: "The link may be old.", body: button("To Home", { b: 1, go: "/" }), back: ["/", "Home"] });
 /** A page that breaks takes only itself: the places and the rest of moi go on. */
@@ -202,6 +203,13 @@ export const refresh = (how) => {
   marks();
   icons();
 };
+/** What a page still asks when it is left, nobody answers any more: whoever waits for the answer hears so. */
+const drops = (old) =>
+  $$(".over-page", old).forEach((w) => {
+    if (w.shut) return;
+    w.shut = true;
+    w.onshut?.();
+  });
 /** Show a page: its prints come out of the ones that were there, its words slide in after them. */
 const show = (to, how = {}) => {
   const last = at, old = view?.isConnected ? view : null, first = !old;
@@ -226,6 +234,7 @@ const show = (to, how = {}) => {
   if (s) s.addEventListener("scroll", () => s.parentElement.classList.toggle("under-bar", s.scrollTop > 6), { passive: true });
   const i0 = ORDER.indexOf(last?.name), i1 = ORDER.indexOf(at.name), backward = i1 >= 0 && i0 > i1, P = big(view), hero = how.rect;
   if (old) {
+    drops(old);
     mv(old, hero ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${backward ? 14 : -14}px)` }], 220, 0, "ease-in", { fill: "forwards" });
     const goes = $$(":scope>.view", stage).filter((x) => x !== view);
     goes.forEach((x) => (x.inert = true));
@@ -284,8 +293,10 @@ const lives = () => {
   }
 };
 /** Go to a page of the app. */
+let turns = 0;
 export const go = async (to, how = {}) => {
   if (!to.startsWith("/")) return;
+  const turn = ++turns;
   const [bare, query = ""] = to.split("?"), next = find(bare);
   // from a page that is open to anybody (the setup's last step), where nothing of the server is here yet
   if (!D && ![...OPEN, "missing"].includes(next.name)) return start(to);
@@ -295,7 +306,10 @@ export const go = async (to, how = {}) => {
   if (next.name === "terminal") {
     // opened by its address, there is no page yet for the passkey's question to stand over: its own, empty
     if (!view) show(next, { ...how, locked: true });
-    if (!(await unlock())) return at === next ? go("/", { replace: true }) : history.back();
+    const inside = await unlock();
+    // somebody went on while it asked
+    if (turn !== turns) return;
+    if (!inside) return at === next ? go("/", { replace: true }) : history.back();
     if (at === next) return openTerminal();
   }
   if (next.name === "approval") ask(next.arg);
@@ -919,6 +933,8 @@ let states = 0;
 const told = new Set();
 const keyOf = (b) => `${b.dataset.do.replace(/!$/, "")} ${b.dataset.on || ""}`;
 const marks = () => {
+  // a button that became another one, which does nothing by itself, is on its way to nothing
+  $$("button[aria-busy]:not([data-do])", document.body).forEach((b) => b.removeAttribute("aria-busy"));
   for (const b of $$("button[data-do]", document.body)) {
     if (ui.away && !OWN.has(b.dataset.do)) b.setAttribute("aria-disabled", "true");
     else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");
