@@ -436,7 +436,7 @@ pub fn graph(
     db: &Db,
     metric: &str,
     key: &str,
-    app: Option<&super::apps::App>,
+    app: Option<&super::apps::Under>,
 ) -> Result<Graph, String> {
     let config = &loaded.config;
     let now = crate::host::unix_seconds(host.now());
@@ -448,7 +448,7 @@ pub fn graph(
         "7d" => 7200,
         _ => 28_800,
     };
-    let sum = |stats: &Value, app: &super::apps::App, field: &str| {
+    let sum = |stats: &Value, app: &super::apps::Under, field: &str| {
         // a task of a Swarm service has another name after each start
         let task = format!("{}.", app.service);
         let is = |n: &str| app.parts.iter().any(|p| p == n) || (!app.service.is_empty() && n.starts_with(&task));

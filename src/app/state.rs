@@ -110,6 +110,23 @@ pub fn whole(here: &Here<'_>, who: &Who) -> Value {
 
 // ------------------------------------------------------------------------------------ the parts
 
+/// Under which names the numbers of an app are kept, from the apps as they were read last: to look at
+/// every container again is a second a graph would wait for.
+///
+/// # Errors
+/// When there is no such app, or Docker does not answer.
+pub fn under(here: &Here<'_>, id: &str) -> Result<apps::Under, String> {
+    let kept = super::live::parts(here.cx, &[("apps", seconds(2), part_apps as super::live::Make)]);
+    let kept = kept.get("apps").and_then(|list| list.as_array()?.iter().find(|a| a["id"] == id));
+    if let Some(app) = kept.and_then(|a| serde_json::from_value(a.clone()).ok()) {
+        return Ok(app);
+    }
+    // one that is new since then
+    let app = apps::list(&here.cx.host, &here.loaded, &here.db)?.into_iter().find(|a| a.id == id);
+    app.map(|a| apps::Under { id: a.id, parts: a.parts, service: a.service, monitor_id: a.monitor_id })
+        .ok_or_else(|| "no app has this name".to_string())
+}
+
 /// The apps, with what each uses now.
 fn part_apps(cx: &Cx) -> Value {
     let Some(w) = with(cx) else { return json!([]) };

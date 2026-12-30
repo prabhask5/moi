@@ -1532,6 +1532,26 @@ fn each_app_has_a_month_of_moi_s_own_readings() {
     assert_eq!(up, None);
 }
 
+/// To look at every container again takes a second on a server with many: a page that opens an app has
+/// just been told of all of them.
+#[test]
+fn a_graph_of_an_app_does_not_look_for_the_app_again() {
+    let (s, _) = signed_in("app-graph-kept", "");
+    let id = s.json("/api/v1/state")["apps"][0]["id"].as_str().unwrap().to_string();
+    let looks = || s.fixture.docker_requests().iter().filter(|r| r.contains("/containers/")).count();
+    let (before, since) = (looks(), std::time::Instant::now());
+    let g = s.json(&format!("/api/v1/graph?metric=amem&range=24h&of={id}"));
+    assert_eq!(g["values"].as_array().unwrap().len(), 97, "{g}");
+    // what is older than this is read again behind it
+    if since.elapsed() < Duration::from_secs(1) {
+        assert_eq!(looks(), before);
+    }
+    let none = s.json("/api/v1/graph?metric=amem&range=24h&of=nothing");
+    assert_eq!(none["error"]["message"], "No app has this name.", "{none}");
+    assert!(s.json("/api/v1/state")["apps"][0].get("monitor_id").is_none(), "a page has no use for it");
+    assert!(printed(&s, &["apps"])["apps"][0].get("monitor_id").is_none());
+}
+
 fn used(name: &str, image: &str, project: &str, mem: f64, cpu: f64) -> metrics::Used {
     let container = json!({ "Id": name, "Names": [format!("/{name}")], "Image": image, "State": "running",
         "Labels": { "com.docker.compose.project": project } });

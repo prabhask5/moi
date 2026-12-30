@@ -301,10 +301,7 @@ fn graph(here: &Here<'_>) -> Result<Value, String> {
     let q = |k: &str| here.req.query.get(k).map_or("", String::as_str);
     let app = match q("of") {
         "" => None,
-        id => {
-            let list = super::apps::list(&here.cx.host, &here.loaded, &here.db)?;
-            Some(list.into_iter().find(|a| a.id == id).ok_or("no app has this name")?)
-        }
+        id => Some(super::state::under(here, id)?),
     };
     metrics::graph(&here.cx.host, &here.loaded, &here.db, q("metric"), q("range"), app.as_ref()).map(|g| json!(g))
 }
