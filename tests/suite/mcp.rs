@@ -355,8 +355,8 @@ fn a_command_that_a_change_started_through_another_program_is_part_of_it() {
         .with_overlay(&common::scratch("change-inside-a-change"))
         .unwrap();
     let write = |path: &str, text: &str| host.write(Path::new(path), text.as_bytes(), 0o644).unwrap();
-    for of in ["self", "4200"] {
-        host.create_dir_all(Path::new(&format!("/proc/{of}")), 0o555).unwrap();
+    for dir in ["/run", "/proc/self", "/proc/4200"] {
+        host.create_dir_all(Path::new(dir), 0o755).unwrap();
     }
     let held = host.lock(Path::new(lock::LOCK)).unwrap().unwrap();
     write(lock::WHO, "moi devbox update\n4100\n");
