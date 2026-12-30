@@ -380,6 +380,18 @@ fn moi_with_overlay(overlay: &std::path::Path, args: &[&str]) -> std::process::O
 }
 
 #[test]
+fn a_kind_of_history_that_is_not_there_is_not_no_history() {
+    let overlay = common::scratch("cli-kinds-of-history");
+    assert_eq!(moi_with_overlay(&overlay, &["data", "fungible", "/mnt/storage/downloads"]).status.code(), Some(0));
+    let log = |args: &[&str]| text(&moi_with_overlay(&overlay, args).stdout);
+    assert!(log(&["log"]).contains("data.fungible"), "{}", log(&["log"]));
+    let none = "nothing of this kind is kept yet: `moi log` shows everything\n";
+    assert_eq!(log(&["log", "--only", "devbox"]), none);
+    assert_eq!(log(&["log", "--only", "snapshots"]), none);
+    assert_eq!(log(&["log", "-n", "0"]), "none asked for: `moi log -n 20` shows the newest twenty\n");
+}
+
+#[test]
 fn log_and_diff_before_the_first_snapshot_say_so() {
     let overlay = common::scratch("cli-no-history");
     let out = moi_with_overlay(&overlay, &["log"]);

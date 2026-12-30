@@ -1129,7 +1129,7 @@ never answered by `--yes`.
 | src/devbox.rs `look_at_sleeps`, `sleeps_warning` (a problem on the screen) | `devbox: the devbox's sleeps wrote {}: {warning}`, the warning being devbox's, with the command `moi devbox up --idle {}m`: twice the idle time it has |
 | src/devbox.rs `reports_elsewhere` (the screen's "Waiting for you") | `devbox reports its updates to {at}, where Uptime Kuma no longer answers (it is at {at_now}): devbox gets the address it has now with` and the command `moi devbox up` |
 | src/devbox.rs `updated` (the screen's "Lately", the daily job's message) | `devbox updated from {} to {}`; `devbox {} installed` |
-| src/cli.rs `log` | one of devbox's own changes: `{when}  devbox updated from {from} to {to} ({})`, and under each of devbox's changes `kept by devbox, in {}` (/var/lib/devbox/changes.jsonl) |
+| src/cli.rs `log` | one of devbox's own changes: `{when}  devbox updated from {from} to {to} ({})`, and under each of devbox's changes `kept by devbox, in {}` (/var/lib/devbox/changes.jsonl) · ``nothing of this kind is kept yet: `moi log` shows everything`` · ``none asked for: `moi log -n 20` shows the newest twenty`` |
 
 ### devbox's own text, shown through moi (devbox_core)
 

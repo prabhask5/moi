@@ -85,11 +85,13 @@ test("back is where it was left, by the browser and by the page's own way back",
   if (phone) backs.push(() => page.locator(".back").last().click());
   else await page.setViewportSize({ width: 1000, height: 600 });
   for (const back of backs) {
+    // where it is when it is pressed: the click itself moves the page as far as it needs
+    await page.waitForTimeout(400);
+    await page.evaluate(() => addEventListener("pointerdown", () => (sessionStorage.was = [...document.querySelectorAll(".view .scroll")].at(-1)!.scrollTop), { capture: true, once: true }));
     await card.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(200);
-    const was = await down();
-    expect(was).toBeGreaterThan(100);
     await card.locator("b").first().click();
+    const was = await page.evaluate(() => Number(sessionStorage.was));
+    expect(was).toBeGreaterThan(40);
     await expect(page.locator(".view:last-of-type h1")).toHaveText("Code");
     await page.waitForTimeout(500);
     await back();
@@ -175,8 +177,8 @@ test("Apps counts what is up, and says what is not", async ({ page }) => {
 test("a session that ends takes its question with it", async ({ page }) => {
   await at(page, "/mcp-sessions");
   const view = page.locator(".view:last-of-type");
-  await page.locator('[data-do="end:grant"][data-on="laptop"]').click();
-  await expect(page.locator('[data-do="end:grant"][data-on="laptop"]')).toHaveCount(0);
+  await page.locator('[data-do="end:grant"][data-on="checks"]').click();
+  await expect(page.locator('[data-do="end:grant"][data-on="checks"]')).toHaveCount(0);
   await page.evaluate("h.open('/')");
   await expect(view).not.toContainText("Remove photos");
   await page.evaluate("h.open('/approve/photos')");
@@ -352,4 +354,79 @@ test("Terminal is as it was left", async ({ page }) => {
   await expect(page.locator(".view:last-of-type h1")).toBeVisible();
   await page.locator('[data-go="/terminal"]:visible').first().click();
   await expect(rows).toContainText("radio.home", { timeout: 10_000 });
+});
+
+test("text never touches the box under it", async ({ page }) => {
+  const between = (above: string, under: string) =>
+    page.evaluate(([a, b]) => {
+      const last = (s: string) => [...document.querySelectorAll(s)].at(-1)!;
+      const range = document.createRange();
+      range.selectNodeContents(last(a));
+      return last(b).getBoundingClientRect().top - range.getBoundingClientRect().bottom;
+    }, [above, under]);
+  await at(page, "/", "(W) => { W.settings.passkeys = []; W.settings.passcode = null; }");
+  await page.evaluate("h.signsOut()");
+  await page.locator(".gate-pad .command").waitFor();
+  expect(await between(".gate-pad .pad-line", ".gate-pad .command")).toBeGreaterThan(8);
+  if (test.info().project.name === "phone") return;
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.evaluate("h.open('/approve/photos', (W) => { W.settings.passcode = { digits: 6 }; })");
+  await page.locator(".ask .why").waitFor();
+  expect(await between(".ask > div:first-child p.over", ".ask .why")).toBeGreaterThan(8);
+});
+
+test("the second half of the tap that opens a window does nothing in it", async ({ page }) => {
+  await at(page, "/apps/media");
+  const restart = page.locator('[data-do="restart"]').first();
+  const box = (await restart.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(120);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(800);
+  await expect(page.locator(".sheet")).toBeVisible();
+});
+
+test("a message that is no longer true goes", async ({ page }) => {
+  await at(page, "/apps");
+  await page.locator('[data-do="mute"]').first().click();
+  await page.getByRole("button", { name: "1 hour" }).click();
+  await expect(page.locator(".say .do")).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.locator('[data-do="ring"]').first().click();
+  await expect(page.locator(".say .do")).toHaveCount(0);
+});
+
+test("a picture that waited is there again when it is over", async ({ page }) => {
+  await at(page, "/server/devbox");
+  const view = page.locator(".view:last-of-type"), cv = view.locator(".art canvas").first();
+  const drawn = () => cv.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  await page.waitForTimeout(1800);
+  const was = await drawn();
+  await view.locator('[data-do="devbox:update"]').click();
+  await expect(view).toContainText("updated just now", { timeout: 15_000 });
+  await expect.poll(drawn, { timeout: 5000 }).toBe(was);
+  await page.waitForTimeout(1200);
+  expect(await drawn()).toBe(was);
+});
+
+test("Update all stays away until all are done", async ({ page }) => {
+  await at(page, "/apps", "(W) => (W.needs = [], Object.assign(W.apps[0], { state: 'up', since: null }))");
+  const all = page.locator('[data-do="update:all"]');
+  await all.click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const w = window as unknown as { back: boolean };
+    const look = () => ((w.back ||= !!document.querySelector('.view:last-of-type [data-do="update:all"]')), requestAnimationFrame(look));
+    look();
+  });
+  await expect(page.locator(".view:last-of-type")).toContainText("Everything is up to date", { timeout: 25_000 });
+  expect(await page.evaluate(() => (window as unknown as { back: boolean }).back)).toBe(false);
+});
+
+test("Settings tells of the first link that ends, and who uses moi is who is there", async ({ page }) => {
+  await at(page, "/settings", "(W) => { W.settings.links.unshift({ id: 'l2', made: 1798123200, until: W.settings.links[0].until + 1200, opened: 0 }); W.mcp.grants = W.mcp.grants.slice(2); }");
+  const view = page.locator(".view:last-of-type");
+  await expect(view).toContainText("2 open, the first ends in 39 min");
+  await page.evaluate("h.open('/mcp-sessions')");
+  await expect(view).toContainText("ChatGPT, with what you let it do.");
 });

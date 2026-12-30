@@ -112,8 +112,8 @@ const appCard = (a, now, D) => {
 /** Which ones moi can't call up: one by its name, more by how many. */
 const offs = (off) =>
   off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "unwatched" ? "not watched" : off[0].state}.` : `${[["stopped", "stopped"], ["starting", "starting"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
-export const apps = ({ D, wide, now }) => {
-  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => ["stopped", "unwatched"].includes(a.state) || (a.state === "starting" && !wasDown(a)));
+export const apps = ({ D, ui, wide, now }) => {
+  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = !!ui?.updates || D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => ["stopped", "unwatched"].includes(a.state) || (a.state === "starting" && !wasDown(a)));
   const sorted = [...D.apps].sort((a, b) => wasDown(b) - wasDown(a) || a.order - b.order);
   return {
     art: n ? crowd(sorted.map((a) => ["box", inks(a), box(a)]), wide) : "",
@@ -128,9 +128,9 @@ export const app = ({ D, wide, now, arg }) => {
   if (!a) return none("box", "No app has this name", "It may have been removed.", ["/apps", "Apps"], wide);
   const top = busy(a) ? card(work(a)) : a.state === "down" ? says(runs(a) ? "Restart it" : "It does not answer", esc(a.down_note || "It may come back by itself."), [runs(a) ? button("Restart", { k: 1, do: "restart", on: a.id }) : elsewhere(a, D), mute(a, now)]) : a.next && a.updates && a.state !== "stopped" ? says(`${esc(a.version)} → ${esc(a.next)}`, "Its data is copied first. About a minute.", button("Update", { b: 1, k: 1, do: "update", on: a.id })) : "";
   const was = card(`${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot quiet small near"><span>last 30 days</span><span>${share(a.up30, 2)}</span></div>`);
-  const graphs = list(...["ping", "amem", "acpu"].filter((m) => !(a.no || []).includes(m)).map((m) => graph(m, { app: a.id, h: 74, of: m === "ping" ? "asked every minute" : "" })));
+  const graphs = list(...["ping", "amem", "acpu"].filter((m) => !(a.no || []).includes(m)).map((m) => graph(m, { app: a.id, h: 74, of: m === "ping" ? (a.state === "unwatched" ? "not asked now" : "asked every minute") : "" })));
   const about = facts([["Address", named(a.address)], ...(a.home && a.home !== a.address ? [["At home", esc(a.home)]] : []), ["Who may open it", who(a)], ["Version", esc(a.version)], ["Runs", a.containers == null ? null : !runs(a) ? where(a, D).slice(5, -1) : plural(a.containers, "container", "containers")], ["Backed up", a.backed_up ? dayAndClock(a.backed_up, now) : a.fungible ? "no, it can be made again" : null], ["Named by", a.by && a.by !== "moi" ? esc(a.by) : null]]);
-  const buttons = `<div class="two apart">${!runs(a) ? elsewhere(a, D) : button("Restart", { do: "restart", on: a.id }) + (a.state === "stopped" ? button("Start", { do: "start", on: a.id }) : button("Stop", { do: "stop", on: a.id }))}${a.monitor === false ? "" : button(a.state === "unwatched" ? "Watch again" : "Stop watching", { do: a.state === "unwatched" ? "watch" : "unwatch", on: a.id })}</div>`;
+  const buttons = `<div class="two apart">${!runs(a) ? elsewhere(a, D) : (a.state === "stopped" ? button("Start", { do: "start", on: a.id }) : button("Restart", { do: "restart", on: a.id }) + button("Stop", { do: "stop", on: a.id }))}${a.monitor === false ? "" : button(a.state === "unwatched" ? "Watch again" : "Stop watching", { do: a.state === "unwatched" ? "watch" : "unwatch", on: a.id })}</div>`;
   const l = busy(a) ? `Away for about ${a.state === "updating" ? "a minute" : "20 seconds"}.` : line(a, now) || (a.up_since ? `Up for ${roughly(now - a.up_since)}.` : "");
   return {
     art: one("box", inks(a), wide ? 190 : 170, { cell: 4.2, fit: 1.06, ...box(a) }),
@@ -148,6 +148,8 @@ const LEVEL = { read: ["loupe", "c"], plan: ["bulb", "b"], write: ["pencil", "d"
 const KINDS = ["tag", "loupe", "box", "match", "bell", "safe", "computer", "door", "pencil", "ticket"];
 const openNow = (w, now) => (w.kind === "root" ? row(small("match", "g"), `${esc(w.name)} has root`, `${span(w.until - now)} left`, button("End", { do: "end:root", on: w.grant }), { key: `root-${w.grant}`, go: `/mcp-sessions/${w.grant}/root` }) : row(small("pencil", "d"), `${esc(w.name)} writes without asking`, `${span(w.until - now)} left · ${plural(w.changes, "change", "changes")}`, button("End", { do: "end:writes", on: w.grant }), { key: `writes-${w.grant}`, go: `/mcp-sessions/${w.grant}/writes` }));
 const call = (c, now) => row(small(c.icon, c.inks), esc(c.command), `${when(c.at, now)} · ${esc([c.who, c.note].filter(Boolean).join(" · "))}`, "", { key: `call-${c.id}` });
+/** Claude, ChatGPT: the names without the devices they are on. */
+const whom = (L) => [...new Set(L.map((g) => esc(g.name.split(",")[0])))].join(", ").replace(/, ([^,]*)$/, " and $1");
 export const mcp = ({ D, ui, wide, now }) => {
   const L = D.mcp.grants, activity = ui.choice.mcp === 1, W = D.mcp.windows, calls = D.mcp.calls || [];
   const sessions = list(L.map((g) => row("", esc(g.name), `${g.level} · ${roughly(g.until - now)} left`, button("End", { do: "end:grant", on: g.id }), { key: `grant-${g.id}`, cls: "grant" })));
@@ -160,7 +162,7 @@ export const mcp = ({ D, ui, wide, now }) => {
   return {
     art: activity ? `<div class="series" style="--n:5">${KINDS.map((k, i) => (calls[i] ? [calls[i].icon, calls[i].inks] : [k, GHOST])).map(([n, v]) => one(n, v, wide ? 95 : 65, { cell: wide ? 3 : 2.2, fit: 1 })).join("")}</div>` : !L.length ? series(["read", "write", "exec"].map((l) => [LEVEL[l][0], GHOST]), wide ? 190 : 130, wide ? { cell: 5 } : {}) : series(L.slice(0, 8).map((g) => [...LEVEL[g.level], { key: esc(g.id) }]), wide ? 190 : 130, wide ? { cell: 5 } : {}),
     title: activity ? "What they did" : L.length ? plural(L.length, "session can use moi", "sessions can use moi") : "Nobody can use moi",
-    sub: activity ? "Every call, newest first. Changes are in Logs too." : "Claude and ChatGPT, each with what you let it do.",
+    sub: activity ? "Every call, newest first. Changes are in Logs too." : L.length ? `${whom(L)}, ${L.length > 1 ? "each " : ""}with what you let it do.` : "Claude or ChatGPT, once you let one in.",
     end: wide ? `<div class="pick">${pick}</div>` : "",
     body: `${wide ? "" : `${pick}<div class="under"></div>`}${activity ? (calls.length ? (wide ? grid(2, calls.map((c) => call(c, now))) : list(calls.map((c) => call(c, now)))) : card('<p class="quiet">Nothing yet.</p>')) : halves(wide, `${waits}${sessions}${wide ? add : ""}`, `${windows}${root}${wide ? "" : add}`)}`,
   };
@@ -189,7 +191,7 @@ export const writes = ({ D, ui, wide, now, arg }) => {
     art: one("pencil", "d", wide ? 190 : 180, { cell: 4.2, fit: 1.02 }),
     title: `${esc(w.name)} writes without asking`,
     sub: `You opened this at ${clock(w.from)}${w.why ? `, ${esc(w.why)}` : ""}.`,
-    body: `${timeLeft(w.until, w.until - w.from, now, (t) => `${t} left`, `until ${clock(w.until)}`, wide ? 64 : 40)}${h2("Done in this window")}${feed.length ? list(feed.map((c) => row(small(c.icon, c.inks), esc(c.command), `${c.running ? "now" : clock(c.at)}${c.note ? ` · ${esc(c.note)}` : ""}`, c.running ? step("run") : c.undo ? code(c.undo) : "", { key: `w${c.id}` }))) : '<p class="quiet">Nothing yet.</p>'}<p class="quiet small over">Root, secrets and data gone for good still ask you.</p>`,
+    body: `${timeLeft(w.until, w.until - w.from, now, (t) => `${t} left`, `until ${clock(w.until)}`, wide ? 64 : 40)}${h2("Done in this window")}${feed.length ? list(feed.map((c) => row(small(c.icon, c.inks), esc(c.command), `${c.running ? "now" : clock(c.at)}${c.note ? ` · ${esc(c.note)}` : ""}`, c.running ? step("run") : c.undo ? code(c.undo) : "", { key: `w${c.id}` }))) : '<p class="quiet">Nothing yet.</p>'}<p class="quiet small over">Root, secrets, an undo, an answer that is yours and data gone for good still ask you.</p>`,
     back: ["/mcp-sessions", "MCP"],
     right: "",
     acts: button("1 hour more", { b: 1, do: "more", on: arg }) + button("End it now", { b: 1, k: 1, even: 1, do: "end:writes", on: arg }),

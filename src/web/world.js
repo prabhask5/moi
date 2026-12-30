@@ -70,7 +70,7 @@ const PLAN = [
   { id: "kuma", icon: "bell", what: "Uptime Kuma", note: "Photos monitor → paused", undo: "0b44" },
 ];
 export const APPROVAL = () => ({
-  id: "photos", state: "waits", asks: `Remove the name photos.${DOMAIN}?`, who: "Claude, laptop", at: START, until: START + 58 * 60 + 30, lasts: 3600, shown: "demo", command: "route remove photos", window: true,
+  id: "photos", state: "waits", asks: `Remove the name photos.${DOMAIN}?`, who: "Claude, checks", at: START - 90, until: START + 58 * 60 + 30, lasts: 3600, shown: "demo", command: "route remove photos", window: true,
   why: "it removes something", did: `photos.${DOMAIN} is gone`, changes: PLAN.map((c) => ({ ...c })),
 });
 /** A command as root: nothing is planned, the whole of it is shown. */
@@ -79,7 +79,7 @@ export const AS_ROOT = () => ({
   command: "docker exec photos sh -c 'cd /data && find . -name \"*.tmp\" -mtime +7 -print0 | xargs -0 rm -f && du -sh .'", why: "it runs as root on the real server, outside a root window",
 });
 const NEED = {
-  photos: () => ({ id: "photos", kind: "approval", title: `Remove photos.${DOMAIN}`, who: "Claude, laptop", until: START + 58 * 60 + 30 }),
+  photos: () => ({ id: "photos", kind: "approval", title: `Remove photos.${DOMAIN}`, who: "Claude, checks", until: START + 58 * 60 + 30 }),
   media: () => ({ id: "down-media", kind: "down", app: "media", title: "Media", since: when(9, 38), why: "Connection refused." }),
   github: () => ({ id: "secret-github", kind: "wrong", icon: "envelope", title: "GitHub refuses its secret", note: "devbox can't open pull requests", go: "/server/secrets" }),
   old: () => ({ id: "old-report", kind: "asks", icon: "scissors", title: "An old nightly job still runs", note: "report-old: no app of yours needs it", yes: "Remove it", no: "Keep it", asks: "Remove the old job" }),
@@ -93,8 +93,8 @@ export const fresh = () => ({
   apps: [
     app(0, "media", "Media", "b", `media.${DOMAIN}`, "anyone", 2.4, 7, "10.8", [23], 0.998, 0.9996, { state: "down", since: when(9, 38), why: "Connection refused.", down_note: "Its container stopped by itself at 09:38.", busy_words: "Whoever is watching is cut off." }),
     app(1, "photos", "Photos", "a", `photos.${DOMAIN}`, "you", 1.6, 3, "2.3", [], 1, 0.9999, { home: "photos.home", next: "2.4" }),
-    app(2, "notes", "Notes", "c", `notes.${DOMAIN}`, "you", 0.9, 1, "1.9", [22], 0.998, 0.9998),
-    app(3, "recipes", "Recipes", "h", "recipes.home", "home", 0.5, 1, "1.8", [], 1, 1, { next: "1.9" }),
+    app(2, "notes", "Notes", "c", `notes.${DOMAIN}`, "you", 0.9, 1, "1.9", [22], 0.998, 0.9998, { up_since: when(8, 4) }),
+    app(3, "recipes", "Recipes", "h", "recipes.home", "home", 0.5, 1, "1.8", [], 1, 0.9998, { next: "1.9", up_since: when(14, 5, 22) }),
     app(4, "radio", "Radio", "d", "radio.home", "home", 0.2, 1, "4.2", [], 1, 1),
     app(5, "code", "Code", "e", `code.${DOMAIN}`, "you", 0.7, 2, "4.9", [], 1, 1),
   ],
@@ -119,7 +119,7 @@ export const fresh = () => ({
   metrics: {
     source: "beszel", warm: 75, disks: [{ name: "System", used: 118e9, size: 480e9 }, { name: "Media", used: 2.9e12, size: 4e12 }],
     by_memory: [["Media", 2.4], ["Photos", 1.6], ["Notes", 0.9], ["Code", 0.7], ["Recipes", 0.5], ["Radio", 0.2]], by_cpu: [["Media", 7], ["Photos", 3], ["Code", 2], ["Notes", 1]],
-    checks: [CHECK("Resources", "memory, processor, heat"), CHECK("Storage", "every disk, room and health"), CHECK("Services", "34 of 34 run"), CHECK("Tunnel", "names from outside")],
+    checks: [CHECK("Resources", "memory, processor, heat"), CHECK("Storage", "every disk, room and health"), CHECK("Services", "34 of 34 run", 0.998), CHECK("Tunnel", "names from outside")],
   },
   backups: {
     last: when(3, 30), size: 1.2e9, databases: 4, away: true, kept: "7 days, 4 weeks, 12 months", next: when(3, 30, 25), running: null, failed: null,
@@ -131,7 +131,7 @@ export const fresh = () => ({
     list: [["github", "GitHub", "devbox"], ["cloudflare", "Cloudflare", "names, tunnel, backups"], ["adguard", "AdGuard", "names at home"], ["kuma", "Uptime Kuma", "monitors"], ["beszel", "Beszel", "metrics"], ["email", "E-mail", "alerts"]].map(([id, name, used_by]) => ({ id, name, used_by, state: "works", since: null, never: false, replace: { title: `A new ${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, why: `Used for ${used_by}.`, label: `${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, permissions: id === "github" ? "Contents and pull requests, read and write" : id === "cloudflare" ? "Zone read, DNS edit, Tunnel edit" : "", link: id === "github" ? "https://github.com/settings/personal-access-tokens/new" : null } })),
   },
   logs: {
-    today: 6, more: true,
+    today: 5, more: true,
     changes: [
       ["bell", "e", "The monitor of Albums removed", "Albums has no name any more.", "It was asked every minute", null, when(9, 26), "Claude, laptop", "c2d0"],
       ["sign", "a", `photos.${DOMAIN} added`, "It may write without asking.", null, `photos.${DOMAIN} → the container photos, port 2342, behind a sign-in`, when(9, 22), "Claude, laptop", "c41d"],
@@ -139,7 +139,7 @@ export const fresh = () => ({
       ["computer", "e", "Devbox in Beszel: paused", "The devbox sleeps (since 22:40), and the hub would call it down while it does.", "Up: the hub asks it every minute", "Paused: the hub does not ask it", when(22, 41, 23), "moi, by itself", null],
       ["ticket", "d", "Notes: 1.8 → 1.9", "A new version was there, and Notes updates by itself.", "notes:latest, 1.8", "notes:latest, 1.9", when(3, 12), "moi, by itself", "8e02"],
       ["scissors", "c", "212 MB of old images removed", "Nothing uses them any more.", "Three images of old versions", null, when(3, 5), "moi, by itself", null],
-      ["bell", "b", "Media: muted for 1 hour", "You asked for it in the app.", "It rings when it is down", "Muted for 1 hour", when(20, 14, 23), "you, iPhone", "5a90"],
+      ["bell", "b", "Media: muted for 1 hour", "You asked for it in the app.", "It rings when it is down", "Muted for 1 hour", when(20, 14, 23), "you, iPhone", null],
       ["envelope", "h", "AdGuard's secret shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
     ].sort((a, b) => b[6] - a[6]).map(([icon, inks, what, why, before, after, at, who, undo], id) => ({ id: `c${id}`, icon, inks, what, why, before, after, at, who, undo })),
     jobs: [["Backup", when(3, 30), "48 s", true], ["Updates", when(3, 12), "1 taken, 2 wait for you", true], ["Cleanup", when(3, 5), "212 MB", true], ["Context", when(9, 30), "nothing new", true], ["Certificate", when(4, 0, 21), "61 days left", true], ["Snapshot", when(4, 10, 20), "no answer, worked at the 2nd try", false]].map(([name, at, note, ok]) => ({ name, at, note, ok })),
@@ -159,11 +159,13 @@ version: document.querySelector("meta[name=version]")?.content || "2", rings_dow
 const fail = (message, more = {}) => Promise.reject(Object.assign(new Error(message), more));
 /** `W` the server, `sends` what tells the page, `after` a timer that goes at the demo's pace, `now` its clock. */
 export const answers = ({ W, sends, after, now }) => {
+  /** The name of Photos leads there again once its rule and its record are both back. */
+  const gone = new Set(PLAN.slice(0, 2).map((c) => c.undo));
   /** What an undo puts back, by its code. */
   const backs = new Map([
     ["8e02", () => Object.assign(the("notes"), { version: "1.8", next: "1.9" })],
     ["c41d", () => (drop("photos"), Object.assign(the("photos"), { address: "photos.home", who: "home", home: null }))],
-    [PLAN[0].undo, () => Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" })],
+    ...PLAN.slice(0, 2).map((c) => [c.undo, () => (gone.delete(c.undo), gone.size || Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" }))]),
   ]);
   const the = (id) => W().apps.find((a) => a.id === id), drop = (id) => (W().needs = W().needs.filter((n) => n.id !== id));
   const log = (icon, inks, what, undo, why = "You asked for it in the app.", who = "you, on this device") => {
@@ -186,7 +188,7 @@ export const answers = ({ W, sends, after, now }) => {
       }
       after(200, () => {
         // it is up; what was done stays readable for a moment
-        Object.assign(a, { state: "up", up_since: now(), muted_until: 1 });
+        Object.assign(a, { state: "up", up_since: now(), muted_until: 1, work: { step: "It runs again", done: 1 } });
         if (a.id === "media") drop("down-media");
         sends();
         after(1350, () => {
@@ -233,14 +235,16 @@ export const answers = ({ W, sends, after, now }) => {
     },
     answer: ({ id, yes }) => {
       drop(id);
-      if (yes) log("scissors", "c", "report-old removed", true);
+      if (!yes) return;
+      log("scissors", "c", "report-old removed", true);
+      backs.set(W().logs.changes[0].undo, () => W().needs.push(NEED.old()));
     },
     "mcp revoke": ({ grant }) => {
       const m = W().mcp;
       m.grants = m.grants.filter((g) => g.id !== grant);
       m.windows = m.windows.filter((w) => w.grant !== grant);
       // what it asked is nobody's question any more
-      if (grant !== "laptop") return;
+      if (grant !== "checks") return;
       drop("photos");
       if (W().approval?.state === "waits") W().approval.state = "ended";
       else W().approval ??= { ...APPROVAL(), state: "ended" };
@@ -346,7 +350,7 @@ export const answers = ({ W, sends, after, now }) => {
         if (i < a.changes.length - 1) after(850, () => step(i + 1));
       };
       after(700, () => step(0));
-      if (hours) W().mcp.windows = [{ grant: "laptop", kind: "write", name: "Claude, laptop", from: now(), until: now() + hours * 3600, changes: 0, why: "when you approved the removal of photos" }];
+      if (hours) W().mcp.windows = [...W().mcp.windows.filter((w) => w.grant !== "checks" || w.kind !== "write"), { grant: "checks", kind: "write", name: "Claude, checks", from: now(), until: now() + hours * 3600, changes: 0, why: "when you approved the removal of photos" }];
     },
     "context share": () => {
       const id = `l${now()}`;
@@ -356,7 +360,7 @@ export const answers = ({ W, sends, after, now }) => {
     "context share revoke": ({ id }) => (W().settings.links = W().settings.links.filter((l) => l.id !== id)),
     "app devices test": ({ device }) => {
       W().settings.ringing.find((d) => d.id === device).last = now();
-      after(500, () => W().pushes?.({ icon: "phone", inks: "a", title: "moi", words: "Test push. It works.", at: "now" }));
+      if (W().settings.ringing.find((d) => d.id === device).here) after(500, () => W().pushes?.({ icon: "phone", inks: "a", title: "moi", words: "Test push. It works.", at: "now" }));
     },
     "push down": ({ on }) => (W().settings.rings_down = on),
     "passkey remove": ({ id }) => (W().settings.passkeys = W().settings.passkeys.filter((k) => k.id !== id)),

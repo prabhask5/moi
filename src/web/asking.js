@@ -116,7 +116,9 @@ export const approval = ({ D, ui, wide, now, arg }) => {
     };
   const dots = wide ? 64 : 40;
   const plan = `${list(live.map((c) => change(c, step())))}${dropped.length ? `<div class="faded over-list">${list(dropped.map((c) => change({ ...c, what: c.what }, step("on")).replace(`<b>${named(c.what)}</b>`, `<b><s>${named(c.what)}</s></b>`)))}</div>` : ""}`;
-  const window = a.window ? choice(["No", "1 h", "4 h", "12 h"], ui.choice.window || 0, "window") : "";
+  // it writes without asking already: there is nothing to give
+  const open = a.window && D.mcp?.windows.find((w) => w.kind === "write" && w.name === a.who);
+  const window = a.window && !open ? choice(["No", "1 h", "4 h", "12 h"], ui.choice.window || 0, "window") : "";
   const title = moved ? "The server changed, so here is the new plan" : named(a.asks), sub = moved ? esc(moved) : about(a);
   const approve = `${moved ? "Approve the new plan" : "Approve"}`;
   const art = each(made, wide, tall, (i, c) => (c.dropped ? GHOST : PROOF[i % 3]), (i, c) => (c.dropped ? { thin: 0.5 } : {}));
@@ -124,7 +126,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
   if (wide)
     return {
       art,
-      body: `<div class="ask"><div><h1>${title}</h1><p class="quiet sub">${sub}</p>${time}${wants(a, plan, moved)}${answered(a)}${a.root ? `<p class="quiet over">It runs as root on ${esc(a.where)}, for ${esc(a.limit)} at most.</p>` : `<p class="quiet over">The command: <span class="mono">moi ${esc(a.command)}</span></p>`}</div><div class="card why"><h2 class="first">Why it waits</h2><p class="quiet">${esc(capital(a.why))}.${undoable(a)}</p><div class="dash"></div>${secret ? `${a.secrets.map((s) => typed(s, `secret:${s.name}`)).join("")}<div class="dash"></div>` : ""}${window ? `<b class="then">And then let it write without asking?</b>${window}<p class="quiet small over">Root, secrets and data gone for good still ask.</p>` : ""}<textarea class="field reason" rows="2" name="reason" placeholder="Reason, if you deny (${esc(a.who.split(",")[0])} is told)" aria-label="Your reason, if you deny"></textarea><div class="pair">${button("Deny", { b: 1, do: "deny", on: a.id })}${button(approve, { b: 1, k: 1, do: "approve", on: a.id })}</div></div></div>`,
+      body: `<div class="ask"><div><h1>${title}</h1><p class="quiet sub">${sub}</p>${time}${wants(a, plan, moved)}${answered(a)}${a.root ? `<p class="quiet over">It runs as root on ${esc(a.where)}, for ${esc(a.limit)} at most.</p>` : `<p class="quiet over">The command: <span class="mono">moi ${esc(a.command)}</span></p>`}</div><div class="card why"><h2 class="first">Why it waits</h2><p class="quiet">${esc(capital(a.why))}.${undoable(a)}</p><div class="dash"></div>${secret ? `${a.secrets.map((s) => typed(s, `secret:${s.name}`)).join("")}<div class="dash"></div>` : ""}${window ? `<b class="then">And then let it write without asking?</b>${window}<p class="quiet small over">Root, secrets, undos and lost data still ask.</p>` : ""}<textarea class="field reason" rows="2" name="reason" placeholder="Reason, if you deny (${esc(a.who.split(",")[0])} is told)" aria-label="Your reason, if you deny"></textarea><div class="pair">${button("Deny", { b: 1, do: "deny", on: a.id })}${button(approve, { b: 1, k: 1, do: "approve", on: a.id })}</div></div></div>`,
       back: HOME,
       right: "",
     };

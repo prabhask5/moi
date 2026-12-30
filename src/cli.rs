@@ -2240,6 +2240,7 @@ fn log(
     // the newest `count` of all of them together, whichever kind they are
     let (mut commits, mut changes) = (commits, changes);
     let shows = |kind: LogKind| only.is_none_or(|only| only == kind);
+    let any = !(commits.is_empty() && changes.is_empty() && devbox_changes.is_empty()) || count == 0;
     commits.retain(|_| shows(LogKind::Snapshots));
     changes.retain(|_| shows(LogKind::Changes));
     devbox_changes.retain(|_| shows(LogKind::Devbox));
@@ -2262,6 +2263,8 @@ fn log(
     }
     if commits.is_empty() && changes.is_empty() && devbox_changes.is_empty() {
         let _ = match what {
+            None if any && count == 0 => writeln!(out, "none asked for: `moi log -n 20` shows the newest twenty"),
+            None if any => writeln!(out, "nothing of this kind is kept yet: `moi log` shows everything"),
             Some(what) => writeln!(out, "nothing kept mentions {what}: `moi log` shows everything"),
             None => writeln!(
                 out,
