@@ -15,7 +15,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use cestmoi::cli;
 use cestmoi::devbox::{self, DevboxHost};
-use cestmoi::host::{Cmd, CmdOutput, Conn, FixtureHost, Host};
+use cestmoi::host::{Cmd, CmdOutput, Conn, FixtureHost, Host, Programs};
 use devbox_core::fake::FakeSystem;
 use devbox_core::system::{self as dsys, System};
 
@@ -86,6 +86,8 @@ struct Server {
     host: Arc<dyn Host>,
     /// devbox's fake machine: only its programs and its Incus are used; the files are the fixture's.
     machine: Arc<FakeSystem>,
+    /// Programs asked before that machine, which answers one at a time: these can start others.
+    first: Arc<Mutex<Option<Programs>>>,
 }
 
 fn printed(text: &str) -> Option<dsys::Output> {
@@ -275,7 +277,13 @@ fn server(test: &str) -> Server {
     machine.incus(|incus| incus.inside = Some(Box::new(inside)));
     // the programs devbox runs are the fake machine's; a command given a directory arrives as `env -C`
     let programs = machine.clone();
+    let first = Arc::new(Mutex::new(None::<Programs>));
+    let asked_first = Arc::clone(&first);
     fixture.set_programs(Arc::new(move |cmd: &Cmd| {
+        let theirs = asked_first.lock().unwrap().clone();
+        if let Some(out) = theirs.and_then(|programs| programs(cmd)) {
+            return Some(out);
+        }
         let (program, args, cwd) = match (cmd.program.as_str(), cmd.args.as_slice()) {
             ("env", [flag, dir, program, rest @ ..]) if flag == "-C" => {
                 (program.clone(), rest.to_vec(), Some(PathBuf::from(dir)))
@@ -298,7 +306,7 @@ fn server(test: &str) -> Server {
     );
     fixture.set_env("SUDO_USER", "dev");
     fixture.set_now(UNIX_EPOCH + Duration::from_secs(1_790_000_000));
-    let s = Server { host: fixture.clone(), fixture, machine };
+    let s = Server { host: fixture.clone(), fixture, machine, first };
     s.write("/home/dev/.ssh/authorized_keys", "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey dev@laptop\n# a comment\n", 0o600);
     // the release of devbox that is installed: older than the library, and `up` leaves it as it is
     s.write("/usr/local/lib/devbox/releases/v2.9.0/devbox", "FAKE devbox binary", 0o755);
@@ -717,6 +725,202 @@ fn update_asks_first_and_says_how_it_went() {
     assert!(code == 0 && out.ends_with("Nothing was changed.\n") && !out.contains("moi:"), "{out}");
     assert!(s.fixture.asked().iter().any(|q| q.contains("Update devbox?")), "{:?}", s.fixture.asked());
     assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.9.0"));
+}
+
+/// A release whose firewall rule differs from the one in use: the port 2222 of the release before goes, and
+/// `with` is what else its `devbox up` does to moi's rules file. As on a real server the new release is a
+/// program of its own that starts `moi`, so here it is a thread of its own (the lock knows its holder by the
+/// thread) with an environment and a `/proc` of its own; `sudo` on the way drops the environment.
+fn a_release_with_another_rule(s: &Server, sudo: bool, with: fn(String) -> String) -> Arc<Mutex<Vec<(u8, String)>>> {
+    const OLD: &str = "-A INPUT -p tcp -m tcp --dport 2222 -m comment --comment \"devbox: gateway\" -j ACCEPT";
+    let rules = s.read("/etc/moi/firewall/rules4.txt");
+    s.write("/etc/moi/firewall/rules4.txt", &format!("{OLD}\n{rules}"), 0o644);
+    // iptables as the kernel has it: the last rules that were put in force are listed and saved
+    let force = Arc::new(Mutex::new(s.read("/etc/moi/firewall/rules4.txt")));
+    let listed = |rules: &str, chain: &str| -> String {
+        let start = format!("-A {chain} ");
+        rules.lines().filter(|l| l.starts_with(&start)).map(|l| format!("{l}\n")).collect()
+    };
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let (fixture, said, had) = (Arc::clone(&s.fixture), Arc::clone(&ran), s.read("/etc/moi/firewall/rules4.txt"));
+    let up = move |c: &Cmd| {
+        let mark = c.env.iter().find(|(name, _)| name == cestmoi::mcp::lock::MARK).map(|(_, mark)| mark.clone());
+        let mark = mark.unwrap_or_default();
+        // moi (4303), started by the new release (4302), started by `moi devbox update` (4301) in a shell
+        let proc = |pid: u32, name: &str, parent: u32, env: &str| {
+            for (file, text) in [("stat", format!("{pid} ({name}) S {parent} 1 1 0\n")), ("environ", env.to_string())] {
+                fixture.create_dir_all(Path::new(&format!("/proc/{pid}")), 0o755).unwrap();
+                fixture.write(Path::new(&format!("/proc/{pid}/{file}")), text.as_bytes(), 0o600).unwrap();
+            }
+        };
+        proc(4301, "moi", 1, "HOME=/root\0");
+        proc(4302, "devbox", 4301, &format!("HOME=/root\0MOI_CHANGE={mark}\0"));
+        proc(4303, "moi", 4302, "HOME=/root\0");
+        let _ = fixture.remove_file(Path::new("/proc/self"));
+        fixture.symlink(Path::new("4303"), Path::new("/proc/self")).unwrap();
+        if !sudo {
+            fixture.set_env(cestmoi::mcp::lock::MARK, &mark);
+        }
+        let file = Path::new("/etc/moi/firewall/rules4.txt");
+        // the release before, put back, writes the rules it had
+        let back = fixture.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap().ends_with("v2.9.0");
+        let rules = if back { had.clone() } else { with(had.replace(&format!("{OLD}\n"), "")) };
+        fixture.write(file, rules.as_bytes(), 0o644).unwrap();
+        let host = Arc::clone(&fixture);
+        let (code, out) = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            let done = cli::execute(&cli::parse(&["firewall", "apply"]).unwrap(), host, &mut out);
+            let out = String::from_utf8(out).unwrap();
+            match done {
+                Ok(()) => (0, out),
+                Err(e) => (e.exit_code(), format!("{out}{e}")),
+            }
+        })
+        .join()
+        .unwrap();
+        said.lock().unwrap().push((code, out.clone()));
+        CmdOutput { status: i32::from(code), stdout: Vec::new(), stderr: out.into_bytes(), timed_out: false }
+    };
+    let files = Arc::clone(&s.fixture);
+    *s.first.lock().unwrap() = Some(Arc::new(move |c: &Cmd| {
+        let says = |text: &str| {
+            Some(CmdOutput { status: 0, stdout: text.as_bytes().to_vec(), stderr: Vec::new(), timed_out: false })
+        };
+        match (c.program.as_str(), c.args.first().map(String::as_str)) {
+            ("iptables", Some("-S")) => says(&listed(&force.lock().unwrap(), &c.args[1])),
+            // another table has an INPUT of its own, and the saving lists it too
+            ("iptables-save", _) => {
+                says(&format!("*nat\n-A INPUT -j ACCEPT\nCOMMIT\n*filter\n{}COMMIT\n", force.lock().unwrap()))
+            }
+            ("iptables-restore", _) => {
+                let text = c.stdin.as_ref().map_or_else(
+                    || files.read_to_string(Path::new(c.args.last().unwrap())).unwrap(),
+                    |text| String::from_utf8_lossy(text).into_owned(),
+                );
+                let filter = text.split("*filter").nth(1).unwrap_or(&text);
+                let rules = filter.lines().filter(|l| l.starts_with("-A "));
+                *force.lock().unwrap() = rules.map(|l| format!("{l}\n")).collect();
+                says("")
+            }
+            ("ip6tables" | "ip6tables-restore" | "systemd-run", _) => says(""),
+            ("ip6tables-save", _) => says("*filter\nCOMMIT\n"),
+            ("/usr/local/lib/devbox/current/devbox", _) => Some(up(c)),
+            _ => None,
+        }
+    }));
+    ran
+}
+
+/// GitHub has devbox v2.10.0, with its programs and their checksums.
+fn new_release(s: &Server) {
+    s.machine.program("curl", |command| {
+        let url = command.args.last().map(String::as_str).unwrap_or_default();
+        if url.ends_with("/releases?per_page=100") {
+            printed(r#"[{"tag_name": "v2.10.0"}, {"tag_name": "v2.9.0"}]"#)
+        } else if url.ends_with("/v2.10.0/SHA256SUMS") {
+            let sum = |name: &str| format!("{}  {name}\n", devbox_core::sha256::hex(name.as_bytes()));
+            printed(&(sum("devbox-linux-amd64") + &sum("devbox-gateway-linux-amd64")))
+        } else if url.contains("/v2.10.0/devbox") {
+            printed(url.rsplit('/').next().unwrap_or_default())
+        } else if url.ends_with("/__devbox/health") || url.ends_with("/api/v1/health") {
+            printed(HEALTH_OK)
+        } else {
+            None
+        }
+    });
+}
+
+#[test]
+fn an_update_to_a_release_with_another_firewall_rule_does_not_wait_for_itself() {
+    // at the server and over SSH, where nobody can be asked: what devbox runs is read by devbox
+    for (over_ssh, sudo) in [(false, false), (false, true), (true, false), (true, true)] {
+        let s = server(&format!("devbox-update-rule-{over_ssh}-{sudo}"));
+        assert_eq!(s.up().0, 0);
+        let ran = a_release_with_another_rule(&s, sudo, |rules| rules);
+        assert_eq!(s.moi(&["firewall", "apply"]).0, 0);
+        if over_ssh {
+            s.fixture.set_env("SSH_CONNECTION", "203.0.113.5 50000 192.0.2.10 22");
+        }
+        let asked = s.fixture.asked().len();
+        let started = s.host.monotonic();
+        new_release(&s);
+        let (code, out) = s.moi(&["devbox", "update", "--yes"]);
+        let ran = ran.lock().unwrap();
+        assert_eq!((code, ran.len(), ran[0].0), (0, 1, 0), "{over_ssh} {sudo}: {out}\n{ran:?}");
+        assert!(s.host.monotonic() - started < cestmoi::mcp::lock::WAIT, "it waited: {out}");
+        assert_eq!(s.fixture.asked().len(), asked, "{:?}", s.fixture.asked());
+        assert_eq!(
+            s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(),
+            Path::new("releases/v2.10.0")
+        );
+        let ran: Vec<String> = s.fixture.commands_run();
+        let timer = ran.iter().position(|c| c.starts_with("systemd-run") && c.contains("moi-firewall-rollback"));
+        let stopped = ran.iter().rposition(|c| c == "systemctl stop moi-firewall-rollback.timer");
+        assert_eq!((timer.is_some(), stopped > timer), (over_ssh, over_ssh), "{ran:?}");
+        // the lock is free again, and nothing is inside it any more
+        assert!(!cestmoi::mcp::lock::started_by_the_holder() && cestmoi::mcp::lock::handed_down().is_none());
+        assert!(s.host.lock(Path::new(cestmoi::mcp::lock::LOCK)).unwrap().is_some());
+    }
+}
+
+#[test]
+fn over_ssh_an_update_keeps_no_rule_that_somebody_has_to_look_at() {
+    // more than devbox's port changes with it, or the port that went is the one this session came in by
+    let another: fn(String) -> String =
+        |rules| rules.replace("-A INPUT -i lo", "-A INPUT -p tcp --dport 22 -j DROP\n-A INPUT -i lo");
+    for (test, with, port) in [("other", another, 22), ("session", (|rules| rules) as fn(String) -> String, 2222)] {
+        let s = server(&format!("devbox-update-rule-back-{test}"));
+        assert_eq!(s.up().0, 0);
+        let ran = a_release_with_another_rule(&s, false, with);
+        assert_eq!(s.moi(&["firewall", "apply"]).0, 0);
+        let before = s.host.run(&Cmd::new("iptables-save")).unwrap().stdout;
+        s.fixture.set_env("SSH_CONNECTION", &format!("203.0.113.5 50000 192.0.2.10 {port}"));
+        new_release(&s);
+        let started = s.host.monotonic();
+        let (code, out) = s.moi(&["devbox", "update", "--yes"]);
+        assert_ne!(code, 0, "{out}");
+        let ran = ran.lock().unwrap();
+        assert!(ran[0].1.contains("change more than the ports of moi's own parts"), "{test}: {ran:?}");
+        assert!(out.contains("Run `moi firewall apply` first"), "{out}");
+        assert!(s.host.monotonic() - started < cestmoi::mcp::lock::WAIT, "it waited: {out}");
+        assert_eq!(s.host.run(&Cmd::new("iptables-save")).unwrap().stdout, before, "{test}");
+    }
+}
+
+#[test]
+fn a_change_of_somebody_elses_still_waits_for_an_update() {
+    let s = server("devbox-update-others-wait");
+    // the lock is held, by a command that gives its mark to what it starts
+    let held = cestmoi::mcp::lock::take(s.host.as_ref(), "moi devbox update", "moi devbox update").unwrap().unwrap();
+    let mark = cestmoi::mcp::lock::handed_down().unwrap().1;
+    let mark_held = mark.clone();
+    let another = |mark: Option<&str>| {
+        s.fixture.set_env(cestmoi::mcp::lock::MARK, mark.unwrap_or_default());
+        let host = Arc::clone(&s.host);
+        // each thread of a test has its own clock
+        let another = move || {
+            let started = host.monotonic();
+            let took = cestmoi::mcp::lock::take(host.as_ref(), "moi firewall apply", "moi firewall apply")
+                .map(|held| held.is_some())
+                .map_err(|e| e.to_string());
+            (took, host.monotonic() - started)
+        };
+        std::thread::spawn(another).join().unwrap()
+    };
+    // no mark, and the mark of a change that is over
+    for mark in [None, Some("4301.1789999999.0")] {
+        let (took, waited) = another(mark);
+        let why = took.unwrap_err();
+        assert!(why.contains("another change is running (`moi devbox update`): moi waited a minute"), "{why}");
+        assert!(waited >= cestmoi::mcp::lock::WAIT, "{waited:?}");
+        assert!(!why.contains(&mark_held), "the mark is nobody's to read: {why}");
+    }
+    let (took, waited) = another(Some(&mark));
+    assert!(took.unwrap() && waited < Duration::from_secs(1), "{waited:?}");
+    drop(held);
+    // a mark that is over lets nobody by the one who holds it next
+    let _next = cestmoi::mcp::lock::take(s.host.as_ref(), "moi route add", "moi route add").unwrap().unwrap();
+    assert!(another(Some(&mark)).0.unwrap_err().contains("(`moi route add`)"));
 }
 
 /// devbox's rules as devbox writes them (`devbox_core::setup::files::iptables_line`): the gateway's

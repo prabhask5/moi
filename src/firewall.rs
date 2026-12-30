@@ -342,18 +342,50 @@ pub fn in_force(host: &dyn Host, config: &Config, state: &StateDir, saving: &str
     saved_files(state, saving).iter().all(|(family, file)| is_live(host, config, *family, Path::new(file)))
 }
 
+/// The rules of the managed chains, chain by chain, from `iptables -S` or from a saving, which holds every
+/// table: other tables have an `INPUT` of their own.
+fn managed<'t>(config: &Config, text: &'t str) -> Vec<&'t str> {
+    let mut table = "*filter";
+    let mut rules = Vec::new();
+    for line in text.lines() {
+        if line.starts_with('*') {
+            table = line.trim();
+        }
+        let chain = line.strip_prefix("-A ").and_then(|rest| rest.split_whitespace().next());
+        if let Some(at) = chain.and_then(|chain| config.firewall.chains.iter().position(|c| c == chain))
+            && table == "*filter"
+        {
+            rules.push((at, line));
+        }
+    }
+    // stable: within a chain the order is what the rules mean
+    rules.sort_by_key(|(at, _)| *at);
+    rules.into_iter().map(|(_, line)| line).collect()
+}
+
 /// Whether the managed chains of a family are in force as the file of a saving has them.
 fn is_live(host: &dyn Host, config: &Config, family: Family, file: &Path) -> bool {
-    let appended = |text: &str| -> Vec<String> {
-        let managed = |line: &&str| {
-            line.strip_prefix("-A ")
-                .and_then(|rest| rest.split_whitespace().next())
-                .is_some_and(|chain| config.firewall.chains.iter().any(|c| c == chain))
-        };
-        text.lines().filter(managed).map(str::to_string).collect()
-    };
     let (saved, now) = (host.read_to_string(file).ok(), live(host, config, family));
-    matches!((saved, now), (Some(saved), Some(now)) if appended(&saved) == appended(&now))
+    matches!((saved, now), (Some(saved), Some(now)) if managed(config, &saved) == managed(config, &now))
+}
+
+/// Whether the rules in force differ from the saved ones only in ports that moi's own parts let in or no
+/// longer do (devbox's, say), and none that went is the port this session came in by: nobody has to look
+/// whether the server is still reached.
+fn only_ports_of_mois(host: &dyn Host, config: &Config, saved: &[(Family, String)]) -> bool {
+    // `client port server port`
+    let mine = host.env("SSH_CONNECTION").and_then(|c| c.split_whitespace().nth(3)?.parse::<u16>().ok());
+    saved.iter().all(|(family, file)| {
+        let (Ok(was), Some(now)) = (host.read_to_string(Path::new(file)), live(host, config, *family)) else {
+            return false;
+        };
+        let (was, now) = (managed(config, &was), managed(config, &now));
+        let others = |rules: &[&str]| -> Vec<String> {
+            rules.iter().filter(|r| file::port_of(r).is_none()).map(ToString::to_string).collect()
+        };
+        others(&was) == others(&now)
+            && !was.iter().any(|r| !now.contains(r) && mine.is_some() && file::port_of(r) == mine)
+    })
 }
 
 /// Whether what is in force is what moi had saved before an apply: `moi firewall restore` put it back, or
@@ -385,24 +417,9 @@ pub fn over_ssh(host: &dyn Host) -> bool {
     if ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].iter().any(|name| host.env(name).is_some()) {
         return true;
     }
-    let Some(mut pid) = host.read_link(Path::new("/proc/self")).ok().and_then(|p| p.to_str()?.parse::<u32>().ok())
-    else {
-        return false;
-    };
-    for _ in 0..64 {
-        let Ok(stat) = host.read_to_string(Path::new(&format!("/proc/{pid}/stat"))) else { return false };
-        // `pid (comm) state ppid …`: comm may hold spaces and parentheses, so it ends at the last `)`
-        let Some((head, rest)) = stat.rsplit_once(')') else { return false };
-        let comm = head.split_once('(').map_or("", |(_, c)| c);
-        if matches!(comm, "sshd" | "sshd-session" | "sshd-auth") || comm.starts_with("sshd:") {
-            return true;
-        }
-        match rest.split_whitespace().nth(1).and_then(|p| p.parse::<u32>().ok()) {
-            Some(parent) if parent > 1 => pid = parent,
-            _ => return false,
-        }
-    }
-    false
+    crate::host::lineage::of_this(host)
+        .iter()
+        .any(|p| matches!(p.name.as_str(), "sshd" | "sshd-session" | "sshd-auth") || p.name.starts_with("sshd:"))
 }
 
 /// The question over SSH, once the rules are in force: can the user still reach the server?
@@ -427,7 +444,8 @@ fn confirmation(config: &Config, saved: &[(Family, String)]) -> crate::talk::Que
 
 /// Apply both families with the way back arranged first: the rules in place are saved, and over SSH —
 /// where a wrong rule locks the person out, and their shell with this very process — a systemd timer
-/// outside the session puts them back unless the person confirms that they can still reach the machine.
+/// outside the session puts them back unless the person confirms that they can still reach the machine, or,
+/// where nobody can be asked, moi sees that only ports of its own parts changed.
 pub fn apply_guarded(
     host: &std::sync::Arc<dyn Host>,
     config: &Config,
@@ -499,16 +517,28 @@ pub fn apply_guarded(
     }
     task.end(true, "");
     if remote {
-        let asked_at = host.monotonic();
-        let answered = crate::talk::confirm_within(host.as_ref(), &confirmation(config, &saved), CONFIRM);
-        // an answer after the timer fired comes too late: the rules there were are back already
-        let kept = answered == Some(true) && host.monotonic().saturating_sub(asked_at) <= CONFIRM;
+        // started by a command of moi's that goes on when this ends (`moi devbox update` starts the new
+        // release, which starts this): what this says is read by that, and nobody is there to be asked
+        let alone = crate::mcp::lock::started_by_the_holder() && !host.at_terminal();
+        let kept = if alone {
+            only_ports_of_mois(host.as_ref(), config, &saved)
+        } else {
+            let asked_at = host.monotonic();
+            let answered = crate::talk::confirm_within(host.as_ref(), &confirmation(config, &saved), CONFIRM);
+            // an answer after the timer fired comes too late: the rules there were are back already
+            answered == Some(true) && host.monotonic().saturating_sub(asked_at) <= CONFIRM
+        };
         if !kept {
             // not confirmed: put everything back now rather than leave it to the timer
             for (family, file) in &saved {
                 restore(host.as_ref(), *family, file)?;
             }
             let _ = stop_timer();
+            if alone {
+                return Err(Error::Usage(
+                    "not confirmed: the rules files change more than the ports of moi's own parts, and over SSH somebody has to say that the server is still reached. The firewall rules there were before are back in place, as they were. Run `moi firewall apply` first and answer it, then this again".to_string(),
+                ));
+            }
             return Err(Error::Usage(format!(
                 "not confirmed within {} seconds: the firewall rules there were before are back in place, as they were. `moi firewall diff` shows what the rules files would change; `moi firewall apply` tries again",
                 CONFIRM.as_secs()

@@ -14,6 +14,7 @@ mod fake_docker;
 mod fake_net;
 mod fixture;
 pub(crate) mod label;
+pub mod lineage;
 mod real;
 mod rooted;
 mod time;
