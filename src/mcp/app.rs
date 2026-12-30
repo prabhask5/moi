@@ -233,6 +233,8 @@ fn answer(here: &Here<'_>) -> Response {
     let connector = here.loaded.config.mcp.enabled;
     match (method, segments.as_slice()) {
         (_, ["api", "v1", rest @ ..]) => crate::app::api::handle(here, rest),
+        // a page that has been open since before the API had this address: a redirect makes it load itself anew
+        ("GET", ["api", ..]) if req.header("sec-fetch-site") == Some("same-origin") => Response::redirect("/"),
         (_, ["api", ..]) => refuse(404, "moi's API is under /api/v1: /api/v1/openapi.json describes it"),
         (_, [".well-known" | "oauth" | "mcp", ..]) if !connector => {
             refuse(404, "moi's connector is off: `moi init mcp` turns it on")

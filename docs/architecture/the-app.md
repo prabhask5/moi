@@ -78,6 +78,8 @@ An app that is stopped stays off: its containers' restart policy becomes `no` an
 
 **The lock** (`gate.js`) is off until the user switches it on, and asks after the app was out of sight for as long as chosen. It opens with no signal: the device keeps a check of the passcode (PBKDF2-SHA256, 600,000 rounds), which it makes when the passcode was right, and drops when another one was chosen since. *What it is for:* somebody who picks up a phone that is unlocked. It is a door in the page; what guards the server is the sign-in and the proof that each risky button needs.
 
+**A page of an earlier version** that is still open when moi was updated is led to the new one: where the version it reads is not its own it loads itself anew, and an address below `/api` that is no more (`/api/state`) answers a page with a redirect, on which every version of the app loads itself anew. A script is told where the API is instead.
+
 **Opening and loading.** After the opening, where the state isn't there yet, a wide print of moi's own passes in the middle (`way.js`), fetched only then. A wrong address and a page that breaks each have a picture and a way out, and what breaks takes only its own page with it.
 
 **The demo.** `/demo` is the same app on an invented server in the browser's tab (`demo.js`, `world.js`), for anybody, with no request to the server but for the demo's own files. Everything it needs is under `/demo`, files, manifest and service worker too, and none of it says anything of the server; so where the app stands behind a sign-in (Cloudflare Access), this one path can be left open. `moi app demo off` closes it (`[app] demo`). It lasts as long as the tab.
