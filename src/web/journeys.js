@@ -3,7 +3,8 @@
    A journey: `set` makes its server, `at` is the page it begins on, `moments` are done one after another. A
    moment begins a `part` or goes on with it; it `says` what happens in one short sentence, and `does` it with a
    hand that presses what is on the page (hand.js) and with the server's side of things (demo.js). `hold` is how
-   long it is looked at. What only a phone has is `phone`, and what only a computer has `wide`. */
+   long it is looked at. What only a phone has is `phone`, and what only a computer has `wide`; where it
+   happens under the bar on a phone, the bar steps `aside`. */
 import { APPROVAL, AS_ROOT, START, needing } from "./world.js";
 
 const TOKENS = "https://dash.cloudflare.com/profile/api-tokens";
@@ -168,9 +169,9 @@ export const JOURNEYS = [
       { part: "A command", says: "It is the server's own shell.", does: async (h) => (h.types("moi status\r"), await h.rest(3000)) },
       { says: "And another one.", does: async (h) => (h.types("ls\r"), await h.rest(1600)) },
       { says: "The keys that a phone doesn't have.", phone: true, does: async (h) => { for (const k of ["Up", "ctrl"]) (await h.press(`.keys [aria-label="${k}"], .keys button:nth-child(${k === "ctrl" ? 3 : 4})`), await h.rest(500)); h.types("c"); await h.rest(900); } },
-      { part: "The connection", says: "The connection is lost. What runs goes on.", does: async (h) => (h.cut(), await h.rest(3400)) },
-      { says: "Sometimes the shell itself doesn't open.", does: async (h) => (h.cut("Tmux, which keeps the session, did not answer."), await h.rest(3600)) },
-      { part: "The end", says: "exit ends it, and a new one opens.", does: async (h) => (h.types("exit\r"), await h.rest(2600)) },
+      { part: "The connection", says: "The connection is lost. What runs goes on.", aside: true, does: async (h) => (h.cut(), await h.rest(3400)) },
+      { says: "Sometimes the shell itself doesn't open.", aside: true, does: async (h) => (h.cut("Tmux, which keeps the session, did not answer."), await h.rest(3600)) },
+      { part: "The end", says: "exit ends it, and a new one opens.", aside: true, does: async (h) => (h.types("exit\r"), await h.rest(2600)) },
       { part: "Later", says: "A quarter of an hour away, and it asks again.", does: async (h) => (await h.press('[data-go="/"]'), h.passes(16), await h.press('[data-go="/terminal"]'), await h.rest(900), await h.keys(CODE), await h.rest(1400)) },
     ],
   },
@@ -198,7 +199,7 @@ export const JOURNEYS = [
       { says: "A new release of it.", does: async (h) => (await h.press('[data-do="devbox:update"]'), await h.rest(3400)) },
       { says: "Back to sleep.", does: (h) => h.tap("Put it to sleep") },
       { says: "Sometimes it doesn't answer.", does: (h) => h.change((W) => (Object.assign(W.devbox, { state: "down", why: "Its machine runs, but nothing in it answers." }), Object.assign(W.devbox.checks[0], { state: "down", why: "no answer for a minute", up: 0.998 }))) },
-      { part: "A check fails", says: "A disk is nearly full.", does: async (h) => (h.change((W) => Object.assign(W.metrics.checks[1], { state: "down", why: "the media disk is 93 % full", up: 0.94 })), await back(h), await h.rest(1400), await h.tap("Metrics"), await h.rest(700), await h.show('[data-k="check-Storage"]')) },
+      { part: "A check fails", says: "A disk is nearly full.", does: async (h) => (h.change((W) => Object.assign(W.metrics.checks[1], { state: "down", why: "the media disk is 93 % full", up: 0.94 })), h.change((W) => (W.metrics.disks[1].used = 3.72e12)), await back(h), await h.rest(1400), await h.tap("Metrics"), await h.rest(700), await h.show('[data-k="check-Storage"]')) },
       { part: "Undo", says: "What was done can be taken back.", does: async (h) => (await back(h), await h.press('[data-go="/server/logs"]'), await h.rest(900), await h.press('[data-do="undo"]'), await h.rest(700), await h.confirm(), await h.rest(1600)) },
     ],
   },
@@ -280,7 +281,7 @@ export const JOURNEYS = [
       W.backups.checks.forEach((c) => (c.last = null));
       Object.assign(W.logs, { today: 0, changes: [], more: false });
       Object.assign(W.settings, { links: [], tokens: [], devices: W.settings.devices.slice(0, 1) });
-      W.settings.passkeys[0].used = null;
+      W.settings.passkeys = [{ ...W.settings.passkeys[0], used: null }];
       W.secrets.list = W.secrets.list.slice(0, 1);
     },
     moments: [

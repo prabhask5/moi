@@ -35,7 +35,7 @@ const BEGAN = 3.2;
 /** What a metric is now: the same at the end of every range, and near what it was when the page began. */
 const current = (d, T, jumps = []) => {
   const calm_ = value(d, "1h", 1, T);
-  return value(d, "24h", 1, BEGAN) + (calm_ - value(d, "1h", 1, BEGAN)) * 0.15 + value(d, "1h", 1, T, jumps) - calm_;
+  return value(d, "24h", 1, BEGAN) + (calm_ - value(d, "1h", 1, BEGAN)) * (d === SHAPE.dns ? 0 : 0.15) + value(d, "1h", 1, T, jumps) - calm_;
 };
 /** A reading of a range, that ends where the metric is now. */
 const reading = (d, range, x, T, jumps = []) => {
@@ -140,7 +140,7 @@ export const fresh = () => ({
       ["ticket", "d", "Notes: 1.8 → 1.9", "A new version was there, and Notes updates by itself.", "notes:latest, 1.8", "notes:latest, 1.9", when(3, 12), "moi, by itself", "8e02"],
       ["scissors", "c", "212 MB of old images removed", "Nothing uses them any more.", "Three images of old versions", null, when(3, 5), "moi, by itself", null],
       ["bell", "b", "Media: muted for 1 hour", "You asked for it in the app.", "It rings when it is down", "Muted for 1 hour", when(20, 14, 23), "you, iPhone", "5a90"],
-      ["envelope", "h", "The secret adguard_password shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
+      ["envelope", "h", "AdGuard's secret shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
     ].sort((a, b) => b[6] - a[6]).map(([icon, inks, what, why, before, after, at, who, undo], id) => ({ id: `c${id}`, icon, inks, what, why, before, after, at, who, undo })),
     jobs: [["Backup", when(3, 30), "48 s", true], ["Updates", when(3, 12), "1 taken, 2 wait for you", true], ["Cleanup", when(3, 5), "212 MB", true], ["Context", when(9, 30), "nothing new", true], ["Certificate", when(4, 0, 21), "61 days left", true], ["Snapshot", when(4, 10, 20), "no answer, worked at the 2nd try", false]].map(([name, at, note, ok]) => ({ name, at, note, ok })),
   },
@@ -199,6 +199,7 @@ export const answers = ({ W, sends, after, now }) => {
     after(200, () => beat(0));
   };
   const restart = (a) => work(a, "starting", [["Stopping it", 0], ["Starting it", 0.4]], 2200, () => log("plug", "c", `${a.name} restarted`));
+  const starts = (a) => work(a, "starting", [["Starting it", 0]], 1500, () => log("plug", "a", `${a.name} started`));
   const update = (a, then) =>
     work(a, "updating", [["Loading it", 0], ["Copying its data", 0.35], ["Starting it", 0.7]], 3400, () => {
       log("ticket", "d", `${a.name} ${a.version} → ${a.next}`, true);
@@ -210,7 +211,7 @@ export const answers = ({ W, sends, after, now }) => {
   const windowOf = (g, k) => W().mcp.windows.find((w) => w.grant === g && w.kind === k);
   const verbs = {
     "apps restart": ({ app: id }) => restart(the(id)),
-    "apps start": ({ app: id }) => restart(the(id)),
+    "apps start": ({ app: id }) => starts(the(id)),
     "apps stop": ({ app: id }) => {
       Object.assign(the(id), { state: "stopped", muted_until: 1 });
       if (id === "media") drop("down-media");
@@ -224,9 +225,12 @@ export const answers = ({ W, sends, after, now }) => {
       };
       next();
     },
-    "monitors pause": ({ app: id }) => (the(id).state = "unwatched"),
-    "monitors resume": ({ app: id }) => (the(id).state = "up"),
-    "monitors mute": ({ app: id, for: k }) => (the(id).muted_until = { "1h": now() + 3600, morning: when(8, 0, 25), up: 0, off: 1 }[k]),
+    "monitors pause": ({ app: id }) => ((the(id).state = "unwatched"), log("bell", "b", `${the(id).name}: not watched`)),
+    "monitors resume": ({ app: id }) => ((the(id).state = "up"), log("bell", "b", `${the(id).name}: watched again`)),
+    "monitors mute": ({ app: id, for: k }) => {
+      the(id).muted_until = { "1h": now() + 3600, morning: when(8, 0, 25), up: 0, off: 1 }[k];
+      log("bell", "b", `${the(id).name}: ${{ "1h": "muted for 1 hour", morning: "muted until tomorrow at 8", up: "muted until it is up", off: "rings again" }[k]}`);
+    },
     answer: ({ id, yes }) => {
       drop(id);
       if (yes) log("scissors", "c", "report-old removed", true);
@@ -258,6 +262,7 @@ export const answers = ({ W, sends, after, now }) => {
           b.last = now();
           b.away = true;
           Object.assign(b.checks[0], { state: "up", why: null, last: now() });
+          W().apps.forEach((a) => a.backed_up && (a.backed_up = now()));
           b.runs.unshift({ at: now(), size: 1.2e9, by: "you" });
           b.runs = b.runs.slice(0, 4);
           log("safe", "a", "Backup made");

@@ -466,7 +466,11 @@ const verbs = {
     const { name } = appOf(id);
     if (await act("apps stop", { app: id })) undoes(`${name} is off.`, () => act("apps start", { app: id }));
   },
-  start: (id) => act("apps start", { app: id }),
+  start: (id) => {
+    // the offer to undo the stop has been taken
+    gone("undo");
+    return act("apps start", { app: id });
+  },
   update: (id) => act("updates now", { app: id }),
   "update:all": () => act("updates now", { all: true }),
   watch: (id) => act("monitors resume", { app: id }),
@@ -673,7 +677,10 @@ const verbs = {
   "push:down": () => act("push down", { on: !D.settings.rings_down }),
   "push:test": (id) => act("app devices test", { device: id }),
   link,
-  "link:revoke": (id) => act("context share revoke", { id }),
+  "link:revoke": (id) => {
+    gone("undo");
+    return act("context share revoke", { id });
+  },
   "passkey:add": async () => {
     try {
       await prove("Add a passkey?", "Your passcode first. Then this device asks for your face or your finger.", "add", (proof) => source.key(proof), "Not now");
@@ -873,7 +880,7 @@ const mounts = async (v) => {
       return show(find("/passkey"));
     });
   if (v.gate === "another") {
-    const has = !!D.settings.passcode, then = () => (go("/settings/passcode"), done("Done.", has ? "The passcode before it no longer opens moi." : "It opens moi on every device."));
+    const has = !!D.settings.passcode, then = () => (go("/settings/passcode", { replace: true }), done("Done.", has ? "The passcode before it no longer opens moi." : "It opens moi on every device."));
     keypad = g.another(el, wide, { then, not: ["Not now", () => (keep("asked", "1"), go(history.state?.n > 1 ? "/settings/passcode" : "/"))], proof: has ? null : async () => (await source.prove("passcode"))() });
   }
 };
@@ -1068,8 +1075,18 @@ const choose = (name, i) => {
   if (name === "mcp" || name === "logs") turned(i ? 1 : -1);
   else refresh();
 };
+/** While a window asks, Tab goes round in it. */
+const turnsIn = (e) => {
+  const s = $$(".over-page", view).find((w) => !w.shut)?.querySelector(".sheet");
+  if (!s) return;
+  const all = $$("button,a[href],input,select,textarea", s).filter((x) => !x.disabled && x.getClientRects().length), i = all.indexOf(document.activeElement), to = i + (e.shiftKey ? -1 : 1);
+  if (!all.length || (i >= 0 && to >= 0 && to < all.length)) return;
+  e.preventDefault();
+  all.at(e.shiftKey ? -1 : 0).focus();
+};
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") return shut();
+  if (e.key === "Tab") return turnsIn(e);
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"], [role="button"]')) {
     e.preventDefault();
     e.target.click();
@@ -1325,7 +1342,7 @@ export const boot = async () => {
   if (phone && !ui.standalone && !kept("home"))
 {
     const tip = () => {
-      if (kept("home")) return;
+      if (kept("home") || ui.standalone) return;
       // only over a page that can be moved: it would lie on a keypad's or a terminal's keys
       if (!D || ui.away || document.hidden || $(".sheet, .gate, .screen, .acts", view)) return void setTimeout(tip, 5000);
       keep("home", "1");

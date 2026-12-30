@@ -26,7 +26,7 @@ export const settings = ({ D, ui, now, wide }) => {
     title: "Settings",
     body: list(
       row("", "Night", `Follows your ${here} unless you change it.`, toggle(ui.night(), "night", "Night"), { key: "night" }),
-      leads("Notifications", all ? "Something is down, a session asks you" : "A session asks you", "/settings/notifications"),
+      leads("Notifications", all && s.rings_down ? "Something is down, a session asks you" : "A session asks you", "/settings/notifications"),
       row("", "Lock", ui.after == null ? "Asks for your passcode when you come back." : ui.after === 0 ? "Asks for your passcode at once." : `Asks for your passcode after ${words(ui.after)} away.`, toggle(ui.after != null, "lock", "Lock"), { key: "lock" }),
       leads("Passcode", "Change it, passkeys, and how soon it asks", "/settings/passcode"),
       leads("Devices", others ? `This one and ${plural(others, "other", "others")}` : "Only this one", "/settings/devices"),

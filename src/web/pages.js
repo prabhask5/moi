@@ -111,9 +111,9 @@ const appCard = (a, now, D) => {
 };
 /** Which ones moi can't call up: one by its name, more by how many. */
 const offs = (off) =>
-  off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "stopped" ? "stopped" : "not watched"}.` : `${[["stopped", "stopped"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
+  off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "unwatched" ? "not watched" : off[0].state}.` : `${[["stopped", "stopped"], ["starting", "starting"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
 export const apps = ({ D, wide, now }) => {
-  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => a.state === "stopped" || a.state === "unwatched");
+  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => ["stopped", "unwatched"].includes(a.state) || (a.state === "starting" && !wasDown(a)));
   const sorted = [...D.apps].sort((a, b) => wasDown(b) - wasDown(a) || a.order - b.order);
   return {
     art: n ? crowd(sorted.map((a) => ["box", inks(a), box(a)]), wide) : "",

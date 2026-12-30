@@ -175,6 +175,12 @@ export const lay = (player) => {
   draw();
   return {
     says,
+    /** Folded for a moment, and open again after it; who folded it finds it folded. */
+    aside: (on) => {
+      if (store()) return;
+      to = on ? 1 : 0;
+      says();
+    },
     off: () => {
       removeEventListener("resize", measure);
       real.unframe(frame);

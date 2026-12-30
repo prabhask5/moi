@@ -133,11 +133,13 @@ const begin = async (j, to) => {
   hold(false);
   hand.end();
   jumped = asked;
-  goal = to;
   cut(j);
+  // its first moment on this screen: the one before may be a phone's, or a computer's
+  const first = parts[0].moments[0], from = to > first ? to : 0;
+  goal = from;
   if (!now) dress(j);
-  shows(j, to);
-  says({ journey: j, moment: 0, going: true, held: false });
+  shows(j, from);
+  says({ journey: j, moment: first, going: true, held: false });
   await really(FADE);
   if (!mineStill()) return;
   hand.begin();
@@ -178,6 +180,9 @@ const begin = async (j, to) => {
     says({ moment: i });
     await hand.rest(reading(m.says));
     if (!mineStill()) return;
+    // what happens at the top of a phone is seen: the bar steps aside once its words are read
+    const aside = m.aside && !wide;
+    if (aside) bar?.aside(true);
     try {
       await m.does?.(h);
     } catch (e) {
@@ -189,6 +194,7 @@ const begin = async (j, to) => {
     await hand.settled();
     await hand.rest(m.hold ?? HOLD);
     if (!mineStill()) return;
+    if (aside) bar?.aside(false);
     took[i] = Math.round(time() - from);
     if (goal !== null) continue;
     if (told.looks) {

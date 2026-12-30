@@ -302,3 +302,54 @@ test("the bar of a journey can be read over Terminal", async ({ page }) => {
   const [ground, words] = await inks();
   expect(ground).not.toBe(words);
 });
+
+test("a stopped app is started, not restarted, and the offer to undo the stop goes", async ({ page }) => {
+  await at(page, "/apps/radio");
+  const view = page.locator(".view:last-of-type");
+  await page.locator('[data-do="stop"]').click();
+  await page.locator('[data-do="stop!"]').click();
+  await expect(page.locator(".say .do")).toBeVisible();
+  await page.evaluate("h.open('/apps', (W) => (W.needs = [], Object.assign(W.apps[0], { state: 'up', since: null })))");
+  await page.locator('.card.app [data-do="start"]').click();
+  await expect(view.locator("h1")).toHaveText("5 of 6 are up");
+  await expect(view).toContainText("Radio is starting.");
+  await expect(view).not.toContainText("Stopping it");
+  await expect(page.locator(".say .do")).toHaveCount(0);
+  await expect(view.locator("h1")).toHaveText("All 6 are up", { timeout: 10_000 });
+  await page.waitForTimeout(1600);
+  await page.evaluate("h.open('/server/logs')");
+  await expect(view).toContainText("Radio started");
+});
+
+test("a question that ran out can't be answered any more", async ({ page }) => {
+  await at(page, "/approve/photos");
+  await page.evaluate("h.change((W, now) => (W.approval.until = W.needs.find((n) => n.id === 'photos').until = now + 2))");
+  await expect(page.locator('[data-do="approve"]')).toHaveCount(0, { timeout: 10_000 });
+  await page.evaluate("h.open('/')");
+  await expect(page.locator(".view:last-of-type")).not.toContainText("Remove photos");
+});
+
+test("while a window asks, Tab stays in it", async ({ page }) => {
+  await at(page, "/apps/media");
+  await page.locator('[data-do="mute"]').last().click();
+  await expect(page.locator(".sheet")).toBeVisible();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press(i < 4 ? "Tab" : "Shift+Tab");
+    expect(await page.evaluate(() => !!document.activeElement!.closest(".sheet"))).toBe(true);
+  }
+});
+
+test("Terminal is as it was left", async ({ page }) => {
+  await at(page, "/", "() => {}", "{}");
+  await page.locator('[data-go="/terminal"]:visible').first().click();
+  if (await page.locator('[data-pad="4"]').waitFor({ timeout: 2500 }).then(() => true, () => false)) await digits(page);
+  const rows = page.locator(".view:last-of-type .xterm-rows");
+  await rows.waitFor();
+  await page.waitForTimeout(1500);
+  await page.evaluate("h.types('moi apps\\r')");
+  await expect(rows).toContainText("radio.home");
+  await page.locator('[data-go="/"]:visible').first().click();
+  await expect(page.locator(".view:last-of-type h1")).toBeVisible();
+  await page.locator('[data-go="/terminal"]:visible').first().click();
+  await expect(rows).toContainText("radio.home", { timeout: 10_000 });
+});

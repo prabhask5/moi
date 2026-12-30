@@ -27,7 +27,16 @@ export const now = () => (START + 10) * 1000 + performance.now() - began;
 const seconds = () => Math.floor(now() / 1000);
 /** Its container runs: one that answers wrongly runs, too. */
 const runs = (a) => a.state !== "stopped" && !(a.state === "down" && /refused/.test(a.why || "refused"));
+/** What has run out is over: a question, a window, a session, a link. */
+const ages = () => {
+  const now = seconds(), on = (x) => !(x.until && x.until <= now), a = W.approval;
+  if (a?.state === "waits" && !on(a)) a.state = "expired";
+  W.needs = W.needs.filter(on);
+  for (const k of ["windows", "grants"]) W.mcp[k] = W.mcp[k].filter(on);
+  W.settings.links = W.settings.links.filter(on);
+};
 const copy = () => {
+  ages();
   const D = structuredClone({ ...W, looked: seconds() - 20, approval: undefined, setup: undefined, pushes: undefined });
   // what doesn't run takes no memory and no processor
   const still = D.apps.filter((a) => a.containers && !runs(a)), off = still.filter((a) => a.state === "down"), m = D.metrics;
@@ -93,6 +102,7 @@ export const approval = async (id) => {
   if (W.slow) await here(pause(W.slow));
   if (id !== "photos") throw new Error("moi has no such question");
   W.approval ??= APPROVAL();
+  ages();
   return structuredClone(W.approval);
 };
 const COMMANDS = [["docker compose -f /opt/apps/photos/compose.yml logs --tail 50", 1], ["systemctl restart photos", 1], ["curl -sI localhost:2342", 0], ["journalctl -u moi --since -10m", 0], ["du -sh /opt/apps/photos/cache", 0]];
@@ -128,7 +138,8 @@ export const passcode = async (_, proof) => {
   W.settings.passcode = { digits: 6, mark: `demo${seconds()}` };
   sends();
 };
-export const signout = async () => {
+export const signout = async (everywhere) => {
+  if (everywhere) W.settings.devices = W.settings.devices.filter((d) => d.here);
   out = true;
 };
 export const key = async (proof) => {
@@ -271,16 +282,18 @@ const clean = () => {
   quiet();
   classes.remove("away");
 };
+/** On a computer this device is the computer. */
+const named = () => {
+  if (!isWide()) return;
+  W.settings.devices[0].name = "Safari on Mac";
+  W.settings.ringing.forEach((d) => (d.here = d.id === "mac"));
+};
 /** Begins with a server as `set` leaves it, on the page `at`. */
 const sets = async (J) => {
   await fetches(opened);
   sign.hides();
   clean();
-  if (isWide()) {
-    const S = W.settings;
-    S.devices[0].name = "Safari on Mac";
-    S.ringing.forEach((d) => (d.here = d.id === "mac"));
-  }
+  named();
   J?.set?.(W);
   out = !!J?.out;
   app.ui.device = isWide() ? "computer" : "iPhone";
@@ -424,6 +437,13 @@ export const begin = async (a) => {
   app = a;
   began = performance.now();
   W.pushes = banner;
+  named();
+  // a server says by itself when something has run out
+  setInterval(() => {
+    const was = JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state]);
+    ages();
+    if (was !== JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state])) (sends(), tell?.moved?.());
+  }, 1000);
   const begins = (J) => {
     theirs ??= classes.contains("dark") ? "on" : classes.contains("light") ? "off" : "";
     wears();
