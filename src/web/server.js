@@ -242,6 +242,8 @@ export const graph = (metric, range, of, then) => {
   };
 };
 
+/** The row in Settings that leads into the demo. */
+export const demo = () => (location.href = "/demo");
 // ------------------------------------------------------------------ the shell
 /** A pass opens the shell for as long as Terminal stays unlocked; what comes and goes is the shell's own. */
 let pass = null, typed = [];
