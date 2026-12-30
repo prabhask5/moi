@@ -65,7 +65,7 @@ const GROUPS = [
     s("push-asks", "A session asks", "On the lock screen, then its page.", "/", { lock: 1, play: async (h) => (await h.rest(2600), h.press(".push")) }),
     s("push-ends", "A window ends", "10 minutes before, and when it has ended.", "/", { lock: 2 }),
     s("push-boot", "After a reboot", "What is still down after 10 minutes.", "/", { lock: 3 }),
-    s("push-code", "Five wrong passcodes", "Every device rings.", "/", { lock: 4 }),
+    s("push-code", "A new sign-in, and five wrong passcodes", "Every device rings.", "/", { lock: 4 }),
   ]],
   ["Approving", [
     s("ask", "The question", "One white print for each change: nothing is made yet.", "/approve/photos"),

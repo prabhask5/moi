@@ -50,19 +50,33 @@ fn session_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
     })
 }
 
-/// Sign a browser in: the cookie it keeps.
+/// Sign a browser in: the cookie it keeps, and what is kept of it here.
 ///
 /// # Errors
 /// When there are no random bytes, or moi.db cannot be written.
-pub fn sign_in(host: &dyn Host, db: &Db, agent: &str, passkey: Option<&str>, now: i64) -> Result<String, String> {
+pub fn sign_in(
+    host: &dyn Host,
+    db: &Db,
+    agent: &str,
+    passkey: Option<&str>,
+    now: i64,
+) -> Result<(String, Session), String> {
     let cookie = random(host, 32).map_err(|e| e.to_string())?;
+    let session = Session {
+        hash: hash(&cookie),
+        device: named(agent).into(),
+        browser: browser(agent).into(),
+        passkey: passkey.map(str::to_string),
+        made: now,
+        used: now,
+    };
     db.conn()
         .execute(
             "INSERT INTO app_sessions (hash, device, browser, passkey, made, used) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            (hash(&cookie), named(agent), browser(agent), passkey, now),
+            (&session.hash, &session.device, &session.browser, &session.passkey, now),
         )
         .map_err(|e| e.to_string())?;
-    Ok(cookie)
+    Ok((cookie, session))
 }
 
 /// The browser a cookie belongs to, if it was used within `days`. Using it counts.
