@@ -240,7 +240,7 @@ export const metrics = ({ D, ui, wide, now }) => {
     sub: "Live while you look.",
     end: wide ? `<div class="pick far">${pick}</div>` : "",
     body: wide
-      ? `${own ? need + gap : ""}${grid(2, g("mem", 120, memoryOf(D)), g("cpu", 120, cpu))}${gap}${grid(speed ? 3 : 2, heat, speed, disks)}${byMemory ? gap + grid(2, byMemory, byCpu) : ""}${checks(m.checks, now, wide)}`
+      ? `${own ? need + gap : ""}${grid(2, g("mem", 120, memoryOf(D)), g("cpu", 120, cpu))}${gap}${grid([heat, speed, disks].filter(Boolean).length, heat, speed, disks)}${byMemory ? gap + grid(2, byMemory, byCpu) : ""}${checks(m.checks, now, wide)}`
       : `${pick}<div class="under"></div>${list(own && need, g("mem", 104, memoryOf(D)), g("cpu", 104, cpu), heat, disks, speed, byMemory, byCpu)}${checks(m.checks, now, wide)}`,
     back: BACK,
   };

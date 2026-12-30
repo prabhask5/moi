@@ -250,7 +250,7 @@ export const JOURNEYS = [
       { says: "The page comes as soon as moi does.", does: (h) => h.find() },
       { says: "The same without a signal.", does: async (h) => (await h.open("/apps", (W) => (W.off = true), { fresh: true }), await h.rest(2600), h.find()) },
       { part: "moi has stopped", says: "The server runs, and moi doesn't.", does: (h) => h.open("/", (W) => ((W.stopped = true), (W.settings.passkeys = []))), hold: 2400 },
-      { says: "Without a passkey, ssh leads in.", does: async (h) => (h.asks(), await h.tap("Open in Terminal"), await h.rest(1700), await h.tap("Not now")) },
+      { says: "Without a passkey, ssh leads in at home.", does: async (h) => (h.asks(), await h.tap("Open in Terminal"), await h.rest(1700), await h.tap("Not now")) },
       { says: "With one, the command is typed already.", does: async (h) => (await h.open("/", (W) => (W.settings.passkeys = [{ id: "k1", name: "iPhone", made: START, used: START }])), h.asks(), await h.tap("Open in Terminal"), await h.rest(700), await h.tap("Use a passkey"), await h.rest(4200)) },
       { part: "After a restart", says: "One app after another comes back.", does: async (h) => (await h.open("/", (W) => ((W.stopped = false), booting(W))), await h.boots()) },
       { says: "One doesn't, and rings once.", does: async (h) => (h.change((W) => Object.assign(W.apps[0], { state: "down", why: null })), await h.rest(1200), h.lock(3), await h.rest(2400), await h.press(".push")) },

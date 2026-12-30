@@ -225,7 +225,7 @@ export const make = (app) => {
         $("h1", box).outerHTML = `<h2>${title}</h2>`;
         return;
       }
-      box.innerHTML = `<h2>${title}</h2><p class="quiet">${line}</p><p class="tells" role="alert"></p>${passkey ? "" : `<p class="quiet">${ui.stopped ? "moi checks your passcode, and it has stopped. Come in with ssh." : "Choose a passcode first, in Settings."}</p>`}<div class="two">${button(stay, { b: 1, do: "shut" })}${passkey ? button(`${icon("passkey")}Use a passkey`, { b: 1, k: 1 }) : ""}</div>`;
+      box.innerHTML = `<h2>${title}</h2><p class="quiet">${line}</p><p class="tells" role="alert"></p>${passkey ? "" : `<p class="quiet">${ui.stopped ? "moi checks your passcode, and it has stopped. At home, ssh still leads in." : "Choose a passcode first, in Settings."}</p>`}<div class="two">${button(stay, { b: 1, do: "shut" })}${passkey ? button(`${icon("passkey")}Use a passkey`, { b: 1, k: 1 }) : ""}</div>`;
       const b = $(".btn.k", box);
       b?.addEventListener("click", async (e) => {
         e.stopPropagation();
