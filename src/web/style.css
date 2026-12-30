@@ -152,9 +152,7 @@ p.lower, .lower { margin-bottom: 12px; }
 .btn[aria-busy] .icon { opacity: 0; }
 /* what has no words of its own: its knob, or its icon, swells */
 .toggle[aria-busy]::after, .hb[aria-busy] .icon, .going .icon, .going canvas { animation: breathes .9s infinite ease-in-out; }
-.going:not(:has(.icon, canvas)) { animation: fades .9s infinite ease-in-out; }
 @keyframes breathes { 50% { scale: .62; } }
-@keyframes fades { 50% { opacity: .45; } }
 @keyframes swells {
   0%, 100% { background-size: 12px 100%, 7px 50%, 5px 34%; }
   33% { background-size: 5px 34%, 12px 100%, 7px 50%; }
