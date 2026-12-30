@@ -499,6 +499,32 @@ test("turning to Activity keeps the page where it is, and its picture is never h
   expect(await whole()).toEqual({ full: true, alike: true });
 });
 
+test("while moi opens there is nothing else: no empty rail before the television, no sign over it", async ({ browser }) => {
+  const s = await Server.start("demo = true\n"), phone = test.info().project.name === "phone";
+  const context = await browser.newContext({ viewport: phone ? { width: 402, height: 874 } : { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  try {
+    // what is drawn at each frame, from the first one on
+    await page.addInitScript(() => {
+      const seen = ((window as unknown as { seen: string[] }).seen = [] as string[]);
+      const look = () => {
+        const there = (q: string) => !!document.querySelector(q)?.getClientRects().length, tv = there(".opening");
+        if (document.body && !document.documentElement.classList.contains("ready") && there("#rail")) seen.push("an empty rail");
+        if (tv && there(".demo-sign")) seen.push("a sign over the television");
+        if (tv && !seen.includes("television")) seen.push("television");
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.goto(`${s.origin}/demo/`);
+    await expect(page.locator(".demo-sign")).toBeVisible({ timeout: 15000 });
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["television"]);
+  } finally {
+    await context.close();
+    await s.stop();
+  }
+});
+
 test("moi opens over all of the window, with the places at the left too", async ({ page, context }) => {
   const s = await Server.start("demo = true\n");
   await setUp(page, context, s);

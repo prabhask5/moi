@@ -119,7 +119,7 @@ const lay = (v, tab) => {
 };
 const drawRail = () => {
   const wide = computer.matches;
-  document.body.classList.toggle("alone", !!at && (OPEN.includes(at.name) || ["offer", "another"].includes(at.name) || !D));
+  document.body.classList.toggle("alone", !at || (OPEN.includes(at.name) || ["offer", "another"].includes(at.name) || !D));
   if (!wide || !D || document.body.classList.contains("alone")) return rail.replaceChildren();
   const tab = at.tab, w = chip().replace(/(writes · [^<]+)/, "$1 left");
   const h = `<span class="logo">moi</span>${all() ? TABS.map(([k, t, go]) => `<button class="${k === tab ? "on" : ""}" data-go="${go}"${k === tab ? ' aria-current="page"' : ""}>${icon(k)}<span>${t}</span><em>${k === "home" && needs() ? needs() : ""}</em></button>`).join("") : `<button class="${tab === "mcp" ? "on" : ""}" data-go="/mcp-sessions">${icon("mcp")}<span>MCP</span><em>${needs() || ""}</em></button>`}<div class="grow"></div>${w}${all() ? `<button data-do="link">${icon("link")}<span>Context link</span></button>` : ""}<button class="${at.path.startsWith("/settings") ? "on" : ""}" data-go="/settings">${icon("settings")}<span>Settings</span></button>`;
@@ -1253,15 +1253,16 @@ export const boot = async () => {
       await g.lock();
     }
   }
+  let page = null;
   if (!watched) {
     await ready;
     await first();
   } else {
     await Promise.all([ready, television]);
-    opens(first);
+    page = opens(first);
   }
   document.documentElement.classList.add("ready");
-  source.begun?.();
+  Promise.resolve(page).finally(() => source.begun?.());
   setInterval(() => refresh(), 1000);
   here();
   addEventListener("visibilitychange", () => (document.hidden ? remembers(true) : here()));

@@ -424,6 +424,12 @@ export const begun = async () => {
   ready = null;
   // without its style the sign would stand beside the page, and make it narrow
   await styled;
+  // nothing lies over the television while it plays
+  if ($(".opening"))
+    await new Promise((ok) => {
+      const seen = new MutationObserver(() => !$(".opening") && (seen.disconnect(), ok()));
+      seen.observe(document.body, { childList: true });
+    });
   sign.shows();
   go();
 };

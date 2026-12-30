@@ -116,3 +116,9 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# a passcode is slow to try on purpose, and many times slower still in a build without this: the tests sign in a lot
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
