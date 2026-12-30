@@ -738,8 +738,8 @@ fn a_release_with_another_rule(s: &Server, sudo: bool, with: fn(String) -> Strin
     // iptables as the kernel has it: the last rules that were put in force are listed and saved
     let force = Arc::new(Mutex::new(s.read("/etc/moi/firewall/rules4.txt")));
     let listed = |rules: &str, chain: &str| -> String {
-        let start = format!("-A {chain} ");
-        rules.lines().filter(|l| l.starts_with(&start)).map(|l| format!("{l}\n")).collect()
+        let mine = [format!("-A {chain} "), format!("-P {chain} ")];
+        rules.lines().filter(|l| mine.iter().any(|start| l.starts_with(start))).map(|l| format!("{l}\n")).collect()
     };
     let ran = Arc::new(Mutex::new(Vec::new()));
     let (fixture, said, had) = (Arc::clone(&s.fixture), Arc::clone(&ran), s.read("/etc/moi/firewall/rules4.txt"));
@@ -798,7 +798,7 @@ fn a_release_with_another_rule(s: &Server, sudo: bool, with: fn(String) -> Strin
                     |text| String::from_utf8_lossy(text).into_owned(),
                 );
                 let filter = text.split("*filter").nth(1).unwrap_or(&text);
-                let rules = filter.lines().filter(|l| l.starts_with("-A "));
+                let rules = filter.lines().filter(|l| l.starts_with("-A ") || l.starts_with("-P "));
                 *force.lock().unwrap() = rules.map(|l| format!("{l}\n")).collect();
                 says("")
             }
@@ -868,7 +868,9 @@ fn over_ssh_an_update_keeps_no_rule_that_somebody_has_to_look_at() {
     // more than devbox's port changes with it, or the port that went is the one this session came in by
     let another: fn(String) -> String =
         |rules| rules.replace("-A INPUT -i lo", "-A INPUT -p tcp --dport 22 -j DROP\n-A INPUT -i lo");
-    for (test, with, port) in [("other", another, 22), ("session", (|rules| rules) as fn(String) -> String, 2222)] {
+    let policy: fn(String) -> String = |rules| format!("-P INPUT DROP\n{rules}");
+    let nothing: fn(String) -> String = |rules| rules;
+    for (test, with, port) in [("other", another, 22), ("policy", policy, 22), ("session", nothing, 2222)] {
         let s = server(&format!("devbox-update-rule-back-{test}"));
         assert_eq!(s.up().0, 0);
         let ran = a_release_with_another_rule(&s, false, with);

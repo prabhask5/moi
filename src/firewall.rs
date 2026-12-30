@@ -342,25 +342,38 @@ pub fn in_force(host: &dyn Host, config: &Config, state: &StateDir, saving: &str
     saved_files(state, saving).iter().all(|(family, file)| is_live(host, config, *family, Path::new(file)))
 }
 
-/// The rules of the managed chains, chain by chain, from `iptables -S` or from a saving, which holds every
-/// table: other tables have an `INPUT` of their own.
-fn managed<'t>(config: &Config, text: &'t str) -> Vec<&'t str> {
+/// The rules of the managed chains, chain by chain, each after its policy (`-P INPUT DROP`), from
+/// `iptables -S` or from a saving, which holds every table: other tables have an `INPUT` of their own.
+fn managed(config: &Config, text: &str) -> Vec<String> {
     let mut table = "*filter";
     let mut rules = Vec::new();
     for line in text.lines() {
         if line.starts_with('*') {
             table = line.trim();
         }
-        let chain = line.strip_prefix("-A ").and_then(|rest| rest.split_whitespace().next());
+        let mut words = line.split_whitespace();
+        let (chain, rule) = match words.next() {
+            Some("-A") => (words.next(), line.to_string()),
+            Some("-P") => (words.next(), line.trim().to_string()),
+            // a saving's way to say it: `:INPUT DROP [12:3456]`
+            Some(first) if first.starts_with(':') => {
+                let (chain, policy) = (&first[1..], words.next().unwrap_or("-"));
+                if policy == "-" {
+                    continue;
+                }
+                (Some(chain), format!("-P {chain} {policy}"))
+            }
+            _ => continue,
+        };
         if let Some(at) = chain.and_then(|chain| config.firewall.chains.iter().position(|c| c == chain))
             && table == "*filter"
         {
-            rules.push((at, line));
+            rules.push((at, rule));
         }
     }
     // stable: within a chain the order is what the rules mean
     rules.sort_by_key(|(at, _)| *at);
-    rules.into_iter().map(|(_, line)| line).collect()
+    rules.into_iter().map(|(_, rule)| rule).collect()
 }
 
 /// Whether the managed chains of a family are in force as the file of a saving has them.
@@ -380,8 +393,8 @@ fn only_ports_of_mois(host: &dyn Host, config: &Config, saved: &[(Family, String
             return false;
         };
         let (was, now) = (managed(config, &was), managed(config, &now));
-        let others = |rules: &[&str]| -> Vec<String> {
-            rules.iter().filter(|r| file::port_of(r).is_none()).map(ToString::to_string).collect()
+        let others = |rules: &[String]| -> Vec<String> {
+            rules.iter().filter(|r| file::port_of(r).is_none()).cloned().collect()
         };
         others(&was) == others(&now)
             && !was.iter().any(|r| !now.contains(r) && mine.is_some() && file::port_of(r) == mine)
