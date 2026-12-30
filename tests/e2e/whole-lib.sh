@@ -207,7 +207,7 @@ use_the_app() {
   MOI_STOPS=1 python3 /root/app.py "$listen" "https://server.$zone" "$(moi app passcode | grep -o 'https://.*/setup/.*')" notes
   # the demo is open to everybody until it is turned off, and then nothing of it is left; it goes on as it was,
   # also on the server that is rebuilt from this one
-  curl -fsS "http://$listen/demo" | grep -q '<title>moi demo</title>'
+  curl -fsS "http://$listen/demo" | grep -q 'apple-mobile-web-app-title" content="moi demo"'
   demo_is_open() { cloudflare_state | python3 -c 'import json, sys; sys.exit("/demo" not in str(json.load(sys.stdin)["result"]["apps"]))'; }
   demo_is_open
   moi app demo off

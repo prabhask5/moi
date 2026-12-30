@@ -108,6 +108,7 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         "server.js",
         "settings.js",
         "shell.js",
+        "sign.js",
         "stamp.js",
         "terminal.js",
         "way.js",

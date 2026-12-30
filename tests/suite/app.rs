@@ -184,7 +184,10 @@ fn the_demo_is_an_address_of_its_own() {
     for path in ["/demo", "/demo/apps/media"] {
         let r = s.get(path);
         assert_eq!(r.status, 200, "{path}");
-        assert!(String::from_utf8(r.body).unwrap().contains("<title>moi demo</title>"), "{path}");
+        assert!(
+            String::from_utf8(r.body).unwrap().contains(r#"apple-mobile-web-app-title" content="moi demo""#),
+            "{path}"
+        );
     }
     assert!(String::from_utf8(s.get("/apps/media").body).unwrap().contains("<title>moi</title>"));
     let config = s.fixture.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
@@ -1278,6 +1281,47 @@ fn how_fast_the_disks_are_is_measured() {
     metrics::keep(&db(&s), cestmoi::host::unix_seconds(s.cx.host.now()), &n);
     let g = s.json("/api/v1/graph?metric=disk&range=1h");
     assert_eq!((&g["values"][96], &g["max"]), (&json!(3.0), &json!(15.0)), "{g}");
+}
+
+/// One second of a machine is at 69 percent, the next at 27: a page says how busy it is, not what one second was.
+#[test]
+fn the_numbers_of_now_are_those_of_the_last_quarter_of_a_minute() {
+    let (s, _) = signed_in("app-calm", "");
+    let host = s.cx.host.as_ref();
+    let (mut all, mut idle) = (1_000_000_u64, 800_000_u64);
+    let mut second = |busy: u64| {
+        s.fixture.advance(Duration::from_secs(1));
+        all += 600;
+        idle += 600 - 6 * busy;
+        let stat = format!("cpu  {} 0 0 {idle} 0 0 0 0 0 0\ncpu0 0 0 0 0 0 0 0 0 0 0\n", all - idle);
+        s.fixture.write(Path::new("/proc/stat"), stat.as_bytes(), 0o444).unwrap();
+    };
+    let mut looks = metrics::Looks::default();
+    second(50);
+    assert_eq!(looks.now(host).cpu, None, "how busy it is takes two looks");
+    let spiky = [69, 62, 41, 29, 63, 37, 27, 42, 68, 30];
+    let said: Vec<f64> = spiky
+        .iter()
+        .cycle()
+        .take(60)
+        .map(|busy| {
+            second(*busy);
+            looks.now(host).cpu.unwrap()
+        })
+        .collect();
+    let steps = said.windows(2).skip(15).map(|two| (two[1] - two[0]).abs());
+    assert!(steps.clone().fold(0.0, f64::max) <= 4.0, "{said:?}");
+    assert!(said.iter().skip(15).all(|n| (40.0..=55.0).contains(n)), "{said:?}");
+    // work that really begins is all there after that quarter of a minute
+    (0..15).for_each(|_| {
+        second(95);
+        looks.now(host);
+    });
+    assert!(looks.now(host).cpu.unwrap() >= 94.0);
+    // nobody looked for a while: what was then is not mixed into now
+    s.fixture.advance(Duration::from_secs(600));
+    second(10);
+    assert_eq!(looks.now(host).cpu, None);
 }
 
 fn listed(s: &Server) -> Vec<apps::App> {

@@ -4,14 +4,14 @@
 import { $, $$, after, develop, edges, mv, pause, prints, ring, rows, SPRING, calm } from "./moves.js";
 import { rest, watch } from "./dots.js";
 import { APPROVAL, START, answers, fresh, readings } from "./world.js";
-import { JOURNEYS } from "./journeys.js";
 import { fetches, wind } from "./clock.js";
 import { away as goneFrom, isWide } from "./hand.js";
-import { player, using } from "./player.js";
+import { using } from "./player.js";
 import { small, one } from "./parts.js";
 import { MSG, quiet, say } from "./messages.js";
 import { esc } from "./words.js";
 import { Shell } from "./shell.js";
+import { CODE, make } from "./sign.js";
 
 let app = null, W = fresh(), turn = 0, began = 0, calls = null, tell = null, out = false, swift = false;
 const store = (k, v) => {
@@ -217,7 +217,7 @@ const banner = (p) => {
 };
 
 // ------------------------------------------------------------------ a journey's server and page
-const KEYS = () => Object.keys(sessionStorage).filter((k) => k.startsWith("moi/demo:") && !/:(folded|stopped|open)$/.test(k));
+const KEYS = () => Object.keys(sessionStorage).filter((k) => k.startsWith("moi/demo:") && !/:(dot|folded|stopped|open|night|live)$/.test(k));
 const forgets = () => {
   try {
     KEYS().forEach((k) => sessionStorage.removeItem(k));
@@ -225,13 +225,15 @@ const forgets = () => {
     /* a browser that keeps nothing */
   }
 };
-/** Whether it is night here, as whoever watches had it before a journey changed it. */
+/** Night or day as whoever watches has it, before a journey shows how it is changed: `night` as this tab keeps it. */
 let theirs = null;
 const classes = document.documentElement.classList;
-const wears = (is) => {
-  classes.toggle("dark", is === "dark");
-  classes.toggle("light", is === "light");
-  edges(is ? is === "dark" : null);
+const wears = () => {
+  if (theirs === null) return;
+  store("night", theirs);
+  classes.toggle("dark", theirs === "on");
+  classes.toggle("light", theirs === "off");
+  edges(theirs ? theirs === "on" : null);
 };
 /** Another server, as fresh as the first, and nothing of the one before. */
 const clean = () => {
@@ -252,8 +254,7 @@ const clean = () => {
 /** Begins with a server as `set` leaves it, on the page `at`. */
 const sets = async (J) => {
   await fetches(opened);
-  shuts(true);
-  sign?.remove();
+  sign.hides();
   clean();
   J?.set?.(W);
   out = !!J?.out;
@@ -299,7 +300,7 @@ const does = (still) => ({
   locks: async () => void (await app.gate()).lock(),
   confirm: async () => {
     await pause(500);
-    if ($(".sheet [data-pad]")) return keysOf("402711");
+    if ($(".sheet [data-pad]")) return keysOf(CODE);
     $(".sheet .btn.red,.sheet .btn.k")?.click();
     await goneFrom(".sheet");
   },
@@ -365,54 +366,19 @@ export const stands = async (J) => {
 };
 const keysOf = async (digits) => (await fetches(app.part("./hand.js"))).keys(digits);
 
-// ------------------------------------------------------------------ the sign, and the list
-let sign = null, list = null;
-const left = () => JSON.parse(store("stopped") || "null");
-/** The sign at the head of the page: this is the demo, and the ways on. */
-const signs = () => {
-  sign?.remove();
-  sign = document.createElement("div");
-  sign.className = "demo-sign";
-  sign.dataset.over = "";
-  sign.setAttribute("role", "region");
-  sign.setAttribute("aria-label", "The demo");
-  sign.innerHTML = `<span>Demo</span><button type="button" class="lists" aria-expanded="${!!list}">${list ? "Close" : "Journeys"}</button><button type="button" class="exit">Exit</button>`;
-  $(".lists", sign).addEventListener("click", () => (list ? shuts() : lists()));
-  $(".exit", sign).addEventListener("click", () => {
-    forgets();
-    location.href = "/";
-  });
-  document.body.append(sign);
+// ------------------------------------------------------------------ the sign, and the way out
+const leaves = () => {
+  try {
+    ["dot", "folded", "stopped", "open", "night", "live"].forEach((k) => sessionStorage.removeItem(`moi/demo:${k}`));
+  } catch {
+    /* a browser that keeps nothing */
+  }
+  forgets();
+  location.href = "/";
 };
-const lists = () => {
-  const was = left();
-  list = document.createElement("section");
-  list.className = "demo-list";
-  list.dataset.over = "";
-  list.tabIndex = -1;
-  list.setAttribute("aria-label", "Journeys");
-  list.innerHTML = `<h1>Journeys</h1><p class="quiet">All of moi, as you would come by it. They play by themselves. Touch the page, and it stands still.</p><button type="button" class="btn b k" data-j="0">Play all</button>${was ? `<button type="button" class="btn b" data-j="${was.journey}" data-part="${was.part}">Go on with ${was.journey + 1}, ${esc(JOURNEYS[was.journey].name)}</button>` : ""}<ol>${JOURNEYS.map((j, i) => `<li><button type="button" data-j="${i}"><b class="serif">${i + 1}</b><span><b class="serif">${esc(j.name)}</b><small>${esc(j.about)}</small></span></button></li>`).join("")}</ol>`;
-  list.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-j]");
-    if (!b) return;
-    shuts(true);
-    sign.remove();
-    player.start(+b.dataset.j, +(b.dataset.part || 0));
-  });
-  list.addEventListener("keydown", (e) => e.key === "Escape" && shuts());
-  document.body.append(list);
-  mv(list, [{ opacity: 0, translate: "0 -22px" }, { opacity: 1, translate: "none" }], 260);
-  signs();
-  list.focus({ preventScroll: true });
-};
-const shuts = (now) => {
-  const l = list;
-  list = null;
-  if (!l) return;
-  mv(l, [{ opacity: 1 }, { opacity: 0, translate: "0 -14px" }], 160, 0, "ease-in", { fill: "forwards" });
-  after(calm() || now ? 0 : 160, () => l.remove());
-  if (!now) signs();
-};
+const sign = make({ store, exit: leaves });
+/** The row in Settings that leads into the demo: from inside it, to its sign. */
+export const demo = () => sign.opens();
 let opened = null, ready = null, styled = null;
 /** The app hands itself over: from here on its pages come from this tab. */
 export const begin = async (a) => {
@@ -423,34 +389,41 @@ export const begin = async (a) => {
   sheet.href = new URL("./demo.css", import.meta.url).href;
   styled = new Promise((ok) => (sheet.onload = sheet.onerror = ok));
   document.head.append(sheet);
+  // iOS blurs what is right under the clock of an app on the Home Screen
+  if (a.ui.standalone) document.body.style.setProperty("--strip", "34px");
+  // Terminal's page asks who is there before it is one, and moi waits for that
+  const first = new MutationObserver(() => $("[data-pad]", document.body) && !$(".opening") && (first.disconnect(), begun()));
+  first.observe(document.body, { childList: true, subtree: true });
   Object.defineProperty(navigator, "onLine", { configurable: true, get: () => !W.off });
   app = a;
   began = performance.now();
   W.pushes = banner;
   const begins = (J) => {
-    theirs ??= classes.contains("dark") ? "dark" : classes.contains("light") ? "light" : "";
-    wears(J.night ? "dark" : "light");
+    theirs ??= classes.contains("dark") ? "on" : classes.contains("light") ? "off" : "";
+    wears();
     return sets(J);
   };
   /** What is fetched only when it is needed is fetched before the first one: a jump waits for nothing. */
   let all = null;
   const fetched = () => (all ??= Promise.all([a.gate(), a.part("./terminal.js"), a.part("./way.js")]).then(([, t]) => t.ready?.()));
   using(async (J) => (await fetches(fetched()), begins(J)), does, async (was, all) => {
-    wears(theirs);
+    wears();
     theirs = null;
     store("stopped", was ? JSON.stringify(was) : "null");
     app.redraw();
-    signs();
-    if (all) lists();
+    sign.shows(all);
   }, (is) => {
     watch({ seen: is });
     if (is) app.redraw();
   });
 };
-/** The first page is there: whoever came to watch chooses what. */
+/** The first page is there, or what asks before it: whoever came to watch chooses what. */
 export const begun = async () => {
+  if (!ready) return;
+  const go = ready;
+  ready = null;
   // without its style the sign would stand beside the page, and make it narrow
   await styled;
-  ready();
-  signs();
+  sign.shows();
+  go();
 };

@@ -154,7 +154,8 @@ p.lower, .lower { margin-bottom: 12px; }
   66% { background-size: 7px 50%, 5px 34%, 12px 100%; }
 }
 .plain { text-decoration: underline; }
-.two { display: flex; gap: 10px; margin-top: 12px; }
+/* side by side, and one under the other where a font is too wide for that */
+.two { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .two .btn { flex: 1; }
 .two.flush { margin-top: 0; }
 .choice { display: flex; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--paper); }

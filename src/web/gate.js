@@ -114,9 +114,9 @@ export const make = (app) => {
   // ---------------------------------------------------------------- choosing one
   /** A new passcode, and that one once more; before them the one there is, where `now`. */
   const choose = (box, { lock, now, words, chosen, not }) => {
-    let ask = now ? "now" : "fresh", was = "", fresh = "", long = LEAST;
+    let ask = (box.dataset.ask = now ? "now" : "fresh"), was = "", fresh = "", long = LEAST;
     const turn = async (next, said) => {
-      ask = next;
+      ask = box.dataset.ask = next;
       pad.set("");
       if (next === "fresh") long = LEAST;
       const parts = [$("h1", box), $(".pad-line", box), $(".digits", box)];

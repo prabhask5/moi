@@ -18,6 +18,14 @@ const prints = (page: Page) => view(page).locator(".art canvas[data-p]").evaluat
 /** The shape of a value: its keys and kinds, without what they hold. */
 type Shape = string | { [key: string]: Shape } | Shape[];
 
+test("Demo mode in Settings leads from the server into the demo", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await page.goto(`${s.origin}/settings`);
+  await does(page, "demo").click();
+  await page.waitForURL(`${s.origin}/demo`);
+  await expect(page.locator(".demo-sign")).toBeVisible();
+});
+
 test("a first passcode, then moi opens, and every page draws what this server has", async ({ page, context }) => {
   const wrong = troubles(page);
   await setUp(page, context, s);

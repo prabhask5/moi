@@ -148,7 +148,7 @@ export const JOURNEYS = [
     ],
   },
   {
-    name: "The terminal", about: "The server's own shell, wherever you are.", night: true,
+    name: "The terminal", about: "The server's own shell, wherever you are.",
     set: (W) => {
       quiet(W);
       W.asks = true;

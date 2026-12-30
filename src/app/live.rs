@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::metrics::{Counters, Numbers, Used};
+use super::metrics::{Counters, Looks, Numbers, Used};
 use crate::mcp::app::{Cx, within};
 use crate::mcp::http::Request;
 
@@ -38,7 +38,7 @@ pub struct Live {
     turn: Mutex<u64>,
     turned: Condvar,
     streams: AtomicUsize,
-    counters: Mutex<(Counters, Option<(Instant, Numbers)>)>,
+    looks: Mutex<(Looks, Option<(Instant, Numbers)>)>,
     /// How many changes Logs shows.
     earlier: AtomicUsize,
     /// When everything was back after the boot.
@@ -204,21 +204,26 @@ impl Live {
 
     /// The machine now: read at most every half second, however many look.
     pub fn numbers(&self, host: &dyn crate::host::Host) -> Numbers {
-        let mut kept = lock(&self.counters);
+        let mut kept = lock(&self.looks);
         if let Some((at, numbers)) = &kept.1
             && at.elapsed() < Duration::from_millis(500)
         {
             return *numbers;
         }
         let first = kept.1.is_none();
-        let mut numbers = super::metrics::now(host, &mut kept.0);
+        let mut numbers = kept.0.now(host);
         if first && numbers.cpu.is_none() {
             // how busy it is takes two looks
             host.sleep(Duration::from_millis(120));
-            numbers = super::metrics::now(host, &mut kept.0);
+            numbers = kept.0.now(host);
         }
         kept.1 = Some((Instant::now(), numbers));
         numbers
+    }
+
+    /// The daemon looked at the machine for its reading of this minute.
+    pub fn looked(&self, at: Duration, counters: Counters, heat: Option<f64>) {
+        lock(&self.looks).0.keep(at, counters, heat);
     }
 }
 
