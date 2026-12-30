@@ -381,6 +381,9 @@ fn go(
         if to == RUNNING && ask.release.is_some() {
             report.message = format!("moi {RUNNING} runs already");
         }
+        if !ask.dry_run {
+            sweep(host.as_ref(), state);
+        }
         return Ok(true);
     }
     if nightly && report.refused.as_deref() == Some(to.as_str()) {
@@ -468,6 +471,30 @@ fn go(
         let _ = host.remove_dir(dir);
     }
     result.map(|()| true)
+}
+
+/// Where the copy of moi.db is that an update keeps until it is well.
+fn copy_of(state: &StateDir) -> PathBuf {
+    state.root().join("moi.db.before-update")
+}
+
+/// What an update left that was cut off, by a power cut say, once a later look finds the newest one running:
+/// the program it had fetched and its copy of moi.db. Never while one is at work, and never the copy that the
+/// last report sent somebody to.
+fn sweep(host: &dyn Host, state: &StateDir) {
+    let Ok(_quiet) = quiet(host, state) else { return };
+    let dir = Path::new(crate::pinned::DIR);
+    for name in host.read_dir(dir).unwrap_or_default() {
+        if name.strip_prefix("moi-").is_some_and(|version| numbers(version).is_some()) {
+            let _ = host.remove_file(&dir.join(&name).join("moi"));
+            let _ = host.remove_dir(&dir.join(&name));
+        }
+    }
+    let copy = copy_of(state);
+    let told = last(host, state).is_some_and(|r| r.message.contains(&copy.display().to_string()));
+    if !told && host.exists(&copy) {
+        let _ = host.remove_file(&copy);
+    }
 }
 
 /// The moment nothing of moi's is at work, with everything held that could begin. A night's update waits for
@@ -559,7 +586,7 @@ fn swap(
     let daemon = active("moi.service");
     // what was not well before is not this update's to answer for
     let app = daemon && loaded.config.app.enabled && app_runs(host, loaded);
-    let (db, copy) = (state.db(), state.root().join("moi.db.before-update"));
+    let (db, copy) = (state.db(), copy_of(state));
     let not_begun = |why: String| Swap::PutBack(format!("{why}; nothing of it was installed"));
     let old = h.read(binary).map_err(|e| not_begun(format!("cannot read {}: {e}", binary.display())))?;
     let new = h.read(staged).map_err(|e| not_begun(format!("cannot read {}: {e}", staged.display())))?;

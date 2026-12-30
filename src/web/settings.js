@@ -85,7 +85,7 @@ export const links = ({ D, now }) => {
   return column({
     title: "Context links",
     sub: "Each shows a chat what this server is, for an hour, and nothing secret.",
-    body: `${s.links.length ? list(s.links.map((l) => row(small("tunnel", "c"), `Made at ${clock(l.made)}`, `ends in ${roughly(l.until - now)}${l.opened == null ? "" : ` · opened ${l.opened === 1 ? "once" : l.opened === 2 ? "twice" : l.opened ? `${l.opened} times` : "never"}`}`, button("End it", { do: "link:revoke", on: l.id }), { key: `link-${l.id}` }))) : card('<p class="quiet">None is open.</p>')}<div class="over">${button(`${icon("link")}Copy a new one`, { b: 1, do: "link" })}</div>`,
+    body: `${s.links.length ? list(s.links.map((l) => row(small("tunnel", "c"), `Made at ${clock(l.made)}`, `ends in ${roughly(l.until - now)}${l.opened == null ? "" : ` · ${l.opened ? "opened " : ""}${l.opened === 1 ? "once" : l.opened === 2 ? "twice" : l.opened ? `${l.opened} times` : "not opened yet"}`}`, button("End it", { do: "link:revoke", on: l.id }), { key: `link-${l.id}` }))) : card('<p class="quiet">None is open.</p>')}<div class="over">${button(`${icon("link")}Copy a new one`, { b: 1, do: "link" })}</div>`,
     back: BACK,
     right: "",
   });
@@ -95,7 +95,7 @@ export const about = ({ D, wide }) =>
     art: one("tag", "c", wide ? 150 : 170, { cell: 4.4, fit: 1.02 }),
     title: "moi",
     sub: `Version ${esc(D.settings.version)}, on ${esc(D.host || "your server")}.`,
-    body: `${list([["The API", "Everything this app does, for your own", "/api/v1/openapi.json"], ["The source", "github.com/prabhask5/moi", "https://github.com/prabhask5/moi"]].map(([t, s, to]) => `<a class="card row r lead" href="${to}" target="_blank" rel="noopener"><span class="grow"><b>${t}</b><span class="quiet small">${s}</span></span>${NEXT}</a>`))}`,
+    body: `${list([["The API", "For a script or an app of your own", "/api/v1/openapi.json"], ["The source", "github.com/prabhask5/moi", "https://github.com/prabhask5/moi"]].map(([t, s, to]) => `<a class="card row r lead" href="${to}" target="_blank" rel="noopener"><span class="grow"><b>${t}</b><span class="quiet small">${s}</span></span>${NEXT}</a>`))}`,
     back: BACK,
     right: "",
   });

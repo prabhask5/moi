@@ -30,6 +30,15 @@ const value = (d, range, x, T, jumps = []) => {
   for (const j of jumps) v += d.up * j.a * Math.exp(-Math.pow((1 - x) * (r === 0 ? 9 : 40), 2));
   return Math.max(d.max * 0.02, Math.min(d.max * 0.97, v));
 };
+/** How long ago the readings are read that the numbers of a page begin with. */
+const BEGAN = 3.2;
+/** What a metric is now: the same at the end of every range. */
+const current = (d, T, jumps) => value(d, "24h", 1, BEGAN) + value(d, "1h", 1, T, jumps) - value(d, "1h", 1, BEGAN);
+/** A reading of a range, that ends where the metric is now. */
+const reading = (d, range, x, T, jumps = []) => {
+  const off = range === "1h" ? value(d, "24h", 1, BEGAN) - value(d, "1h", 1, BEGAN) : (current(d, T, jumps) - value(d, range, 1, T, jumps)) * Math.exp(-(1 - x) * 14);
+  return Math.max(d.max * 0.02, Math.min(d.max * 0.97, value(d, range, x, T, jumps) + off));
+};
 /** The 97 readings of a metric over a range, as they are `T` seconds in. */
 export const readings = (metric, range, app, T, W) => {
   let d = SHAPE[metric];
@@ -37,13 +46,13 @@ export const readings = (metric, range, app, T, W) => {
     const a = W.apps.find((x) => x.id === app), v = metric === "amem" ? a.memory : a.cpu;
     if (metric === "amem" || metric === "acpu") {
       d = { ...d, max: Math.max(v * 2.4, metric === "acpu" ? 8 : 0.4), amp: v * 0.16, base: v };
-      d.base += v - value(d, "24h", 1, 0);
+      d.base += v - value(d, "24h", 1, BEGAN);
     }
   }
   const jumps = W.jump?.[metric] ? [{ a: W.jump[metric] }] : [];
-  return { values: Array.from({ length: 97 }, (_, i) => value(d, range, i / 96, T * 0.075, jumps)), max: d.max };
+  return { values: Array.from({ length: 97 }, (_, i) => reading(d, range, i / 96, T * 0.075, jumps)), max: d.max };
 };
-const last = (m) => value(SHAPE[m], "24h", 1, 3.2);
+const last = (m) => value(SHAPE[m], "24h", 1, BEGAN);
 
 // ------------------------------------------------------------------ how it stands
 const app = (order, id, name, inks, address, who, memory, cpu, version, day, up24, up30, more = {}) => ({ id, name, order, inks, address, who, memory, cpu, version, day: HOURS(day), up24, up30, containers: 2, backed_up: when(3, 30), up_since: START - 3 * 86400, state: "up", updates: true, muted_until: 1, by: "moi", home: null, next: null, since: null, why: null, down_note: null, busy_words: null, monitor: true, no: [], ...more });
@@ -94,10 +103,10 @@ export const fresh = () => ({
       { id: "checks", name: "Claude, checks", level: "exec", until: START + 2 * 86400 + 7200 },
       { id: "phone", name: "ChatGPT, phone", level: "read", until: START + 28 * 86400 + 7200 },
     ],
-    windows: [{ grant: "laptop", kind: "write", name: "Claude, laptop", from: START - 2880, until: START + 11550, changes: 2, why: "when you approved the removal of albums" }],
+    windows: [{ grant: "laptop", kind: "write", name: "Claude, laptop", from: START - 2880, until: START + 11520, changes: 2, why: "when you approved the removal of albums" }],
     calls: [
-      ["tag", "a", "route remove albums", when(9, 22), "Claude, laptop", "you said yes"], ["tag", "c", "route add notes", when(9, 12), "Claude, laptop", "4 changes"], ["loupe", "h", "status", when(8, 55), "ChatGPT, phone", "read"], ["match", "g", "incus list", when(8, 31), "Claude, checks", "root"],
-      ["computer", "d", "clean", when(8, 30), "Claude, checks", "write"], ["bell", "e", "monitors sync", when(8, 12), "Claude, laptop", ""], ["safe", "a", "backup", when(8, 2), "Claude, laptop", ""], ["door", "g", "route edit notes", when(7, 58), "Claude, laptop", "1 change"], ["loupe", "f", "audit", when(7, 40), "ChatGPT, phone", "read"], ["box", "c", "updates now", when(7, 31), "Claude, laptop", "1 change"],
+      ["bell", "e", "monitors sync", when(9, 26), "Claude, laptop", "1 change"], ["tag", "a", "route add photos", when(9, 22), "Claude, laptop", "1 change"], ["loupe", "h", "status", when(8, 55), "ChatGPT, phone", "read"], ["tag", "c", "route remove albums", when(8, 52), "Claude, laptop", "you said yes"],
+      ["match", "g", "incus list", when(8, 31), "Claude, checks", "root"], ["computer", "d", "clean", when(8, 30), "Claude, checks", "read"], ["safe", "a", "backup --dry-run", when(8, 2), "Claude, laptop", "read"], ["door", "g", "firewall status", when(7, 58), "Claude, laptop", "read"], ["loupe", "f", "audit", when(7, 40), "ChatGPT, phone", "read"], ["box", "c", "updates", when(7, 31), "Claude, laptop", "read"],
     ].map(([icon, inks, command, at, who, note], i) => ({ id: `c${i}`, icon, inks, command, at, who, note })),
   },
   metrics: {
@@ -115,20 +124,22 @@ export const fresh = () => ({
     list: [["github", "GitHub", "devbox"], ["cloudflare", "Cloudflare", "names, tunnel, backups"], ["adguard", "AdGuard", "names at home"], ["kuma", "Uptime Kuma", "monitors"], ["beszel", "Beszel", "metrics"], ["email", "E-mail", "alerts"]].map(([id, name, used_by]) => ({ id, name, used_by, state: "works", since: null, never: false, replace: { title: `A new ${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, why: `Used for ${used_by}.`, label: `${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, permissions: id === "github" ? "Contents and pull requests, read and write" : id === "cloudflare" ? "Zone read, DNS edit, Tunnel edit" : "", link: id === "github" ? "https://github.com/settings/personal-access-tokens/new" : null } })),
   },
   logs: {
-    today: 9, more: true,
+    today: 6, more: true,
     changes: [
-      ["sign", "a", `photos.${DOMAIN} added`, "You said yes to the public name.", null, `photos.${DOMAIN} → the container photos, port 2342, behind a sign-in`, when(9, 22), "Claude, laptop, you said yes", "c41d"],
+      ["bell", "e", "The monitor of Albums removed", "Albums has no name any more.", "It was asked every minute", null, when(9, 26), "Claude, laptop", "c2d0"],
+      ["sign", "a", `photos.${DOMAIN} added`, "It may write without asking.", null, `photos.${DOMAIN} → the container photos, port 2342, behind a sign-in`, when(9, 22), "Claude, laptop", "c41d"],
+      ["sign", "c", `albums.${DOMAIN} removed`, "You said yes to it.", `albums.${DOMAIN} → the container albums`, null, when(8, 52), "Claude, laptop, you said yes", "d10e"],
       ["computer", "e", "Devbox in Beszel: paused", "The devbox sleeps (since 22:40), and the hub would call it down while it does.", "Up: the hub asks it every minute", "Paused: the hub does not ask it", when(22, 41, 23), "moi, by itself", null],
       ["ticket", "d", "Notes: 1.8 → 1.9", "A new version was there, and Notes updates by itself.", "notes:latest, 1.8", "notes:latest, 1.9", when(3, 12), "moi, by itself", "8e02"],
       ["scissors", "c", "212 MB of old images removed", "Nothing uses them any more.", "Three images of old versions", null, when(3, 5), "moi, by itself", null],
       ["bell", "b", "Media: muted for 1 hour", "You asked for it in the app.", "It rings when it is down", "Muted for 1 hour", when(20, 14, 23), "you, iPhone", "5a90"],
       ["envelope", "h", "The secret adguard_password shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
     ].sort((a, b) => b[6] - a[6]).map(([icon, inks, what, why, before, after, at, who, undo], id) => ({ id: `c${id}`, icon, inks, what, why, before, after, at, who, undo })),
-    jobs: [["Backup", when(3, 30), "48 s", true], ["Updates", when(3, 31), "1 taken, 2 wait for you", true], ["Cleanup", when(3, 5), "212 MB", true], ["Context", when(9, 30), "nothing new", true], ["Certificate", when(4, 0, 21), "61 days left", true], ["Snapshot", when(4, 10, 20), "no answer, worked at the 2nd try", false]].map(([name, at, note, ok]) => ({ name, at, note, ok })),
+    jobs: [["Backup", when(3, 30), "48 s", true], ["Updates", when(3, 12), "1 taken, 2 wait for you", true], ["Cleanup", when(3, 5), "212 MB", true], ["Context", when(9, 30), "nothing new", true], ["Certificate", when(4, 0, 21), "61 days left", true], ["Snapshot", when(4, 10, 20), "no answer, worked at the 2nd try", false]].map(([name, at, note, ok]) => ({ name, at, note, ok })),
   },
-  devbox: { state: "asleep", since: when(22, 40, 23), version: "1.15.0", next: "1.16.0", next_since: when(6, 0), memory: [3.1 * 1073741824, 8 * 1073741824], disk: [61 * 1073741824, 120 * 1073741824], names: [`code.${DOMAIN}`, `dev.${DOMAIN}`], home: ["code.home", "dev.home"], checks: [CHECK("Devbox", "answers when it is asked"), CHECK("Devbox Updates", "looked for every day")] },
+  devbox: { state: "asleep", since: when(22, 40, 23), version: "1.15.0", next: "1.16.0", next_since: when(6, 0), memory: [3.1 * 1073741824, 8 * 1073741824], disk: [61 * 1073741824, 120 * 1073741824], names: [`dev.${DOMAIN}`], home: ["dev.home"], checks: [CHECK("Devbox", "answers when it is asked"), CHECK("Devbox Updates", "looked for every day")] },
   settings: {
-version: "2.2.0", rings_down: true, here_rings: true, none_rings: false, demo: true, passcode: { digits: 6, mark: "demo" },
+version: document.querySelector("meta[name=version]")?.content || "2", rings_down: true, here_rings: true, none_rings: false, demo: true, passcode: { digits: 6, mark: "demo" },
     ringing: [{ id: "iphone", name: "iPhone", here: true, last: when(9, 38), rings: true }, { id: "mac", name: "MacBook", last: when(21, 10, 23), rings: true }],
     devices: [{ id: "d1", name: "Safari on iPhone", here: true, last: START }, { id: "d2", name: "moi on iPhone", last: START - 240 }, { id: "d3", name: "Chrome on Mac", last: when(18, 0, 23) }],
     tokens: [{ id: "t1", name: "Morning script", starts: "moi_x2Af", last: when(6, 0) }],
@@ -142,10 +153,11 @@ const fail = (message, more = {}) => Promise.reject(Object.assign(new Error(mess
 /** `W` the server, `sends` what tells the page, `after` a timer that goes at the demo's pace, `now` its clock. */
 export const answers = ({ W, sends, after, now }) => {
   const the = (id) => W().apps.find((a) => a.id === id), drop = (id) => (W().needs = W().needs.filter((n) => n.id !== id));
-  const log = (icon, inks, what, undo, why = "You asked for it in the app.") => {
+  const log = (icon, inks, what, undo, why = "You asked for it in the app.", who = "you, on this device") => {
     const L = W().logs;
     L.today++;
-    L.changes.unshift({ id: `n${L.today}`, icon, inks, what, why, at: now(), who: "you, on this device", undo: undo ? `u${L.today}` : null });
+    L.changes.unshift({ id: `n${L.today}`, icon, inks, what, why, at: now(), who, undo: undo === true ? `u${L.today}` : undo || null });
+    W().lately.unshift({ icon, inks, what, at: now(), note: who.startsWith("you") ? "by you" : who.replace(/, you said yes$/, "") });
   };
   /** An app goes away and comes back: each step on its card, a line of dots for how far. */
   const work = (a, kind, steps, ms, end) => {
@@ -205,6 +217,11 @@ export const answers = ({ W, sends, after, now }) => {
       const m = W().mcp;
       m.grants = m.grants.filter((g) => g.id !== grant);
       m.windows = m.windows.filter((w) => w.grant !== grant);
+      // what it asked is nobody's question any more
+      if (grant !== "laptop") return;
+      drop("photos");
+      if (W().approval?.state === "waits") W().approval.state = "ended";
+      else W().approval ??= { ...APPROVAL(), state: "ended" };
     },
     "window end": ({ grant, kind }) => (W().mcp.windows = W().mcp.windows.filter((w) => !(w.grant === grant && w.kind === kind))),
     "window more": ({ grant }) => (windowOf(grant, "write").until += 3600),
@@ -221,6 +238,8 @@ export const answers = ({ W, sends, after, now }) => {
         if (done >= 4) {
           b.running = null;
           b.last = now();
+          b.away = true;
+          Object.assign(b.checks[0], { state: "up", why: null, last: now() });
           b.runs.unshift({ at: now(), size: 1.2e9, by: "you" });
           b.runs = b.runs.slice(0, 4);
           log("safe", "a", "Backup made");
@@ -247,7 +266,11 @@ export const answers = ({ W, sends, after, now }) => {
     undo: ({ code }) => {
       const c = W().logs.changes.find((x) => x.undo === code);
       c.undoing = true;
-      after(850, () => (Object.assign(c, { undoing: false, undone: now() }), sends()));
+      after(850, () => {
+        Object.assign(c, { undoing: false, undone: now() });
+        if (c.undo === PLAN[0].undo) Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" });
+        sends();
+      });
     },
     "log earlier": () => {
       const L = W().logs;
@@ -271,15 +294,28 @@ export const answers = ({ W, sends, after, now }) => {
       const a = W().approval;
       Object.assign(a, { state: "applying", moved: null, answered: now(), changes: a.changes.filter((c) => !c.dropped) });
       drop("photos");
+      const called = (note) => W().mcp.calls.unshift({ id: `c-${now()}`, icon: "tag", inks: "a", command: a.command, at: now(), who: a.who, note });
       const step = (i) => {
         if (W().approval !== a) return;
-        if (W().failsAt === i) {
-          Object.assign(a, { state: "failed", why_failed: "Uptime Kuma did not answer, so the last change was not made." });
-          a.changes[i].failed = true;
+        if (a.root) {
+          Object.assign(a, { state: "done", took: 1.8 });
+          called("root");
           return sends();
         }
-        a.changes[i].made = true;
-        if (i === a.changes.length - 1) Object.assign(a, { state: "done", took: 1.8 });
+        if (W().failsAt === i) {
+          Object.assign(a, { state: "failed", why_failed: `${a.changes[i].id === "kuma" ? "Uptime Kuma" : "Cloudflare"} did not answer, so the last change was not made.` });
+          a.changes[i].failed = true;
+          called("stopped half way");
+          return sends();
+        }
+        const c = a.changes[i];
+        c.made = true;
+        log(c.icon, "a", `${c.what}: ${c.note}`, c.undo, "You said yes to it.", `${a.who}, you said yes`);
+        if (i === a.changes.length - 1) {
+          Object.assign(a, { state: "done", took: 1.8 });
+          called("you said yes");
+          if (a.command === "route remove photos") Object.assign(the("photos"), { address: "photos.home", who: "home", home: null });
+        }
         sends();
         if (i < a.changes.length - 1) after(850, () => step(i + 1));
       };

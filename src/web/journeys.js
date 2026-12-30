@@ -13,9 +13,9 @@ const well = (W) => {
   W.needs = [];
   Object.assign(the(W, "media"), { state: "up", since: null, day: Array(24).fill(1) });
 };
-const falls = (W, id, why) => {
-  Object.assign(the(W, id), { state: "down", since: START, why });
-  W.needs.unshift({ id: `down-${id}`, kind: "down", app: id, title: the(W, id).name, since: START, why });
+const falls = (W, id, why, since = START) => {
+  Object.assign(the(W, id), { state: "down", since, why });
+  W.needs.unshift({ id: `down-${id}`, kind: "down", app: id, title: the(W, id).name, since, why });
 };
 const refused = (W, id = "github", more = {}) => Object.assign(W.secrets.list.find((s) => s.id === id), { state: "refused", since: START - 3 * 86400, ...more });
 const asks = (more = {}) => (W) => {
@@ -34,6 +34,13 @@ const booting = (W) => {
   W.apps.forEach((a) => (a.state = a.id === "radio" ? "stopped" : "starting"));
 };
 const FAILED = () => ({ title: "Not off this server", says: "Last night's copy stayed at home.", done: 2, steps: [["Databases", "4 dumped, 210 MB"], ["Files", "212 files, 1.2 GB"], ["To Cloudflare", "no answer for 10 min, at 03:31"], ["Check it", "not reached"]].map(([name, note]) => ({ name, note })) });
+/** Last night's copy stayed at home, on every page that tells of it. */
+const stayed = (W) => {
+  const b = W.backups, night = START - 22260;
+  Object.assign(b, { failed: FAILED(), last: night, away: false, runs: b.runs.filter((r) => r.at <= night).map((r) => (r.at === night ? { ...r, ok: false } : r)) });
+  Object.assign(b.checks[0], { state: "down", why: "last night's copy did not leave this server", last: night, up: 0.97 });
+  W.lately = W.lately.filter((l) => l.what !== "Backup made");
+};
 const MANY = ["Albums", "Bakery", "Chess", "Diary", "Events", "Films", "Garden", "House", "Ideas", "Jobs", "Kitchen", "Letters", "Maps", "News"];
 const LONG = [["d188b13e703dfc5932d61bf1c4e7a2.eu-1.service.devices.example.org", 48210], ["logs.eu-central-1.metrics.television.example.com", 20644], ["app-measurement.example.net", 9120], ["v10.events.data.example.co.uk", 804], ["ads.example.com", 77]];
 const CODE = "402711", OTHER = "4829135";
@@ -85,7 +92,7 @@ export const JOURNEYS = [
       { says: "A touch gives a picture other colours.", does: async (h) => (await h.scroll(0, 900), await h.press(".art canvas"), await h.rest(500), await h.press(".art canvas", { nth: 3 })), hold: 1200 },
       { says: "One of them, with its numbers.", does: async (h) => (await h.press('[data-go="/apps/notes"]'), await h.rest(1500), await h.scroll()) },
       { says: "One that another tool looks after.", does: async (h) => (h.change((W) => Object.assign(the(W, "radio"), { by: "a deploying tool", updates: false, backed_up: null, fungible: true })), await back(h), await h.press('[data-go="/apps/radio"]'), await h.rest(700), await h.scroll()) },
-      { says: "One runs on the server itself, one in devbox.", does: async (h) => (h.change((W) => ["recipes", "code"].forEach((id) => Object.assign(the(W, id), { containers: 0, memory: null, cpu: null, no: ["amem", "acpu"], next: null }))), await back(h), await h.rest(500), await h.scroll(), await h.rest(900), await h.press('[data-go="/server/devbox"]'), await h.rest(900)) },
+      { says: "One runs on the server itself, one in devbox.", does: async (h) => (h.change((W) => ["recipes", "code"].forEach((id) => Object.assign(the(W, id), { containers: 0, memory: null, cpu: null, no: ["amem", "acpu"], next: null }))), h.change((W) => (W.devbox.names.unshift("code.example.com"), Object.assign(W.devbox, { state: "awake", since: null }))), await back(h), await h.rest(500), await h.scroll(), await h.rest(900), await h.press('[data-go="/server/devbox"]'), await h.rest(900)) },
       { part: "The server", says: "Everything moi looks after.", does: (h) => h.tap("Server") },
       { says: "Its numbers, live while you look.", does: async (h) => (await h.tap("Metrics"), await h.rest(1800)) },
       { says: "The last week, the month, the hour.", does: async (h) => { for (const r of ["7 d", "30 d", "1 h", "24 h"]) (await h.tap(r), await h.rest(1000)); } },
@@ -103,7 +110,7 @@ export const JOURNEYS = [
     name: "Something is down", about: "It rings, you look, and moi brings it back.",
     set: (W) => {
       quiet(W);
-      falls(W, "media", "Connection refused.");
+      falls(W, "media", "Connection refused.", START - 180);
       Object.assign(the(W, "media"), { down_note: "Its container stopped by itself at 09:38.", day: [...Array(23).fill(1), 0] });
     },
     moments: [
@@ -117,7 +124,7 @@ export const JOURNEYS = [
       { says: "Or until it is up again.", does: async (h) => (await h.press('[data-do="ring"]'), await h.rest(900), await h.press('[data-do="mute"]'), await h.rest(700), await h.tap("1 hour"), await h.rest(900), await h.tap("Undo"), await h.rest(900), await h.press('[data-do="mute"]'), await h.rest(900), await h.tap("Until it is up"), await h.press('[data-go="/"]'), await h.rest(1500), await h.press('[data-go="/apps"]'), await h.rest(500), h.change((W) => (Object.assign(the(W, "notes"), { state: "up", since: null }), drop(W, "down-notes")))) },
       { part: "Stop and start", says: "One that you stop stays off.", does: async (h) => (await h.press('[data-go="/apps/radio"]'), await h.rest(700), await h.press('[data-do="stop"]'), await h.rest(1300), await h.press('[data-do="stop!"]')) },
       { says: "Until you start it.", does: async (h) => (await back(h), await h.rest(900), await h.press('[data-do="start"]'), await h.rest(3600)) },
-      { says: "Nobody has to watch every app.", does: async (h) => (await h.press('[data-go="/apps/radio"]'), await h.press('[data-do="unwatch"]'), await h.rest(1600), await h.press('[data-do="watch"]'), await h.rest(900), await h.press('[data-do="unwatch"]'), await h.rest(900), await h.tap("Undo")) },
+      { says: "Nobody has to watch every app.", does: async (h) => (await h.press('[data-go="/apps/radio"]'), await h.press('[data-do="unwatch"]'), await h.rest(1200), await back(h), await h.rest(1500), await h.press('[data-go="/apps/radio"]'), await h.rest(500), await h.press('[data-do="watch"]'), await h.rest(900), await h.press('[data-do="unwatch"]'), await h.rest(900), await h.tap("Undo")) },
       { part: "New versions", says: "A new version. Its data is copied first.", does: async (h) => (await back(h), await h.press('[data-go="/apps/photos"]'), await h.rest(1100), await h.press('[data-do="update"]'), await h.rest(5400), await h.scroll(), await back(h)) },
       { says: "Only one change at a time.", does: async (h) => (h.change((W) => ((W.refuses = "Another change is running: a backup, for 40 s more."), (the(W, "code").next = "5.0"))), await h.scroll(0, 500), await h.press('[data-do="update"]')) },
       { says: "Try again, and then all that are left.", does: async (h) => (h.change((W) => (W.refuses = null)), await h.tap("Try again"), await h.rest(5200), await h.tap("Update all"), await h.rest(9000)) },
@@ -133,12 +140,12 @@ export const JOURNEYS = [
       { part: "It asks", says: "Claude would like to remove a name.", does: async (h) => (await h.rest(900), h.change(asks()), h.push(1), await h.rest(1500)) },
       { says: "What it would change, line by line.", does: async (h) => (await h.press('[data-go="/approve/photos"]'), await h.rest(2200), await h.scroll()) },
       { part: "No", says: "No, and why.", does: async (h) => (h.isWide() || (await h.tap("Deny")), await h.write("textarea", "Keep photos, I still share albums from it."), await h.press('[data-do="deny"]')), hold: 3200 },
-      { part: "Yes", says: "The next question, on another day.", does: (h) => h.open("/approve/photos", asks({ answers: [{ question: "The public name photos.example.com: Take it away?", answer: "yes", given: true }, { question: "Its monitor in Uptime Kuma: Delete it with its history?", answer: "no", given: true }] })) },
+      { part: "Yes", says: "The next question, on another day.", does: (h) => h.open("/approve/photos", asks({ answers: [{ question: "The public name photos.example.com: Take it away?", answer: "yes", given: true }, { question: "Its monitor in Uptime Kuma: Delete it with its history?", answer: "yes", given: true }] })) },
       { says: "This time it may, and write on for 4 hours.", does: async (h) => (await h.tap("4 h"), await h.rest(500), await yes(h, '[data-do="approve"]'), await h.rest(3600)), hold: 3000 },
       { part: "The server moved on", says: "Something changed while you read.", does: (h) => h.open("/approve/photos", (W) => (asks()(W), (W.mcp.windows = []))) },
       { says: "So here is the new plan.", does: (h) => h.change((W) => (Object.assign(W.approval, { moved: "Someone paused the Photos monitor at 09:40. It's one change fewer." }), (W.approval.changes[2] = { ...W.approval.changes[2], dropped: true, note: "already paused" }))) },
       { says: "It stops half way, and says so.", does: async (h) => (h.change((W) => (W.failsAt = 1)), await yes(h, '[data-do="approve"]'), await h.rest(2600)), hold: 2600 },
-      { part: "A secret", says: "Claude needs a secret, and never sees it.", does: async (h) => (await h.open("/approve/photos", (W) => (asks({ asks: "Run moi init domain?", command: "init domain", window: false, undoable: true, where: "at Cloudflare and here", secrets: [{ name: "cloudflare", title: "A new Cloudflare token", label: "Cloudflare API token", permissions: "Zone read, DNS edit, Tunnel edit", link: TOKENS }] })(W), (W.failsAt = null))), await h.rest(1500), await h.write("input[type=password]", "FAKE-token-of-mine")) },
+      { part: "A secret", says: "Claude needs a secret, and never sees it.", does: async (h) => (await h.open("/approve/photos", (W) => (asks({ asks: "Run moi init domain?", title: "Run moi init domain", command: "init domain", window: false, why: "it needs a secret from you", did: "example.com leads here", changes: [{ id: "tunnel", icon: "tunnel", what: "Tunnel", note: "none → moi, at Cloudflare", undo: "3ac8" }, { id: "dns", icon: "sign", what: "DNS record", note: "*.example.com → the tunnel", undo: "e507" }], undoable: true, where: "at Cloudflare and here", secrets: [{ name: "cloudflare", title: "A new Cloudflare token", label: "Cloudflare API token", permissions: "Zone read, DNS edit, Tunnel edit", link: TOKENS }] })(W), (W.failsAt = null))), await h.rest(1500), await h.write("input[type=password]", "FAKE-token-of-mine")) },
       { says: "You type it here.", does: async (h) => (await yes(h, '[data-do="approve"]'), await h.rest(3400)) },
       { part: "As root", says: "A command stands whole, as it will run.", does: async (h) => (await h.open("/approve/photos", (W) => (W.approval = AS_ROOT())), await h.rest(1200), await h.scroll(), await h.press('[data-do="approve"]'), await h.rest(1700), await h.tap("Not yet")) },
       { part: "Too late", says: "Answered on another device.", does: async (h) => (await h.open("/approve/photos", asks()), await h.rest(1200), h.change((W) => Object.assign(W.approval, { state: "denied", answered: START, reason: "" }))) },
@@ -185,7 +192,7 @@ export const JOURNEYS = [
       { says: "One was never set.", does: async (h) => (h.change((W) => refused(W, "email", { never: true, since: null })), await h.scroll()) },
       { part: "Backups", says: "Everything that matters, every night.", does: async (h) => (await back(h), await h.tap("Backups"), await h.rest(1200), await h.scroll(), await h.scroll(0, 700)) },
       { says: "Or now.", does: async (h) => (await h.tap("Back up now"), await h.rest(8200)) },
-      { says: "One night it didn't leave the house.", does: (h) => h.change((W) => (W.backups.failed = FAILED())), hold: 2600 },
+      { says: "One night it didn't leave the house.", does: (h) => h.change(stayed), hold: 2600 },
       { says: "Try it again.", does: async (h) => (await h.tap("Try again"), await h.rest(2400)) },
       { part: "devbox", says: "The devbox sleeps until you need it.", does: async (h) => (await back(h), await h.press('[data-go="/server/devbox"]'), await h.rest(900), await h.tap("Wake it"), await h.rest(2600)) },
       { says: "A new release of it.", does: async (h) => (await h.press('[data-do="devbox:update"]'), await h.rest(3400)) },
@@ -233,7 +240,7 @@ export const JOURNEYS = [
       { says: "Stopped, it opens nothing any more.", does: async (h) => (await h.press('[data-do="token:stop"]', { nth: 1 }), await h.rest(1100), await h.press('[data-do="token:stop!"]')) },
       { part: "What rings", says: "A test push for each device.", does: async (h) => (await back(h), await h.press('[data-go="/settings/notifications"]'), await h.rest(700), await h.press('[data-do="push:test"]'), await h.rest(2600), await h.press('[data-do="push:down"]')) },
       { says: "This one doesn't ring yet.", does: async (h) => (h.change((W) => ((W.settings.here_rings = false), (W.settings.ringing = [{ id: "pad", name: "iPad", last: null, rings: true }]), (W.deaf = "Notifications are off for moi."))), await h.rest(900), await h.press('[data-do="push:on"]'), await h.rest(2400), h.change((W) => (W.deaf = null)), await h.press('[data-do="push:on"]'), await h.rest(1700)) },
-      { part: "Links, and about", says: "Links that chats still have.", does: async (h) => (await back(h), await h.press('[data-go="/settings/links"]'), await h.rest(700), await h.press('[data-do="link:revoke"]'), await h.rest(1200)) },
+      { part: "Links, and about", says: "Links that chats still have.", does: async (h) => (h.change((W, now) => W.settings.links.unshift({ id: "l2", made: now - 300, until: now + 3300, opened: 0 })), await back(h), await h.press('[data-go="/settings/links"]'), await h.rest(700), await h.press('[data-do="link:revoke"]'), await h.rest(1200)) },
       { says: "The version, the API and the source.", does: async (h) => (await back(h), await h.press('[data-go="/settings/about"]')) },
       { part: "Goodbye", says: "Signed out, this device keeps nothing.", does: async (h) => (await back(h), await h.press('[data-go="/settings/devices"]'), await h.press('[data-do="signout:all"]'), await h.rest(1200), await h.tap("Stay"), await h.press('[data-do="signout"]'), await h.rest(900), await h.press('[data-do="signout!"]')) },
     ],
@@ -282,9 +289,9 @@ export const JOURNEYS = [
       { part: "The server", says: "It has fewer cards.", does: async (h) => (await h.tap("Server"), await h.rest(1300), await h.tap("Metrics"), await h.rest(1600)) },
       { says: "No backup, no change.", does: async (h) => (await back(h), await h.tap("Backups"), await h.rest(1600), await back(h), await h.tap("Logs"), await h.rest(1200)) },
       { part: "Settings", says: "One secret, one device.", does: async (h) => (await back(h), await h.tap("Secrets"), await h.rest(1300), await h.press('[data-go="/settings"]'), await h.rest(900), await h.press('[data-go="/settings/links"]'), await h.rest(900), await back(h), await h.press('[data-go="/settings/passcode"]'), await h.rest(1200), await back(h), await back(h)) },
-      { part: "The first backup", says: "It is on this server only.", does: async (h) => (h.change((W) => Object.assign(W.backups, { last: START - 86400, away: false, next: null, runs: [{ at: START - 86400, size: 2.1e8, took: 12 }] })), await h.press('[data-go="/server"]'), await h.press('[data-go="/server/backups"]')) },
+      { part: "The first backup", says: "It is on this server only.", does: async (h) => (h.change((W) => Object.assign(W.backups, { last: START - 86400, size: 2.1e8, databases: 1, away: false, next: null, runs: [{ at: START - 86400, size: 2.1e8, took: 12 }] })), await h.press('[data-go="/server"]'), await h.press('[data-go="/server/backups"]')) },
       { part: "The first app", says: "The first app gets its name.", does: async (h) => (await h.tap("Apps"), await h.rest(900), h.change((W) => (W.apps = [h.world.app("notes")]))), hold: 2400 },
-      { part: "Many", says: "And one day there are twenty.", does: async (h) => (h.change((W) => { W.apps = h.world.apps(); well(W); W.apps.push(...MANY.map((n, i) => ({ ...W.apps[1 + (i % 5)], id: n.toLowerCase(), name: n, order: 6 + i, address: `${n.toLowerCase()}.example.com`, next: null, inks: "acdefhb"[i % 7] }))); }), await h.rest(1800), await h.scroll()) },
+      { part: "Many", says: "And one day there are twenty.", does: async (h) => (h.change((W) => { W.apps = h.world.apps(); well(W); W.apps.push(...MANY.map((n, i) => ({ ...W.apps[1 + (i % 5)], id: n.toLowerCase(), name: n, order: 6 + i, address: `${n.toLowerCase()}.example.com`, next: null, inks: "acdefhb"[i % 7], state: { 11: "stopped", 12: "unwatched" }[i] || "up" }))); }), await h.rest(1800), await h.scroll()) },
       { says: "Much at once, on Home.", does: async (h) => (h.change((W) => { falls(W, "media", "Connection refused."); falls(W, "code", "It answers 502."); W.needs.push(needing("photos"), needing("old"), needing("github"), { id: "cf", kind: "wrong", icon: "tunnel", inks: "c", title: "The tunnel isn't connected", note: "nobody outside can open your apps", command: "moi check" }, { id: "big", kind: "asks", icon: "ticket", title: "Code 4 → 5 is a big step", note: "its own notes say what changes", yes: "Take it", no: "Not now", asks: "Take the big step" }); }), await h.press('[data-go="/"]'), await h.rest(1500), await h.scroll(), await h.press('[data-go="/apps"]'), await h.rest(1500), await h.press('[data-go="/"]')) },
       { part: "Only the sessions", says: "moi can also be there for Claude alone.", does: async (h) => (await h.open("/mcp-sessions", (W) => { W.pages = "mcp"; W.needs = [needing("photos")]; W.mcp.grants = [{ id: "laptop", name: "Claude, laptop", level: "write", until: START + 6 * 86400 }]; }), await h.rest(1700), await h.press('[data-go="/settings"]')) },
     ],
@@ -302,10 +309,10 @@ export const JOURNEYS = [
       { says: "Nor such an app, nor such a secret.", does: async (h) => (await h.open("/apps/older"), await h.rest(1500), await h.open("/server/secrets/older"), await h.rest(1500), await h.tap("To Secrets")) },
       { part: "A page that breaks", says: "It takes only itself with it.", does: async (h) => (await h.open("/"), h.breaks(), await h.tap("Apps"), await h.rest(2200)) },
       { says: "Once more, and it is there.", does: async (h) => (h.breaks(false), await h.press('[data-do="broke:again"]')) },
-      { part: "What can't be read", says: "Where a number is missing, there is a gap.", does: async (h) => (h.change((W) => { W.gap = true; Object.assign(W.numbers, { heat: null, mem: null, mem_max: null, cores: null }); }), await h.tap("Server"), await h.rest(700), await h.tap("Metrics"), await h.rest(1800)) },
+      { part: "What can't be read", says: "Where a number is missing, there is a gap.", does: async (h) => (h.change((W) => { W.gap = true; Object.assign(W.numbers, { heat: null, cpu: null, mem_max: null, cores: null }); }), await h.tap("Server"), await h.rest(700), await h.tap("Metrics"), await h.rest(1800)) },
       { part: "Set up wrong", says: "One sentence, and one command.", does: async (h) => (h.change((W) => Object.assign(W.adguard, { state: "wrong", wrong: { says: "Your router still sends everyone to another DNS server, so nothing is blocked.", title: "One change in your router", note: "This says where, step by step.", command: "moi init adguard" } })), await back(h), await h.rest(1500), await h.tap("AdGuard"), await h.rest(1200)) },
       { says: "Two secrets are refused.", does: async (h) => (h.change((W) => (Object.assign(W.adguard, { state: "works" }), refused(W), refused(W, "cloudflare"))), await back(h)) },
-      { says: "Several things at once.", does: async (h) => (h.change((W) => { refused(W); refused(W, "kuma", { never: true, since: null }); W.backups.failed = FAILED(); })), hold: 2600 },
+      { says: "Several things at once.", does: async (h) => (h.change((W) => { refused(W); refused(W, "kuma", { never: true, since: null }); stayed(W); })), hold: 2600 },
     ],
   },
 ];

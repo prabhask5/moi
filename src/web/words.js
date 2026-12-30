@@ -11,10 +11,10 @@ export const clock = (at) => {
   const d = new Date(at * 1000);
   return `${two(d.getHours())}:${two(d.getMinutes())}`;
 };
-/** The day of `at` seen from `now`: nothing for today, else yesterday, Tuesday, 3 Dec. */
+/** The day of `at` seen from `now`: nothing for today, else yesterday, Tuesday, 3 Dec, 3 Dec 2025. */
 export const dayOf = (at, now) => {
   const days = Math.round((day(now) - day(at)) / 86400000), d = new Date(at * 1000);
-  return days === 0 ? "" : days === 1 ? "yesterday" : days === -1 ? "tomorrow" : days > 1 && days < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return days === 0 ? "" : days === 1 ? "yesterday" : days === -1 ? "tomorrow" : days > 1 && days < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}${days > 300 ? ` ${d.getFullYear()}` : ""}`;
 };
 /** What is to come: today, 05:30; on Sunday, 05:30 within the week. */
 export const soon = (at, now) => {
@@ -58,8 +58,14 @@ export const sizes = (a, b) => {
   const [n, unit] = size(a).split(" "), of = size(b);
   return `${!a || of.endsWith(` ${unit}`) ? n : `${n} ${unit}`} of ${of}`;
 };
-/** 99.8 % */
-export const share = (f, digits = 1) => (f == null ? "–" : `${(f * 100).toFixed(digits).replace(/\.0+$/, "")} %`);
+/** 99.8 %; what was not all of the time is never 100 %. */
+export const share = (f, digits = 1) => {
+  if (f == null) return "–";
+  const of = (f * 100).toFixed(digits), most = 100 - 10 ** -digits;
+  return `${(f < 1 && +of === 100 ? most.toFixed(digits) : of).replace(/\.0+$/, "")} %`;
+};
 export const count = (n) => (n == null ? "–" : n.toLocaleString("en"));
 /** Everything that comes from outside is text, never markup. */
+/** Words with an address in them: it goes on the next line whole, and one longer than a line breaks after a dot. */
+export const named = (t) => esc(t).replace(/[^\s;]+\.[a-z\d][^\s&]*/gi, (a) => `<span class="nm">${a.replace(/\.(?=[a-z\d])/gi, ".<wbr>")}</span>`);
 export const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

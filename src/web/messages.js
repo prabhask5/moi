@@ -1,6 +1,6 @@
 /* What moi says over a page: one solid box above the places, one at a time. ARCHITECTURE.md § The app
    (Messages). It never covers a question, and never says what the page shows already. */
-import { $, SPRING, after, calm, mv } from "./moves.js";
+import { $, SPRING, after, calm, mv, stood } from "./moves.js";
 import { esc } from "./words.js";
 
 const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -79,14 +79,14 @@ const put = (was, m) => {
   if (was.line) mv($("u", e), [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], was.ms, 0, "linear", { fill: "forwards" });
   was.stop?.();
   was.since = performance.now();
-  was.stop = was.ms ? after(was.ms, () => shown === was && leave()) : null;
+  was.stop = was.ms ? stood(was.ms, () => shown === was && leave()) : null;
 };
 /** Somebody waits: what stands there has had a second and a half at least. */
 const hurry = () => {
   const m = shown;
   if (m.line) return;
   m.stop?.();
-  m.stop = after(Math.max(0, 1500 - (performance.now() - m.since)), () => shown === m && leave());
+  m.stop = stood(Math.max(0, 1500 - (performance.now() - m.since)), () => shown === m && leave());
 };
 const leave = () => {
   const m = shown;

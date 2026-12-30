@@ -121,7 +121,15 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
     all.extend(as_is!("application/json", "television.json"));
     all.extend(as_is!("application/octet-stream", "pictures.bin"));
     all.extend(as_is!("image/webp", "television-day.webp", "television-night.webp"));
-    all.extend(as_is!("image/png", "icon-180.png", "icon-512.png", "tab-day.png", "tab-night.png"));
+    all.extend(as_is!(
+        "image/png",
+        "icon-180.png",
+        "icon-192.png",
+        "icon-512.png",
+        "icon-512-maskable.png",
+        "tab-day.png",
+        "tab-night.png"
+    ));
     all.into_iter()
         .map(|(name, kind, bytes)| {
             let text = kind.starts_with("text/") || kind.ends_with("json");
@@ -152,6 +160,7 @@ pub fn sizes() -> Vec<(&'static str, usize)> {
 pub fn page(base: &str, status: u16) -> Response {
     let name = if base.is_empty() { "moi" } else { "moi demo" };
     let text = SHELL.replace("{base}", base).replace("{version}", version()).replace("{name}", name);
+    let text = text.replace("{number}", env!("CARGO_PKG_VERSION"));
     Response::with(status, "text/html; charset=utf-8", text)
 }
 
@@ -203,8 +212,9 @@ fn manifest(base: &str, setup: Option<&str>) -> Response {
             "start_url": format!("{base}{start}"), "scope": format!("{base}/"), "display": "standalone",
             "background_color": "#F5F0E6", "theme_color": "#F5F0E6",
             "icons": [
-                { "src": at("icon-180.png"), "sizes": "180x180", "type": "image/png" },
-                { "src": at("icon-512.png"), "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+                { "src": at("icon-192.png"), "sizes": "192x192", "type": "image/png", "purpose": "any" },
+                { "src": at("icon-512.png"), "sizes": "512x512", "type": "image/png", "purpose": "any" },
+                { "src": at("icon-512-maskable.png"), "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
             ]
         }),
     )

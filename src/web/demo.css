@@ -6,6 +6,8 @@
 body { --dot: 20px; --off: 2px; --room: 24px; }
 @media (max-width: 899px) {
   body { --dot: 15px; --room: 20px; }
+  /* on the dark ground of Terminal it is light */
+  body:has(.tty) :is(.demo-sign.folded .pill, .journey .box) { --ink: #f5f0e6; }
   body:has(.tty) { --dot: 6px; --off: 1px; --room: 8px; }
 }
 /* nothing of it is behind the clock, nor in the strip that iOS blurs over an app on the Home Screen */
@@ -98,6 +100,8 @@ body { --dot: 20px; --off: 2px; --room: 24px; }
 .push { align-items: flex-start; width: 100%; }
 .push .ml, .banner .ml { margin-bottom: 0; }
 .banner { position: absolute; top: 12px; left: 14px; right: 14px; z-index: 70; }
+/* under the words of a journey, not behind them */
+body:has(.journey) .banner { top: calc(max(env(safe-area-inset-top, 0px), var(--strip, 0px)) + 120px); }
 @media (min-width: 900px) { .banner { left: auto; right: 24px; width: 380px; } }
 /* where the hand writes on a phone */
 .typed { outline: 2px solid var(--pink); outline-offset: 2px; border-radius: 6px; }

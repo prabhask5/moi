@@ -279,6 +279,27 @@ fn json_errors_cover_usage_errors_too() {
 }
 
 #[test]
+fn json_errors_cover_a_line_that_is_wrong_itself() {
+    for (args, says) in [
+        (&["log", "--today", "--json"][..], "unexpected argument '--today' found"),
+        (&["--json", "keep"], "the following required arguments were not provided"),
+        (&["nope", "--json"], "unrecognized subcommand 'nope'"),
+    ] {
+        let out = moi_on_fixture(args, &[]);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        assert_eq!(
+            v,
+            serde_json::json!({ "ok": false, "error": { "kind": "usage", "message": says, "exit_code": 2 } })
+        );
+        assert!(text(&out.stderr).contains(says), "{}", text(&out.stderr));
+    }
+    // help and the version are no errors, and `--json` after `--` is a word
+    assert_eq!(moi_on_fixture(&["log", "--help", "--json"], &[]).status.code(), Some(0));
+    assert!(moi_on_fixture(&["log", "--today", "--", "--json"], &[]).stdout.is_empty());
+}
+
+#[test]
 fn a_moi_root_that_is_not_a_fixture_is_an_error_not_a_fallback_to_the_real_system() {
     let out = Command::new(env!("CARGO_BIN_EXE_moi"))
         .args(["config", "check"])

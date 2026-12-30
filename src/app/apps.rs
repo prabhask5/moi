@@ -797,7 +797,7 @@ pub fn named(apps: &[App], name: &str) -> Result<App, String> {
                 || a.parts.first().is_some_and(|p| p == name)
         })
         .cloned()
-        .ok_or_else(|| format!("no app here is called {name}, so nothing was changed: `moi apps` lists them"))
+        .ok_or_else(|| format!("no app here is called {name}: `moi apps` lists them"))
 }
 
 fn owner(app: &App) -> String {

@@ -267,6 +267,33 @@ impl Server {
 }
 
 #[test]
+fn what_an_update_left_that_was_cut_off_goes_with_the_next_look() {
+    let left = |s: &Server| {
+        s.db();
+        let at = Path::new("/usr/local/lib/moi/moi-99.1.0");
+        s.host.create_dir_all(at, 0o755).unwrap();
+        s.host.create_dir_all(Path::new("/usr/local/lib/moi/cloudflared-2026.12.0"), 0o755).unwrap();
+        s.host.write(&at.join("moi"), b"fetched", 0o755).unwrap();
+        s.host.write(Path::new("/usr/local/lib/moi/cloudflared-2026.12.0/cloudflared"), b"in use", 0o755).unwrap();
+        s.host.write(Path::new("/var/lib/moi/moi.db.before-update"), b"as it was", 0o600).unwrap();
+    };
+    let s = server("update-cut-off", RUNNING);
+    left(&s);
+    // a look changes nothing
+    assert_eq!(s.moi(&["update", "--dry-run"]).0, 0);
+    assert!(s.host.exists(Path::new("/var/lib/moi/moi.db.before-update")));
+    assert_eq!(s.moi(&["update", "--yes"]).0, 0);
+    s.tidy();
+    assert!(s.host.exists(Path::new("/usr/local/lib/moi/cloudflared-2026.12.0/cloudflared")));
+    // the copy somebody was told of stays
+    left(&s);
+    let told = r#"{"at": 1, "from": "0.1.0", "to": "99.1.0", "outcome": "put-back", "message": "moi.db as it was is /var/lib/moi/moi.db.before-update", "refused": null}"#;
+    s.host.write(Path::new("/var/lib/moi/update.json"), told.as_bytes(), 0o600).unwrap();
+    assert_eq!(s.moi(&["update", "--yes"]).0, 0);
+    assert!(s.host.exists(Path::new("/var/lib/moi/moi.db.before-update")));
+}
+
+#[test]
 fn a_new_release_is_checked_tried_and_started() {
     let s = server("update-new", "99.1.0");
     drop(s.db());

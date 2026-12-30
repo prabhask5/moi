@@ -63,6 +63,20 @@ fn with_token(s: &Server, token: &str, method: &str, path: &str, body: &Value) -
 // ------------------------------------------------------------------------------------- the state
 
 #[test]
+fn a_page_from_before_an_address_moved_is_led_to_the_app_and_loads_itself_anew() {
+    let (s, _) = signed_in("app-old-page", "");
+    for path in ["/api/state", "/api/live", "/api/graph?metric=mem&range=24h"] {
+        let page = s.send("GET", path, &[("sec-fetch-site", "same-origin")], b"");
+        let to = page.headers.iter().find(|(name, _)| name == "location").map(|(_, to)| to.as_str());
+        assert_eq!((page.status, to), (303, Some("/")), "{path}");
+        // a script is told where the API is
+        let script = s.send("GET", path, &[], b"");
+        assert_eq!(script.status, 404, "{path}");
+        assert!(String::from_utf8_lossy(&script.body).contains("/api/v1/openapi.json"));
+    }
+}
+
+#[test]
 fn the_state_holds_what_the_pages_draw() {
     let (s, _) = signed_in("app-state", "");
     let d = s.json("/api/v1/state");

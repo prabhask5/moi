@@ -119,12 +119,13 @@ const lay = (v, tab) => {
 };
 const drawRail = () => {
   const wide = computer.matches;
-  document.body.classList.toggle("alone", !!at && (OPEN.includes(at.name) || ["offer", "another"].includes(at.name) || !D));
+  document.body.classList.toggle("alone", !at || (OPEN.includes(at.name) || ["offer", "another"].includes(at.name) || !D));
   if (!wide || !D || document.body.classList.contains("alone")) return rail.replaceChildren();
   const tab = at.tab, w = chip().replace(/(writes · [^<]+)/, "$1 left");
   const h = `<span class="logo">moi</span>${all() ? TABS.map(([k, t, go]) => `<button class="${k === tab ? "on" : ""}" data-go="${go}"${k === tab ? ' aria-current="page"' : ""}>${icon(k)}<span>${t}</span><em>${k === "home" && needs() ? needs() : ""}</em></button>`).join("") : `<button class="${tab === "mcp" ? "on" : ""}" data-go="/mcp-sessions">${icon("mcp")}<span>MCP</span><em>${needs() || ""}</em></button>`}<div class="grow"></div>${w}${all() ? `<button data-do="link">${icon("link")}<span>Context link</span></button>` : ""}<button class="${at.path.startsWith("/settings") ? "on" : ""}" data-go="/settings">${icon("settings")}<span>Settings</span></button>`;
   if (rail.childElementCount) patch(rail, h);
   else rail.innerHTML = h;
+  marks();
 };
 const missing = () => ({ art: one("plug", GHOST, 200, { cell: 4.6 }), title: "moi has no such page", sub: "The link may be old.", body: button("To Home", { b: 1, go: "/" }), back: ["/", "Home"] });
 /** A page that breaks takes only itself: the places and the rest of moi go on. */
@@ -202,6 +203,13 @@ export const refresh = (how) => {
   marks();
   icons();
 };
+/** What a page still asks when it is left, nobody answers any more: whoever waits for the answer hears so. */
+const drops = (old) =>
+  $$(".over-page", old).forEach((w) => {
+    if (w.shut) return;
+    w.shut = true;
+    w.onshut?.();
+  });
 /** Show a page: its prints come out of the ones that were there, its words slide in after them. */
 const show = (to, how = {}) => {
   const last = at, old = view?.isConnected ? view : null, first = !old;
@@ -226,6 +234,7 @@ const show = (to, how = {}) => {
   if (s) s.addEventListener("scroll", () => s.parentElement.classList.toggle("under-bar", s.scrollTop > 6), { passive: true });
   const i0 = ORDER.indexOf(last?.name), i1 = ORDER.indexOf(at.name), backward = i1 >= 0 && i0 > i1, P = big(view), hero = how.rect;
   if (old) {
+    drops(old);
     mv(old, hero ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${backward ? 14 : -14}px)` }], 220, 0, "ease-in", { fill: "forwards" });
     const goes = $$(":scope>.view", stage).filter((x) => x !== view);
     goes.forEach((x) => (x.inert = true));
@@ -284,18 +293,26 @@ const lives = () => {
   }
 };
 /** Go to a page of the app. */
+let turns = 0;
+/** How far down each page was when it was left: who goes back to it is there again. */
+const places = new Map();
 export const go = async (to, how = {}) => {
   if (!to.startsWith("/")) return;
+  const turn = ++turns;
   const [bare, query = ""] = to.split("?"), next = find(bare);
   // from a page that is open to anybody (the setup's last step), where nothing of the server is here yet
   if (!D && ![...OPEN, "missing"].includes(next.name)) return start(to);
   // the page that is there already: its beginning, not the same page once more
   if (!how.stay && !how.replace && view?.isConnected && at?.path === bare && !query && !ui.lost) return scroller()?.scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
+  if (view?.isConnected && at) places.set(at.path, scroller()?.scrollTop || 0);
   if (!how.stay) history[how.replace ? "replaceState" : "pushState"]({ n: (history.state?.n || 0) + 1 }, "", BASE + bare + (query ? `?${query}` : ""));
   if (next.name === "terminal") {
     // opened by its address, there is no page yet for the passkey's question to stand over: its own, empty
     if (!view) show(next, { ...how, locked: true });
-    if (!(await unlock())) return at === next ? go("/", { replace: true }) : history.back();
+    const inside = await unlock();
+    // somebody went on while it asked
+    if (turn !== turns) return;
+    if (!inside) return at === next ? go("/", { replace: true }) : history.back();
     if (at === next) return openTerminal();
   }
   if (next.name === "approval") ask(next.arg);
@@ -310,7 +327,7 @@ export const go = async (to, how = {}) => {
   if (next.name === "home") (told.clear(), gone("more"));
   if (fed) fed.then(() => at === next && refresh());
 };
-addEventListener("popstate", () => go(path() + location.search, { stay: true }));
+addEventListener("popstate", () => go(path() + location.search, { stay: true, scroll: places.get(path()) }));
 computer.addEventListener("change", () => view && show(at, { still: true }));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw());
 /** Every canvas again, where the ink changed under it. */
@@ -326,6 +343,7 @@ export const redraw = () => {
 export const sheet = (inside, closes = true) => {
   const w = document.createElement("div");
   w.className = "over-page";
+  w.from = document.activeElement;
   w.beside = true;
   w.innerHTML = `<div class="shade"></div><div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${inside}</div>`;
   const h = $("h2", w);
@@ -342,6 +360,8 @@ export const shut = (w = $(".over-page", view)) => {
   if (!w || w.shut) return;
   w.shut = true;
   w.onshut?.();
+  // whoever goes by the keyboard is again where the question came from
+  if (w.contains(document.activeElement) || document.activeElement === document.body) w.from?.isConnected && w.from !== document.body && w.from.focus({ preventScroll: true });
   mv($(".shade", w), [{ opacity: 1 }, { opacity: 0 }], 220, 0, "linear", { fill: "forwards" });
   mv($(".sheet", w), [{ transform: "none" }, { transform: "translateY(105%)" }], 240, 0, "ease-in", { fill: "forwards" });
   after(calm() ? 0 : 230, () => w.remove());
@@ -372,7 +392,15 @@ let gating = null, gates = null;
 const gate = () =>
   (gating ??= part("./gate.js").then((m) => (gates = m.make({ ui, source, data, keep, kept, sheet, shut, start, wide: () => computer.matches }))));
 /** Ask for the passcode, or a passkey: `run(proof)` does what is asked, in the same window. */
-export const prove = async (title, line, purpose, run, stay, meanwhile) => (await gate()).asks({ title, line, purpose, run, stay, meanwhile });
+export const prove = async (title, line, purpose, run, stay, meanwhile) => {
+  try {
+    return await (await gate()).asks({ title, line, purpose, run, stay, meanwhile });
+  } catch (e) {
+    // called off: its button waits for nothing
+    if (e.closed) nothingCame = true;
+    throw e;
+  }
+};
 /** What a passkey is asked for: this act, about this one thing. moi works it out the same way. */
 const purpose = (what, about) => {
   const on = [about.id ?? about.grant ?? about.code ?? "", ...(about.hours ? [about.hours] : [])].join(":");
@@ -399,7 +427,7 @@ const act = async (what, about = {}, asks) => {
 const appOf = (id) => D.apps.find((a) => a.id === id);
 const verbs = {
   shut: () => shut(),
-  restart: (id) => sure(`Restart ${esc(appOf(id).name)}?`, `It is away for about 20 seconds.${appOf(id).busy_words ? ` ${esc(appOf(id).busy_words)}` : ""}`, "Restart it", "restart!", id),
+  restart: (id) => sure(`Restart ${esc(appOf(id).name)}?`, `It is away for about 20 seconds.${appOf(id).busy_words && appOf(id).state === "up" ? ` ${esc(appOf(id).busy_words)}` : ""}`, "Restart it", "restart!", id),
   "restart!": (id) => (shut(), act("apps restart", { app: id })),
   stop: (id) => sure(`Stop ${esc(appOf(id).name)}?`, "It stays off, after a restart of the server too.", "Stop it", "stop!", id),
   "stop!": async (id) => {
@@ -524,12 +552,15 @@ const verbs = {
     }
     const hours = [0, 1, 4, 12][ui.choice.window || 0];
     try {
-      const { who, changes } = ui.approval, { shown } = ui.approval;
+      const { who, shown } = ui.approval, changes = ui.approval.changes?.filter((c) => !c.dropped);
       await prove("Approve it?", `${esc(who)} asked: ${changes?.length ? plural(changes.length, "change", "changes") : "one command, as root"}.`, `approve:${id}`, (proof) => source.act("approve", { id, shown, hours, secrets }, proof), "Not yet");
+      ui.choice.window = 0;
     } catch (e) {
-      if (!e.closed) wrong(e);
+      // called off: what was chosen stays as it is
+      if (e.closed) return;
+      wrong(e);
+      ui.choice.window = 0;
     }
-    ui.choice.window = 0;
     ask(id);
   },
   // this device
@@ -919,6 +950,8 @@ let states = 0;
 const told = new Set();
 const keyOf = (b) => `${b.dataset.do.replace(/!$/, "")} ${b.dataset.on || ""}`;
 const marks = () => {
+  // a button that became another one, which does nothing by itself, is on its way to nothing
+  $$("button[aria-busy]:not([data-do])", document.body).forEach((b) => b.removeAttribute("aria-busy"));
   for (const b of $$("button[data-do]", document.body)) {
     if (ui.away && !OWN.has(b.dataset.do)) b.setAttribute("aria-disabled", "true");
     else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");
@@ -981,7 +1014,7 @@ const tapped = (e) => {
   const to = b.dataset.go;
   if (!to) return;
   const picture = b.matches(".hub,.app") && $("canvas", b);
-  goesTo(to, picture ? { rect: picture.getBoundingClientRect() } : {});
+  goesTo(to, picture ? { rect: picture.getBoundingClientRect() } : b.matches(".back") ? { scroll: places.get(to) } : {});
 };
 /** The other half of a page: what it lists slides in as one, and what both have stays where it is. */
 const turned = (side) => {
@@ -1000,7 +1033,7 @@ const choose = (name, i) => {
 };
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") return shut();
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"]')) {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="link"], [role="button"]')) {
     e.preventDefault();
     e.target.click();
   }
@@ -1237,22 +1270,32 @@ export const boot = async () => {
       await g.lock();
     }
   }
+  let page = null;
   if (!watched) {
     await ready;
     await first();
   } else {
     await Promise.all([ready, television]);
-    opens(first);
+    page = opens(first);
   }
   document.documentElement.classList.add("ready");
-  source.begun?.();
+  Promise.resolve(page).finally(() => source.begun?.());
   setInterval(() => refresh(), 1000);
   here();
   addEventListener("visibilitychange", () => (document.hidden ? remembers(true) : here()));
   // once, in Safari on an iPhone: only an app on the Home Screen rings, and opens whole. It waits as long with
   // Reduce Motion, so it is no `after`
   if (phone && !ui.standalone && !kept("home"))
-    setTimeout(() => D && !ui.away && !document.hidden && !kept("home") && (keep("home", "1"), say("home", MSG.home())), 20000);
+{
+    const tip = () => {
+      if (kept("home")) return;
+      // only over a page that can be moved: it would lie on a keypad's or a terminal's keys
+      if (!D || ui.away || document.hidden || $(".sheet, .gate, .screen, .acts", view)) return void setTimeout(tip, 5000);
+      keep("home", "1");
+      say("home", MSG.home());
+    };
+    setTimeout(tip, 20000);
+  }
   // a tap on a push while moi is open goes to its page
   navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});

@@ -24,6 +24,7 @@ MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo run 
 | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `cargo test`                                      | Unit, fixture, check-case and mutation tests                                          |
 | `MOI_UPDATE_GOLDEN=1 cargo test --test <name>`    | Rewrite the golden files a test compares with; review the diff                        |
+| `python3 scripts/icons.py`                       | Make every icon of moi's app from its two drawings (needs Pillow)                      |
 | `standards check`                                 | What CI would run for your change: the tests it can affect, format, clippy, hygiene, links (`--all` for everything). `standards` is the shared pipeline's command ([how to get it](https://github.com/prabhask5/standards#on-your-computer)) |
 | `standards suites`, `standards run <suite> [<test>]` | The suites of CI; one of them, exactly as CI runs it |
 | `cargo fmt --all` / `cargo clippy --all-targets --all-features -- -D warnings` | Formatting and lints                            |

@@ -25,8 +25,16 @@ const store = (k, v) => {
 };
 export const now = () => (START + 10) * 1000 + performance.now() - began;
 const seconds = () => Math.floor(now() / 1000);
+/** Its container runs: one that answers wrongly runs, too. */
+const runs = (a) => a.state !== "stopped" && !(a.state === "down" && /refused/.test(a.why || "refused"));
 const copy = () => {
   const D = structuredClone({ ...W, looked: seconds() - 20, approval: undefined, setup: undefined, pushes: undefined });
+  // what doesn't run takes no memory and no processor
+  const still = D.apps.filter((a) => a.containers && !runs(a)), off = still.filter((a) => a.state === "down"), m = D.metrics;
+  for (const a of still) a.memory = a.cpu = null;
+  for (const k of ["by_memory", "by_cpu"]) m[k] = m[k].filter(([name]) => !still.some((a) => a.name === name));
+  const s = m.checks.find((c) => c.name === "Services");
+  if (s && off.length) Object.assign(s, { state: "down", says: `${34 - off.length} of 34 run`, why: `${off[0].id} is not running` });
   // a page that breaks breaks over something it did not expect
   if (W.broken) D.apps.forEach((a) => (a.day = null));
   return D;
@@ -54,7 +62,7 @@ export const state = async () => {
   if (W.away || W.off) throw failed("moi can't be reached", { away: true });
   return copy();
 };
-export const instance = async () => ({ name: "moi", version: "2.2.0", api_version: 1, now: seconds(), configured: !W.setup, passcode: W.settings.passcode && { digits: 6, wait_until: W.until > seconds() ? W.until : null }, passkeys: W.settings.passkeys.length > 0, pages: W.pages, demo: true, build: W.build });
+export const instance = async () => ({ name: "moi", version: W.settings.version, api_version: 1, now: seconds(), configured: !W.setup, passcode: W.settings.passcode && { digits: 6, wait_until: W.until > seconds() ? W.until : null }, passkeys: W.settings.passkeys.length > 0, pages: W.pages, demo: true, build: W.build });
 /** Any six digits are right here, but 111111. */
 const right_ = async (proof) => {
   if (!proof?.passcode) return;
@@ -90,11 +98,13 @@ export const approval = async (id) => {
 const COMMANDS = [["docker compose -f /opt/apps/photos/compose.yml logs --tail 50", 1], ["systemctl restart photos", 1], ["curl -sI localhost:2342", 0], ["journalctl -u moi --since -10m", 0], ["du -sh /opt/apps/photos/cache", 0]];
 let feeds = null;
 export const feed = async (grant, kind) => {
-  if (kind === "root") return (feeds ??= COMMANDS.map(([command], i) => ({ id: i, command, at: START - 300 + i * 60, exit: 0, running: i === COMMANDS.length - 1 })));
+  const none = !W.mcp.windows.find((w) => w.grant === grant && w.kind === kind)?.changes;
+  if (kind === "root") return (feeds ??= none ? [] : COMMANDS.map(([command], i) => ({ id: i, command, at: START - 300 + i * 60, exit: 0, running: i === COMMANDS.length - 1 })));
+  if (none) return [];
   return [
-    { id: 1, icon: "tag", inks: "a", command: "route add albums", at: START - 2400, note: "4 changes", undo: "7f3a" },
-    { id: 2, icon: "bell", inks: "b", command: "monitors sync", at: START - 1500, note: "paused one monitor", undo: "c2d0" },
-    { id: 3, icon: "safe", inks: "e", command: "backup", at: START, running: true },
+    { id: 1, icon: "tag", inks: "a", command: "route add photos", at: START - 19 * 60, note: "1 change", undo: "c41d" },
+    { id: 2, icon: "bell", inks: "e", command: "monitors sync", at: START - 15 * 60, note: "1 change", undo: "c2d0" },
+    { id: 3, icon: "loupe", inks: "h", command: "check", at: START, running: true },
   ];
 };
 export const listen = (t) => {
@@ -159,6 +169,9 @@ export const graph = (metric, range, of, then) => {
   const give = () => {
     const r = readings(metric, range, of, Math.floor(performance.now() / 1000), W);
     if (W.gap && metric !== "mem") r.values = r.values.map((v, i) => (i > 70 ? null : v));
+    // what doesn't run is not measured, and what is down doesn't answer
+    const a = of && W.apps.find((x) => x.id === of);
+    if (a && (!runs(a) || (metric === "ping" && a.state === "down"))) r.values[r.values.length - 1] = null;
     then(r.values, r.max);
   };
   // the readings are on their way for a moment, as from a server
@@ -337,7 +350,8 @@ const does = (still) => ({
     for (const command of ["docker ps --format '{{.Names}}'", "df -h /", "uptime"]) {
       await pause(1500);
       if (!still()) return;
-      feeds = [...feeds.map((x) => ({ ...x, running: false })), { id: feeds.length, command, at: seconds(), exit: 0, running: true }];
+      W.mcp.calls.unshift({ id: `r${feeds?.length || 0}`, icon: "match", inks: "g", command, at: seconds(), who: "Claude, laptop", note: "root" });
+      feeds = [...(feeds || []).map((x) => ({ ...x, running: false })), { id: feeds?.length || 0, command, at: seconds(), exit: 0, running: true }];
       sends();
     }
   },
@@ -410,7 +424,12 @@ export const begin = async (a) => {
     wears();
     theirs = null;
     store("stopped", was ? JSON.stringify(was) : "null");
-    app.redraw();
+    // ended before its first page was there: the page comes without the film
+    if ($("#stage > .view")) app.redraw();
+    else {
+      $(".opening")?.remove();
+      await app.start("/");
+    }
     sign.shows(all);
   }, (is) => {
     watch({ seen: is });
@@ -424,6 +443,12 @@ export const begun = async () => {
   ready = null;
   // without its style the sign would stand beside the page, and make it narrow
   await styled;
+  // nothing lies over the television while it plays
+  if ($(".opening"))
+    await new Promise((ok) => {
+      const seen = new MutationObserver(() => !$(".opening") && (seen.disconnect(), ok()));
+      seen.observe(document.body, { childList: true });
+    });
   sign.shows();
   go();
 };
