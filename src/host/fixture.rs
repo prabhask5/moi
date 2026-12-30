@@ -996,7 +996,10 @@ impl Host for FixtureHost {
         }
         drop(state);
         let programs = self.programs.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some(out) = programs.and_then(|programs| programs(cmd)) {
+        // a program is started with what the real host starts it with
+        let mut started = cmd.clone();
+        started.env.extend(crate::mcp::lock::handed_down().map(|(name, mark)| (name.to_string(), mark)));
+        if let Some(out) = programs.and_then(|programs| programs(&started)) {
             return Ok(out);
         }
         let dirs = self.fixture_dirs("commands");

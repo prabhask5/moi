@@ -181,6 +181,10 @@ test("a session that another device ended deletes what this one kept, and says s
   await expect(digits(page)).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".say")).toContainText("You are signed out.");
   expect(await page.evaluate(() => localStorage.getItem("moi:state"))).toBeNull();
+  // signed in again, that is no longer so
+  await types(page);
+  await expect(title(page)).toBeVisible();
+  await expect(page.locator(".say")).toHaveCount(0, { timeout: 1500 });
 });
 
 test("a page that breaks takes only itself, and has a way on", async ({ page, context }) => {

@@ -327,6 +327,12 @@ fn rules_that_were_put_back_are_told_from_rules_somebody_changed() {
     assert!(out.contains("the rules from before the last apply are in force again"), "{out}");
 }
 
+/// What `iptables -S` lists, the way a saving has it: a policy stands with its chain (`:INPUT DROP [0:0]`).
+fn as_saved(live: &str) -> String {
+    let line = |l: &str| l.strip_prefix("-P ").map_or_else(|| l.to_string(), |policy| format!(":{policy} [0:0]"));
+    live.lines().map(|l| line(l) + "\n").collect()
+}
+
 /// An apply with nothing to change applies nothing and records no change; one over SSH under a
 /// sudo that dropped the environment still arranges the way back; and the undo is a command of moi's, never a raw `sudo iptables-restore`.
 #[test]
@@ -357,9 +363,7 @@ fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_b
     for (family, file) in [(Family::V4, SAVED_V4), (Family::V6, SAVED_V6)] {
         let live = cestmoi::firewall::live(s.host.as_ref(), &config, family).unwrap();
         let same = file.replace("2026-11-26T170000Z", "2026-11-27T080000Z");
-        s.host
-            .write(Path::new(&same), format!("*filter\n:INPUT DROP [0:0]\n{live}COMMIT\n").as_bytes(), 0o600)
-            .unwrap();
+        s.host.write(Path::new(&same), format!("*filter\n{}COMMIT\n", as_saved(&live)).as_bytes(), 0o600).unwrap();
     }
     let (code, out) = s.moi(&["firewall", "restore", "2026-11-27T080000Z"]);
     assert_eq!(
@@ -367,6 +371,16 @@ fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_b
         (0, "nothing changed: the rules in force are those of the saving 2026-11-27T080000Z already\n")
     );
     assert!(!s.firewall_commands().iter().any(|c| c.contains("2026-11-27T080000Z")), "nothing was restored");
+    // another policy is another set of rules, however alike the rest
+    let live = as_saved(&cestmoi::firewall::live(s.host.as_ref(), &config, Family::V4).unwrap());
+    let (was, other) = if live.contains(":INPUT DROP") { ("DROP", "ACCEPT") } else { ("ACCEPT", "DROP") };
+    assert!(live.contains(&format!(":INPUT {was}")), "{live}");
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    assert!(cestmoi::firewall::in_force(s.host.as_ref(), &config, &state, "2026-11-27T080000Z"));
+    let changed = live.replace(&format!(":INPUT {was}"), &format!(":INPUT {other}"));
+    let file = SAVED_V4.replace("2026-11-26T170000Z", "2026-11-27T080000Z");
+    s.host.write(Path::new(&file), format!("*filter\n{changed}COMMIT\n").as_bytes(), 0o600).unwrap();
+    assert!(!cestmoi::firewall::in_force(s.host.as_ref(), &config, &state, "2026-11-27T080000Z"));
     let (code, err) = s.moi(&["firewall", "restore", "2020-01-01T000000Z"]);
     assert_eq!(code, 2);
     assert!(err.starts_with("there is no saving 2020-01-01T000000Z of the firewall rules"), "{err}");

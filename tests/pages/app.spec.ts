@@ -262,6 +262,15 @@ test("a token of Settings opens the API from anywhere, shown once, until it is s
   const token = await view(page).locator('[data-on="token"] span').innerText();
   expect(token).toMatch(/^moi_\S{40,}$/);
   await expect(view(page).locator('[data-on="address"]')).toContainText(s.origin);
+  // one whose beginning moi never wrote down: to stop it leaves the new one where it stands
+  sql(s, "INSERT INTO app_tokens (id, name, hash, made) VALUES ('older', 'Older script', 'x', 1)");
+  const older = view(page).locator('[data-k="token-older"]');
+  await expect(older).toContainText("Never used", { timeout: 20_000 });
+  await expect(older).not.toContainText("…");
+  await older.getByRole("button", { name: "Stop it" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop it" }).click();
+  await expect(older).toHaveCount(0);
+  await expect(view(page).locator('[data-on="token"]')).toContainText(token);
   const as = (path: string) => fetch(`${s.origin}/api/v1/${path}`, { headers: { authorization: `Bearer ${token}` } });
   expect((await as("state")).status).toBe(200);
   await page.goto(`${s.origin}/settings/tokens`);

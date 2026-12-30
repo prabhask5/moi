@@ -13,6 +13,11 @@ const leads = (title, line, go) => `<button class="card row r lead" data-k="to-$
 const seen = (at, now) => (!at ? "not yet" : now - at < 90 ? "just now" : now - at < 86400 && !dayOf(at, now) ? (now - at < 3600 ? `${plural(Math.round((now - at) / 60), "minute", "minutes")} ago` : `at ${clock(at)}`) : when(at, now));
 const column = (v) => ({ ...v, column: true });
 
+/** A token as it is told from others: how it begins, where moi wrote that down, and when it was used. */
+const lastly = (t, now) => {
+  const used = t.last ? `used ${seen(t.last, now)}` : "never used";
+  return t.starts ? `${esc(t.starts)}…, ${used}` : capital(used);
+};
 export const settings = ({ D, ui, now, wide }) => {
   const s = D.settings, all = D.pages !== "mcp", here = wide ? "computer" : "phone", others = s.devices.filter((d) => !d.here).length;
   const link = s.links[0];
@@ -60,7 +65,7 @@ export const tokens = ({ D, ui, now }) => {
   return column({
     title: "API tokens",
     sub: "For your iPhone app or a script. Whoever has one can do what you can do in the app. Risky actions still ask for your passcode.",
-    body: `${made ? card(`<b>For ${/^the /i.test(made.name) ? esc(made.name.replace(/^T/, "t")) : `“${esc(made.name)}”`}</b><p class="quiet small under">Type both into the app once. The token is shown only now.</p>${field("Address", made.address, "address")}${field("Token", made.token, "token")}`, "pad made", { key: "made" }) + gap : ""}${list(D.settings.tokens.map((t) => row("", esc(t.name), `${esc(t.starts)}…, ${t.last ? `used ${seen(t.last, now)}` : "never used"}`, button("Stop it", { do: "token:stop", on: t.id }), { key: `token-${t.id}` })))}<div class="over"><label class="label" for="new-token">What is the new one for?</label><input class="field" id="new-token" name="token" placeholder="iPhone app" maxlength="60" autocomplete="off" enterkeyhint="done">${button("Make a token", { b: 1, k: 1, do: "token:make" })}</div>`,
+    body: `${made ? card(`<b>For ${/^the /i.test(made.name) ? esc(made.name.replace(/^T/, "t")) : `“${esc(made.name)}”`}</b><p class="quiet small under">Type both into the app once. The token is shown only now.</p>${field("Address", made.address, "address")}${field("Token", made.token, "token")}`, "pad made", { key: "made" }) + gap : ""}${list(D.settings.tokens.map((t) => row("", esc(t.name), lastly(t, now), button("Stop it", { do: "token:stop", on: t.id }), { key: `token-${t.id}` })))}<div class="over"><label class="label" for="new-token">What is the new one for?</label><input class="field" id="new-token" name="token" placeholder="iPhone app" maxlength="60" autocomplete="off" enterkeyhint="done">${button("Make a token", { b: 1, k: 1, do: "token:make" })}</div>`,
     back: BACK,
     right: "",
   });

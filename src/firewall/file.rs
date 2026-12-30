@@ -83,6 +83,11 @@ fn parse(line: &str) -> Option<(String, Port)> {
     Some((owner, port))
 }
 
+/// The port a rule of moi's own parts lets in, in the rules file or as `iptables -S` lists it.
+pub(super) fn port_of(line: &str) -> Option<u16> {
+    parse(line).map(|(_, port)| port.port)
+}
+
 /// A rules file with exactly these ports of `owner` in it: its marker line and one line per port, in
 /// front of the first `INPUT` rule, where they are reached before whatever ends the chain (else at
 /// the end). Every rule of the user's that is there goes, by its comment; every other line stays
