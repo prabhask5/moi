@@ -430,3 +430,48 @@ test("Settings tells of the first link that ends, and who uses moi is who is the
   await page.evaluate("h.open('/mcp-sessions')");
   await expect(view).toContainText("ChatGPT, with what you let it do.");
 });
+
+test("a graph draws only what moves, and looks as if all of it had been drawn", async ({ page }) => {
+  await at(page, "/server/metrics");
+  await page.locator(".graph:not(.waits)").first().waitFor();
+  await page.waitForTimeout(2500);
+  const is = await page.evaluate(`import(document.querySelector("script[type=module]").src.replace(/app\\.js$/, "graph.js")).then(({ Graph }) => {
+    const card = document.querySelector(".graph"), two = [0, 1].map(() => {
+      const c = card.cloneNode(true);
+      card.after(c);
+      const g = new Graph(c, { max: 16, dec: 1, kind: "a" });
+      g.wake = () => {};
+      return g;
+    });
+    const was = Array.from({ length: 97 }, (_, i) => 0.3 + 0.2 * Math.sin(i / 7)), took = [0, 0];
+    let differs = 0;
+    const same = () => {
+      const [a, b] = two.map((g) => g.cv.getContext("2d").getImageData(0, 0, g.cv.width, g.cv.height).data);
+      for (let i = 0; i < a.length; i++) differs = Math.max(differs, Math.abs(a[i] - b[i]));
+    };
+    two.forEach((g) => g.stands(was));
+    let now = was;
+    for (const last of [0.42, 0.36, 0.5, 0.44]) {
+      now = [...now.slice(0, 96), last];
+      two.forEach((g) => g.reads(now));
+      const t0 = performance.now();
+      two.forEach((g) => (g.moved = t0));
+      for (let ms = 0; ms <= 640; ms += 16) {
+        two[1].touched = true;
+        two.forEach((g, i) => {
+          const from = performance.now();
+          g.step(t0 + ms);
+          took[i] += performance.now() - from;
+        });
+        if (ms % 160 === 0) same();
+      }
+      same();
+    }
+    two.forEach((g) => g.el.remove());
+    return { differs, share: took[0] / took[1] };
+  })`) as { differs: number; share: number };
+  // the edge of the second ink is rounded anew where it is cut: of 255, nobody sees it
+  expect(is.differs).toBeLessThan(12);
+  if (process.env.SAYS) console.log(is);
+  expect(is.share).toBeLessThan(0.5);
+});

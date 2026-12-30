@@ -98,12 +98,12 @@ export const make = (app) => {
     const passkey = there.passkeys && window.PublicKeyCredential && byKey("signin", async (proof) => (await source.signin(proof), right()));
     if (!there.passcode) {
       box.innerHTML = passkey ? `<button class="btn b k use">${icon("passkey")}Use a passkey</button><p class="tells" role="alert"></p>` : '<h1>Nobody has a passcode yet</h1><p class="quiet pad-line">On the server, this makes a link where you choose one:</p><div class="field mono command">moi app passcode</div>';
-      let busy = false;
-      $("button", box)?.addEventListener("click", async () => {
-        if (busy) return;
-        busy = true;
+      const b = $("button", box);
+      b?.addEventListener("click", async () => {
+        if (b.hasAttribute("aria-busy")) return;
+        b.setAttribute("aria-busy", "true");
         await passkey().catch((e) => e.closed || ($(".tells", box).textContent = e.message));
-        busy = false;
+        b.removeAttribute("aria-busy");
       });
       return { close: () => lock.close() };
     }
@@ -229,9 +229,10 @@ export const make = (app) => {
       const b = $(".btn.k", box);
       b?.addEventListener("click", async (e) => {
         e.stopPropagation();
-        b.disabled = true;
+        if (b.hasAttribute("aria-busy")) return;
+        b.setAttribute("aria-busy", "true");
         await passkey().catch((x) => x.closed || ($(".tells", box).textContent = x.message));
-        b.disabled = false;
+        b.removeAttribute("aria-busy");
       });
     });
 

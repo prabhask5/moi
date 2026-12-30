@@ -45,25 +45,31 @@ const fn seconds(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
+/// The parts of the state, each with its pace and how it is read.
+const PARTS: &[(&str, Duration, super::live::Make)] = &[
+    ("apps", seconds(2), part_apps),
+    ("use", seconds(15), part_use),
+    ("server", seconds(3), part_server),
+    ("checks", seconds(20), part_checks),
+    ("backups", seconds(3), part_backups),
+    ("adguard", seconds(30), part_adguard),
+    ("secrets", seconds(20), part_secrets),
+    ("logs", seconds(3), part_logs),
+    ("devbox", seconds(4), part_devbox),
+    ("links", seconds(10), part_links),
+];
+
+/// Something was done to these parts, or to all where none is named: they are read again now.
+pub fn fresh(cx: &Cx, touched: &[&str]) {
+    let of = PARTS.iter().filter(|(name, ..)| touched.is_empty() || touched.contains(name));
+    super::live::fresh(cx, &of.map(|(name, _, make)| (*name, *make)).collect::<Vec<_>>());
+}
+
 /// The whole state for whoever looks.
 pub fn whole(here: &Here<'_>, who: &Who) -> Value {
     let all = here.loaded.config.app.pages == Pages::All;
-    let mut wanted: Vec<(&'static str, Duration, super::live::Make)> = Vec::new();
-    if all {
-        wanted.extend([
-            ("apps", seconds(2), part_apps as super::live::Make),
-            ("use", seconds(15), part_use),
-            ("server", seconds(3), part_server),
-            ("checks", seconds(20), part_checks),
-            ("backups", seconds(3), part_backups),
-            ("adguard", seconds(30), part_adguard),
-            ("secrets", seconds(20), part_secrets),
-            ("logs", seconds(3), part_logs),
-            ("devbox", seconds(4), part_devbox),
-            ("links", seconds(10), part_links),
-        ]);
-    }
-    let parts = super::live::parts(here.cx, &wanted);
+    let wanted = if all { PARTS } else { &[] };
+    let parts = super::live::parts(here.cx, wanted);
     let part = |name: &str| parts.get(name).map_or(Value::Null, |v| (**v).clone());
     let mut list = part("apps");
     apps::overlay(&mut list);
@@ -84,6 +90,7 @@ pub fn whole(here: &Here<'_>, who: &Who) -> Value {
         "boot": boot,
         "terminal_lock": here.loaded.config.app.terminal_lock * 60,
         "needs": needs,
+        "doing": here.cx.live.doing(),
         "apps": list,
         "lately": server["lately"],
         "mcp": sessions(here),
@@ -116,7 +123,7 @@ pub fn whole(here: &Here<'_>, who: &Who) -> Value {
 /// # Errors
 /// When there is no such app, or Docker does not answer.
 pub fn under(here: &Here<'_>, id: &str) -> Result<apps::Under, String> {
-    let kept = super::live::parts(here.cx, &[("apps", seconds(2), part_apps as super::live::Make)]);
+    let kept = super::live::parts(here.cx, &[("apps", seconds(2), part_apps)]);
     let kept = kept.get("apps").and_then(|list| list.as_array()?.iter().find(|a| a["id"] == id));
     if let Some(app) = kept.and_then(|a| serde_json::from_value(a.clone()).ok()) {
         return Ok(app);

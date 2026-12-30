@@ -35,7 +35,7 @@ data: {"names": ["numbers"], "numbers": {"mem": 9.4, "cpu": 12, …}}
 
 - `ready` comes at once, and right after it the state whole. From then on the state comes whenever it differs, usually within a second or two of what happened, and `numbers` every second.
 - `more` among the names means that something changed that the state doesn't hold: ask again for an approval or a feed that is on the screen.
-- `trouble` is a sentence: something this app asked for failed after its answer.
+- `trouble` is a sentence: something this app asked for failed after its answer; `of` beside it says which button.
 - `: beat` comes every 20 seconds. After 45 seconds of nothing at all, take the connection for dead.
 - When it ends, connect again after 1 second, then 2, 4 and so on up to 30; at once when the signal is back or the app is opened. If it can't be had, ask for `/state` every 30 seconds while the app is open.
 - Hang up when the app has been in the background for 30 seconds.
@@ -52,6 +52,8 @@ data: {"names": ["numbers"], "numbers": {"mem": 9.4, "cpu": 12, …}}
 ```
 
 Each is a command of moi, with the same name, and `/openapi.json` has every one with what it needs. The answer comes after a second at most. What takes longer goes on by itself: the state shows how far it is (`work` of an app, `running` of the backups), and `trouble` says if it fails.
+
+**No button waits in silence.** From the tap on it shows that it is at work, until the app has a state that holds what it did: one that came with the answer's `turn` or a later one, and has the button no longer in `doing` (`apps restart:photos`). What another device pressed is in `doing` too, and shows on this one the same way. The server counts its turns anew when it starts: after a new `ready`, `doing` alone says it.
 
 **What is risky needs a proof each time**, in the same request, also with a token: `"proof": {"passcode": "…"}`. Without one the answer is `403` with `needs_proof`, so ask for the passcode then. It is never kept on the phone. `/openapi.json` marks these: `approve`, `secret show`, `secret set` and `terminal` among them.
 
