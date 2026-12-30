@@ -379,6 +379,12 @@ fn every_system_method_goes_through_the_moi_host() {
     assert_eq!((meta.mode, meta.uid, meta.gid), (0o640, 65532, 65532));
     system.create_dir_all(Path::new("/var/lib/devbox/gateway"), 0o750).unwrap();
     assert_eq!(system.metadata(Path::new("/var/lib/devbox/gateway")).unwrap().kind, dsys::FileKind::Dir);
+    // a private directory is private alone: another user still gets through what was made on the way to it
+    system.create_dir_all(Path::new("/var/lib/new/gateway/keys"), 0o700).unwrap();
+    for (dir, mode) in [("/var/lib/new", 0o755), ("/var/lib/new/gateway", 0o755), ("/var/lib/new/gateway/keys", 0o700)]
+    {
+        assert_eq!(s.host.metadata(Path::new(dir)).unwrap().mode, mode, "{dir}");
+    }
     assert_eq!(system.read_dir(Path::new("/etc/devbox/new")).unwrap(), ["file.toml"]);
     system.symlink(Path::new("file.toml"), Path::new("/etc/devbox/new/link")).unwrap();
     assert_eq!(system.read_link(Path::new("/etc/devbox/new/link")).unwrap(), Path::new("file.toml"));

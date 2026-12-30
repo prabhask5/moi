@@ -215,7 +215,7 @@ export const make = (app) => {
         pad?.close();
         ends(ok, r);
       };
-      const passkey = (data()?.settings.passkeys.length > 0 || there.passkeys) && window.PublicKeyCredential && byKey(purpose, does);
+      const passkey = (data() && !ui.stopped ? data().settings.passkeys.length > 0 : there.passkeys) && window.PublicKeyCredential && byKey(purpose, does);
       // where moi has stopped nobody can check a passcode; Terminal checks a passkey by itself
       if (!ui.stopped && (data()?.settings.passcode || there.passcode)) {
         pad = new Pad(box, { digits: digits(), title, line, meanwhile, spare: [stay, () => shut(w)], passkey, done: async (typed) => {

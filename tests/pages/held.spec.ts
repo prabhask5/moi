@@ -194,3 +194,162 @@ test("a journey that is stopped before its first page leaves a page", async ({ p
   await expect(page.locator("#stage > .view:last-of-type h1")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".opening")).toHaveCount(0);
 });
+
+test("a double tap does one thing, also with Reduce Motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await at(page, "/mcp-sessions");
+  const ends = page.locator('.view:last-of-type [data-do="end:grant"]');
+  await expect(ends).toHaveCount(3);
+  await ends.first().dblclick({ delay: 20 });
+  await page.waitForTimeout(700);
+  await expect(ends).toHaveCount(2);
+  await page.evaluate("h.open('/apps/media')");
+  await page.locator('[data-do="restart"]').first().click();
+  await page.waitForTimeout(500);
+  await page.locator('[data-do="restart!"]').dblclick({ delay: 20 });
+  await page.waitForTimeout(700);
+  await expect(page.locator(".view:last-of-type h1")).toHaveText("Media");
+});
+
+test("the words of a No are still there after Back, and gone with the question", async ({ page }) => {
+  test.skip(test.info().project.name !== "phone", "on a computer they are always there");
+  await at(page, "/approve/photos");
+  await page.locator('[data-do="denying"]').click();
+  await page.locator("textarea").fill("Keep photos.");
+  // a tap at once in the same place would be the second half of a double tap
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await expect(page.locator("textarea")).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await page.locator('[data-do="denying"]').last().click();
+  await expect(page.locator("textarea").last()).toHaveValue("Keep photos.");
+});
+
+test("a window is put away by its handle, and stays where it was pulled only a little", async ({ page }) => {
+  test.skip(test.info().project.name !== "phone", "a computer's window has none");
+  await at(page, "/apps/media");
+  await page.locator('[data-do="restart"]').first().click();
+  await page.waitForTimeout(700);
+  const grip = (await page.locator(".sheet .grip").boundingBox())!, x = grip.x + grip.width / 2, y = grip.y + 2;
+  const pull = async (far: number, steps: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= steps; i++) await (page.mouse.move(x, y + (far * i) / steps), page.waitForTimeout(30));
+    await page.mouse.up();
+  };
+  await pull(20, 8);
+  await page.waitForTimeout(400);
+  await expect(page.locator(".sheet")).toBeVisible();
+  await pull(140, 8);
+  await expect(page.locator(".sheet")).toHaveCount(0);
+});
+
+test("Home says that an app is down until it is up again, and the page of the last session doesn't jump", async ({ page }) => {
+  await at(page, "/apps/media");
+  await page.locator('[data-do="restart"]').first().click();
+  await page.locator('[data-do="restart!"]').click();
+  await page.waitForTimeout(700);
+  await page.evaluate("h.open('/')");
+  await expect(page.locator(".view:last-of-type")).toContainText("One app is down.");
+  await page.evaluate("h.open('/mcp-sessions', (W) => (W.mcp.grants = W.mcp.grants.slice(0, 1)))");
+  const art = page.locator(".view:last-of-type .series");
+  await page.waitForTimeout(900);
+  const tall = await art.evaluate((e) => e.getBoundingClientRect().height);
+  const most = art.evaluate(
+    (e) =>
+      new Promise<number>((ok) => {
+        let m = 0;
+        const t = performance.now(), look = () => ((m = Math.max(m, e.getBoundingClientRect().height)), performance.now() - t < 1500 ? requestAnimationFrame(look) : ok(m));
+        look();
+      }),
+  );
+  await page.locator('[data-do="end:grant"]').click();
+  expect(await most).toBeLessThan(tall + 2);
+});
+
+test("an undo in Logs puts it back on every page, and the tile of Metrics says what its page says", async ({ page }) => {
+  await at(page, "/server/logs");
+  const view = page.locator(".view:last-of-type");
+  await page.locator('[data-do="undo"][data-on="8e02"]').click();
+  await page.locator('[data-pad="4"]').waitFor();
+  await digits(page);
+  await expect(view).toContainText("undone", { timeout: 10_000 });
+  await page.evaluate("h.open('/apps/notes')");
+  await expect(view).toContainText("1.9 is ready, you have 1.8.");
+  await page.evaluate("h.open('/server/metrics')");
+  await page.waitForTimeout(5000);
+  const now = Number(await view.locator(".graph .num").first().evaluate((e) => [...e.querySelectorAll("i")].map((i) => i.querySelector("b:last-child")!.textContent).join("")));
+  await page.evaluate("h.open('/server')");
+  const tile = Number.parseFloat((await view.locator('[data-go="/server/metrics"]').first().textContent())!.replace(/^[^\d]*/, ""));
+  expect(Math.abs(tile - now), `${tile} on the tile, ${now} on the page`).toBeLessThan(0.4);
+});
+
+test("a passkey is offered only where there is one, and moi's own numbers have the last hour", async ({ page }) => {
+  await at(page, "/server/metrics", "(W) => { W.settings.passkeys = []; W.metrics.source = 'moi'; }");
+  for (const [name, off] of [["1 h", false], ["24 h", false], ["7 d", true], ["30 d", true]] as const) await expect(page.getByRole("button", { name, exact: true }))[off ? "toBeDisabled" : "toBeEnabled"]();
+  await page.evaluate("h.open('/approve/photos')");
+  await page.locator('[data-do="approve"]').click();
+  await page.locator('[data-pad="4"]').waitFor();
+  await expect(page.locator('[data-pad="passkey"]')).toHaveCount(0);
+});
+
+test("the bar of a journey can be read over Terminal", async ({ page }) => {
+  await open(page.context(), page, s, "/server");
+  await page.locator(".demo-sign .lists").click();
+  await page.locator('.demo-list [data-j="4"]').click();
+  await page.locator(".tty").waitFor({ timeout: 20_000 });
+  const inks = () => page.evaluate(() => [getComputedStyle(document.querySelector(".journey .box")!).fill, getComputedStyle(document.querySelector(".journey .j-face")!).color]);
+  const [ground, words] = await inks();
+  expect(ground).not.toBe(words);
+});
+
+test("a stopped app is started, not restarted, and the offer to undo the stop goes", async ({ page }) => {
+  await at(page, "/apps/radio");
+  const view = page.locator(".view:last-of-type");
+  await page.locator('[data-do="stop"]').click();
+  await page.locator('[data-do="stop!"]').click();
+  await expect(page.locator(".say .do")).toBeVisible();
+  await page.evaluate("h.open('/apps', (W) => (W.needs = [], Object.assign(W.apps[0], { state: 'up', since: null })))");
+  await page.locator('.card.app [data-do="start"]').click();
+  await expect(view.locator("h1")).toHaveText("5 of 6 are up");
+  await expect(view).toContainText("Radio is starting.");
+  await expect(view).not.toContainText("Stopping it");
+  await expect(page.locator(".say .do")).toHaveCount(0);
+  await expect(view.locator("h1")).toHaveText("All 6 are up", { timeout: 10_000 });
+  await page.waitForTimeout(1600);
+  await page.evaluate("h.open('/server/logs')");
+  await expect(view).toContainText("Radio started");
+});
+
+test("a question that ran out can't be answered any more", async ({ page }) => {
+  await at(page, "/approve/photos");
+  await page.evaluate("h.change((W, now) => (W.approval.until = W.needs.find((n) => n.id === 'photos').until = now + 2))");
+  await expect(page.locator('[data-do="approve"]')).toHaveCount(0, { timeout: 10_000 });
+  await page.evaluate("h.open('/')");
+  await expect(page.locator(".view:last-of-type")).not.toContainText("Remove photos");
+});
+
+test("while a window asks, Tab stays in it", async ({ page }) => {
+  await at(page, "/apps/media");
+  await page.locator('[data-do="mute"]').last().click();
+  await expect(page.locator(".sheet")).toBeVisible();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press(i < 4 ? "Tab" : "Shift+Tab");
+    expect(await page.evaluate(() => !!document.activeElement!.closest(".sheet"))).toBe(true);
+  }
+});
+
+test("Terminal is as it was left", async ({ page }) => {
+  await at(page, "/", "() => {}", "{}");
+  await page.locator('[data-go="/terminal"]:visible').first().click();
+  if (await page.locator('[data-pad="4"]').waitFor({ timeout: 2500 }).then(() => true, () => false)) await digits(page);
+  const rows = page.locator(".view:last-of-type .xterm-rows");
+  await rows.waitFor();
+  await page.waitForTimeout(1500);
+  await page.evaluate("h.types('moi apps\\r')");
+  await expect(rows).toContainText("radio.home");
+  await page.locator('[data-go="/"]:visible').first().click();
+  await expect(page.locator(".view:last-of-type h1")).toBeVisible();
+  await page.locator('[data-go="/terminal"]:visible').first().click();
+  await expect(rows).toContainText("radio.home", { timeout: 10_000 });
+});

@@ -179,6 +179,22 @@ export const along = async (what) => {
   tells("pointerleave");
   lift();
 };
+/** Pulls something down, and lets it go. */
+export const pull = async (what, far = 150) => {
+  const e = await there(what);
+  await settled();
+  await reach(e);
+  const b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, tells = (kind) => e.dispatchEvent(new PointerEvent(kind, { bubbles: true, clientX: at.x, clientY: at.y }));
+  await go(x, y);
+  take().classList.add("down");
+  tells("pointerdown");
+  for (let i = 1; i <= 8; i++) {
+    await go(x, y + (far * i) / 8, 40);
+    tells("pointermove");
+  }
+  tells("pointerup");
+  lift();
+};
 /** Pushes the page up or down. Without `to`, until its end. */
 export const scroll = async (to = 1e6, ms = 1700) => {
   await settled();

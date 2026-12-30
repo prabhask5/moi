@@ -10,7 +10,7 @@ const words = (s) => (SOON.find(([k]) => k === s)?.[1] || "Five minutes").toLowe
 /** A row that opens a page. */
 const leads = (title, line, go) => `<button class="card row r lead" data-k="to-${go.replace(/\W/g, "-")}" data-go="${go}"><span class="grow"><b>${title}</b><span class="quiet small">${line}</span></span>${NEXT}</button>`;
 /** "Last seen 4 minutes ago". */
-const seen = (at, now) => (!at ? "not yet" : now - at < 90 ? "just now" : now - at < 86400 && !dayOf(at, now) ? (now - at < 3600 ? `${plural(Math.round((now - at) / 60), "minute", "minutes")} ago` : `at ${clock(at)}`) : when(at, now));
+const seen = (at, now) => (now - at < 90 ? "just now" : now - at < 86400 && !dayOf(at, now) ? (now - at < 3600 ? `${plural(Math.round((now - at) / 60), "minute", "minutes")} ago` : `at ${clock(at)}`) : when(at, now));
 const column = (v) => ({ ...v, column: true });
 
 /** A token as it is told from others: how it begins, where moi wrote that down, and when it was used. */
@@ -26,7 +26,7 @@ export const settings = ({ D, ui, now, wide }) => {
     title: "Settings",
     body: list(
       row("", "Night", `Follows your ${here} unless you change it.`, toggle(ui.night(), "night", "Night"), { key: "night" }),
-      leads("Notifications", all ? "Something is down, a session asks you" : "A session asks you", "/settings/notifications"),
+      leads("Notifications", all && s.rings_down ? "Something is down, a session asks you" : "A session asks you", "/settings/notifications"),
       row("", "Lock", ui.after == null ? "Asks for your passcode when you come back." : ui.after === 0 ? "Asks for your passcode at once." : `Asks for your passcode after ${words(ui.after)} away.`, toggle(ui.after != null, "lock", "Lock"), { key: "lock" }),
       leads("Passcode", "Change it, passkeys, and how soon it asks", "/settings/passcode"),
       leads("Devices", others ? `This one and ${plural(others, "other", "others")}` : "Only this one", "/settings/devices"),
@@ -55,7 +55,7 @@ export const passcode = ({ D, ui, now }) => {
 export const devices = ({ D, now }) =>
   column({
     title: "Devices",
-    body: `${list(D.settings.devices.map((d) => row("", esc(d.name), d.here ? "Here now" : `Last seen ${seen(d.last, now)}`, d.here ? '<b class="here">This one</b>' : button("Sign out", { do: "device:out", on: d.id }), { key: `device-${d.id}` })))}<div class="two apart">${button("Sign out here", { b: 1, do: "signout" })}${button("Sign out everywhere", { b: 1, do: "signout:all" })}</div><p class="quiet small over">Tokens go on working. Stop them under API tokens.</p>`,
+    body: `${list(D.settings.devices.map((d) => row("", esc(d.name), d.here ? "Here now" : d.last ? `Last seen ${seen(d.last, now)}` : "Not seen yet", d.here ? '<b class="here">This one</b>' : button("Sign out", { do: "device:out", on: d.id }), { key: `device-${d.id}` })))}<div class="two apart">${button("Sign out here", { b: 1, do: "signout" })}${button("Sign out everywhere", { b: 1, do: "signout:all" })}</div><p class="quiet small over">Tokens go on working. Stop them under API tokens.</p>`,
     back: BACK,
     right: "",
   });

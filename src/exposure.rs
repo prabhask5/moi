@@ -206,7 +206,11 @@ impl Exposure {
             let docker = if p.docker { ", published by Docker" } else { "" };
             let _ = writeln!(out, "  {}/{}  {}{docker}, on {}", p.port, p.proto, p.what, p.on.join(" "));
         }
-        let _ = writeln!(out, "\nthe firewall is {}'s; its rules as they are in force:", self.firewall);
+        let whose = match self.firewall.as_str() {
+            "none" | "nobody" => "no firewall is in charge; the rules as they are in force:".to_string(),
+            who => format!("the firewall is {who}'s; its rules as they are in force:"),
+        };
+        let _ = writeln!(out, "\n{whose}");
         for c in &self.chains {
             let _ = writeln!(out, "  {} {}", c.family, c.chain);
             for rule in &c.rules {

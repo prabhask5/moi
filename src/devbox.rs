@@ -691,6 +691,11 @@ impl System for DevboxHost<'_> {
     }
 
     fn create_dir_all(&self, path: &Path, mode: u32) -> io::Result<()> {
+        // the mode is that directory's alone: one that is private under a new /var/lib/devbox would shut the
+        // gateway, which is another user, out of its own state
+        if let Some(parent) = path.parent() {
+            self.0.create_dir_all(parent, 0o755)?;
+        }
         self.0.create_dir_all(path, mode)
     }
 

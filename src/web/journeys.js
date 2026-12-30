@@ -3,7 +3,8 @@
    A journey: `set` makes its server, `at` is the page it begins on, `moments` are done one after another. A
    moment begins a `part` or goes on with it; it `says` what happens in one short sentence, and `does` it with a
    hand that presses what is on the page (hand.js) and with the server's side of things (demo.js). `hold` is how
-   long it is looked at. What only a phone has is `phone`, and what only a computer has `wide`. */
+   long it is looked at. What only a phone has is `phone`, and what only a computer has `wide`; where it
+   happens under the bar on a phone, the bar steps `aside`. */
 import { APPROVAL, AS_ROOT, START, needing } from "./world.js";
 
 const TOKENS = "https://dash.cloudflare.com/profile/api-tokens";
@@ -42,7 +43,7 @@ const stayed = (W) => {
   W.lately = W.lately.filter((l) => l.what !== "Backup made");
 };
 const MANY = ["Albums", "Bakery", "Chess", "Diary", "Events", "Films", "Garden", "House", "Ideas", "Jobs", "Kitchen", "Letters", "Maps", "News"];
-const LONG = [["d188b13e703dfc5932d61bf1c4e7a2.eu-1.service.devices.example.org", 48210], ["logs.eu-central-1.metrics.television.example.com", 20644], ["app-measurement.example.net", 9120], ["v10.events.data.example.co.uk", 804], ["ads.example.com", 77]];
+const LONG = [["d188b13e703dfc5932d61bf1c4e7a2.eu-1.service.devices.example.org", 1210], ["logs.eu-central-1.metrics.television.example.com", 744], ["app-measurement.example.net", 391], ["v10.events.data.example.co.uk", 204], ["ads.example.com", 77]];
 const CODE = "402711", OTHER = "4829135";
 /** Press what asks, then the passcode in the window that comes. */
 const yes = async (h, what) => {
@@ -114,9 +115,9 @@ export const JOURNEYS = [
       Object.assign(the(W, "media"), { down_note: "Its container stopped by itself at 09:38.", day: [...Array(23).fill(1), 0] });
     },
     moments: [
-      { part: "It rings", says: "It rings, wherever you are.", does: async (h) => (h.lock(0), await h.rest(2600)) },
+      { part: "It rings", says: "It rings, wherever you are.", does: async (h) => (h.lock(5), await h.rest(2600)) },
       { says: "The push leads to the app.", does: (h) => h.press('.push[data-to="/apps/media"]') },
-      { part: "Bring it back", says: "Restarting asks first.", does: async (h) => (await h.press('[data-do="restart"]'), await h.rest(1500), await h.tap("Stay")) },
+      { part: "Bring it back", says: "Restarting asks first.", does: async (h) => (await h.press('[data-do="restart"]'), await h.rest(1500), h.isWide() ? await h.tap("Stay") : (await h.pull(".sheet .grip", 40), await h.rest(500), await h.pull(".sheet .grip"))) },
       { says: "Then it goes away, and comes back.", does: async (h) => (await h.press('[data-do="restart"]'), await h.rest(700), await h.press('[data-do="restart!"]'), await h.rest(3800)) },
       { part: "Another one", says: "Notes goes down while you look.", does: async (h) => (await back(h), await h.rest(1200), h.change((W) => (falls(W, "notes", "It answers 502."), (the(W, "notes").day[23] = 0)))) },
       { says: "It need not ring for an hour.", does: async (h) => (await h.press('[data-do="mute"]'), await h.rest(1300), await h.tap("1 hour"), await h.rest(1700)) },
@@ -168,9 +169,9 @@ export const JOURNEYS = [
       { part: "A command", says: "It is the server's own shell.", does: async (h) => (h.types("moi status\r"), await h.rest(3000)) },
       { says: "And another one.", does: async (h) => (h.types("ls\r"), await h.rest(1600)) },
       { says: "The keys that a phone doesn't have.", phone: true, does: async (h) => { for (const k of ["Up", "ctrl"]) (await h.press(`.keys [aria-label="${k}"], .keys button:nth-child(${k === "ctrl" ? 3 : 4})`), await h.rest(500)); h.types("c"); await h.rest(900); } },
-      { part: "The connection", says: "The connection is lost. What runs goes on.", does: async (h) => (h.cut(), await h.rest(3400)) },
-      { says: "Sometimes the shell itself doesn't open.", does: async (h) => (h.cut("Tmux, which keeps the session, did not answer."), await h.rest(3600)) },
-      { part: "The end", says: "exit ends it, and a new one opens.", does: async (h) => (h.types("exit\r"), await h.rest(2600)) },
+      { part: "The connection", says: "The connection is lost. What runs goes on.", aside: true, does: async (h) => (h.cut(), await h.rest(3400)) },
+      { says: "Sometimes the shell itself doesn't open.", aside: true, does: async (h) => (h.cut("Tmux, which keeps the session, did not answer."), await h.rest(3600)) },
+      { part: "The end", says: "exit ends it, and a new one opens.", aside: true, does: async (h) => (h.types("exit\r"), await h.rest(2600)) },
       { part: "Later", says: "A quarter of an hour away, and it asks again.", does: async (h) => (await h.press('[data-go="/"]'), h.passes(16), await h.press('[data-go="/terminal"]'), await h.rest(900), await h.keys(CODE), await h.rest(1400)) },
     ],
   },
@@ -197,8 +198,8 @@ export const JOURNEYS = [
       { part: "devbox", says: "The devbox sleeps until you need it.", does: async (h) => (await back(h), await h.press('[data-go="/server/devbox"]'), await h.rest(900), await h.tap("Wake it"), await h.rest(2600)) },
       { says: "A new release of it.", does: async (h) => (await h.press('[data-do="devbox:update"]'), await h.rest(3400)) },
       { says: "Back to sleep.", does: (h) => h.tap("Put it to sleep") },
-      { says: "Sometimes it doesn't answer.", does: (h) => h.change((W) => (Object.assign(W.devbox, { state: "down", why: "Its machine runs, but nothing in it answers." }), Object.assign(W.devbox.checks[0], { state: "down", why: "no answer since 09:12", up: 0.98 }))) },
-      { part: "A check fails", says: "A disk is nearly full.", does: async (h) => (h.change((W) => Object.assign(W.metrics.checks[1], { state: "down", why: "the media disk is 93 % full", up: 0.94 })), await back(h), await h.rest(1400), await h.tap("Metrics"), await h.rest(700), await h.show('[data-k="check-Storage"]')) },
+      { says: "Sometimes it doesn't answer.", does: (h) => h.change((W) => (Object.assign(W.devbox, { state: "down", why: "Its machine runs, but nothing in it answers." }), Object.assign(W.devbox.checks[0], { state: "down", why: "no answer for a minute", up: 0.998 }))) },
+      { part: "A check fails", says: "A disk is nearly full.", does: async (h) => (h.change((W) => Object.assign(W.metrics.checks[1], { state: "down", why: "the media disk is 93 % full", up: 0.94 })), h.change((W) => (W.metrics.disks[1].used = 3.72e12)), await back(h), await h.rest(1400), await h.tap("Metrics"), await h.rest(700), await h.show('[data-k="check-Storage"]')) },
       { part: "Undo", says: "What was done can be taken back.", does: async (h) => (await back(h), await h.press('[data-go="/server/logs"]'), await h.rest(900), await h.press('[data-do="undo"]'), await h.rest(700), await h.confirm(), await h.rest(1600)) },
     ],
   },
@@ -261,8 +262,8 @@ export const JOURNEYS = [
       { says: "Without a passkey, ssh leads in at home.", does: async (h) => (h.asks(), await h.tap("Open in Terminal"), await h.rest(1700), await h.tap("Not now")) },
       { says: "With one, the command is typed already.", does: async (h) => (await h.open("/", (W) => (W.settings.passkeys = [{ id: "k1", name: "iPhone", made: START, used: START }])), h.asks(), await h.tap("Open in Terminal"), await h.rest(700), await h.tap("Use a passkey"), await h.rest(4200)) },
       { part: "After a restart", says: "One app after another comes back.", does: async (h) => (await h.open("/", (W) => ((W.stopped = false), booting(W))), await h.boots()) },
-      { says: "One doesn't, and rings once.", does: async (h) => (h.change((W) => Object.assign(W.apps[0], { state: "down", why: null })), await h.rest(1200), h.lock(3), await h.rest(2400), await h.press(".push")) },
-      { says: "Then everything is up.", does: (h) => h.change((W) => ((W.apps[0].state = "up"), (W.boot.done = START + 60))) },
+      { says: "One doesn't, and rings once.", does: async (h) => (h.change((W, now) => (Object.assign(W.apps[0], { state: "down", why: null }), Object.assign(W.boot, { at: now - 605, quiet_until: now - 5 }))), await h.rest(1200), h.lock(3), await h.rest(2400), await h.press(".push")) },
+      { says: "Then everything is up.", does: (h) => h.change((W, now) => ((W.apps[0].state = "up"), (W.boot.done = now))) },
       { part: "More than one thing", says: "Something new, while you are elsewhere.", does: async (h) => (h.change((W) => ((W.boot = null), quiet(W))), await h.open("/apps"), await h.rest(900), h.change((W) => W.needs.unshift(needing("photos"))), await h.rest(1500), h.change((W) => W.needs.push(needing("old"), needing("github")))) },
       { says: "Show leads to it.", does: (h) => h.press(".say .do") },
       { part: "A new version", says: "It says so, and never reloads by itself.", does: async (h) => (h.newer(), await h.rest(1600), await h.press(".say .no")) },
@@ -280,7 +281,7 @@ export const JOURNEYS = [
       W.backups.checks.forEach((c) => (c.last = null));
       Object.assign(W.logs, { today: 0, changes: [], more: false });
       Object.assign(W.settings, { links: [], tokens: [], devices: W.settings.devices.slice(0, 1) });
-      W.settings.passkeys[0].used = null;
+      W.settings.passkeys = [{ ...W.settings.passkeys[0], used: null }];
       W.secrets.list = W.secrets.list.slice(0, 1);
     },
     moments: [
@@ -289,7 +290,7 @@ export const JOURNEYS = [
       { part: "The server", says: "It has fewer cards.", does: async (h) => (await h.tap("Server"), await h.rest(1300), await h.tap("Metrics"), await h.rest(1600)) },
       { says: "No backup, no change.", does: async (h) => (await back(h), await h.tap("Backups"), await h.rest(1600), await back(h), await h.tap("Logs"), await h.rest(1200)) },
       { part: "Settings", says: "One secret, one device.", does: async (h) => (await back(h), await h.tap("Secrets"), await h.rest(1300), await h.press('[data-go="/settings"]'), await h.rest(900), await h.press('[data-go="/settings/links"]'), await h.rest(900), await back(h), await h.press('[data-go="/settings/passcode"]'), await h.rest(1200), await back(h), await back(h)) },
-      { part: "The first backup", says: "It is on this server only.", does: async (h) => (h.change((W) => Object.assign(W.backups, { last: START - 86400, size: 2.1e8, databases: 1, away: false, next: null, runs: [{ at: START - 86400, size: 2.1e8, took: 12 }] })), await h.press('[data-go="/server"]'), await h.press('[data-go="/server/backups"]')) },
+      { part: "The first backup", says: "It is on this server only.", does: async (h) => (h.change((W) => Object.assign(W.backups, { last: START - 86400, size: 2.1e8, databases: 1, away: false, next: null, runs: [{ at: START - 86400, size: 2.1e8, took: 12 }], checks: W.backups.checks.map((c, i) => (i ? c : { ...c, last: START - 86400 })) })), await h.press('[data-go="/server"]'), await h.press('[data-go="/server/backups"]')) },
       { part: "The first app", says: "The first app gets its name.", does: async (h) => (await h.tap("Apps"), await h.rest(900), h.change((W) => (W.apps = [h.world.app("notes")]))), hold: 2400 },
       { part: "Many", says: "And one day there are twenty.", does: async (h) => (h.change((W) => { W.apps = h.world.apps(); well(W); W.apps.push(...MANY.map((n, i) => ({ ...W.apps[1 + (i % 5)], id: n.toLowerCase(), name: n, order: 6 + i, address: `${n.toLowerCase()}.example.com`, next: null, inks: "acdefhb"[i % 7], state: { 11: "stopped", 12: "unwatched" }[i] || "up" }))); }), await h.rest(1800), await h.scroll()) },
       { says: "Much at once, on Home.", does: async (h) => (h.change((W) => { falls(W, "media", "Connection refused."); falls(W, "code", "It answers 502."); W.needs.push(needing("photos"), needing("old"), needing("github"), { id: "cf", kind: "wrong", icon: "tunnel", inks: "c", title: "The tunnel isn't connected", note: "nobody outside can open your apps", command: "moi check" }, { id: "big", kind: "asks", icon: "ticket", title: "Code 4 → 5 is a big step", note: "its own notes say what changes", yes: "Take it", no: "Not now", asks: "Take the big step" }); }), await h.press('[data-go="/"]'), await h.rest(1500), await h.scroll(), await h.press('[data-go="/apps"]'), await h.rest(1500), await h.press('[data-go="/"]')) },

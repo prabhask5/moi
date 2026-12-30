@@ -32,11 +32,16 @@ const value = (d, range, x, T, jumps = []) => {
 };
 /** How long ago the readings are read that the numbers of a page begin with. */
 const BEGAN = 3.2;
-/** What a metric is now: the same at the end of every range. */
-const current = (d, T, jumps) => value(d, "24h", 1, BEGAN) + value(d, "1h", 1, T, jumps) - value(d, "1h", 1, BEGAN);
+/** What a metric is now: the same at the end of every range, and near what it was when the page began. */
+const current = (d, T, jumps = []) => {
+  const calm_ = value(d, "1h", 1, T);
+  return value(d, "24h", 1, BEGAN) + (calm_ - value(d, "1h", 1, BEGAN)) * (d === SHAPE.dns ? 0 : 0.15) + value(d, "1h", 1, T, jumps) - calm_;
+};
 /** A reading of a range, that ends where the metric is now. */
 const reading = (d, range, x, T, jumps = []) => {
-  const off = range === "1h" ? value(d, "24h", 1, BEGAN) - value(d, "1h", 1, BEGAN) : (current(d, T, jumps) - value(d, range, 1, T, jumps)) * Math.exp(-(1 - x) * 14);
+  // the last hour stands as high as the day it ends
+  const high = range === "1h" ? value(d, "24h", 1, BEGAN) - value(d, "1h", 1, BEGAN) : 0;
+  const off = high + (current(d, T, jumps) - value(d, range, 1, T, jumps) - high) * Math.exp(-(1 - x) * 14);
   return Math.max(d.max * 0.02, Math.min(d.max * 0.97, value(d, range, x, T, jumps) + off));
 };
 /** The 97 readings of a metric over a range, as they are `T` seconds in. */
@@ -52,6 +57,8 @@ export const readings = (metric, range, app, T, W) => {
   const jumps = W.jump?.[metric] ? [{ a: W.jump[metric] }] : [];
   return { values: Array.from({ length: 97 }, (_, i) => reading(d, range, i / 96, T * 0.075, jumps)), max: d.max };
 };
+/** The numbers of now, which a server sends every second. */
+export const numbersAt = (T, W) => Object.fromEntries(["mem", "cpu", "disk"].map((m) => [m, current(SHAPE[m], T * 0.075, W.jump?.[m] ? [{ a: W.jump[m] }] : [])]));
 const last = (m) => value(SHAPE[m], "24h", 1, BEGAN);
 
 // ------------------------------------------------------------------ how it stands
@@ -119,7 +126,7 @@ export const fresh = () => ({
     runs: [{ at: when(3, 30), size: 1.2e9, took: 48 }, { at: when(3, 30, 23), size: 1.2e9, took: 51 }, { at: when(3, 30, 22), size: 1.1e9, took: 47 }],
     checks: [{ ...CHECK("Backup", "made every night"), seldom: true, last: when(3, 30), next: when(3, 30, 25) }, { ...CHECK("Restore test", "a part is brought back, every week"), seldom: true, last: when(5, 30, 20), next: when(5, 30, 27) }],
   },
-  adguard: { state: "works", blocked_share: last("dns") / 100, blocked: 4310, questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
+  adguard: { state: "works", blocked_share: last("dns") / 100, blocked: Math.round((239 * last("dns"))), questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
   secrets: {
     list: [["github", "GitHub", "devbox"], ["cloudflare", "Cloudflare", "names, tunnel, backups"], ["adguard", "AdGuard", "names at home"], ["kuma", "Uptime Kuma", "monitors"], ["beszel", "Beszel", "metrics"], ["email", "E-mail", "alerts"]].map(([id, name, used_by]) => ({ id, name, used_by, state: "works", since: null, never: false, replace: { title: `A new ${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, why: `Used for ${used_by}.`, label: `${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, permissions: id === "github" ? "Contents and pull requests, read and write" : id === "cloudflare" ? "Zone read, DNS edit, Tunnel edit" : "", link: id === "github" ? "https://github.com/settings/personal-access-tokens/new" : null } })),
   },
@@ -133,7 +140,7 @@ export const fresh = () => ({
       ["ticket", "d", "Notes: 1.8 → 1.9", "A new version was there, and Notes updates by itself.", "notes:latest, 1.8", "notes:latest, 1.9", when(3, 12), "moi, by itself", "8e02"],
       ["scissors", "c", "212 MB of old images removed", "Nothing uses them any more.", "Three images of old versions", null, when(3, 5), "moi, by itself", null],
       ["bell", "b", "Media: muted for 1 hour", "You asked for it in the app.", "It rings when it is down", "Muted for 1 hour", when(20, 14, 23), "you, iPhone", "5a90"],
-      ["envelope", "h", "The secret adguard_password shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
+      ["envelope", "h", "AdGuard's secret shown", "You asked for it in the app.", "Kept in moi's secrets", "Shown on this device", when(18, 40, 23), "you, iPhone", null],
     ].sort((a, b) => b[6] - a[6]).map(([icon, inks, what, why, before, after, at, who, undo], id) => ({ id: `c${id}`, icon, inks, what, why, before, after, at, who, undo })),
     jobs: [["Backup", when(3, 30), "48 s", true], ["Updates", when(3, 12), "1 taken, 2 wait for you", true], ["Cleanup", when(3, 5), "212 MB", true], ["Context", when(9, 30), "nothing new", true], ["Certificate", when(4, 0, 21), "61 days left", true], ["Snapshot", when(4, 10, 20), "no answer, worked at the 2nd try", false]].map(([name, at, note, ok]) => ({ name, at, note, ok })),
   },
@@ -152,6 +159,12 @@ version: document.querySelector("meta[name=version]")?.content || "2", rings_dow
 const fail = (message, more = {}) => Promise.reject(Object.assign(new Error(message), more));
 /** `W` the server, `sends` what tells the page, `after` a timer that goes at the demo's pace, `now` its clock. */
 export const answers = ({ W, sends, after, now }) => {
+  /** What an undo puts back, by its code. */
+  const backs = new Map([
+    ["8e02", () => Object.assign(the("notes"), { version: "1.8", next: "1.9" })],
+    ["c41d", () => (drop("photos"), Object.assign(the("photos"), { address: "photos.home", who: "home", home: null }))],
+    [PLAN[0].undo, () => Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" })],
+  ]);
   const the = (id) => W().apps.find((a) => a.id === id), drop = (id) => (W().needs = W().needs.filter((n) => n.id !== id));
   const log = (icon, inks, what, undo, why = "You asked for it in the app.", who = "you, on this device") => {
     const L = W().logs;
@@ -186,16 +199,19 @@ export const answers = ({ W, sends, after, now }) => {
     after(200, () => beat(0));
   };
   const restart = (a) => work(a, "starting", [["Stopping it", 0], ["Starting it", 0.4]], 2200, () => log("plug", "c", `${a.name} restarted`));
+  const starts = (a) => work(a, "starting", [["Starting it", 0]], 1500, () => log("plug", "a", `${a.name} started`));
   const update = (a, then) =>
     work(a, "updating", [["Loading it", 0], ["Copying its data", 0.35], ["Starting it", 0.7]], 3400, () => {
       log("ticket", "d", `${a.name} ${a.version} → ${a.next}`, true);
+      const was = { version: a.version, next: a.next };
+      backs.set(W().logs.changes[0].undo, () => Object.assign(a, was));
       Object.assign(a, { version: a.next, next: null });
       after(420, () => then?.());
     });
   const windowOf = (g, k) => W().mcp.windows.find((w) => w.grant === g && w.kind === k);
   const verbs = {
     "apps restart": ({ app: id }) => restart(the(id)),
-    "apps start": ({ app: id }) => restart(the(id)),
+    "apps start": ({ app: id }) => starts(the(id)),
     "apps stop": ({ app: id }) => {
       Object.assign(the(id), { state: "stopped", muted_until: 1 });
       if (id === "media") drop("down-media");
@@ -209,10 +225,16 @@ export const answers = ({ W, sends, after, now }) => {
       };
       next();
     },
-    "monitors pause": ({ app: id }) => (the(id).state = "unwatched"),
-    "monitors resume": ({ app: id }) => (the(id).state = "up"),
-    "monitors mute": ({ app: id, for: k }) => (the(id).muted_until = { "1h": now() + 3600, morning: when(8, 0, 25), up: 0, off: 1 }[k]),
-    answer: ({ id, yes }) => (drop(id), yes && log("scissors", "c", "report-old removed", true)),
+    "monitors pause": ({ app: id }) => ((the(id).state = "unwatched"), log("bell", "b", `${the(id).name}: not watched`)),
+    "monitors resume": ({ app: id }) => ((the(id).state = "up"), log("bell", "b", `${the(id).name}: watched again`)),
+    "monitors mute": ({ app: id, for: k }) => {
+      the(id).muted_until = { "1h": now() + 3600, morning: when(8, 0, 25), up: 0, off: 1 }[k];
+      log("bell", "b", `${the(id).name}: ${{ "1h": "muted for 1 hour", morning: "muted until tomorrow at 8", up: "muted until it is up", off: "rings again" }[k]}`);
+    },
+    answer: ({ id, yes }) => {
+      drop(id);
+      if (yes) log("scissors", "c", "report-old removed", true);
+    },
     "mcp revoke": ({ grant }) => {
       const m = W().mcp;
       m.grants = m.grants.filter((g) => g.id !== grant);
@@ -240,6 +262,7 @@ export const answers = ({ W, sends, after, now }) => {
           b.last = now();
           b.away = true;
           Object.assign(b.checks[0], { state: "up", why: null, last: now() });
+          W().apps.forEach((a) => a.backed_up && (a.backed_up = now()));
           b.runs.unshift({ at: now(), size: 1.2e9, by: "you" });
           b.runs = b.runs.slice(0, 4);
           log("safe", "a", "Backup made");
@@ -268,7 +291,10 @@ export const answers = ({ W, sends, after, now }) => {
       c.undoing = true;
       after(850, () => {
         Object.assign(c, { undoing: false, undone: now() });
-        if (c.undo === PLAN[0].undo) Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" });
+        backs.get(c.undo)?.();
+        backs.delete(c.undo);
+        W().lately = W().lately.filter((l) => l.what !== c.what && l.what !== c.what.replace(":", ""));
+        W().lately.unshift({ icon: c.icon, inks: c.inks, what: `${c.what}: undone`, at: now(), note: "by you" });
         sends();
       });
     },

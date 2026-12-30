@@ -3,7 +3,7 @@
    files, which are all under /demo. */
 import { $, $$, after, develop, edges, mv, pause, prints, ring, rows, SPRING, calm } from "./moves.js";
 import { rest, watch } from "./dots.js";
-import { APPROVAL, START, answers, fresh, readings } from "./world.js";
+import { APPROVAL, START, answers, fresh, numbersAt, readings } from "./world.js";
 import { fetches, wind } from "./clock.js";
 import { away as goneFrom, isWide } from "./hand.js";
 import { using } from "./player.js";
@@ -27,14 +27,23 @@ export const now = () => (START + 10) * 1000 + performance.now() - began;
 const seconds = () => Math.floor(now() / 1000);
 /** Its container runs: one that answers wrongly runs, too. */
 const runs = (a) => a.state !== "stopped" && !(a.state === "down" && /refused/.test(a.why || "refused"));
+/** What has run out is over: a question, a window, a session, a link. */
+const ages = () => {
+  const now = seconds(), on = (x) => !(x.until && x.until <= now), a = W.approval;
+  if (a?.state === "waits" && !on(a)) a.state = "expired";
+  W.needs = W.needs.filter(on);
+  for (const k of ["windows", "grants"]) W.mcp[k] = W.mcp[k].filter(on);
+  W.settings.links = W.settings.links.filter(on);
+};
 const copy = () => {
+  ages();
   const D = structuredClone({ ...W, looked: seconds() - 20, approval: undefined, setup: undefined, pushes: undefined });
   // what doesn't run takes no memory and no processor
   const still = D.apps.filter((a) => a.containers && !runs(a)), off = still.filter((a) => a.state === "down"), m = D.metrics;
   for (const a of still) a.memory = a.cpu = null;
   for (const k of ["by_memory", "by_cpu"]) m[k] = m[k].filter(([name]) => !still.some((a) => a.name === name));
   const s = m.checks.find((c) => c.name === "Services");
-  if (s && off.length) Object.assign(s, { state: "down", says: `${34 - off.length} of 34 run`, why: `${off[0].id} is not running` });
+  if (s && off.length) Object.assign(s, { state: "down", up: 0.998, says: `${34 - off.length} of 34 run`, why: `${off[0].id} is not running` });
   // a page that breaks breaks over something it did not expect
   if (W.broken) D.apps.forEach((a) => (a.day = null));
   return D;
@@ -93,6 +102,7 @@ export const approval = async (id) => {
   if (W.slow) await here(pause(W.slow));
   if (id !== "photos") throw new Error("moi has no such question");
   W.approval ??= APPROVAL();
+  ages();
   return structuredClone(W.approval);
 };
 const COMMANDS = [["docker compose -f /opt/apps/photos/compose.yml logs --tail 50", 1], ["systemctl restart photos", 1], ["curl -sI localhost:2342", 0], ["journalctl -u moi --since -10m", 0], ["du -sh /opt/apps/photos/cache", 0]];
@@ -104,7 +114,7 @@ export const feed = async (grant, kind) => {
   return [
     { id: 1, icon: "tag", inks: "a", command: "route add photos", at: START - 19 * 60, note: "1 change", undo: "c41d" },
     { id: 2, icon: "bell", inks: "e", command: "monitors sync", at: START - 15 * 60, note: "1 change", undo: "c2d0" },
-    { id: 3, icon: "loupe", inks: "h", command: "check", at: START, running: true },
+    { id: 3, icon: "loupe", inks: "h", command: "check", at: START, running: seconds() < START + 40, note: seconds() < START + 40 ? "" : "read" },
   ];
 };
 export const listen = (t) => {
@@ -128,7 +138,8 @@ export const passcode = async (_, proof) => {
   W.settings.passcode = { digits: 6, mark: `demo${seconds()}` };
   sends();
 };
-export const signout = async () => {
+export const signout = async (everywhere) => {
+  if (everywhere) W.settings.devices = W.settings.devices.filter((d) => d.here);
   out = true;
 };
 export const key = async (proof) => {
@@ -143,6 +154,9 @@ export const rings = async () => {
   if (W.deaf) throw failed(W.deaf);
   banner({ icon: "phone", inks: "a", title: "moi", words: "This is the test. It works.", at: "now" });
   Object.assign(W.settings, { here_rings: true, none_rings: false });
+  const mine = W.settings.ringing.find((d) => d.here);
+  if (mine) Object.assign(mine, { last: seconds(), rings: true });
+  else W.settings.ringing.unshift({ id: "here", name: app.ui.device === "computer" ? "Mac" : app.ui.device, here: true, last: seconds(), rings: true });
   sends();
   return 1.2;
 };
@@ -179,7 +193,10 @@ export const graph = (metric, range, of, then) => {
   else setTimeout(() => on && give(), calm() ? 0 : 420);
   const beat = () => {
     if (!on) return;
-    if (!document.hidden && !gone) give();
+    if (!document.hidden && !gone) {
+      if (!of && !swift) tell.reads?.(numbersAt(Math.floor(performance.now() / 1000), W));
+      give();
+    }
     setTimeout(beat, 1000);
   };
   setTimeout(beat, 1000 - (performance.now() % 1000));
@@ -192,8 +209,9 @@ const PUSHES = [
   [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"], ["bell", "d", "Media is down", "3 min ago", "Connection refused.", "/apps/media"], ["bell", "c", "Notes is up again", "08:04", "It was down for 3 minutes.", "/apps/notes"]],
   [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"]],
   [["match", "g", "Claude, laptop's root window ended", "now", "It ran 14 commands. They are in Logs.", "/server/logs"], ["match", "a", "Claude, laptop's root ends in 10 minutes", "10 min ago", "It runs as root on this server until then.", "/mcp-sessions"]],
-  [["bell", "b", "2 apps did not come back", "now", "Media and Radio are still down, 10 minutes after the reboot.", "/"]],
+  [["bell", "b", "Media did not come back", "now", "Media is still down, 10 minutes after the reboot.", "/"]],
   [["phone", "a", "New sign-in", "now", "Chrome on Windows signed in to moi. If that was not you, sign it out in Settings.", "/settings/devices"], ["lock", "c", "Wrong passcodes", "2 min ago", "5 wrong tries. moi waits longer after each one more. Your devices and passkeys go on working.", "/settings/devices"]],
+  [["bell", "d", "Media is down", "now", "Connection refused.", "/apps/media"], ["bell", "c", "Notes is up again", "08:04", "It was down for 3 minutes.", "/apps/notes"]],
 ];
 /** On a phone they wait on the lock screen, on a computer at the top right; a press on one leads to its page. */
 const lockScreen = (which) => {
@@ -264,11 +282,18 @@ const clean = () => {
   quiet();
   classes.remove("away");
 };
+/** On a computer this device is the computer. */
+const named = () => {
+  if (!isWide()) return;
+  W.settings.devices[0].name = "Safari on Mac";
+  W.settings.ringing.forEach((d) => (d.here = d.id === "mac"));
+};
 /** Begins with a server as `set` leaves it, on the page `at`. */
 const sets = async (J) => {
   await fetches(opened);
   sign.hides();
   clean();
+  named();
   J?.set?.(W);
   out = !!J?.out;
   app.ui.device = isWide() ? "computer" : "iPhone";
@@ -412,6 +437,13 @@ export const begin = async (a) => {
   app = a;
   began = performance.now();
   W.pushes = banner;
+  named();
+  // a server says by itself when something has run out
+  setInterval(() => {
+    const was = JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state]);
+    ages();
+    if (was !== JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state])) (sends(), tell?.moved?.());
+  }, 1000);
   const begins = (J) => {
     theirs ??= classes.contains("dark") ? "on" : classes.contains("light") ? "off" : "";
     wears();

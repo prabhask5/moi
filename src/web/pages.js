@@ -41,7 +41,7 @@ const memoryOf = (D) => (numbers(D).mem_max ? `of ${Math.round(numbers(D).mem_ma
 
 export const home = ({ D, wide, now }) => {
   if (D.boot) return starting({ D, wide, now });
-  const n = D.needs.length, down = D.apps.filter(isDown).length;
+  const n = D.needs.length, down = D.apps.filter(wasDown).length;
   const sub = down === 0 ? (n ? "The server is well." : "The server is well.") : down === 1 ? "One app is down. The rest is well." : `${down} apps are down. The rest is well.`;
   const needs = D.needs.map((x) => need(x, D, now, wide));
   // on a computer up to three stand in one line; what has two buttons gets a little more room
@@ -61,7 +61,7 @@ const starting = ({ D, wide, now }) => {
   return {
     art: crowd(D.apps.map((a) => ["box", up(a) ? a.inks : GHOST]), wide),
     title: all ? "Everything is up" : "The server is starting",
-    sub: all ? `The server took ${span((D.boot.done || now) - D.boot.at)}.` : `It came back ${roughly(now - D.boot.at)} ago. Nothing rings before ${clock(D.boot.quiet_until)}.`,
+    sub: all ? `The server took ${span((D.boot.done || now) - D.boot.at)}.` : `It came back ${roughly(now - D.boot.at)} ago. ${now < D.boot.quiet_until ? `Nothing rings before ${clock(D.boot.quiet_until)}.` : "It should be back by now."}`,
     body: (wide ? (a) => grid(3, a) : list)(D.apps.map((a) => row(small("box", up(a) ? a.inks : GHOST), esc(a.name), up(a) ? "answers" : a.state === "stopped" ? "you stopped it" : a.state === "down" ? esc(whyShort(a.why || "it does not answer")) : "still starting", dot(up(a) ? "up" : a.state === "starting" ? "wait" : a.state === "stopped" ? "off" : "down"), { key: a.id }))),
   };
 };
@@ -111,9 +111,9 @@ const appCard = (a, now, D) => {
 };
 /** Which ones moi can't call up: one by its name, more by how many. */
 const offs = (off) =>
-  off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "stopped" ? "stopped" : "not watched"}.` : `${[["stopped", "stopped"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
+  off.length === 1 ? `${esc(off[0].name)} is ${off[0].state === "unwatched" ? "not watched" : off[0].state}.` : `${[["stopped", "stopped"], ["starting", "starting"], ["unwatched", "not watched"]].map(([s, words]) => [off.filter((a) => a.state === s).length, words]).filter(([k]) => k).map(([k, words]) => `${k} ${k === 1 ? "is" : "are"} ${words}`).join(", ")}.`;
 export const apps = ({ D, wide, now }) => {
-  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => a.state === "stopped" || a.state === "unwatched");
+  const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating"), off = D.apps.filter((a) => ["stopped", "unwatched"].includes(a.state) || (a.state === "starting" && !wasDown(a)));
   const sorted = [...D.apps].sort((a, b) => wasDown(b) - wasDown(a) || a.order - b.order);
   return {
     art: n ? crowd(sorted.map((a) => ["box", inks(a), box(a)]), wide) : "",
@@ -227,8 +227,8 @@ export const server = ({ D, wide, now }) => {
 const BACK = ["/server", "Server"];
 const checks = (l, now, wide) => (l?.length ? h2("Checks") + (wide ? grid(2, l.map((c) => check(c, now))) : list(l.map((c) => check(c, now)))) : "");
 export const metrics = ({ D, ui, wide, now }) => {
-  const m = D.metrics, beszel = m.source === "beszel", r = beszel ? ui.choice.range ?? 1 : 1, own = !beszel;
-  const pick = choice(RANGES.map((x) => x.says), r, "range", own ? [0, 2, 3] : []);
+  const m = D.metrics, beszel = m.source === "beszel", r = beszel || ui.choice.range < 2 ? ui.choice.range ?? 1 : 1, own = !beszel;
+  const pick = choice(RANGES.map((x) => x.says), r, "range", own ? [2, 3] : []);
   const need = says("7 and 30 days need Beszel", "moi itself remembers the last 24 hours of the server.", terminal("moi init beszel"));
   const g = (k, h, of, title) => graph(k, { range: r, h, of, title });
   const disks = card(`<h2>Disks</h2>${m.disks.map((d) => measure(d.name, sizes(d.used, d.size), d.used / d.size, wide ? 34 : 38)).join("")}`, "box");
@@ -351,7 +351,7 @@ export const devbox = ({ D, wide, now }) => {
     title: d.state === "down" ? "devbox doesn't answer" : `devbox is ${waking ? "waking up" : d.updating ? "being updated" : awake ? "awake" : "asleep"}`,
     sub: d.state === "down" ? esc(d.why || "") : waking ? "Its memory comes back as it was." : d.updating ? "What runs in it comes back afterwards." : awake ? `Since ${d.since ? when(d.since, now) : "a moment ago"}.` : `Since ${now - d.since < 86400 ? clock(d.since) : when(d.since, now)}. It wakes when you use it.`,
     end: state(busy ? "wait" : awake ? "up" : d.state === "down" ? "down" : "off", waking ? "waking" : d.updating ? "updating" : d.state),
-    body: halves(wide, `${waking ? card(coming("Waking it", 10)) + gap : d.updating ? card(coming(`Updating it to ${esc(d.next || "the newest")}`, 60)) + gap : ""}<div class="two flush lower">${button(awake ? "Put it to sleep" : "Wake it", { b: 1, k: 1, do: awake ? "sleep" : "wake", off: !!busy })}</div>${!d.updating && (d.next || d.updated) ? row(small("ticket", d.updated ? "a" : "d"), d.next ? `${esc(d.version)} → ${esc(d.next)}` : esc(d.version), d.updated ? "updated just now" : `ready since ${when(d.next_since, now).replace(/^\d.*/, "today")}`, d.next ? button("Update", { do: "devbox:update", off: waking }) : "", { key: "devbox-update" }) + gap : ""}${facts([["Memory", !awake ? "none while it sleeps" : d.memory[1] ? `${G(d.memory[0])} of ${G(d.memory[1])} GB` : `${G(d.memory[0])} GB`], ["Disk", d.disk[1] ? `${G(d.disk[0])} of ${G(d.disk[1])} GB` : null], ["Opens at", esc(d.names.join(", "))], ["At home", esc((d.home || []).join(", "))]])}`, checks(d.checks, now)),
+    body: halves(wide, `${waking ? card(coming("Waking it", 10)) + gap : d.updating ? card(coming(`Updating it to ${esc(d.next || "the newest")}`, 60)) + gap : ""}<div class="two flush lower">${button(awake ? "Put it to sleep" : "Wake it", { b: 1, k: 1, do: awake ? "sleep" : "wake", off: !!busy })}</div>${!d.updating && (d.next || d.updated) ? row(small("ticket", d.updated ? "a" : "d"), d.next ? `${esc(d.version)} → ${esc(d.next)}` : esc(d.version), d.updated ? "updated just now" : `ready since ${when(d.next_since, now).replace(/^\d.*/, "today")}`, d.next ? button("Update", { do: "devbox:update", off: waking }) : "", { key: "devbox-update" }) + gap : ""}${facts([["Memory", ["asleep", "waking"].includes(d.state) ? "none while it sleeps" : d.state === "down" && !d.memory[0] ? null : d.memory[1] ? `${G(d.memory[0])} of ${G(d.memory[1])} GB` : `${G(d.memory[0])} GB`], ["Disk", d.disk[1] ? `${G(d.disk[0])} of ${G(d.disk[1])} GB` : null], ["Opens at", esc(d.names.join(", "))], ["At home", esc((d.home || []).join(", "))]])}`, checks(d.checks, now)),
     back: BACK,
   };
 };
