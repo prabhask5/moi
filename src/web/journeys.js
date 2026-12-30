@@ -12,10 +12,11 @@ const the = (W, id) => W.apps.find((a) => a.id === id);
 const drop = (W, id) => (W.needs = W.needs.filter((n) => n.id !== id));
 const well = (W) => {
   W.needs = [];
-  Object.assign(the(W, "media"), { state: "up", since: null, day: Array(24).fill(1) });
+  Object.assign(the(W, "media"), { state: "up", since: null, day: Array(24).fill(1), up24: 1 });
+  W.metrics.checks.forEach((c) => c.name === "Services" && (c.up = 1));
 };
 const falls = (W, id, why, since = START) => {
-  Object.assign(the(W, id), { state: "down", since, why });
+  Object.assign(the(W, id), { state: "down", since, why, up24: 0.998, day: [...the(W, id).day.slice(0, 23), 0] });
   W.needs.unshift({ id: `down-${id}`, kind: "down", app: id, title: the(W, id).name, since, why });
 };
 const refused = (W, id = "github", more = {}) => Object.assign(W.secrets.list.find((s) => s.id === id), { state: "refused", since: START - 3 * 86400, ...more });

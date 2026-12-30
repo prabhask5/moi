@@ -175,8 +175,8 @@ test("Apps counts what is up, and says what is not", async ({ page }) => {
 test("a session that ends takes its question with it", async ({ page }) => {
   await at(page, "/mcp-sessions");
   const view = page.locator(".view:last-of-type");
-  await page.locator('[data-do="end:grant"][data-on="laptop"]').click();
-  await expect(page.locator('[data-do="end:grant"][data-on="laptop"]')).toHaveCount(0);
+  await page.locator('[data-do="end:grant"][data-on="checks"]').click();
+  await expect(page.locator('[data-do="end:grant"][data-on="checks"]')).toHaveCount(0);
   await page.evaluate("h.open('/')");
   await expect(view).not.toContainText("Remove photos");
   await page.evaluate("h.open('/approve/photos')");
@@ -352,4 +352,44 @@ test("Terminal is as it was left", async ({ page }) => {
   await expect(page.locator(".view:last-of-type h1")).toBeVisible();
   await page.locator('[data-go="/terminal"]:visible').first().click();
   await expect(rows).toContainText("radio.home", { timeout: 10_000 });
+});
+
+test("text never touches the box under it", async ({ page }) => {
+  const between = (above: string, under: string) =>
+    page.evaluate(([a, b]) => {
+      const last = (s: string) => [...document.querySelectorAll(s)].at(-1)!;
+      const range = document.createRange();
+      range.selectNodeContents(last(a));
+      return last(b).getBoundingClientRect().top - range.getBoundingClientRect().bottom;
+    }, [above, under]);
+  await at(page, "/", "(W) => { W.settings.passkeys = []; W.settings.passcode = null; }");
+  await page.evaluate("h.signsOut()");
+  await page.locator(".gate-pad .command").waitFor();
+  expect(await between(".gate-pad .pad-line", ".gate-pad .command")).toBeGreaterThan(8);
+  if (test.info().project.name === "phone") return;
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.evaluate("h.open('/approve/photos', (W) => { W.settings.passcode = { digits: 6 }; })");
+  await page.locator(".ask .why").waitFor();
+  expect(await between(".ask p.over", ".ask .why")).toBeGreaterThan(8);
+});
+
+test("the second half of the tap that opens a window does nothing in it", async ({ page }) => {
+  await at(page, "/apps/media");
+  const restart = page.locator('[data-do="restart"]').first();
+  const box = (await restart.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(120);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(800);
+  await expect(page.locator(".sheet")).toBeVisible();
+});
+
+test("a message that is no longer true goes", async ({ page }) => {
+  await at(page, "/apps");
+  await page.locator('[data-do="mute"]').first().click();
+  await page.getByRole("button", { name: "1 hour" }).click();
+  await expect(page.locator(".say .do")).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.locator('[data-do="ring"]').first().click();
+  await expect(page.locator(".say .do")).toHaveCount(0);
 });

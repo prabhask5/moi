@@ -8,6 +8,7 @@ const PROMPT = `${c(95, "alex")} ${c(94, "~")} ${c("1;95", "❯")} `;
 const media = (W) => W.apps.find((a) => a.id === "media"), up = (W) => media(W)?.state !== "down";
 const time = (t) => new Date(t * 1000).toTimeString().slice(0, 5);
 const since = (W) => (START - W.apps.find((a) => a.id === "photos")?.up_since > 86400 ? "Up 3 days" : "Up a minute");
+const day = (t) => `${new Date(t * 1000).getDate()} Dec`;
 const ready = (W) => W.apps.filter((a) => a.next && a.updates).map((a) => a.id);
 const SAYS = {
   ls: () => `${c(94, "apps  backups  media")}  notes.md`,
@@ -16,7 +17,7 @@ const SAYS = {
   "moi status": (W) => W.stopped ? c(91, "moi has stopped") : `${c(92, "Well")}${up(W) ? "" : ", but one app is down: media"}\r\nBackup   ${W.backups.last ? `${time(W.backups.last)}${W.backups.away ? ", also off this server" : ""}` : "none yet"}\r\nUpdates  ${ready(W).length ? `${ready(W).length} ready: ${ready(W).join(", ")}` : "none"}`,
   "docker compose ps": (W) => `NAME       STATUS\r\nphotos     ${c(92, since(W))}\r\nphotos-db  ${c(92, since(W))}\r\nmedia      ${up(W) ? c(92, "Up a minute") : c(91, "Exited (1) 3 minutes ago")}`,
   "df -h /mnt/media": () => "Size  Used  Avail  Use%\r\n3.6T  2.6T  1.1T    71%",
-  "moi backup --history": (W) => W.backups.runs.map((r) => `${time(r.at)}  1.2 GB  ${r.ok === false ? c(91, "failed") : c(92, "well")}`).join("\r\n") || "No backup yet.",
+  "moi backup --history": (W) => W.backups.runs.map((r) => `${day(r.at)} ${time(r.at)}  ${(r.size / 1e9).toFixed(1)} GB  ${r.ok === false ? c(91, "failed") : c(92, "well")}`).join("\r\n") || "No backup yet.",
   "moi log": (W) => W.logs.changes.slice(0, 6).map((x) => `${time(x.at)}  ${x.what}`).join("\r\n") || "Nothing has changed yet.",
   "moi apps": (W) => W.apps.map((a) => `${a.name.padEnd(9)}${a.state === "up" ? c(92, "up".padEnd(9)) : c(a.state === "down" ? 91 : 90, a.state.padEnd(9))}${a.address}`).join("\r\n") || "No app has a name yet.",
   "sudo systemctl restart moi": (W) => {

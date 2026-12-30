@@ -27,6 +27,7 @@ export const now = () => (START + 10) * 1000 + performance.now() - began;
 const seconds = () => Math.floor(now() / 1000);
 /** Its container runs: one that answers wrongly runs, too. */
 const runs = (a) => a.state !== "stopped" && !(a.state === "down" && /refused/.test(a.why || "refused"));
+let checking = true;
 /** What has run out is over: a question, a window, a session, a link. */
 const ages = () => {
   const now = seconds(), on = (x) => !(x.until && x.until <= now), a = W.approval;
@@ -43,7 +44,8 @@ const copy = () => {
   for (const a of still) a.memory = a.cpu = null;
   for (const k of ["by_memory", "by_cpu"]) m[k] = m[k].filter(([name]) => !still.some((a) => a.name === name));
   const s = m.checks.find((c) => c.name === "Services");
-  if (s && off.length) Object.assign(s, { state: "down", up: 0.998, says: `${34 - off.length} of 34 run`, why: `${off[0].id} is not running` });
+  if (s && still.length) s.says = `${34 - still.length} of ${34 - still.length} run`;
+  if (s && off.length) Object.assign(s, { state: "down", says: `${34 - still.length} of ${34 - still.length + off.length} run`, why: `${off[0].id} is not running` });
   // a page that breaks breaks over something it did not expect
   if (W.broken) D.apps.forEach((a) => (a.day = null));
   return D;
@@ -185,7 +187,7 @@ export const graph = (metric, range, of, then) => {
     if (W.gap && metric !== "mem") r.values = r.values.map((v, i) => (i > 70 ? null : v));
     // what doesn't run is not measured, and what is down doesn't answer
     const a = of && W.apps.find((x) => x.id === of);
-    if (a && (!runs(a) || (metric === "ping" && a.state === "down"))) r.values[r.values.length - 1] = null;
+    if (a && (!runs(a) || (metric === "ping" && ["down", "unwatched"].includes(a.state)))) r.values[r.values.length - 1] = null;
     then(r.values, r.max);
   };
   // the readings are on their way for a moment, as from a server
@@ -206,8 +208,8 @@ export const graph = (metric, range, of, then) => {
 };
 // ------------------------------------------------------------------ pushes, as the phone shows them
 const PUSHES = [
-  [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"], ["bell", "d", "Media is down", "3 min ago", "Connection refused.", "/apps/media"], ["bell", "c", "Notes is up again", "08:04", "It was down for 3 minutes.", "/apps/notes"]],
-  [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"]],
+  [["phone", "b", "Claude, checks asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"], ["bell", "d", "Media is down", "3 min ago", "Connection refused.", "/apps/media"], ["bell", "c", "Notes is up again", "08:04", "It was down for 3 minutes.", "/apps/notes"]],
+  [["phone", "b", "Claude, checks asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"]],
   [["match", "g", "Claude, laptop's root window ended", "now", "It ran 14 commands. They are in Logs.", "/server/logs"], ["match", "a", "Claude, laptop's root ends in 10 minutes", "10 min ago", "It runs as root on this server until then.", "/mcp-sessions"]],
   [["bell", "b", "Media did not come back", "now", "Media is still down, 10 minutes after the reboot.", "/"]],
   [["phone", "a", "New sign-in", "now", "Chrome on Windows signed in to moi. If that was not you, sign it out in Settings.", "/settings/devices"], ["lock", "c", "Wrong passcodes", "2 min ago", "5 wrong tries. moi waits longer after each one more. Your devices and passkeys go on working.", "/settings/devices"]],
@@ -442,6 +444,8 @@ export const begin = async (a) => {
   setInterval(() => {
     const was = JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state]);
     ages();
+    // what ran in the write window has ended
+    if (checking && seconds() >= START + 40) ((checking = false), tell?.moved?.());
     if (was !== JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state])) (sends(), tell?.moved?.());
   }, 1000);
   const begins = (J) => {

@@ -352,7 +352,7 @@ body > .gate { z-index: 58; }
 .gate-pad { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; padding: 0 20px max(20px, var(--bottom)); background: var(--paper) var(--grain); }
 .gate-pad h1 { font-size: calc(26 * var(--t)); margin: 20px 0 0; text-align: center; }
 .pad-line { text-align: center; margin: 4px 0 0; }
-.gate-pad .command { margin-top: 14px; }
+.gate-pad .pad-line + .command { margin-top: 14px; }
 .digits { display: flex; gap: 13px; margin: 24px 0 0; height: 18px; align-items: center; }
 .digits.tight { gap: 9px; }
 .digits i { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line); flex: none; }
@@ -506,6 +506,7 @@ a.lead { color: inherit; text-decoration: none; }
   #rail { width: 190px; }
   .grid, .grid.asked { grid-template-columns: repeat(min(2, var(--columns)), minmax(0, 1fr)); }
   .halves, .ask { grid-template-columns: 1fr; gap: 0; }
+  .ask .why { margin-top: var(--under); }
   .halves > div > h2:first-child { margin-top: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } .btn[aria-busy]::after { animation: none; } }
