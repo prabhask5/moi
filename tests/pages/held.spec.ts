@@ -216,9 +216,10 @@ test("the words of a No are still there after Back, and gone with the question",
   await at(page, "/approve/photos");
   await page.locator('[data-do="denying"]').click();
   await page.locator("textarea").fill("Keep photos.");
+  // a tap at once in the same place would be the second half of a double tap
+  await page.waitForTimeout(400);
   await page.getByRole("button", { name: "Back" }).last().click();
   await expect(page.locator("textarea")).toHaveCount(0);
-  // a tap at once in the same place would be the second half of a double tap
   await page.waitForTimeout(400);
   await page.locator('[data-do="denying"]').last().click();
   await expect(page.locator("textarea").last()).toHaveValue("Keep photos.");
