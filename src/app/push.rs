@@ -152,11 +152,21 @@ pub fn sent(db: &Db) -> Vec<Push> {
 /// Send a push to every device that rings, `down` only to those that want to hear that something is
 /// down; the names of those it went to. `needs` is the number on the app's icon.
 pub fn send(host: &Arc<dyn Host>, db: &Db, origin: &str, push: &Push, down: bool, needs: usize) -> Vec<String> {
+    noted(db, push);
+    ring(host, db, origin, push, down, needs)
+}
+
+/// Put a push on the record of those sent lately.
+pub fn noted(db: &Db, push: &Push) {
     db.change_json(SENT, |all: &mut Vec<Push>| {
         all.push(push.clone());
         let surplus = all.len().saturating_sub(SENT_KEPT);
         all.drain(..surplus);
     });
+}
+
+/// [`send`] of a push that is on the record already. Each device's push service has 10 seconds to answer.
+pub fn ring(host: &Arc<dyn Host>, db: &Db, origin: &str, push: &Push, down: bool, needs: usize) -> Vec<String> {
     let all: Vec<Device> = devices::all(db).into_iter().filter(|d| !down || d.down).collect();
     all.iter().filter(|d| deliver(host, db, origin, d, push, needs).is_ok()).map(|d| d.name.clone()).collect()
 }

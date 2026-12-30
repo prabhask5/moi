@@ -15,7 +15,7 @@ use cestmoi::mcp::{app, b64};
 use cestmoi::state::db::Db;
 use serde_json::{Value, json};
 
-use crate::connector::{ORIGIN, Phone, Server, granted, rings, server};
+use crate::connector::{ORIGIN, PASSCODE, Phone, Server, granted, rings, said, server, sign_up};
 
 fn signed_in(test: &str, extra: &str) -> (Server, Phone) {
     let mut s = server(test, extra);
@@ -929,6 +929,158 @@ fn a_device_that_is_gone_rings_no_more_and_settings_says_so() {
     let gone = rings(&mut s, "410 Gone");
     assert_eq!(gone.sent.lock().unwrap().len(), 1);
     assert_eq!((&settings(&s)["here_rings"], &settings(&s)["none_rings"]), (&json!(false), &json!(true)));
+}
+
+const SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const CHROME: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+
+/// Somebody at another browser: what it is answered, and the cookie it has then.
+fn at(s: &Server, agent: &str, cookie: Option<&str>, path: &str, body: &Value) -> (u16, Option<String>) {
+    let mut headers = vec![("origin", ORIGIN), ("content-type", "application/json"), ("user-agent", agent)];
+    headers.extend(cookie.map(|c| ("cookie", c)));
+    let r = s.send("POST", path, &headers, body.to_string().as_bytes());
+    (r.status, r.get("set-cookie").map(|c| c.split(';').next().unwrap().to_string()))
+}
+
+/// The sign-ins the devices were told of.
+fn told(s: &Server) -> Vec<String> {
+    said(s).into_iter().filter(|p| p.starts_with("New sign-in")).collect()
+}
+
+fn news(name: &str) -> String {
+    format!("New sign-in | {name} signed in to moi. If that was not you, sign it out in Settings. | /settings/devices")
+}
+
+/// A browser that was not signed in signs in, whichever way it comes: every device hears of it once.
+#[test]
+fn a_new_sign_in_rings_every_device() {
+    let (mut s, mut phone) = signed_in("app-new-sign-in", "");
+    let ring = rings(&mut s, "201 Created");
+    // it doesn't want to hear that something is down: this is something else
+    assert_eq!(s.act(None, "push down", json!({ "on": false })).0, 200);
+    let mine = s.cookie.take();
+    let (before, heard) = (told(&s).len(), || ring.sent.lock().unwrap().len() - 1); // but for the test itself
+    let passcode = json!({ "passcode": PASSCODE });
+
+    // with the passcode
+    assert_eq!(at(&s, CHROME, None, "/api/v1/signin", &passcode).0, 200);
+    // with a passkey
+    let proof = s.proof(&mut phone, "signin").unwrap();
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/signin", &proof).0, 200);
+    // with the one-time link
+    let code = s.setup_code();
+    assert_eq!(at(&s, CHROME, None, "/api/v1/setup", &json!({ "code": code, "new": PASSCODE })).0, 200);
+    // by letting a chat in
+    let chat = sign_up(&s, "Claude");
+    let proof = s.proof(&mut phone, &format!("grant:{}", chat.client)).unwrap();
+    let grant = json!({ "form": chat.fields("read"), "proof": proof });
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/grant", &grant).0, 200);
+    let names = ["Chrome on Mac", "Safari on iPhone", "Chrome on Mac", "Safari on iPhone"];
+    assert_eq!(told(&s)[before..], names.map(news));
+    soon("one push for each", || heard() == 4);
+    // a phone that is off has it when it is on again
+    let sent = String::from_utf8_lossy(ring.sent.lock().unwrap().last().unwrap()).to_lowercase();
+    assert!(sent.contains("ttl: 43200") && !sent.contains("safari"), "{sent}");
+    // each says a thing of its own: none takes the place of another
+    let all = push::sent(&db(&s));
+    let about: std::collections::BTreeSet<_> =
+        all.iter().filter(|p| p.title == "New sign-in").map(|p| p.about.clone()).collect();
+    assert_eq!(about.len(), before + 4, "{about:?}");
+
+    // the chat of a browser that is signed in is no sign-in
+    s.cookie = mine;
+    let _ = granted(&mut s, &mut phone, "read");
+    assert_eq!(told(&s).len(), before + 4);
+}
+
+/// The same browser once more is no news while its session is good; when it had none any more, it is.
+#[test]
+fn the_same_browser_again_is_no_news_until_its_session_is_over() {
+    let (mut s, _) = signed_in("app-same-browser", "");
+    let _ring = rings(&mut s, "201 Created");
+    s.cookie = None;
+    let passcode = json!({ "passcode": PASSCODE });
+    let before = told(&s).len();
+    let (_, cookie) = at(&s, SAFARI, None, "/api/v1/signin", &passcode);
+    assert_eq!(told(&s).len(), before + 1);
+    let (status, again) = at(&s, SAFARI, cookie.as_deref(), "/api/v1/signin", &passcode);
+    assert_eq!((status, told(&s).len()), (200, before + 1));
+    // signed out
+    assert_eq!(at(&s, SAFARI, again.as_deref(), "/api/v1/signout", &json!({})).0, 200);
+    let (_, cookie) = at(&s, SAFARI, again.as_deref(), "/api/v1/signin", &passcode);
+    assert_eq!(told(&s).len(), before + 2);
+    // not used for longer than a browser stays signed in
+    s.fixture.advance(Duration::from_secs(31 * 86_400));
+    assert_eq!(at(&s, SAFARI, cookie.as_deref(), "/api/v1/signin", &passcode).0, 200);
+    assert_eq!(told(&s).len(), before + 3);
+}
+
+#[test]
+fn who_does_not_get_in_is_no_new_sign_in() {
+    let (mut s, _) = signed_in("app-no-sign-in", "");
+    let _ring = rings(&mut s, "201 Created");
+    s.cookie = None;
+    let before = told(&s).len();
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/signin", &json!({ "passcode": "000000" })).0, 403);
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/setup", &json!({ "code": "FAKEcode", "new": PASSCODE })).0, 410);
+    // the passcode is right, and moi cannot keep that this browser is in
+    let full = "CREATE TRIGGER full BEFORE INSERT ON app_sessions BEGIN SELECT RAISE(FAIL, 'the disk is full'); END";
+    db(&s).conn().execute_batch(full).unwrap();
+    let (status, cookie) = at(&s, SAFARI, None, "/api/v1/signin", &json!({ "passcode": PASSCODE }));
+    assert_eq!((status, cookie), (503, None));
+    assert_eq!(told(&s).len(), before);
+}
+
+/// Whoever signs in waits for no push service, and one that fails is nothing to them.
+#[test]
+fn a_sign_in_does_not_wait_for_its_push() {
+    let passcode = json!({ "passcode": PASSCODE });
+    // no device rings: as ever
+    let (mut s, _) = signed_in("app-sign-in-alone", "");
+    s.cookie = None;
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/signin", &passcode).0, 200);
+
+    let (mut s, _) = signed_in("app-sign-in-at-once", "");
+    let _ring = rings(&mut s, "201 Created");
+    s.cookie = None;
+    let (asked, asks) = std::sync::mpsc::channel();
+    let (go_on, waits) = std::sync::mpsc::channel::<()>();
+    let (asked, waits) = (Mutex::new(asked), Mutex::new(waits));
+    let done = Arc::new(Mutex::new(false));
+    let is_done = Arc::clone(&done);
+    s.fixture.set_http_at(
+        "web.push.apple.com:443",
+        Arc::new(move |_, _| {
+            asked.lock().unwrap().send(()).unwrap();
+            // it doesn't answer until the test lets it, which is after the sign-in was answered
+            let _ = waits.lock().unwrap().recv_timeout(Duration::from_secs(60));
+            *is_done.lock().unwrap() = true;
+            b"HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n".to_vec()
+        }),
+    );
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/signin", &passcode).0, 200);
+    asks.recv_timeout(Duration::from_secs(20)).expect("the push is on its way");
+    assert!(!*done.lock().unwrap(), "the sign-in was answered before the push service answered");
+    go_on.send(()).unwrap();
+    soon("the push service answers", || *done.lock().unwrap());
+    drop(go_on);
+    assert_eq!(at(&s, SAFARI, None, "/api/v1/signin", &passcode).0, 200);
+}
+
+/// The cookie opens moi, and its hash is what is kept of it: neither is in a push, nor in what moi writes down.
+#[test]
+fn a_new_sign_in_says_nothing_that_opens_moi() {
+    let (mut s, _) = signed_in("app-sign-in-says", "");
+    let _ring = rings(&mut s, "201 Created");
+    s.cookie = None;
+    let (_, cookie) = at(&s, SAFARI, None, "/api/v1/signin", &json!({ "passcode": PASSCODE }));
+    let cookie = cookie.unwrap().split_once('=').unwrap().1.to_string();
+    let hash = cestmoi::mcp::store::hash(&cookie);
+    let push = push::sent(&db(&s)).pop().unwrap();
+    let id = devices::sessions(&db(&s)).into_iter().find(|x| x.hash == hash).unwrap().id().to_string();
+    assert_eq!(push.about, format!("sign-in {id}"));
+    let log = s.moi(&["log", "--json"]) + &format!("{push:?}{:?}", s.fixture.journal_entries());
+    assert!(!log.contains(&cookie) && !log.contains(&hash), "{log}");
 }
 
 /// A push goes to a push service and nowhere else: an address of this network is not one.

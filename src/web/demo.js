@@ -180,7 +180,7 @@ const PUSHES = [
   [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"]],
   [["match", "g", "Claude, laptop's root window ended", "now", "It ran 14 commands. They are in Logs.", "/server/logs"], ["match", "a", "Claude, laptop's root ends in 10 minutes", "10 min ago", "It runs as root on this server until then.", "/mcp-sessions"]],
   [["bell", "b", "2 apps did not come back", "now", "Media and Radio are still down, 10 minutes after the reboot.", "/"]],
-  [["lock", "c", "Five wrong passcodes", "now", "moi waits 30 seconds before the next one. If that was not you, look who is signed in.", "/settings/devices"]],
+  [["phone", "a", "New sign-in", "now", "Chrome on Windows signed in to moi. If that was not you, sign it out in Settings.", "/settings/devices"], ["lock", "c", "Wrong passcodes", "2 min ago", "5 wrong tries. moi waits longer after each one more. Your devices and passkeys go on working.", "/settings/devices"]],
 ];
 /** On a phone they wait on the lock screen, on a computer at the top right; a press on one leads to its page. */
 const lockScreen = (which) => {
@@ -272,7 +272,7 @@ const does = (still) => ({
   world: { app: (id) => fresh().apps.find((a) => a.id === id), apps: () => fresh().apps },
   change: (how) => {
     if (!still()) return;
-    how(W);
+    how(W, seconds());
     if (W.asks) (asksFirst(), (W.asks = null));
     sends();
   },

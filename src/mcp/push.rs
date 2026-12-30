@@ -1,14 +1,18 @@
 //! The pushes that bring the user to moi's page: a session asks, a window is about to end, too many
-//! wrong passcodes. They go to every device with the app, whatever it wants to hear of what is down, and carry
+//! wrong passcodes, a browser signed in that was not. They go to every device with the app, whatever it wants to hear of what is down, and carry
 //! only who asks, what, and the page: the plan, its record and the approval itself stay on moi's page.
 //!
 //! Spec: ARCHITECTURE.md § The connector (The push).
+
+use std::path::PathBuf;
 
 use serde_json::Value;
 
 use super::app::Here;
 use super::store::{Approval, Grant, Window};
-use crate::app::push::{Push, send};
+use crate::app::devices::{self, Session};
+use crate::app::push::{self, Push, send};
+use crate::state::StateDir;
 
 fn ring(here: &Here<'_>, push: &Push) -> Vec<String> {
     let needs = here.store().waiting(here.now).map_or(0, |w| w.len());
@@ -45,6 +49,35 @@ pub fn locked(here: &Here<'_>) {
         lasts: 3600,
     };
     ring(here, &push);
+}
+
+/// A browser signed in that was not signed in: every device hears of it. What a push says of it is its name
+/// and the part of its hash that opens nothing; it is kept 12 hours for a phone that is off.
+///
+/// It is sent behind the answer: a push service has 10 seconds for each device, and whether one takes it is
+/// nothing to who signs in.
+pub fn signed_in(here: &Here<'_>, session: &Session) {
+    let push = Push {
+        title: "New sign-in".into(),
+        words: format!("{} signed in to moi. If that was not you, sign it out in Settings.", session.name()),
+        go: "/settings/devices".into(),
+        about: format!("sign-in {}", session.id()),
+        lasts: 12 * 3600,
+    };
+    push::noted(&here.db, &push);
+    if devices::all(&here.db).is_empty() {
+        return;
+    }
+    let (cx, origin) = (here.cx.clone(), here.party.origin.clone());
+    let needs = here.store().waiting(here.now).map_or(0, |w| w.len());
+    let state = StateDir::new(PathBuf::from(&here.loaded.config.state.dir));
+    let sends = move || {
+        let Ok(db) = state.open_db(cx.host.as_ref()) else { return };
+        push::ring(&cx.host, &db, &origin, &push, false, needs);
+        cx.live.stir();
+    };
+    // where no thread can be had, whoever signs in is signed in all the same
+    let _ = std::thread::Builder::new().name("push".into()).spawn(sends);
 }
 
 fn name(here: &Here<'_>, w: &Window) -> String {

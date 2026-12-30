@@ -1595,7 +1595,7 @@ pub(crate) fn rings(s: &mut Server, answer: &'static str) -> Rings {
 }
 
 /// What moi told the devices, newest last, as moi.db's record of what is about to be sent has it.
-fn said(s: &Server) -> Vec<String> {
+pub(crate) fn said(s: &Server) -> Vec<String> {
     let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.cx.host.as_ref()).unwrap();
     cestmoi::app::push::sent(&db).iter().map(|p| format!("{} | {} | {}", p.title, p.words, p.go)).collect()
 }

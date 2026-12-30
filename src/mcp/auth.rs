@@ -280,9 +280,11 @@ fn signed_in(here: &Here<'_>, passkey: Option<&str>, value: &Value) -> Response 
     let old = who(here).and_then(|w| w.session().map(str::to_string));
     let agent = here.req.header("user-agent").unwrap_or_default();
     match devices::sign_in(here.host(), &here.db, agent, passkey, here.now) {
-        Ok(cookie) => {
-            if let Some(old) = old {
-                devices::moved(&here.db, &old, &cookie);
+        Ok((cookie, new)) => {
+            match old {
+                Some(old) => devices::moved(&here.db, &old, &cookie),
+                // a browser that was not signed in: if that was not the user, they hear of it now
+                None => super::push::signed_in(here, &new),
             }
             here.cx.live.stir();
             Response::json(200, value).header("set-cookie", cookie_line(&cookie, here.loaded.config.app.signed_in))
