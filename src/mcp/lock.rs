@@ -3,8 +3,8 @@
 //!
 //! Spec: ARCHITECTURE.md § The connector (One change at a time). A command whose row in the
 //! tiers table writes or waits takes the lock for as long as it runs, and writes who holds it next to
-//! it. Another waits up to a minute, then says who holds it. A command inside the one that holds it does
-//! not wait: one it runs itself (`moi init` runs `moi devbox up`), and one started by a program it
+//! it. Another waits up to a minute, then says who holds it; for the daemon's own jobs, which end by
+//! themselves, a command waits up to five. A command inside the one that holds it does not wait: one it runs itself (`moi init` runs `moi devbox up`), and one started by a program it
 //! started, however far down (`moi devbox update` starts the new release's `devbox up`, which starts
 //! `moi firewall apply`). The holder gives what it starts a mark ([`MARK`]), and writes the same one next
 //! to the lock. *The mark and not the holder's process:* the daemon holds the lock for one of its jobs
@@ -23,8 +23,13 @@ use crate::host::{self, Host, lineage};
 pub const LOCK: &str = "/run/moi-change.lock";
 /// Who holds it: the command and who ran it, and on a second line its mark.
 pub const WHO: &str = "/run/moi-change.who";
-/// How long a command waits for another to finish.
+/// How long a command waits for another to finish, and a job of the daemon's for anything.
 pub const WAIT: Duration = Duration::from_secs(60);
+/// How long a command waits for the daemon's own jobs: several may follow each other (the daemon has
+/// just started and looks at everything once), and each ends by itself.
+pub const WAIT_FOR_JOBS: Duration = Duration::from_secs(300);
+/// What the name of a holder starts with when it is one of the daemon's own jobs.
+const DAEMONS: &str = "the daemon's ";
 
 /// The variable that says to what a holder starts which holder that is.
 pub const MARK: &str = "MOI_CHANGE";
@@ -104,12 +109,21 @@ fn changes(label: &str) -> bool {
 /// runs inside a command that holds it).
 ///
 /// # Errors
-/// When another change holds it for longer than [`WAIT`].
+/// When another command holds it for longer than [`WAIT`], or the daemon's jobs for longer than
+/// [`WAIT_FOR_JOBS`].
 pub fn take(host: &dyn Host, label: &str, by: &str) -> Result<Option<Held>, Error> {
     if host.planning() || !changes(label) {
         return Ok(None);
     }
-    wait(host, by)
+    take_turn(host, by)
+}
+
+/// [`take`] for a command that knows it changes the server.
+///
+/// # Errors
+/// As [`take`].
+pub fn take_turn(host: &dyn Host, by: &str) -> Result<Option<Held>, Error> {
+    wait(host, by, WAIT_FOR_JOBS)
 }
 
 /// The daemon's part of it, for a job (`by`) that puts the server right by what moi has on record: a
@@ -118,15 +132,24 @@ pub fn take(host: &dyn Host, label: &str, by: &str) -> Result<Option<Held>, Erro
 /// # Errors
 /// When a change holds it for longer than [`WAIT`]: the job has its next turn.
 pub fn take_for_job(host: &dyn Host, by: &str) -> Result<Option<Held>, Error> {
-    wait(host, by)
+    wait(host, by, WAIT)
 }
 
-fn wait(host: &dyn Host, by: &str) -> Result<Option<Held>, Error> {
+/// Who holds the lock now, as its first line says: empty when that cannot be read.
+fn holder(host: &dyn Host) -> String {
+    let who = host.read_to_string(Path::new(WHO)).unwrap_or_default();
+    who.lines().next().unwrap_or_default().trim().to_string()
+}
+
+fn wait(host: &dyn Host, by: &str, for_jobs: Duration) -> Result<Option<Held>, Error> {
     if HELD.with(Cell::get) > 0 {
         HELD.with(|h| h.set(h.get() + 1));
         return Ok(Some(Held { _guard: None }));
     }
     let start = host.monotonic();
+    // since when no job of the daemon's held it
+    let mut others = None;
+    let mut told = None;
     loop {
         match host.lock(Path::new(LOCK)) {
             Ok(Some(guard)) => {
@@ -142,13 +165,31 @@ fn wait(host: &dyn Host, by: &str) -> Result<Option<Held>, Error> {
                 }
             }
         }
-        if host.monotonic().saturating_sub(start) >= WAIT {
-            let who = host.read_to_string(Path::new(WHO)).unwrap_or_default();
-            let who = who.lines().next().unwrap_or_default().trim();
+        let (now, who) = (host.monotonic(), holder(host));
+        let waited = now.saturating_sub(start);
+        let given_up = if who.starts_with(DAEMONS) {
+            others = None;
+            waited >= for_jobs
+        } else {
+            now.saturating_sub(*others.get_or_insert(now)) >= WAIT
+        };
+        if given_up {
             let who = if who.is_empty() { "another command".to_string() } else { format!("`{who}`") };
+            let long = match waited.as_secs() / 60 {
+                0 | 1 => "a minute".to_string(),
+                minutes => format!("{minutes} minutes"),
+            };
             return Err(Error::Usage(format!(
-                "another change is running ({who}): moi waited a minute for it; run this again when it is done"
+                "another change is running ({who}): moi waited {long} for it; run this again when it is done"
             )));
+        }
+        // a short wait is nobody's to read about
+        if told.is_none() && for_jobs > WAIT && waited >= Duration::from_secs(1) {
+            told = Some(
+                crate::ui::current()
+                    .task("Waiting for another change to finish")
+                    .explain("moi makes one change at a time, and this one starts by itself after it"),
+            );
         }
         host.sleep(Duration::from_millis(250));
     }

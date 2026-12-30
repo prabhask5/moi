@@ -301,7 +301,7 @@ fn quiet(host: &dyn Host, state: &StateDir) -> Result<Quiet, String> {
     if let Some(why) = at_work(host, state) {
         return Err(why);
     }
-    let change = crate::mcp::lock::take_for_job(host, "moi update").map_err(|e| e.to_string())?;
+    let change = crate::mcp::lock::take_turn(host, "moi update").map_err(|e| e.to_string())?;
     let mut others = Vec::new();
     for (lock, what) in
         [(crate::backup::run::LOCK, "a backup runs"), (crate::updates::LOCK, "an update of your containers runs")]

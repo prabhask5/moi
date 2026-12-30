@@ -1730,6 +1730,8 @@ fn the_numbers_say_their_time_and_unit() {
         let readings = i64::try_from(g["values"].as_array().unwrap().len()).unwrap();
         assert_eq!((readings - 1) * g["step_seconds"].as_i64().unwrap(), 86_400);
     }
+    // a graph of a part of something is as high as all of it
+    assert_eq!(m["last_24_hours"]["swap"]["max"], m["now"]["swap_max"]);
 }
 
 /// Everything that is reached from outside is in one view, with the firewall's rules as they are.

@@ -461,10 +461,7 @@ pub fn graph(
             .collect();
         (!of.is_empty()).then(|| of.iter().sum::<f64>())
     };
-    let total = || {
-        let mut c = Counters::default();
-        self::now(host.as_ref(), &mut c).mem_max.unwrap_or(16.0)
-    };
+    let total = || self::now(host.as_ref(), &mut Counters::default());
     match metric {
         "mem" | "cpu" | "heat" | "disk" | "swap" => {
             let mut points = Vec::new();
@@ -481,7 +478,9 @@ pub fn graph(
             points.extend(mine);
             let values = sampled(&points, now, length, every);
             let max = match metric {
-                "mem" => total(),
+                "mem" => total().mem_max.unwrap_or(16.0),
+                // a server without swap has none to be a part of
+                "swap" => total().swap_max.filter(|all| *all > 0.0).unwrap_or(1.0),
                 "disk" => above(&values, 10.0),
                 _ => 100.0,
             };
@@ -545,7 +544,8 @@ fn server_value(metric: &str, s: &Value) -> Option<f64> {
             let more: f64 = more.filter_map(|(_, d)| Some(d["rb"].as_f64()? + d["wb"].as_f64()?)).sum();
             two(&s["dio"]).map(|b| (b + more) / MB).or_else(|| Some(s["dr"].as_f64()? + s["dw"].as_f64()?))
         }
-        _ => {
+        "swap" => s["su"].as_f64(),
+        "heat" => {
             let all = s["t"].as_object()?;
             let of = |name: &str| {
                 all.iter().filter(|(k, _)| k.contains(name)).filter_map(|(_, v)| v.as_f64()).reduce(f64::max)
@@ -556,6 +556,7 @@ fn server_value(metric: &str, s: &Value) -> Option<f64> {
                 .or_else(|| of("k10temp"))
                 .or_else(|| of("cpu"))
         }
+        _ => None,
     }
 }
 
@@ -603,4 +604,23 @@ pub fn as_json(at: i64, numbers: &Numbers, graphs: &[(&str, Graph)]) -> Value {
         "now": numbers,
         "last_24_hours": graphs
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_number_of_beszels_is_its_own() {
+        let record = json!({
+            "mu": 5.5, "cpu": 12.0, "s": 4.0, "su": 1.8, "dio": [1_048_576, 1_048_576],
+            "t": { "coretemp_package_id_0": 52.0, "nvme": 41.0 }
+        });
+        let of = |metric: &str| server_value(metric, &record);
+        assert_eq!((of("mem"), of("cpu"), of("swap"), of("heat")), (Some(5.5), Some(12.0), Some(1.8), Some(52.0)));
+        assert_eq!(of("disk"), Some(2.0));
+        // a server without swap says nothing of it, and what moi does not know is no other number
+        assert_eq!(server_value("swap", &json!({ "t": { "cpu": 50.0 } })), None);
+        assert_eq!(of("noise"), None);
+    }
 }

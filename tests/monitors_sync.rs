@@ -724,10 +724,7 @@ fn what_the_configuration_turns_off_is_paused_and_deleted_only_after_a_yes() {
     s.fixture.answer("y");
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, report(&out)), (0, "1 deleted"), "{out}");
-    assert!(
-        unwrapped(&out).contains("because you said yes to deleting it at a terminal: the backup drill is switched off"),
-        "{out}"
-    );
+    assert!(unwrapped(&out).contains("because you said yes to deleting it: the backup drill is switched off"), "{out}");
     assert!(!s.kuma.state().monitors.contains_key(&drill));
     assert!(!s.bindings().iter().any(|b| b.owner == "backup:drill"));
     s.nothing_to_do();
