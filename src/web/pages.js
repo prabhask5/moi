@@ -93,7 +93,7 @@ const wasDown = (a) => isDown(a) || (!!a.work && a.since != null);
 const line = (a, now) => {
   if (a.state === "stopped") return "You stopped it. Nobody can open it.";
   if (wasDown(a)) return `${esc((a.why || "It does not answer").replace(/\.$/, ""))} since ${when(a.since, now)}.`;
-  if (a.next) return `${esc(a.next)} is ready, you have ${esc(a.version)}.`;
+  if (a.next) return `${esc(a.next)} is ready${a.version ? `, you have ${esc(a.version)}` : ""}.`;
   return "";
 };
 /** What an app is going through: the step it is at, and how far. */
@@ -107,7 +107,7 @@ const elsewhere = (a, D) => (inDevbox(a, D) ? button("Open devbox", { go: "/serv
 const appCard = (a, now, D) => {
   const l = line(a, now);
   const buttons = !runs(a) ? elsewhere(a, D) + (a.state === "down" ? mute(a, now) : "") : a.state === "stopped" ? button("Start", { k: 1, do: "start", on: a.id }) : a.state === "down" ? button("Restart", { k: 1, do: "restart", on: a.id }) + mute(a, now) : (a.next && a.updates ? button("Update", { k: 1, do: "update", on: a.id }) : "") + button("Restart", { do: "restart", on: a.id });
-  return `<div class="card app r" data-k="app-${a.id}" data-go="/apps/${a.id}" role="link" tabindex="0"><div class="line">${one("box", inks(a), 52, { w: 52, cell: 1.9, fit: 1, off: [1, 0.8], ...box(a) })}<div class="grow"><b>${esc(a.name)}</b><span class="quiet small">${esc(a.address)} · ${who(a)}</span></div>${appState(a)}</div>${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot more"><span>${l || (a.memory == null && !runs(a) ? where(a, D) : `${gb(a.memory)} memory`)}</span>${l || a.memory == null && !runs(a) ? "" : `<span>${percent(a.cpu)} processor</span>`}</div>${busy(a) ? work(a) : buttons && `<div class="two">${buttons}</div>`}</div>`;
+  return `<div class="card app r" data-k="app-${a.id}" data-go="/apps/${a.id}" role="link" tabindex="0"><div class="line">${one("box", inks(a), 52, { w: 52, cell: 1.9, fit: 1, off: [1, 0.8], ...box(a) })}<div class="grow"><b>${esc(a.name)}</b><span class="quiet small">${[esc(a.address), who(a)].filter(Boolean).join(" · ")}</span></div>${appState(a)}</div>${day(a.day)}<div class="foot quiet small"><span>last 24 hours</span><span>${share(a.up24)}</span></div><div class="foot more"><span>${l || (a.memory == null && !runs(a) ? where(a, D) : `${gb(a.memory)} memory`)}</span>${l || a.memory == null && !runs(a) ? "" : `<span>${percent(a.cpu)} processor</span>`}</div>${busy(a) ? work(a) : buttons && `<div class="two">${buttons}</div>`}</div>`;
 };
 export const apps = ({ D, wide, now }) => {
   const down = D.apps.filter(wasDown).length, n = D.apps.length, ready = D.apps.filter((a) => a.next && a.updates).length, working = D.apps.some((a) => a.state === "updating");
@@ -198,10 +198,10 @@ const worst = (checks = []) => (checks.some((c) => c.state === "down") ? "down" 
 const cards = (D, now) => {
   const s = D.secrets, refused = s?.list.filter((x) => x.state === "refused").length || 0, b = D.backups, d = D.devbox, g = D.adguard, m = D.metrics;
   return [
-    m && ["metrics", "Metrics", `${gb(numbers(D).mem)}, ${percent(numbers(D).cpu)}`, "bricks", "a", worst(m.checks)],
+    m && ["metrics", "Metrics", numbers(D).mem == null && numbers(D).cpu == null ? "nothing measured yet" : `${gb(numbers(D).mem)}, ${percent(numbers(D).cpu)}`, "bricks", "a", worst(m.checks)],
     b && ["backups", "Backups", b.running ? "running now" : b.failed ? "last night's failed" : b.last ? dayAndClock(b.last, now) : "none yet", "safe", "h", b.failed || worst(b.checks) === "down" ? "down" : "up"],
     g && ["adguard", "AdGuard", g.state === "works" ? `${percent(g.blocked_share * 100)} blocked` : "set up wrong", "door", g.state === "works" ? "d" : GHOST, g.state === "works" ? worst(g.checks) : "down"],
-    s && ["secrets", "Secrets", refused ? (amiss(s.list).includes("not set") ? amiss(s.list) : `${refused} ${refused === 1 ? "is" : "are"} refused`) : s.list.length === 1 ? "it works" : `all ${s.list.length} work`, "envelope", "c", refused ? "down" : "up"],
+    s && ["secrets", "Secrets", refused ? (amiss(s.list).includes("not set") ? amiss(s.list) : `${refused} ${refused === 1 ? "is" : "are"} refused`) : !s.list.length ? "none kept" : s.list.length === 1 ? "it works" : `all ${s.list.length} work`, "envelope", "c", refused ? "down" : "up"],
     ["logs", "Logs", D.logs.today ? `${plural(D.logs.today, "change", "changes")} today` : "nothing today", "pencil", "b", ""],
     d && ["devbox", "devbox", d.state === "awake" ? "awake" : d.state === "waking" ? "waking" : d.state === "down" ? "doesn't answer" : "asleep", "computer", d.state === "awake" ? "e" : GHOST, d.state === "awake" ? "up" : d.state === "down" ? "down" : d.state === "waking" ? "wait" : "off"],
   ].filter(Boolean);
