@@ -236,10 +236,11 @@ const show = (to, how = {}) => {
   if (old) {
     drops(old);
     mv(old, hero ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${backward ? 14 : -14}px)` }], 220, 0, "ease-in", { fill: "forwards" });
-    const goes = $$(":scope>.view", stage).filter((x) => x !== view);
-    goes.forEach((x) => (x.inert = true));
-    after(calm() ? 0 : 230, () => goes.forEach((x) => x.remove()));
   }
+  // every other page goes, also one that was under the page that has just gone by itself
+  const goes = $$(":scope>.view", stage).filter((x) => x !== view);
+  goes.forEach((x) => (x.inert = true));
+  if (goes.length) after(calm() || !old ? 0 : 230, () => goes.forEach((x) => x.remove()));
   // whoever comes back to the middle of a page finds it as it was
   const midway = how.scroll > 40;
   if (midway && !how.still) mv($(".scroll", view), [{ opacity: 0 }, { opacity: 1 }], 200);
