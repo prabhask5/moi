@@ -288,7 +288,10 @@ fn json_errors_cover_a_line_that_is_wrong_itself() {
         let out = moi_on_fixture(args, &[]);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"));
-        assert_eq!(v, serde_json::json!({ "ok": false, "error": { "kind": "usage", "message": says, "exit_code": 2 } }));
+        assert_eq!(
+            v,
+            serde_json::json!({ "ok": false, "error": { "kind": "usage", "message": says, "exit_code": 2 } })
+        );
         assert!(text(&out.stderr).contains(says), "{}", text(&out.stderr));
     }
     // help and the version are no errors, and `--json` after `--` is a word
