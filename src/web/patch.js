@@ -58,6 +58,7 @@ const element = (el, to, cx) => {
   const across = el.matches(".series") && to.style.getPropertyValue("--n"), was = across && el.style.getPropertyValue("--n");
   attributes(el, to);
   if (own) return;
+  const stood = across ? new Map([...el.children].map((x) => [x, [x.offsetLeft, x.offsetTop, x.offsetWidth]])) : null;
   if (el.className !== state && typeof state === "string") {
     if (el.classList.contains("dot")) cx.popped.push(el);
     if (el.classList.contains("st")) {
@@ -68,10 +69,16 @@ const element = (el, to, cx) => {
   if (grew) mv(el, [{ scale: "0" }, { scale: "1" }], 260, 0, "cubic-bezier(.2,1.6,.3,1)");
   children(el, to, cx);
   // a row of prints keeps its places while one of them goes; `leave` closes it up
-  if (across && +was > +across && [...el.children].some((x) => x.leaving)) {
+  const goes = across ? [...el.children].filter((x) => x.leaving) : [];
+  if (goes.length && +was > +across) {
     el.dataset.n = across;
     el.style.setProperty("--n", was);
-  }
+  } else if (goes.length && el.children.length > +across)
+    // where others take its place, it goes over them: a place more would wrap the row
+    for (const x of goes) {
+      const [left, top, width] = stood.get(x) || [0, 0, 0];
+      Object.assign(x.style, { position: "absolute", left: `${left}px`, top: `${top}px`, width: `${width}px` });
+    }
 };
 const children = (el, to, cx) => {
   const pool = new Map();

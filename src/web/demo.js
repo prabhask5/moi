@@ -3,7 +3,7 @@
    files, which are all under /demo. */
 import { $, $$, after, develop, edges, mv, pause, prints, ring, rows, SPRING, calm } from "./moves.js";
 import { rest, watch } from "./dots.js";
-import { APPROVAL, START, answers, fresh, readings } from "./world.js";
+import { APPROVAL, START, answers, fresh, numbersAt, readings } from "./world.js";
 import { fetches, wind } from "./clock.js";
 import { away as goneFrom, isWide } from "./hand.js";
 import { using } from "./player.js";
@@ -34,7 +34,7 @@ const copy = () => {
   for (const a of still) a.memory = a.cpu = null;
   for (const k of ["by_memory", "by_cpu"]) m[k] = m[k].filter(([name]) => !still.some((a) => a.name === name));
   const s = m.checks.find((c) => c.name === "Services");
-  if (s && off.length) Object.assign(s, { state: "down", says: `${34 - off.length} of 34 run`, why: `${off[0].id} is not running` });
+  if (s && off.length) Object.assign(s, { state: "down", up: 0.998, says: `${34 - off.length} of 34 run`, why: `${off[0].id} is not running` });
   // a page that breaks breaks over something it did not expect
   if (W.broken) D.apps.forEach((a) => (a.day = null));
   return D;
@@ -104,7 +104,7 @@ export const feed = async (grant, kind) => {
   return [
     { id: 1, icon: "tag", inks: "a", command: "route add photos", at: START - 19 * 60, note: "1 change", undo: "c41d" },
     { id: 2, icon: "bell", inks: "e", command: "monitors sync", at: START - 15 * 60, note: "1 change", undo: "c2d0" },
-    { id: 3, icon: "loupe", inks: "h", command: "check", at: START, running: true },
+    { id: 3, icon: "loupe", inks: "h", command: "check", at: START, running: seconds() < START + 40, note: seconds() < START + 40 ? "" : "read" },
   ];
 };
 export const listen = (t) => {
@@ -143,6 +143,9 @@ export const rings = async () => {
   if (W.deaf) throw failed(W.deaf);
   banner({ icon: "phone", inks: "a", title: "moi", words: "This is the test. It works.", at: "now" });
   Object.assign(W.settings, { here_rings: true, none_rings: false });
+  const mine = W.settings.ringing.find((d) => d.here);
+  if (mine) Object.assign(mine, { last: seconds(), rings: true });
+  else W.settings.ringing.unshift({ id: "here", name: app.ui.device === "computer" ? "Mac" : app.ui.device, here: true, last: seconds(), rings: true });
   sends();
   return 1.2;
 };
@@ -179,7 +182,10 @@ export const graph = (metric, range, of, then) => {
   else setTimeout(() => on && give(), calm() ? 0 : 420);
   const beat = () => {
     if (!on) return;
-    if (!document.hidden && !gone) give();
+    if (!document.hidden && !gone) {
+      if (!of && !swift) tell.reads?.(numbersAt(Math.floor(performance.now() / 1000), W));
+      give();
+    }
     setTimeout(beat, 1000);
   };
   setTimeout(beat, 1000 - (performance.now() % 1000));
@@ -192,8 +198,9 @@ const PUSHES = [
   [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"], ["bell", "d", "Media is down", "3 min ago", "Connection refused.", "/apps/media"], ["bell", "c", "Notes is up again", "08:04", "It was down for 3 minutes.", "/apps/notes"]],
   [["phone", "b", "Claude, laptop asks", "now", "Remove the public name photos: 3 changes. Tap to see them.", "/approve/photos"]],
   [["match", "g", "Claude, laptop's root window ended", "now", "It ran 14 commands. They are in Logs.", "/server/logs"], ["match", "a", "Claude, laptop's root ends in 10 minutes", "10 min ago", "It runs as root on this server until then.", "/mcp-sessions"]],
-  [["bell", "b", "2 apps did not come back", "now", "Media and Radio are still down, 10 minutes after the reboot.", "/"]],
+  [["bell", "b", "Media did not come back", "now", "Media is still down, 10 minutes after the reboot.", "/"]],
   [["phone", "a", "New sign-in", "now", "Chrome on Windows signed in to moi. If that was not you, sign it out in Settings.", "/settings/devices"], ["lock", "c", "Wrong passcodes", "2 min ago", "5 wrong tries. moi waits longer after each one more. Your devices and passkeys go on working.", "/settings/devices"]],
+  [["bell", "d", "Media is down", "now", "Connection refused.", "/apps/media"], ["bell", "c", "Notes is up again", "08:04", "It was down for 3 minutes.", "/apps/notes"]],
 ];
 /** On a phone they wait on the lock screen, on a computer at the top right; a press on one leads to its page. */
 const lockScreen = (which) => {
@@ -269,6 +276,11 @@ const sets = async (J) => {
   await fetches(opened);
   sign.hides();
   clean();
+  if (isWide()) {
+    const S = W.settings;
+    S.devices[0].name = "Safari on Mac";
+    S.ringing.forEach((d) => (d.here = d.id === "mac"));
+  }
   J?.set?.(W);
   out = !!J?.out;
   app.ui.device = isWide() ? "computer" : "iPhone";

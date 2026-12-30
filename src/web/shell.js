@@ -75,7 +75,7 @@ export class Shell {
     if (line) this.old.push(line);
     if (line === "clear") return this.to.data(`${CLEAR}${PROMPT}`);
     if (line === "exit") return this.ends();
-    const asks = /^moi( --help| -h| help)?$/.test(line) ? "help" : line, first = line.split(" ")[0];
+    const asks = /^moi( --help| -h| help)?$/.test(line) ? "help" : /^(ls|ll)( -\w+)*$/.test(line) ? "ls" : line, first = line.split(" ")[0];
     const says = !line ? "" : (SAYS[asks]?.(this.W) ?? (first === "moi" ? `moi in the demo doesn't know that one. ${c(1, "help")} says what it knows.` : c(91, `${first}: command not found`)));
     this.to.data(`\r\n${says}${says ? "\r\n" : ""}${PROMPT}`);
   }

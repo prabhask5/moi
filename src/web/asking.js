@@ -99,7 +99,7 @@ export const approval = ({ D, ui, wide, now, arg }) => {
       art: each(live, wide, tall, (i) => PROOF[i % 3]),
       title: named(a.asks),
       sub: about(a),
-      body: `${h2("Say why, if you like")}<textarea class="field" rows="3" name="reason" aria-label="Your reason"></textarea><p class="quiet over">${esc(a.who.split(",")[0])} is told, word for word.</p>`,
+      body: `${h2("Say why, if you like")}<textarea class="field" rows="3" name="reason" aria-label="Your reason">${esc(ui.reason?.id === a.id ? ui.reason.says : "")}</textarea><p class="quiet over">${esc(a.who.split(",")[0])} is told, word for word.</p>`,
       back: [null, "Back", "undeny"],
       right: "",
       acts: button("Back", { b: 1, do: "undeny" }) + button("Deny it", { b: 1, k: 1, do: "deny", on: a.id }),

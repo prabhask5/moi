@@ -150,7 +150,7 @@ const drawn = () => {
   if (["metrics", "backups", "adguard", "secrets", "logs", "devbox"].includes(at.name) && !D[at.name]) return missing();
   return (VIEWS[at.name] || missing)(cx);
 };
-const stoppedPage = () => ({ art: one("computer", GHOST, 200, { cell: 4.6, fit: 1.02 }), title: "moi has stopped", sub: "The server runs, and so do your apps. moi itself doesn't: nothing is watched, backed up or approved.", body: `<div class="card pad"><b>Terminal still works</b><div class="field mono command">systemctl restart moi</div>${button("Open in Terminal", { b: 1, k: 1, do: "terminal", on: "sudo systemctl restart moi" })}</div>` });
+const stoppedPage = () => ({ art: one("computer", GHOST, 200, { cell: 4.6, fit: 1.02 }), title: "moi has stopped", sub: "The server runs, and so do your apps. moi itself doesn't: nothing is watched, backed up or approved.", body: `<div class="card pad"><b>Terminal still works</b><div class="field mono command">sudo systemctl restart moi</div>${button("Open in Terminal", { b: 1, k: 1, do: "terminal", on: "sudo systemctl restart moi" })}</div>` });
 
 // ------------------------------------------------------------------ graphs
 const listen = (root, how) => {
@@ -240,7 +240,10 @@ const show = (to, how = {}) => {
     goes.forEach((x) => (x.inert = true));
     after(calm() ? 0 : 230, () => goes.forEach((x) => x.remove()));
   }
-  if (!how.still) {
+  // whoever comes back to the middle of a page finds it as it was
+  const midway = how.scroll > 40;
+  if (midway && !how.still) mv($(".scroll", view), [{ opacity: 0 }, { opacity: 1 }], 200);
+  if (!how.still && !midway) {
     mv($(".body", view), [{ opacity: 0, transform: `translateX(${backward ? -18 : 18}px)` }, { opacity: 1, transform: "none" }], 450, 120);
     rows(view, 160);
     titles(view, 80);
@@ -250,12 +253,12 @@ const show = (to, how = {}) => {
     $$(".hub canvas,.app canvas", view).filter(near).forEach((c, i) => develop(c, 60 + Math.min(i, 12) * 70, 700));
   }
   beats(view);
-  listen(view, how.still ? "quiet" : "");
+  listen(view, how.still || midway ? "quiet" : "");
   if (hero && P[0]) {
     const b = P[0].getBoundingClientRect();
     mv(P[0], [{ transformOrigin: "0 0", transform: `translate(${hero.left - b.left}px,${hero.top - b.top}px) scale(${hero.width / b.width},${hero.height / b.height})` }, { transformOrigin: "0 0", transform: "none" }], 520, 0, "cubic-bezier(.3,1.1,.4,1)");
     P.slice(1).forEach((c, i) => develop(c, 200 + i * 90));
-  } else if (!how.still) arrive(v, P, was, last, first, backward);
+  } else if (!how.still && !midway) arrive(v, P, was, last, first, backward);
   $$("canvas[data-p]", view).forEach((c) => shows(c).wait && !isMoving(c) && wait(c));
   if (v.terminal && !how.locked) openTerminal();
   if (how.scroll && s) s.scrollTop = how.scroll;
@@ -340,6 +343,32 @@ export const redraw = () => {
 
 // ------------------------------------------------------------------ over a page
 /** Something that rises over the page: a question, or the passkey. */
+/** A window is put away by its handle, too: pulled down a little, or quickly. */
+const pulls = (w) => {
+  const grip = $(".grip", w), s = $(".sheet", w);
+  let from = null, when = 0;
+  const by = (e) => Math.max(0, e.clientY - from);
+  grip.addEventListener("pointerdown", (e) => {
+    from = e.clientY;
+    when = performance.now();
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {
+      /* the hand of a journey is no pointer */
+    }
+  });
+  grip.addEventListener("pointermove", (e) => from !== null && (s.style.translate = `0 ${by(e)}px`));
+  const lets = (e) => {
+    if (from === null) return;
+    const far = by(e), quick = far > 24 && far / (performance.now() - when) > 0.5;
+    from = null;
+    if (e.type === "pointerup" && (far > 70 || quick)) return shut(w);
+    s.style.translate = "";
+    mv(s, [{ translate: `0 ${far}px` }, { translate: "0 0" }], 220);
+  };
+  grip.addEventListener("pointerup", lets);
+  grip.addEventListener("pointercancel", lets);
+};
 export const sheet = (inside, closes = true) => {
   const w = document.createElement("div");
   w.className = "over-page";
@@ -354,6 +383,7 @@ export const sheet = (inside, closes = true) => {
   mv($(".sheet", w), [{ transform: "translateY(105%)" }, { transform: "none" }], 460);
   $(".shade", w).addEventListener("click", () => closes && shut());
   $(".sheet", w).focus({ preventScroll: true });
+  if (closes && $(".grip", w)) pulls(w);
   return w;
 };
 export const shut = (w = $(".over-page", view)) => {
@@ -452,7 +482,7 @@ const verbs = {
   ring: (id) => act("monitors mute", { app: id, for: "off" }),
   "answer:yes": (id) => {
     const n = D.needs.find((x) => x.id === id);
-    return act("answer", { id, yes: true }, n.asks && [`${esc(n.asks)}?`, "What is removed is gone. Your passcode is the yes."]);
+    return act("answer", { id, yes: true }, n.asks && [`${esc(n.asks)}?`, "moi keeps a copy, and Logs can undo it. Your passcode is the yes."]);
   },
   "answer:no": (id) => act("answer", { id, yes: false }),
   // all of a change: how it was, how it is, and why
@@ -533,12 +563,12 @@ const verbs = {
   "devbox:update": () => act("devbox update"),
   // approvals
   denying: () => ((ui.denying = ui.approval.id), slide(1)),
-  undeny: () => ((ui.denying = null), slide(-1)),
+  undeny: () => ((ui.reason = { id: ui.approval.id, says: $("textarea[name=reason]", view)?.value || "" }), (ui.denying = null), slide(-1)),
   deny: async (id) => {
     const reason = $("textarea[name=reason]", view)?.value.trim() || "";
     try {
       await source.act("deny", { id, reason });
-      ui.denying = null;
+      ui.denying = ui.reason = null;
     } catch (e) {
       wrong(e);
     }
@@ -1003,10 +1033,16 @@ stage.addEventListener("change", async (e) => {
   l.value = String(ui.after ?? null);
 });
 rail.addEventListener("click", (e) => tapped(e));
+/** What was tapped last, where and when. */
+let tap = null;
 const tapped = (e) => {
   if (e.target.matches(".art canvas[data-p],.sheet>canvas")) return touch(e.target);
   const b = e.target.closest("button,[data-go],[data-do]");
   if (!b || b.disabled) return;
+  // the second half of a double tap is for what was there, not for what came into its place
+  const is = [b.dataset.do, b.dataset.on, b.dataset.go].join(" "), was = tap;
+  if (e.detail) tap = { is, x: e.clientX, y: e.clientY, at: performance.now() };
+  if (e.detail && was && was.is !== is && tap.at - was.at < 350 && Math.hypot(tap.x - was.x, tap.y - was.y) < 24) return void (tap = { ...was, at: tap.at });
   if (b.matches("button")) mv(b, [{ scale: ".95" }, { scale: "1" }], 220);
   const pick = b.parentElement?.dataset.choice;
   if (pick) return choose(pick, $$("button", b.parentElement).indexOf(b));

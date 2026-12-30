@@ -70,7 +70,7 @@ b.in { display: inline; }
 .body { padding: 22px var(--side) calc(var(--bottom) + 96px); }
 .body.top { padding-top: 28px; }
 .body.acting { padding-bottom: calc(var(--bottom) + 182px); }
-.series { display: grid; grid-template-columns: repeat(var(--n), 1fr); overflow: hidden; }
+.series { position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); overflow: hidden; }
 .pr { display: block; width: 100%; min-width: 0; }
 .plain-head, .head { margin-bottom: var(--under); }
 .plain-head h1 + .quiet, .head h1 + .quiet { margin-top: 8px; }
@@ -376,6 +376,8 @@ body > .gate { z-index: 58; }
 /* asking first */
 .sure h2 { font-size: calc(22 * var(--t)); }
 .sure .grip { display: block; width: 38px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink2) 40%, transparent); margin: -10px auto 18px; }
+.sure .grip { position: relative; touch-action: none; cursor: grab; }
+.sure .grip::after { content: ""; position: absolute; inset: -16px -150px -14px; }
 .btn.red { background: #cb4231; border-color: #cb4231; color: #fff; }
 .asks { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .asks h2 { margin: 0; }

@@ -32,11 +32,16 @@ const value = (d, range, x, T, jumps = []) => {
 };
 /** How long ago the readings are read that the numbers of a page begin with. */
 const BEGAN = 3.2;
-/** What a metric is now: the same at the end of every range. */
-const current = (d, T, jumps) => value(d, "24h", 1, BEGAN) + value(d, "1h", 1, T, jumps) - value(d, "1h", 1, BEGAN);
+/** What a metric is now: the same at the end of every range, and near what it was when the page began. */
+const current = (d, T, jumps = []) => {
+  const calm_ = value(d, "1h", 1, T);
+  return value(d, "24h", 1, BEGAN) + (calm_ - value(d, "1h", 1, BEGAN)) * 0.15 + value(d, "1h", 1, T, jumps) - calm_;
+};
 /** A reading of a range, that ends where the metric is now. */
 const reading = (d, range, x, T, jumps = []) => {
-  const off = range === "1h" ? value(d, "24h", 1, BEGAN) - value(d, "1h", 1, BEGAN) : (current(d, T, jumps) - value(d, range, 1, T, jumps)) * Math.exp(-(1 - x) * 14);
+  // the last hour stands as high as the day it ends
+  const high = range === "1h" ? value(d, "24h", 1, BEGAN) - value(d, "1h", 1, BEGAN) : 0;
+  const off = high + (current(d, T, jumps) - value(d, range, 1, T, jumps) - high) * Math.exp(-(1 - x) * 14);
   return Math.max(d.max * 0.02, Math.min(d.max * 0.97, value(d, range, x, T, jumps) + off));
 };
 /** The 97 readings of a metric over a range, as they are `T` seconds in. */
@@ -52,6 +57,8 @@ export const readings = (metric, range, app, T, W) => {
   const jumps = W.jump?.[metric] ? [{ a: W.jump[metric] }] : [];
   return { values: Array.from({ length: 97 }, (_, i) => reading(d, range, i / 96, T * 0.075, jumps)), max: d.max };
 };
+/** The numbers of now, which a server sends every second. */
+export const numbersAt = (T, W) => Object.fromEntries(["mem", "cpu", "disk"].map((m) => [m, current(SHAPE[m], T * 0.075, W.jump?.[m] ? [{ a: W.jump[m] }] : [])]));
 const last = (m) => value(SHAPE[m], "24h", 1, BEGAN);
 
 // ------------------------------------------------------------------ how it stands
@@ -119,7 +126,7 @@ export const fresh = () => ({
     runs: [{ at: when(3, 30), size: 1.2e9, took: 48 }, { at: when(3, 30, 23), size: 1.2e9, took: 51 }, { at: when(3, 30, 22), size: 1.1e9, took: 47 }],
     checks: [{ ...CHECK("Backup", "made every night"), seldom: true, last: when(3, 30), next: when(3, 30, 25) }, { ...CHECK("Restore test", "a part is brought back, every week"), seldom: true, last: when(5, 30, 20), next: when(5, 30, 27) }],
   },
-  adguard: { state: "works", blocked_share: last("dns") / 100, blocked: 4310, questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
+  adguard: { state: "works", blocked_share: last("dns") / 100, blocked: Math.round((239 * last("dns"))), questions: 23900, answers: 12, devices: 14, most: [["ads.example.com", 812], ["track.example.net", 640], ["pixel.example.org", 388], ["stats.example.com", 201]], checks: [CHECK("AdGuard DNS", "asked every minute")] },
   secrets: {
     list: [["github", "GitHub", "devbox"], ["cloudflare", "Cloudflare", "names, tunnel, backups"], ["adguard", "AdGuard", "names at home"], ["kuma", "Uptime Kuma", "monitors"], ["beszel", "Beszel", "metrics"], ["email", "E-mail", "alerts"]].map(([id, name, used_by]) => ({ id, name, used_by, state: "works", since: null, never: false, replace: { title: `A new ${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, why: `Used for ${used_by}.`, label: `${name} ${id === "github" || id === "cloudflare" ? "token" : "password"}`, permissions: id === "github" ? "Contents and pull requests, read and write" : id === "cloudflare" ? "Zone read, DNS edit, Tunnel edit" : "", link: id === "github" ? "https://github.com/settings/personal-access-tokens/new" : null } })),
   },
@@ -152,6 +159,12 @@ version: document.querySelector("meta[name=version]")?.content || "2", rings_dow
 const fail = (message, more = {}) => Promise.reject(Object.assign(new Error(message), more));
 /** `W` the server, `sends` what tells the page, `after` a timer that goes at the demo's pace, `now` its clock. */
 export const answers = ({ W, sends, after, now }) => {
+  /** What an undo puts back, by its code. */
+  const backs = new Map([
+    ["8e02", () => Object.assign(the("notes"), { version: "1.8", next: "1.9" })],
+    ["c41d", () => (drop("photos"), Object.assign(the("photos"), { address: "photos.home", who: "home", home: null }))],
+    [PLAN[0].undo, () => Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" })],
+  ]);
   const the = (id) => W().apps.find((a) => a.id === id), drop = (id) => (W().needs = W().needs.filter((n) => n.id !== id));
   const log = (icon, inks, what, undo, why = "You asked for it in the app.", who = "you, on this device") => {
     const L = W().logs;
@@ -189,6 +202,8 @@ export const answers = ({ W, sends, after, now }) => {
   const update = (a, then) =>
     work(a, "updating", [["Loading it", 0], ["Copying its data", 0.35], ["Starting it", 0.7]], 3400, () => {
       log("ticket", "d", `${a.name} ${a.version} → ${a.next}`, true);
+      const was = { version: a.version, next: a.next };
+      backs.set(W().logs.changes[0].undo, () => Object.assign(a, was));
       Object.assign(a, { version: a.next, next: null });
       after(420, () => then?.());
     });
@@ -212,7 +227,10 @@ export const answers = ({ W, sends, after, now }) => {
     "monitors pause": ({ app: id }) => (the(id).state = "unwatched"),
     "monitors resume": ({ app: id }) => (the(id).state = "up"),
     "monitors mute": ({ app: id, for: k }) => (the(id).muted_until = { "1h": now() + 3600, morning: when(8, 0, 25), up: 0, off: 1 }[k]),
-    answer: ({ id, yes }) => (drop(id), yes && log("scissors", "c", "report-old removed", true)),
+    answer: ({ id, yes }) => {
+      drop(id);
+      if (yes) log("scissors", "c", "report-old removed", true);
+    },
     "mcp revoke": ({ grant }) => {
       const m = W().mcp;
       m.grants = m.grants.filter((g) => g.id !== grant);
@@ -268,7 +286,10 @@ export const answers = ({ W, sends, after, now }) => {
       c.undoing = true;
       after(850, () => {
         Object.assign(c, { undoing: false, undone: now() });
-        if (c.undo === PLAN[0].undo) Object.assign(the("photos"), { address: `photos.${DOMAIN}`, who: "you", home: "photos.home" });
+        backs.get(c.undo)?.();
+        backs.delete(c.undo);
+        W().lately = W().lately.filter((l) => l.what !== c.what && l.what !== c.what.replace(":", ""));
+        W().lately.unshift({ icon: c.icon, inks: c.inks, what: `${c.what}: undone`, at: now(), note: "by you" });
         sends();
       });
     },

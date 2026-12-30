@@ -304,10 +304,10 @@ pub(super) fn apps(
             let why = a.why.as_ref().map(|w| format!("  {w}")).unwrap_or_default();
             writeln!(
                 out,
-                "{:name$}  {:address$}  {state:9}  {:>7} of the last day  {}{newer}{why}",
+                "{:name$}  {:address$}  {state:9}  {:>19}  {}{newer}{why}",
                 a.name,
                 a.address,
-                share(a.up24),
+                a.up24.map_or_else(|| "nobody watches it".into(), |_| format!("{} of the last day", share(a.up24))),
                 a.version
             )?;
         }
