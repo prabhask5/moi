@@ -104,7 +104,7 @@ pub fn standing(here: &Here<'_>, a: &Approval) -> (Standing, Value) {
 ///
 /// # Errors
 /// When it was answered already, or ran out.
-pub fn deny(here: &Here<'_>, id: &str, reason: Option<&str>) -> Result<(), String> {
+pub fn deny(here: &Here<'_>, id: &str, reason: Option<&str>, by: &str) -> Result<(), String> {
     let s = here.store();
     let a = s.approval(id).ok().flatten().ok_or("no approval has this id")?;
     if !s.answer(id, "denied", reason, None, here.now).unwrap_or(false) {
@@ -115,7 +115,7 @@ pub fn deny(here: &Here<'_>, id: &str, reason: Option<&str>) -> Result<(), Strin
         &a.grant,
         "approval",
         None,
-        &format!("denied by you{}", reason.map_or(String::new(), |r| format!(": {r}"))),
+        &format!("denied {by}{}", reason.map_or(String::new(), |r| format!(": {r}"))),
         None,
     );
     Ok(())

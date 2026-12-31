@@ -111,6 +111,24 @@ fn feed_tool() -> Value {
     t
 }
 
+/// The user's no in the list, with their reason: for the widget only.
+fn deny_tool() -> Value {
+    let mut t = tool(
+        "moi_board_deny",
+        "moi: deny what waits",
+        "For moi's list in the chat, where the user presses Deny. Nothing for a session.",
+        json!({ "type": "object", "properties": { "approval": { "type": "string" }, "reason": { "type": "string" } }, "required": ["approval"] }),
+        false,
+        false,
+    );
+    t["_meta"] = json!({
+        "ui": { "visibility": ["app"] },
+        "openai/widgetAccessible": true,
+        "openai/visibility": "private"
+    });
+    t
+}
+
 /// The tools a grant of `level` may call.
 fn tools(level: Level) -> Vec<Value> {
     let mut all = vec![
@@ -182,6 +200,8 @@ fn tools(level: Level) -> Vec<Value> {
             ),
         ),
         (Level::Read, feed_tool()),
+        // only what a write grant asks for waits for the user
+        (Level::Write, deny_tool()),
     ];
     for (_, tool) in &mut all {
         let name = tool["name"].as_str().unwrap_or_default();
@@ -276,6 +296,7 @@ pub fn handle(here: &Here<'_>) -> Response {
             let (words, mut value, error) = match name {
                 "moi_board" => board::open(here, &grant, session, list),
                 "moi_board_feed" => board::feed(here, &grant, args),
+                "moi_board_deny" => board::deny(here, &grant, args),
                 _ => call(here, &grant, name, args),
             };
             // what the widget in the chat says around the answer: which server, who, when

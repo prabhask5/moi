@@ -4,7 +4,8 @@
 // ARCHITECTURE.md § The connector (In the chat).
 (() => {
   "use strict";
-  const root = document.getElementById("w"), P = window.moiPrints;
+  const root = document.getElementById("w"), P = window.moiPrints, S = window.moiScenes;
+  const { el, svg, button, plural, took } = S;
   const pictures = P.load(Promise.resolve(Uint8Array.from(atob(PRINTS), (c) => c.charCodeAt(0))));
 
   // ------------------------------------------------------------------ the chat it is in
@@ -20,30 +21,11 @@
   const notify = (method, params) => post({ jsonrpc: "2.0", method, params: params || {} });
 
   // ------------------------------------------------------------------ building blocks
-  const el = (tag, cls, text) => {
-    const node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    return node;
-  };
-  const svg = (tag, set) => {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [k, v] of Object.entries(set)) node.setAttribute(k, v);
-    return node;
-  };
-  const button = (cls, text, then) => {
-    const node = el("button", cls, text);
-    node.type = "button";
-    node.addEventListener("click", then);
-    return node;
-  };
   const time = (at) => (typeof at === "number" ? at * 1000 : Date.parse(at));
   const hhmm = (at) => {
     const d = new Date(time(at));
     return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   };
-  const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
-  const took = (ms) => (ms === undefined || ms < 1000 ? "" : ms < 60000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`);
 
   // each object means one thing, as in moi's app; what is only looked at is the loupe
   const OBJECT = { route: "tag", certificate: "tag", monitors: "bell", data: "safe", archive: "safe", log: "safe", diff: "safe", backup: "safe", undo: "safe", keep: "safe", firewall: "bricks", exposure: "bricks", updates: "box", boot: "box", apps: "box", secret: "envelope", ssh: "door", cloudflare: "tunnel", mcp: "ticket", app: "phone", adguard: "sign", status: "computer", screen: "computer", doctor: "computer", metrics: "computer", devbox: "computer", config: "computer" };
@@ -77,7 +59,7 @@
   });
   const title = el("h2", "", "What moi was asked"), chip = el("span", "chip", "opening");
   const dots = svg("svg", { class: "calls", "aria-hidden": "true" });
-  const needs = el("div", "needs"), pick = el("div", "pick"), list = el("div", "list"), none = el("p", "none"), found = el("p", "q sm");
+  const stage = el("div", "stage"), needs = el("div", "needs"), pick = el("div", "pick"), list = el("div", "list"), none = el("p", "none"), found = el("p", "q sm");
   const search = Object.assign(el("input", "find"), { type: "search", placeholder: "Search the calls", autocomplete: "off" });
   search.setAttribute("aria-label", "Search the calls");
   const again = button("btn s", "Play again", () => (playing ? skip() : play()));
@@ -89,7 +71,7 @@
   const wg = el("div", "wg board");
 
   function build() {
-    const series = el("div", "series"), body = el("div", "wb"), top = el("div", "wt"), tools = el("div", "tools"), end = el("div", "end");
+    const body = el("div", "wb"), top = el("div", "wt"), tools = el("div", "tools"), end = el("div", "end");
     series.setAttribute("aria-hidden", "true");
     series.append(...strip);
     top.append(title, chip);
@@ -103,7 +85,8 @@
     list.append(none);
     found.setAttribute("aria-live", "polite");
     end.append(found, again);
-    body.append(top, dots, needs, tools, list, end);
+    stage.setAttribute("aria-live", "off");
+    body.append(top, dots, needs, stage, tools, list, end);
     wg.append(series, body);
     root.replaceChildren(wg);
     for (const e of ["wheel", "touchstart", "pointerdown"]) list.addEventListener(e, () => (follow = false), { passive: true });
@@ -119,31 +102,33 @@
     box.append(el("p", "", name), node);
     return box;
   };
-  const sides = (c) => `${c.before || "none"} → ${c.after || "none"}`;
-  const undo = (c) => (/^`?moi undo (\S+?)`?(?:\s|$)/.exec(c.undo || "") || [])[1] || "";
+  const act = {
+    size: () => size(),
+    hold: (e) => (held = e.id),
+    open: (url) => request("ui/open-link", { url }),
+    /** The user's no; what went wrong with it, or nothing. */
+    deny: async (e, reason) => {
+      const answer = await request("tools/call", { name: "moi_board_deny", arguments: { approval: e.approval, reason: reason.trim() } });
+      const sc = (answer && answer.structuredContent) || {};
+      return sc.ok === true ? "" : sc.error || "It was not denied. Deny it on the approval page.";
+    },
+  };
+  const clock = () => Date.now() + ahead;
   function inside(e) {
     const io = el("div", "io");
     const given = e.asked ? `\n${JSON.stringify(e.asked, null, 2)}` : "";
     const line = e.tool === "moi_exec" ? `# ${e.line}` : `moi ${e.line}`.trim();
     io.append(block("Input", el("div", "term pad", `${e.tool}  ${line}${given}`)));
-    if (e.state === "waiting" || e.why || e.waits) {
-      const why = e.why || e.waits;
-      io.append(el("p", "say", e.state === "waiting" ? `It waits for you, because ${why}.` : e.tool === "moi_plan" ? `It would wait for you, because ${why}.` : `It waited for you, because ${why}.`));
+    // the list's own row asks for nothing: what waits is answered above it
+    const shown = S.draw(e, { most: 40, act: null, now: clock });
+    if (shown.childNodes.length) io.append(shown);
+    const drawn = e.view || e.changes || S.kindOf(e) === "root";
+    if (drawn && e.output && S.kindOf(e) !== "root") {
+      const whole = el("details");
+      whole.append(el("summary", "", "The answer as text"), el("div", "term pad", e.output));
+      whole.addEventListener("toggle", () => size());
+      io.append(whole);
     }
-    if (e.reason) io.append(el("p", "quote", e.reason));
-    if (e.changes) {
-      const box = el("div", "made");
-      for (const c of e.changes) {
-        const row = el("div");
-        row.append(el("b", "", c.what), el("span", "", sides(c)));
-        if (undo(c)) row.append(el("code", "", `moi undo ${undo(c)}`));
-        box.append(row);
-      }
-      const name = e.tool === "moi_plan" ? "Would change" : e.state === "waiting" || e.state === "denied" || e.state === "expired" ? "Asked for" : "Changed";
-      io.append(block(name, box));
-    }
-    if (e.asks) io.append(block("Asks", el("div", "term pad", e.asks.join("\n"))));
-    if (e.state !== "running" && e.state !== "waiting") io.append(block("Output", el("div", "term pad", e.output || e.says || "Nothing.")));
     io.append(el("p", "q sm", [hhmm(e.at), took(e.ms), e.window ? "inside your window" : ""].filter(Boolean).join(" · ")));
     return io;
   }
@@ -198,17 +183,98 @@
     else for (const [k, v] of [["cx", x], ["cy", y]]) c.mark.setAttribute(k, v);
   }
 
+  // ------------------------------------------------------------------ the latest call, large
+  const series = el("div", "series");
+  /** The prints of a call: one for each change, white until it is made; for all else the four kinds seen last. */
+  function prints(e, moving) {
+    const kind = S.kindOf(e), all = (e.changes || []).slice(0, 4), own = kind === "root" || all.length;
+    const cvs = own ? (kind === "root" && !all.length ? ["match"] : all.map((c) => ofChange(c.what) || pictureOf(e))) : null;
+    const key = cvs ? `${e.id}:${cvs.join()}` : "";
+    if (!cvs) {
+      if (series.dataset.of) series.replaceChildren(...strip);
+      series.dataset.of = "";
+      return large(e, moving);
+    }
+    const fresh = series.dataset.of !== key;
+    if (fresh) {
+      series.dataset.of = key;
+      series.replaceChildren(...cvs.map((n) => {
+        const cv = el("canvas", "pr");
+        Object.assign(cv.dataset, { n, v: "ghost" });
+        cv.addEventListener("click", () => P.touch(cv));
+        return cv;
+      }));
+    }
+    const made = e.state === "done" && kind !== "plan" ? cvs.length : e.made || 0;
+    [...series.children].forEach((cv, i) => {
+      const no = e.state === "denied" || e.state === "expired" || (failed(e) && i >= made);
+      const v = no ? "ghost" : kind === "plan" ? PLANNED[i % 3] : i < made ? INKS[(Number(e.id) + i * 2) % 7] : "ghost";
+      const was = cv.dataset.v, same = !fresh && was === v && !no;
+      if (same && e.state !== "waiting") return;
+      if (!moving) { P.turnInto(cv, { v, thin: no ? 35 : null }); P.settle(series); return; }
+      if (no) { P.turnInto(cv, { v: "ghost", thin: 35 }); P.no(cv, () => P.settle(series)); }
+      else if (e.state === "running" && i >= made) P.wait(cv);
+      else if (e.state === "waiting") P.ring(cv, i * 120);
+      else if (fresh) { P.turnInto(cv, { v, thin: null }); P.develop(cv, i * 160); }
+      else P.ink(cv, v, i * 200);
+    });
+  }
   // the four large prints: each new kind of call turns the next one into its object
-  function large(c) {
-    const n = pictureOf(c.e), same = strip.find((s) => s.dataset.n === n);
+  function large(e, moving) {
+    const n = pictureOf(e), same = strip.find((s) => s.dataset.n === n);
     if (same) {
-      if (failed(c.e)) P.no(same, () => P.settle(same.parentElement));
+      if (moving && failed(e)) P.no(same, () => P.settle(same.parentElement));
       return;
     }
     const cv = strip[slot++ % strip.length], was = P.rests(cv);
     P.turnInto(cv, { n, v: INKS[(slot * 2 + 1) % 7], thin: null });
-    P.morph(cv, was);
+    if (moving) P.morph(cv, was);
+    else P.settle(series);
   }
+
+  // how long a call stands before another takes its place, in milliseconds: the user's answer, longer
+  const answered = (e) => e.state === "denied" || e.state === "expired" || (e.state === "done" && !!e.approved);
+  const dwell = (e) => (answered(e) ? 2600 : 900);
+  let on = null, since = 0, later = 0, ticks = 0, turns = 0;
+  let held = 0; // the one the user is answering: nothing takes its place until it is answered
+  /** What stands there: the call that moved last. */
+  function best() {
+    const all = [...calls.values()].filter((c) => !c.row.classList.contains("yet"));
+    const mine = all.find((c) => c.e.id === held && c.e.state === "waiting");
+    if (!mine) held = 0;
+    return (playing ? all.at(-1) : mine || all.reduce((a, c) => (!a || c.turn >= a.turn ? c : a), null))?.e;
+  }
+  function show(moving) {
+    const e = best();
+    // a list that went on further down is what it was, and asks for nothing
+    stage.hidden = !e || moved;
+    if (!e || moved) return;
+    const other = !on || on.id !== e.id;
+    if (!other && JSON.stringify(on) === JSON.stringify(e)) return;
+    const left = on ? since + dwell(on) - Date.now() : 0;
+    if (other && on && moving && !playing && !held && left > 0) {
+      clearTimeout(later);
+      later = setTimeout(show, left, moving);
+      return;
+    }
+    const had = !other && on.changes ? on.made || 0 : 0, was = other ? "" : on.state;
+    on = { ...e };
+    if (other || was !== e.state) since = Date.now();
+    const top = el("div", "sh"), line = el("p", `cmd${other && moving ? " fresh" : ""}`);
+    top.append(el("span", "tag", NAMES[S.kindOf(e)]), el("span", `how ${tone(e)}`, e.changes && e.state === "running" ? `${e.made || 0} of ${e.changes.length}` : word(e)));
+    line.append(el("span", "typed", `moi ${e.line || "commands"}`));
+    line.hidden = S.kindOf(e) === "root"; // its terminal says it
+    const scene = S.draw(e, { most: 6, had, act: over ? null : act, now: clock });
+    stage.className = `stage${moving ? " moves" : ""}${was && was !== e.state ? " turned" : ""}${other ? " other" : ""}`;
+    stage.replaceChildren(top, line, scene);
+    prints(e, moving);
+    sift();
+    clearInterval(ticks);
+    const drain = stage.querySelector(".drain");
+    if (drain) ticks = setInterval(() => drain.tick(), 1000);
+    size();
+  }
+  const NAMES = { root: "As root", read: "Read", plan: "Plan", change: "Change" };
 
   // ------------------------------------------------------------------ the whole list
   const shows = (c) => {
@@ -238,41 +304,47 @@
     again.textContent = playing ? "Skip to the end" : stopped && !over ? "Look again" : "Play again";
     dots.setAttribute("viewBox", `0 0 ${COLS * 9} ${Math.max(1, Math.ceil(all.length / COLS)) * 10}`);
     wg.classList.toggle("over", over);
+    if (moved) stage.hidden = true;
     // one that went on elsewhere asks for nothing any more
     waits(over ? [] : all.filter((c) => c.e.state === "waiting"));
     size();
   }
 
-  /** What waits for the user stands above the list, with the way to answer it. */
+  /** What waits for the user stays above everything while another call stands large. */
   let standing = "";
   function waits(all) {
-    const now = all.map((c) => c.e.id).join();
+    const rest = all.filter((c) => !on || c.e.id !== on.id), now = rest.map((c) => c.e.id).join();
     if (now === standing) return;
     standing = now;
-    needs.replaceChildren(...all.map((c) => {
+    needs.replaceChildren(...rest.map((c) => {
       const e = c.e, box = el("div", "card need new"), g = el("div", "g");
-      const left = Math.max(0, Math.round((time(e.until) - Date.now() - ahead) / 60000));
-      g.append(el("b", "", e.tool === "moi_exec" ? "A command as root" : e.line), el("span", "q sm", `It waits because ${e.why || "it needs your yes"}. ${left ? `${left} min left. ` : ""}Answer on your phone, or here.`));
-      box.append(g, button("btn k s", "Open the approval page", () => request("ui/open-link", { url: e.link })));
+      g.append(el("b", "", e.tool === "moi_exec" ? `# ${e.line}` : `moi ${e.line}`), el("span", "q sm", `It waits for you, because ${e.why || "it needs your yes"}.`));
+      box.append(g, button("btn k s", "Answer", () => { held = e.id; show(!P.still.matches); }));
       return box;
     }));
   }
 
   /** What the feed gave: new calls, and calls that stand differently now. */
   function take(entries, first) {
+    const theirs = [];
     entries.forEach((e, i) => {
       const had = calls.get(e.id), moving = !P.still.matches && (!first || entries.length - i <= 12);
       if (had) {
+        if (answered(e) && !answered(had.e)) theirs.push(had);
         had.e = e;
+        had.turn = ++turns;
         put(had, moving);
         return;
       }
       const c = make(e);
+      c.turn = ++turns;
       dots.append(c.mark);
       if (moving) c.row.classList.add("new");
       put(c, moving);
-      if (moving) pictures.then(() => large(c));
     });
+    // what the user answered moved last, so that their answer is seen
+    for (const c of theirs) c.turn = ++turns;
+    pictures.then(() => { show(!P.still.matches && !first); sift(); });
     sift();
     if (follow) list.scrollTop = list.scrollHeight;
   }
@@ -286,7 +358,9 @@
       c.row.classList.remove("yet");
       put(c, false);
     }
-    strip.forEach((cv, i) => P.puff(cv, i * 110));
+    on = null;
+    show(false);
+    [...series.children].forEach((cv, i) => P.puff(cv, i * 110));
     sift();
   }
   function play() {
@@ -306,9 +380,9 @@
       all[i].row.classList.remove("yet");
       all[i].row.classList.add("new");
       put(all[i], true);
-      large(all[i]);
+      show(true);
       list.scrollTop = list.scrollHeight;
-      timer = setTimeout(step, i < 5 ? 560 : 210, i + 1);
+      timer = setTimeout(step, S.kindOf(all[i].e) === "read" ? 700 : 1500, i + 1);
     };
     step(0);
   }
@@ -378,6 +452,7 @@
       board = sc.board;
       for (const c of calls.values()) { c.row.remove(); c.mark.remove(); }
       calls.clear();
+      on = null;
       look();
     } else if (!board) {
       stopped = sc.error || "moi's list did not open.";

@@ -126,29 +126,36 @@ test("a plan, the wait for the user and their yes are in the list", async ({ pag
   const host = await chat(chatPage, app, "Opening it needs your yes.", await app.call("moi_board", {}));
   const plan = await app.call("moi_plan", { command: "firewall open 8443" });
   const w = inside(chatPage);
-  await expect(w.locator(".how")).toHaveText("Planned");
+  await expect(w.locator(".call .how")).toHaveText("Planned");
   await call(chatPage, "firewall open 8443").locator("button").first().click();
   await expect(w.locator(".io")).toContainText("It would wait for you, because it can let the internet in, or lock you out.");
   const applied = await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
-  // what waits stands above the list, with the way to answer it
-  await expect(w.locator(".need")).toContainText("It waits because it can let the internet in, or lock you out.");
-  await expect(w.locator(".how").nth(1)).toHaveText("Waits for you");
+  // what waits stands large above the list, with the way to answer it
+  await expect(w.locator(".stage")).toContainText("It waits for you, because it can let the internet in, or lock you out.");
+  await expect(w.locator(".call .how").nth(1)).toHaveText("Waits for you");
   await w.getByRole("button", { name: "Open the approval page" }).click();
   await expect.poll(() => host.links).toEqual([`${s.origin}/approve/${applied.structuredContent.waiting}`]);
+  // another call takes its place, and it stays pinned above that one until it is answered
+  await app.call("moi_read", { command: "route list" });
+  await expect(w.locator(".stage .cmd")).toHaveText("moi route list");
+  await expect(w.locator(".need")).toContainText("It waits for you, because it can let the internet in");
+  await w.getByRole("button", { name: "Answer", exact: true }).click();
+  await expect(w.locator(".stage .cmd")).toHaveText("moi firewall open 8443");
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
   await page.locator('[data-do="approve"]').click();
   await types(page);
   // the chat asked nothing more: the list finds the user's yes itself
-  await expect(w.locator(".how").nth(1)).toHaveText("Approved", { timeout: 20000 });
+  await expect(w.locator(".call .how").nth(1)).toHaveText("Approved", { timeout: 20000 });
   await expect(w.locator(".need")).toHaveCount(0);
+  await expect(w.locator(".stage .stamp")).toContainText("APPROVED");
   // a change that waits for nobody: what it would change, then what it changed, each with its undo
   const keep = await app.call("moi_plan", { command: "keep outline" });
   await call(chatPage, "keep outline").locator("button").first().click();
-  await expect(call(chatPage, "keep outline").locator(".io")).toContainText("Would change");
+  await expect(call(chatPage, "keep outline").locator(".io")).toContainText("Nothing is changed yet.");
   await app.call("moi_apply", { plan: keep.structuredContent.plan.id });
-  await expect(w.locator(".how").nth(3)).toHaveText("Done");
-  await w.locator(".call").nth(3).locator("button").first().click();
-  await expect(w.locator(".call").nth(3).locator(".made code").first()).toContainText("moi undo ");
+  await expect(w.locator(".call .how").nth(4)).toHaveText("Done");
+  await w.locator(".call").nth(4).locator("button").first().click();
+  await expect(w.locator(".call").nth(4).locator(".made code").first()).toContainText("moi undo ");
 });
 
 test("a no lands with the user's words", async ({ page, context }) => {
@@ -160,9 +167,27 @@ test("a no lands with the user's words", async ({ page, context }) => {
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
   await deny(page, "Keep it, I still use it.");
   const w = inside(chatPage);
-  await expect(w.locator(".how").nth(1)).toHaveText("Denied", { timeout: 20000 });
+  await expect(w.locator(".call .how").nth(1)).toHaveText("Denied", { timeout: 20000 });
   await w.locator(".call").nth(1).locator("button").first().click();
-  await expect(w.locator(".quote")).toHaveText("Keep it, I still use it.");
+  await expect(w.locator(".call .quote")).toHaveText("Keep it, I still use it.");
+});
+
+test("a no from the list itself, with a reason, while other calls go on", async ({ page, context }) => {
+  const app = await signedIn(page, context, s);
+  const chatPage = await context.newPage();
+  await chat(chatPage, app, "Opening it needs your yes.", await app.call("moi_board", {}));
+  const plan = await app.call("moi_plan", { command: "firewall open 8443" });
+  await app.call("moi_apply", { plan: plan.structuredContent.plan.id });
+  const w = inside(chatPage);
+  await w.getByRole("button", { name: "Deny", exact: true }).click();
+  await w.getByLabel("Why you deny it").fill("Not this week.");
+  // what comes meanwhile does not take the place of what is being answered
+  await app.call("moi_read", { command: "route list" });
+  await expect(w.locator(".call")).toHaveCount(3);
+  await expect(w.getByLabel("Why you deny it")).toHaveValue("Not this week.");
+  await w.getByRole("button", { name: "Deny it" }).click();
+  await expect(w.locator(".stage .stamp")).toContainText("DENIED", { timeout: 20000 });
+  await expect(w.locator(".stage .quote")).toHaveText("Not this week.");
 });
 
 test("shown again further down it has everything, and the one before it stops", async ({ page, context }) => {
@@ -236,4 +261,35 @@ for (const theme of ["light", "dark"]) {
       await expect(chatPage.locator("body > div")).toHaveScreenshot(`list-${name}-${theme}.png`);
     });
   }
+}
+
+// each kind of call as it stands large
+const large: [string, object][] = [
+  ["plan", { tool: "moi_plan", line: "route remove photos", state: "done", changes: photos, waits: "it removes something", asks: ["Remove the monitor too?"] }],
+  ["waits", { tool: "moi_apply", line: "route remove photos", state: "waiting", approval: "a1", why: "it removes something", link: "https://moi.example.com/approve/a1", until: at + 60 + 58 * 60, changes: photos }],
+  ["runs", { tool: "moi_apply", line: "route remove photos", state: "running", made: 1, changes: photos }],
+  ["approved", { tool: "moi_apply", line: "route remove photos", state: "done", approved: true, made: 2, changes: photos }],
+  ["denied", { tool: "moi_apply", line: "route remove photos", state: "denied", reason: "Keep it, I still use it.", changes: photos }],
+  ["root", { tool: "moi_exec", line: "df -h /", state: "done", exit: 0, window: "w1", ms: 1400, output: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  916G  341G  529G  40% /" }],
+  ["marks", { tool: "moi_read", line: "check", read: true, state: "done", view: { kind: "marks", more: 0, rows: [{ name: "storage", ok: true, line: "OK: / 40%" }, { name: "services", ok: false, line: "DOWN: photos stopped" }] } }],
+  ["apps", { tool: "moi_read", line: "apps", read: true, state: "done", view: { kind: "apps", more: 2, rows: [{ name: "Outline", state: "up", day: Array(24).fill(1), line: "notes.example.com" }, { name: "Photos", state: "down", day: [null, ...Array(20).fill(1), 0, 0, 0], line: "photos.example.com" }] } }],
+  ["graphs", { tool: "moi_read", line: "metrics", read: true, state: "done", view: { kind: "graphs", more: 0, rows: [{ name: "Memory", now: 12, unit: "GB", max: 31, values: Array.from({ length: 48 }, (_, i) => (i < 3 ? null : 10 + (i % 7))) }] } }],
+  ["diff", { tool: "moi_read", line: "diff", read: true, state: "done", view: { kind: "diff", more: 0, files: [{ path: "stacks/photos/compose.yaml", status: "M", lines: ["@@ -4 +4 @@", "-    image: photos:1", "+    image: photos:2"] }] } }],
+  ["moments", { tool: "moi_read", line: "log", read: true, state: "done", view: { kind: "moments", more: 4, rows: [{ at, name: "Tunnel rule", line: "none → photos.example.com" }, { at: at - 86400, name: "Restart", line: "it did not answer", ok: false }] } }],
+  ["table", { tool: "moi_read", line: "route list", read: true, state: "done", view: { kind: "table", of: "names", more: 25, columns: ["name", "who"], rows: [["photos.example.com", "me"], ["notes.example.com", "anyone"]] } }],
+];
+for (const theme of ["light", "dark"]) {
+  test(`each kind of call, large, ${theme}`, async ({ page, context }) => {
+    test.skip(test.info().project.name !== "computer", "the chat column is given its size here");
+    const app = await signedIn(page, context, s);
+    for (const [name, entry] of large) {
+      const chatPage = await context.newPage();
+      await chatPage.emulateMedia({ colorScheme: theme as "light" | "dark", reducedMotion: "reduce" });
+      await chat(chatPage, app, "Here:", opened, theme, answered([{ id: 1, at, ...entry }]));
+      await expect(inside(chatPage).locator(".stage")).toBeVisible();
+      await chatPage.waitForTimeout(400);
+      await expect(inside(chatPage).locator(".stage")).toHaveScreenshot(`large-${name}-${theme}.png`);
+      await chatPage.close();
+    }
+  });
 }

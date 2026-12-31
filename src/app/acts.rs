@@ -178,7 +178,7 @@ fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> 
         // what only the user answers
         "deny" => {
             let reason = about["reason"].as_str().map(|r| r.trim().chars().take(500).collect::<String>());
-            approvals::deny(here, text("id")?, reason.as_deref().filter(|r| !r.is_empty()))?;
+            approvals::deny(here, text("id")?, reason.as_deref().filter(|r| !r.is_empty()), "by you")?;
             live.stir();
             ok
         }
