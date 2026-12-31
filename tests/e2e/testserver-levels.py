@@ -13,7 +13,7 @@ from tries import TRIES
 TABLE = commands()
 P = phone()
 CHATS = chats(P)
-TOOLS = {"moi_board": 0, "moi_board_feed": 0, "moi_commands": 0, "moi_read": 0, "moi_wait": 0, "moi_plan": 1, "moi_apply": 2, "moi_exec": 3}
+TOOLS = {"moi_board": 0, "moi_board_feed": 0, "moi_commands": 0, "moi_read": 0, "moi_wait": 0, "moi_plan": 1, "moi_apply": 2, "moi_board_deny": 2, "moi_exec": 3}
 
 
 def every_command_has_something_to_try():

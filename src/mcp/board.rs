@@ -2,8 +2,9 @@
 //! plan's changes, what waits for the user, a command run as root.
 //!
 //! Spec: ARCHITECTURE.md § The connector (In the chat). A chat opens a list with `moi_board`, the only
-//! tool that names the widget; the widget asks `moi_board_feed`, which only it may call, for what is
-//! new. Every call is written down as it begins and when it ends, with its answer as the chat got it
+//! tool that names the widget, and shows it again further down as the chat goes on: the new one has all
+//! that the one before had, which stops. The widget asks `moi_board_feed`, which only it may call, for
+//! what is new. Every call is written down as it begins and when it ends, with its answer as the chat got it
 //! (secrets masked), and kept for a week.
 
 use std::time::Duration;
@@ -30,7 +31,42 @@ const ENTRIES: i64 = 500;
 /// it waits for.
 #[must_use]
 pub fn shows(tool: &str) -> bool {
-    !matches!(tool, "moi_board" | "moi_board_feed" | "moi_wait")
+    !matches!(tool, "moi_board" | "moi_board_feed" | "moi_board_deny" | "moi_wait")
+}
+
+/// Which chat a call is of: the one its app names (ChatGPT does), else the one of the list the call gives,
+/// else the one whose list was busy last. Empty where there is none yet.
+pub fn chat(here: &Here<'_>, grant: &Grant, session: &str, list: Option<&str>) -> String {
+    if !session.is_empty() {
+        return session.to_string();
+    }
+    if let Some(b) = list.and_then(|id| board(&here.db, id)).filter(|b| b.grant == grant.id) {
+        return b.chat;
+    }
+    here.db
+        .conn()
+        .query_row(
+            "SELECT chat FROM (
+               SELECT chat, at FROM mcp_boards WHERE grant_id = ?1 AND stops IS NULL
+               UNION ALL SELECT chat, at FROM mcp_entries WHERE grant_id = ?1 AND chat <> '')
+             WHERE at >= ?2 ORDER BY at DESC LIMIT 1",
+            params![grant.id, here.now - BEFORE],
+            |r| r.get(0),
+        )
+        .unwrap_or_default()
+}
+
+/// The list a chat has now, for its answers: its id, and how many calls came since it was shown.
+pub fn standing(here: &Here<'_>, grant: &Grant, chat: &str) -> Option<Value> {
+    here.db
+        .conn()
+        .query_row(
+            "SELECT b.id, (SELECT COUNT(*) FROM mcp_entries e WHERE e.grant_id = b.grant_id AND e.chat = b.chat AND e.id >= b.shown)
+             FROM mcp_boards b WHERE b.grant_id = ?1 AND b.chat = ?2 AND b.stops IS NULL ORDER BY b.rowid DESC LIMIT 1",
+            [&grant.id, chat],
+            |r| Ok(json!({ "id": r.get::<_, String>(0)?, "calls_since_shown": r.get::<_, i64>(1)? })),
+        )
+        .ok()
 }
 
 const NEXT: &str = "(SELECT IFNULL(MAX(rev), 0) + 1 FROM mcp_entries)";
@@ -46,13 +82,20 @@ pub fn begin(here: &Here<'_>, grant: &Grant, chat: &str, tool: &str, args: &Valu
         }
         _ => args["command"].as_str().unwrap_or_default().trim().trim_start_matches("moi ").to_string(),
     };
+    // what an apply will change is known before it is made: each is shown as it is
+    let plan = args["plan"].as_str().filter(|_| tool == "moi_apply");
+    let wanted = plan.and_then(|id| here.store().plan(id).ok().flatten()).filter(|(owner, _, _)| *owner == grant.id);
+    let wanted = wanted.and_then(|(_, p, _)| p["changes"].as_array().filter(|c| !c.is_empty()).map(|c| short(c)));
     let mut asked = args.clone();
     if let Some(map) = asked.as_object_mut() {
         map.remove("command");
+        map.remove("list");
     }
     let data = json!({
         "tool": tool,
         "line": cut(&here.loaded.masker.mask(&line), 600),
+        "changes": wanted,
+        "plan": plan,
         "asked": if asked.as_object().is_some_and(|m| !m.is_empty()) { asked } else { Value::Null },
     });
     let _ = c.execute("DELETE FROM mcp_entries WHERE at < ?1", [here.now - KEPT]);
@@ -77,6 +120,9 @@ pub fn finish(db: &crate::state::db::Db, id: i64, words: &str, value: &Value, to
     let kept = |key: &str| value.get(key).filter(|v| !v.is_null()).cloned();
     data["says"] = json!(says(words, value));
     data["output"] = json!(cut(&output(words, value), OUTPUT));
+    if let Some(id) = value["waiting"].as_str() {
+        data["approval"] = json!(id);
+    }
     for key in ["problem", "link", "until", "why", "reason", "exit", "approved", "window", "kind"] {
         if let Some(v) = kept(key) {
             data[key] = v;
@@ -85,20 +131,25 @@ pub fn finish(db: &crate::state::db::Db, id: i64, words: &str, value: &Value, to
     // a command that only reads is read, whichever tool was asked
     if value.get("answer").is_some() {
         data["read"] = json!(true);
+        let line = data["line"].as_str().unwrap_or_default().to_string();
+        if let Some(view) = super::views::of(&line, &value["answer"]) {
+            data["view"] = view;
+        }
+    }
+    if value["commands"].is_array()
+        && let Some(view) = super::views::of("commands", &json!({ "commands": value["commands"] }))
+    {
+        data["view"] = view;
     }
     let changes = [&value["changes"], &value["plan"]["changes"], &value["wanted"]]
         .into_iter()
         .find(|c| c.as_array().is_some_and(|c| !c.is_empty()));
     if let Some(changes) = changes.and_then(Value::as_array) {
-        let short: Vec<Value> = changes
-            .iter()
-            .take(40)
-            .map(|c| {
-                let side = |key: &str| c[key].as_str().map(|t| cut(t.lines().next().unwrap_or_default(), 200));
-                json!({ "what": c["what"], "before": side("before"), "after": side("after"), "undo": side("undo") })
-            })
-            .collect();
-        data["changes"] = json!(short);
+        data["changes"] = short(changes);
+        // of a change that ended, how many were made
+        if matches!(state, "done" | "failed") && value["changes"].is_array() {
+            data["made"] = json!(value["changes"].as_array().map_or(0, Vec::len));
+        }
     }
     if let Some(waits) = value["plan"]["waits"].as_str() {
         data["waits"] = json!(waits);
@@ -123,6 +174,15 @@ pub fn finish(db: &crate::state::db::Db, id: i64, words: &str, value: &Value, to
         &format!("UPDATE mcp_entries SET state = ?2, data = ?3, ref = ?4, rev = {NEXT} WHERE id = ?1"),
         params![id, state, data.to_string(), waits_for],
     );
+}
+
+/// The changes as the list draws them: the first line of each side, and the undo.
+fn short(changes: &[Value]) -> Value {
+    let short = changes.iter().take(40).map(|c| {
+        let side = |key: &str| c[key].as_str().map(|t| cut(t.lines().next().unwrap_or_default(), 200));
+        json!({ "what": c["what"], "before": side("before"), "after": side("after"), "undo": side("undo") })
+    });
+    json!(short.collect::<Vec<_>>())
 }
 
 fn state_of(value: &Value) -> &'static str {
@@ -242,57 +302,69 @@ pub fn settled(db: &crate::state::db::Db, grant: &str, waited: &str, words: &str
     }
 }
 
-/// `moi_board`: a list for this chat from here on, with what came just before it.
-pub fn open(here: &Here<'_>, grant: &Grant, chat: &str) -> (String, Value, bool) {
+/// `moi_board`: the list of this chat. The first time it begins with what came just before it; shown
+/// again, it has all that the one before had, and that one stops.
+pub fn open(here: &Here<'_>, grant: &Grant, session: &str, list: Option<&str>) -> (String, Value, bool) {
     let c = here.db.conn();
     let Ok(id) = store::random(here.host(), 12) else {
         return said::no(Kind::Failed, "No random bytes.");
     };
-    // the calls of a chat that has no list yet began before it: the last few minutes are its own
-    let last: Option<i64> = c
-        .query_row(
-            "SELECT MAX(b.at, IFNULL((SELECT MAX(e.at) FROM mcp_entries e WHERE e.grant_id = b.grant_id AND e.chat = b.chat AND e.id >= b.first), 0))
-             FROM mcp_boards b WHERE b.grant_id = ?1 AND b.chat = ?2 ORDER BY b.rowid DESC LIMIT 1",
-            [&grant.id, chat],
+    let named = list.and_then(|id| board(&here.db, id)).filter(|b| b.grant == grant.id);
+    // a chat its app does not name is called after its first list
+    let chat = match (session, named) {
+        ("", Some(before)) => before.chat,
+        ("", None) => id.clone(),
+        (session, _) => session.to_string(),
+    };
+    let made = c.unchecked_transaction().and_then(|t| {
+        // the calls of a chat that has no list yet began before it: the last few minutes are its own
+        t.execute(
+            "UPDATE mcp_entries SET chat = ?2 WHERE grant_id = ?1 AND chat = '' AND at >= ?3",
+            params![grant.id, chat, here.now - BEFORE],
+        )?;
+        let next: i64 = t.query_row("SELECT IFNULL(MAX(id), 0) + 1 FROM mcp_entries", [], |r| r.get(0))?;
+        let first: i64 = t.query_row(
+            "SELECT IFNULL(MIN(id), ?3) FROM mcp_entries WHERE grant_id = ?1 AND chat = ?2",
+            params![grant.id, chat, next],
             |r| r.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    let since = if last.is_some_and(|at| here.now - at < BEFORE) { here.now + 1 } else { here.now - BEFORE };
-    let made = c.execute(
-        "INSERT INTO mcp_boards (id, grant_id, chat, at, first) VALUES (?1, ?2, ?3, ?4,
-           IFNULL((SELECT MIN(id) FROM mcp_entries WHERE grant_id = ?2 AND chat = ?3 AND at >= ?5),
-                  (SELECT IFNULL(MAX(id), 0) + 1 FROM mcp_entries)))",
-        params![id, grant.id, chat, here.now, since],
-    );
-    if let Err(e) = made {
-        return said::no(Kind::Failed, format!("The list could not be kept: {e}"));
+        )?;
+        let again = t.execute(
+            "UPDATE mcp_boards SET stops = ?3 WHERE grant_id = ?1 AND chat = ?2 AND stops IS NULL",
+            params![grant.id, chat, next],
+        )?;
+        t.execute(
+            "INSERT INTO mcp_boards (id, grant_id, chat, at, first, shown) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, grant.id, chat, here.now, first, next],
+        )?;
+        t.commit()?;
+        Ok(again > 0)
+    });
+    match made {
+        Ok(again) => (
+            format!(
+                "The list is in the chat{}. Its id is {id}: a call that gives it as `list` shows there by itself, with what went in and what came out.",
+                if again { " again, with everything it had; the one before it stopped" } else { "" }
+            ),
+            json!({ "ok": true, "board": id, "again": again }),
+            false,
+        ),
+        Err(e) => said::no(Kind::Failed, format!("The list could not be kept: {e}")),
     }
-    (
-        "The list is in the chat. Each call of moi's tools shows there by itself, with what went in and what came out."
-            .into(),
-        json!({ "ok": true, "board": id }),
-        false,
-    )
 }
 
 struct Board {
     grant: String,
     chat: String,
     first: i64,
-    end: i64,
+    /// The first entry that is not its own any more; none while it is the chat's list.
+    stops: Option<i64>,
 }
 
 fn board(db: &crate::state::db::Db, id: &str) -> Option<Board> {
     db.conn()
-        .query_row(
-            "SELECT b.grant_id, b.chat, b.first,
-               IFNULL((SELECT MIN(n.first) FROM mcp_boards n WHERE n.grant_id = b.grant_id AND n.chat = b.chat AND n.rowid > b.rowid), 9223372036854775807)
-             FROM mcp_boards b WHERE b.id = ?1",
-            [id],
-            |r| Ok(Board { grant: r.get(0)?, chat: r.get(1)?, first: r.get(2)?, end: r.get(3)? }),
-        )
+        .query_row("SELECT grant_id, chat, first, stops FROM mcp_boards WHERE id = ?1", [id], |r| {
+            Ok(Board { grant: r.get(0)?, chat: r.get(1)?, first: r.get(2)?, stops: r.get(3)? })
+        })
         .ok()
 }
 
@@ -309,7 +381,7 @@ pub fn feed(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, boo
     loop {
         refresh(here, grant, &b);
         let (rev, entries) = changed(&here.db, &b, after);
-        let over = b.end != i64::MAX || board(&here.db, id).is_none_or(|now| now.end != b.end);
+        let over = b.stops.is_some() || board(&here.db, id).is_none_or(|now| now.stops.is_some());
         if !entries.is_empty() || over || here.host().monotonic().saturating_sub(start) >= limit {
             return (
                 String::new(),
@@ -327,45 +399,79 @@ fn changed(db: &crate::state::db::Db, b: &Board, after: i64) -> (i64, Vec<Value>
             "SELECT * FROM (SELECT id, at, rev, state, data FROM mcp_entries
               WHERE grant_id = ?1 AND chat = ?2 AND id >= ?3 AND id < ?4 AND rev > ?5 ORDER BY id DESC LIMIT ?6) ORDER BY id",
         )?;
-        let rows = st.query_map(params![b.grant, b.chat, b.first, b.end, after, ENTRIES], |r| {
-            let mut data: Value = serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or(json!({}));
-            data["id"] = json!(r.get::<_, i64>(0)?);
-            data["at"] = json!(r.get::<_, i64>(1)?);
-            data["state"] = json!(r.get::<_, String>(3)?);
-            Ok((r.get::<_, i64>(2)?, data))
-        })?;
+        let rows =
+            st.query_map(params![b.grant, b.chat, b.first, b.stops.unwrap_or(i64::MAX), after, ENTRIES], |r| {
+                let mut data: Value = serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or(json!({}));
+                data["id"] = json!(r.get::<_, i64>(0)?);
+                data["at"] = json!(r.get::<_, i64>(1)?);
+                data["state"] = json!(r.get::<_, String>(3)?);
+                Ok((r.get::<_, i64>(2)?, data))
+            })?;
         rows.collect()
     };
     let found = read().unwrap_or_default();
     (found.iter().map(|(rev, _)| *rev).max().unwrap_or(0), found.into_iter().map(|(_, data)| data).collect())
 }
 
-/// Look at what the entries of a list wait for, whether or not the chat asks: the user's yes, or a job's end.
+/// Look at what the entries of a list wait for, whether or not the chat asks: the user's yes, a job's end,
+/// and each change of a job as it is made.
 fn refresh(here: &Here<'_>, grant: &Grant, b: &Board) {
-    let open: Vec<(i64, String, String)> = here
+    type Open = (i64, Option<String>, String, String);
+    let open: Vec<Open> = here
         .db
         .conn()
         .prepare(
-            "SELECT id, ref, state FROM mcp_entries WHERE grant_id = ?1 AND chat = ?2 AND id >= ?3 AND id < ?4
-               AND ref IS NOT NULL AND state IN ('waiting', 'running')",
+            "SELECT id, ref, state, data FROM mcp_entries WHERE grant_id = ?1 AND chat = ?2 AND id >= ?3 AND id < ?4
+               AND state IN ('waiting', 'running')",
         )
         .and_then(|mut st| {
-            let rows =
-                st.query_map(params![b.grant, b.chat, b.first, b.end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let rows = st.query_map(params![b.grant, b.chat, b.first, b.stops.unwrap_or(i64::MAX)], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
             rows.collect()
         })
         .unwrap_or_default();
-    for (id, waited, state) in open {
-        match super::tools::look(here, grant, &waited) {
-            super::tools::Look::Ended((words, mut value, _)) => {
-                said::same(&mut value);
-                finish(&here.db, id, &words, &value, None);
-            }
-            super::tools::Look::Runs if state == "waiting" => {
-                let sql = format!("UPDATE mcp_entries SET state = 'running', rev = {NEXT} WHERE id = ?1");
-                let _ = here.db.conn().execute(&sql, [id]);
-            }
-            _ => {}
+    for (id, waited, state, data) in open {
+        let look = waited.as_deref().map(|waited| super::tools::look(here, grant, waited));
+        if let Some(super::tools::Look::Ended((words, mut value, _))) = look {
+            said::same(&mut value);
+            finish(&here.db, id, &words, &value, None);
+            continue;
         }
+        let runs = state == "running" || matches!(look, Some(super::tools::Look::Runs));
+        let mut data: Value = serde_json::from_str(&data).unwrap_or(json!({}));
+        let made = if runs { made(here, waited.as_deref(), data["plan"].as_str()) } else { None };
+        let more = made.is_some_and(|n| data["made"].as_u64().unwrap_or(0) < n);
+        if let (true, Some(n)) = (more, made) {
+            data["made"] = json!(n);
+        }
+        if more || (runs && state == "waiting") {
+            let sql = format!("UPDATE mcp_entries SET state = 'running', data = ?2, rev = {NEXT} WHERE id = ?1");
+            let _ = here.db.conn().execute(&sql, params![id, data.to_string()]);
+        }
+    }
+}
+
+/// How many changes the job of an approval, or of a plan that is applied, has made so far.
+fn made(here: &Here<'_>, waited: Option<&str>, plan: Option<&str>) -> Option<u64> {
+    let s = here.store();
+    let approved = waited.and_then(|id| s.approval(id).ok().flatten()).map(|a| a.plan);
+    let of = approved.as_deref().or(plan).and_then(|id| s.plan(id).ok().flatten());
+    let job = of.and_then(|(_, p, _)| p["job"].as_str().map(str::to_string)).or_else(|| waited.map(str::to_string))?;
+    s.job(&job).ok().flatten()?.changes.as_array().map(|c| c.len() as u64)
+}
+
+/// `moi_board_deny`: the user's no, said in the list. A yes needs their passkey, on moi's own page; a no
+/// lets nothing through, so whoever says it can only stop what this grant itself asked for.
+pub fn deny(here: &Here<'_>, grant: &Grant, args: &Value) -> (String, Value, bool) {
+    let id = args["approval"].as_str().unwrap_or_default();
+    let mine = here.store().approval(id).ok().flatten().is_some_and(|a| a.grant == grant.id);
+    if !mine {
+        return said::no(Kind::Missing, "No approval of this grant's has this id.");
+    }
+    let reason: String = args["reason"].as_str().unwrap_or_default().trim().chars().take(400).collect();
+    match super::approvals::deny(here, id, Some(reason.as_str()).filter(|r| !r.is_empty()), "in the chat's list") {
+        Ok(()) => ("Denied: nothing changes.".into(), json!({ "ok": true, "state": "denied" }), false),
+        Err(why) => said::no(Kind::Failed, format!("It was not denied: {why}.")),
     }
 }

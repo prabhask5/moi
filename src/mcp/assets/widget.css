@@ -4,22 +4,22 @@
 html,body{background:transparent;min-height:0}
 body{padding:0 4px 5px 0}
 .wg{--h:120px;border:var(--edge);border-radius:16px;box-shadow:4px 4px 0 var(--mis);background:var(--sheet);overflow:hidden}
-.wg .series{--h:120px}.wg .series .pr{flex:1 1 0}.wb{padding:16px 20px 20px}
+.wg .series{--h:120px;height:var(--h)}.wg .series .pr{flex:1 1 0}.wb{padding:16px 20px 20px}
 .wt{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--under)}.wt h2{margin:0;font-size:22px;min-width:0}.wt>span{flex:none}
 .wt .stamp{font-size:17px;letter-spacing:3px;padding:6px 10px 5px;border-width:3px}
 .wg .btn{margin:0}.wg .btn.s{height:44px}.wg .quote{padding:0}
 :root{--bad:#C4402F;--good:#2F7F59;--pos:#A8447A}:root.dark{--bad:#FF7A6B;--good:#7FD3A4;--pos:#FF8CC0}
 .series .pr{cursor:pointer}.wt{margin-bottom:14px}.wt .chip{font-variant-numeric:tabular-nums}
 .calls{display:block;width:100%;overflow:visible;margin-bottom:var(--under)}.calls *{transform-box:fill-box;transform-origin:center}
-.calls circle{fill:var(--ink);transition:r .3s var(--pop)}.calls .lit{fill:var(--pink);animation:beat 700ms ease-in-out infinite}.calls .not{fill:none;stroke:var(--ink);stroke-width:1.2}.calls .yet{fill:var(--soft);stroke:none;opacity:.35}
+.calls circle{fill:var(--ink);transition:r .3s var(--pop)}.calls .lit{fill:var(--pink);animation:beat 1.6s ease-in-out infinite}.calls .not{fill:none;stroke:var(--ink);stroke-width:1.2}.calls .yet{fill:var(--soft);stroke:none;opacity:.35}
 .calls path{stroke:var(--bad);stroke-width:2.6;stroke-linecap:round;animation:pop0 260ms var(--pop) both}.calls path.yet{stroke:var(--soft)}
-.needs:not(:empty){display:grid;gap:10px;margin-bottom:var(--under)}.need{display:flex;align-items:center;gap:14px;padding:13px 14px;flex-wrap:wrap}.need .g{flex:1 1 240px;min-width:0}.need b{display:block;overflow-wrap:anywhere}.need .g span{display:block}
+.needs:not(:empty){display:grid;gap:10px;padding-bottom:var(--under)}.need{display:flex;align-items:center;gap:14px;padding:13px 14px;flex-wrap:wrap}.need .g{flex:1 1 170px;min-width:0}.need b{display:block;font:600 13.5px/1.4 var(--mono);overflow-wrap:anywhere}.need .g span{display:block}
 .tools{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 .pick{display:flex;border:var(--edge);border-radius:12px;overflow:hidden;background:var(--paper);flex:1 1 230px}
 .pick button{flex:1;height:44px;font-size:13px;font-weight:600;text-align:center;padding:0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}.pick button+button{border-left:var(--edge)}.pick [aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .pick button:focus-visible{outline-offset:-4px}
 .find{flex:1 1 200px;height:47px;border:var(--edge);border-radius:12px;background:var(--field);padding:0 14px;font-size:16px;min-width:0;color:var(--ink)}.find::placeholder{color:var(--ink2);opacity:1}
-.list{border:var(--edge);border-radius:16px;box-shadow:3px 3px 0 var(--mis);background:var(--paper);max-height:460px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-color:var(--soft) transparent;scrollbar-width:thin}
+.list{border:var(--edge);border-radius:16px;box-shadow:3px 3px 0 var(--mis);background:var(--paper);max-height:380px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-color:var(--soft) transparent;scrollbar-width:thin}
 .call.out,.call.yet{display:none}.call:not(.out)~.call{border-top:1.5px dashed color-mix(in srgb,var(--line) 30%,transparent)}
 .call>button{display:flex;align-items:center;gap:12px;width:100%;padding:9px 14px;min-height:62px;text-align:left}
 .call>button:focus-visible{outline-offset:-3px;border-radius:14px}
@@ -27,13 +27,56 @@ body{padding:0 4px 5px 0}
 .call .pr{width:44px;height:44px;border-radius:9px;flex:none}
 .call .g{flex:1;min-width:0}.call .g>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.call .g b{font:600 13px/1.4 var(--mono)}.says{color:var(--ink2);font-size:13px;min-height:1.4em}
 .how{font-size:12.5px;font-weight:600;white-space:nowrap;text-align:right;color:var(--good)}.how.bad{color:var(--bad)}.how.run,.how.not{color:var(--ink2)}.how.wait{color:var(--pos)}.how.set{animation:setin 350ms var(--pop) both}
-.call.new .g b{animation:type 420ms steps(26,end) both}
 .fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .34s var(--spring);visibility:hidden}.open>.fold{grid-template-rows:1fr;visibility:visible}.fold>div{overflow:hidden;min-height:0}
 .io{padding:2px 14px 16px 70px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}.io>div>p{font-size:12.5px;font-weight:600;margin-bottom:5px}.io .say{color:var(--ink2);font-size:13px}
 .io .term.pad{padding:10px 13px;border-radius:12px;box-shadow:none;max-height:320px;overflow:auto}
-.made{display:grid;gap:9px}.made b,.made span{display:block;font-size:13px;overflow-wrap:anywhere}.made span{color:var(--ink2)}.made code{font:12px/1.6 var(--mono)}
 .none{padding:34px 20px;text-align:center;color:var(--ink2)}
 .end{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:var(--under);min-height:44px}.end p{flex:1 1 0;margin:0}
-@keyframes beat{50%{transform:scale(1.7)}}@keyframes setin{from{transform:scale(.3)}}
+@keyframes beat{50%{transform:scale(1.35)}}@keyframes setin{from{transform:scale(.3)}}
 @media(max-width:480px){.wb{padding:14px 12px 16px}.wt{flex-wrap:nowrap}.wt h2{font-size:20px}.io{padding-left:14px}.wg .series{--h:88px}}
 @media(prefers-reduced-motion:reduce){.fold{transition:none}}
+.over .calls .lit{animation:none}
+
+/* the latest call, large, and each one again in its row: scenes.js draws them */
+.stage{box-sizing:border-box;border:var(--edge);border-radius:16px;box-shadow:3px 3px 0 var(--mis);background:var(--field);padding:14px 16px 16px;margin-bottom:var(--under);min-height:132px}
+.sh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}.tag{font-size:12.5px;font-weight:600;color:var(--ink2)}
+.now-on>.cmd{font:600 15px/1.45 var(--mono);margin:0 0 12px;overflow-wrap:anywhere}
+.scene{position:relative;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}.scene p{margin:0}.scene .say{color:var(--ink2);font-size:13.5px}.scene .wrong{font-weight:600;color:var(--bad);overflow-wrap:anywhere}.scene .quote{font-size:19px}.scene .more{margin-top:9px}
+.beside{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}.beside .stamp{font-size:21px;letter-spacing:3px;padding:8px 13px 6px;margin:8px 6px 8px 4px}:is(.beside,.tty) .stamp small{font-size:10px;letter-spacing:1.5px;text-align:center}
+.marks{display:grid;gap:9px}.mark{display:flex;gap:11px;align-items:flex-start;min-width:0}.mark .g{min-width:0;flex:1}.mark b,.mark span{display:block;font-size:13.5px;overflow-wrap:anywhere}.mark span{color:var(--ink2);font-size:13px}:is(.denied,.expired) .mark s{text-decoration:none}.mark em{font-style:normal;color:var(--ink)}.mark code{display:inline-block;margin-top:3px;font:12px/1.6 var(--mono);color:var(--pos)}
+.ring{width:21px;height:21px;flex:none;fill:none;stroke:var(--line);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;overflow:visible}.ring.ok circle{fill:var(--good);stroke:var(--good)}.ring.bad circle{fill:var(--bad);stroke:var(--bad)}.ring.ok path,.ring.bad path{stroke:var(--paper);stroke-width:2.4;stroke-dasharray:1}
+.ring.now circle{stroke:var(--pink);stroke-width:3;stroke-dasharray:3 5.4;transform-origin:12px 12px;animation:spin 2.4s linear infinite}
+.way .mark{position:relative;padding-bottom:7px}.way .mark:not(:last-child)::before{content:"";position:absolute;left:9.6px;top:24px;bottom:-7px;border-left:1.8px dashed var(--soft)}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:10px}.app{border:var(--edge);border-radius:12px;background:var(--paper);padding:10px 12px;display:grid;gap:6px;min-width:0}.app .q{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ap{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0}.ap b{font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap .how::first-letter{text-transform:uppercase}.ap .how{display:inline-block}
+.day{display:block;width:100%;height:auto}.day circle{fill:var(--soft);transform-box:fill-box;transform-origin:center}.day .un{opacity:.6}.day .lo{fill:var(--bad)}
+.graphs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 18px}.graph{min-width:0}.graph svg{display:block;width:100%;height:46px;margin:5px 0 4px}.graph rect{fill:var(--soft);transform-box:fill-box;transform-origin:bottom}.graph .hi{fill:var(--pink)}.now{font:600 13.5px/1.3 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.diff{display:grid;gap:12px}.file{min-width:0}.file .ap b{font:600 12.5px/1.5 var(--mono);direction:ltr}.file .lines{border:var(--edge);border-radius:12px;overflow:auto;background:var(--paper);margin-top:5px;padding:6px 0;max-height:300px}.lines span{display:block;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}.file .lines span{padding:0 12px}
+.add{background:color-mix(in srgb,var(--good) 17%,transparent)}.del{background:color-mix(in srgb,var(--bad) 15%,transparent)}.at{color:var(--ink2)}
+.moments{display:grid;grid-template-columns:auto 12px minmax(0,1fr);gap:0 11px}.moment{display:grid;grid-column:1/-1;grid-template-columns:subgrid}.moment time{font:12px/1.65 var(--mono);color:var(--ink2);text-align:right;white-space:nowrap}.moment{overflow:hidden}.moment i{position:relative;width:10px;height:10px;border-radius:50%;background:var(--pink);margin-top:5px}.moment i.bad{background:var(--bad)}.moment .g{padding-bottom:11px;min-width:0}.moment b,.moment .g span{display:block;font-size:13.5px;overflow-wrap:anywhere}.moment .g span{color:var(--ink2);font-size:13px}
+.moment:not(:last-child) i::after{content:"";position:absolute;left:4.2px;top:13px;height:200px;border-left:1.6px solid var(--soft);opacity:.6}.moments{overflow:hidden}
+.wide{overflow-x:auto}.wide table{border-collapse:collapse;width:100%;font-size:13px}.wide th{text-align:left;font-weight:600;color:var(--ink2);padding:0 14px 6px 0;white-space:nowrap}.wide th::first-letter,.values dt::first-letter{text-transform:uppercase}.wide td{padding:6px 14px 6px 0;border-top:1.5px dashed color-mix(in srgb,var(--line) 30%,transparent);vertical-align:top;overflow-wrap:break-word;max-width:230px}.wide td:first-child{font-weight:600}
+.values{display:grid;gap:5px;margin:0}.values>div{display:flex;gap:12px;font-size:13.5px}.values dt{color:var(--ink2);flex:0 0 34%}.values dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.asks{display:grid;gap:7px}.asks p{padding-left:12px;border-left:3px solid var(--pink);font-size:13.5px;overflow-wrap:anywhere}
+.scene .drain{margin:2px 0 0}.scene .drain .ft span:first-child{white-space:nowrap}.drain circle{fill:var(--ink)}.drain .lit{fill:var(--pink)}.drain .out{fill:var(--soft);opacity:.35}
+.answer{display:flex;gap:10px;flex-wrap:wrap}.answer .btn{flex:1 1 130px;height:47px;width:auto}.answer .btn.k{flex-grow:2}.answer .find{flex:1 0 100%}.answer .said-error{flex-basis:100%;margin:0}.answer .said-error:empty{display:none}
+.scene .term.pad{border-radius:12px;box-shadow:none;padding:10px 13px;max-height:300px;overflow:auto}
+/* as root: a terminal printed in full ink, the same in light and dark */
+.tty{--tp:#F5F0E6;--tg:#222E75;border:1.5px solid var(--line);border-radius:14px;overflow:hidden;background:var(--tg);color:var(--tp);box-shadow:3px 3px 0 var(--pink)}:root.dark .tty{--tp:#E6E3F4;--tg:#0D0E14}
+.tty .bar{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:8px 14px;font-size:12.5px;border-bottom:1.5px solid color-mix(in srgb,var(--tp) 28%,transparent);background:radial-gradient(circle,color-mix(in srgb,var(--pink) 55%,transparent) 1.3px,transparent 1.6px) 0 0/7px 7px}.tty .bar b{background:var(--pink);color:#1B2257;border-radius:6px;padding:2px 8px}.tty .bar span{background:var(--tg);border-radius:6px;padding:2px 8px}.tty .bar span:empty{display:none}
+.tty .out{padding:12px 14px;max-height:340px;overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--tp) 40%,transparent) transparent}.tty .cmd{font:600 13px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap}.tty .cmd i{color:var(--pink);font-style:normal}.tty .lines{margin-top:6px;width:max-content;min-width:100%}.tty .lines span{white-space:pre;overflow-wrap:normal}.tty .rest{margin-top:6px;font-size:12.5px;opacity:.8}
+.tty .cur{width:8px;height:16px;background:var(--pink);margin-top:7px}.tty.on .cur{animation:blink 1s steps(1) infinite}
+.tty .foot{display:flex;gap:9px;align-items:center;padding:9px 14px;font-size:13px;border-top:1.5px solid color-mix(in srgb,var(--tp) 28%,transparent)}.tty .ring{stroke:none}.tty .ring.ok circle{fill:#7FD3A4}.tty .ring.bad circle{fill:#FF7A6B}.tty .ring path{stroke:var(--tg)!important}.tty .foot>span{opacity:.85}.tty .foot .stamp{margin:4px 4px 4px auto;font-size:17px;padding:6px 10px 4px;border-width:3px;color:var(--pink);border-color:var(--pink)}.tty .foot .stamp.b{color:var(--tp);border-color:var(--tp)}
+.bones{display:grid;gap:10px}.bones i{height:13px;border-radius:4px;background:radial-gradient(circle,var(--soft) 1.8px,transparent 2.1px) 0 0/9px 13px;animation:breathe 1.1s ease-in-out infinite}.bones i:nth-child(2){width:78%;animation-delay:.15s}.bones i:nth-child(3){width:52%;animation-delay:.3s}
+.io details summary{font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:4px 0}.io details .term{margin-top:6px}
+/* what is new comes in, each part a little after the one before it; nothing springs back, and what stands is left alone */
+.moves :is(.mark,.app,.graph,.moment,tbody tr,.values>div,.lines,.say,.asks,.quote,.wrong,.drain,.answer,.tty,.scene>.term){animation:come 260ms var(--ease) both;animation-delay:calc(var(--i,0)*32ms)}
+.moves .tty .lines{animation:wipe 420ms 120ms ease-out both}.moves .tty .foot{animation:fade 240ms 380ms both}
+.moves .ring path{animation:draw 260ms ease-out both;animation-delay:calc(90ms + var(--i,0)*32ms)}
+.moves .graph svg{animation:grow 460ms var(--ease) both;animation-delay:calc(60ms + var(--i,0)*32ms);transform-origin:bottom}.moves .day{animation:wide 420ms ease-out both;animation-delay:calc(60ms + var(--i,0)*32ms)}
+.moves .stamp{animation:stamp 380ms 120ms var(--bounce) both}
+.wg .call.new,.wg .need.new{animation:come 240ms var(--ease) both}.series{position:relative}.layer{position:absolute;inset:0;display:flex}.layer.own{background:var(--sheet)}
+@keyframes come{from{opacity:0;transform:translateY(5px)}}@keyframes wipe{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}@keyframes wide{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes grow{from{transform:scaleY(0)}}@keyframes blink{50%{opacity:0}}
+@media(max-width:480px){.stage{padding:12px 13px 14px}.beside .stamp,.tty .foot .stamp{font-size:14px;letter-spacing:1.5px;padding:7px 8px 5px;border-width:3px}:is(.beside,.tty) .stamp small{font-size:9px;letter-spacing:.6px}.apps{grid-template-columns:minmax(0,1fr)}.values dt{flex-basis:42%}}
+@media(prefers-reduced-motion:reduce){.stage,.stage *,.bones i{animation:none!important}}

@@ -25,6 +25,7 @@ pub mod serve;
 pub mod store;
 pub mod tiers;
 pub mod tools;
+pub mod views;
 pub mod webauthn;
 pub mod widgets;
 pub mod words;

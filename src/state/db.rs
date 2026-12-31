@@ -450,6 +450,15 @@ pub const MIGRATIONS: &[Migration] = &[
         DROP TABLE app_pairs;
     ",
     },
+    Migration {
+        version: 22,
+        name: "a list is shown again",
+        sql: "
+        -- the first entry made after it was shown, and where it stops: it was shown again further down
+        ALTER TABLE mcp_boards ADD COLUMN shown INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE mcp_boards ADD COLUMN stops INTEGER;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
