@@ -28,10 +28,26 @@ const SETS = {
 const REGISTER = [1.6, 1.2];
 
 const dusk = matchMedia("(prefers-color-scheme: dark)");
+/* An iPhone turns an app that is out of sight to light and back, for its pictures of it: what is drawn stays as it
+   was until somebody looks again. */
+let seen = dusk.matches;
+const told = new Set();
+const dusks = () => {
+  if (document.hidden || seen === dusk.matches) return;
+  seen = dusk.matches;
+  told.forEach((then) => then());
+};
+dusk.addEventListener("change", dusks);
+addEventListener("visibilitychange", dusks);
+/** `then` whenever the device goes from day to night or back, until `signal`. */
+export const atDusk = (then, signal) => {
+  told.add(then);
+  signal?.addEventListener("abort", () => told.delete(then));
+};
 /** Whether it is night: the device's setting, or the one chosen on this page. */
 export const night = () => {
   const c = document.documentElement.classList;
-  return c.contains("dark") || (dusk.matches && !c.contains("light"));
+  return c.contains("dark") || (seen && !c.contains("light"));
 };
 export const clamp = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 export const lerp = (a, b, t) => a + (b - a) * t;

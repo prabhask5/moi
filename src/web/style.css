@@ -150,6 +150,9 @@ p.lower, .lower { margin-bottom: 12px; }
 .btn[aria-busy]::after, .say .do[aria-busy]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(46px, 100% - 12px); height: 12px; background: radial-gradient(circle closest-side, currentColor 92%, transparent) 0 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 50% 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 100% 50% / 12px 100% no-repeat; animation: swells 1s infinite; }
 .btn[aria-busy], .say .do[aria-busy] { -webkit-text-fill-color: transparent; }
 .btn[aria-busy] .icon { opacity: 0; }
+/* who or what is being let go is struck through meanwhile */
+.row .grow > b { width: fit-content; max-width: 100%; background: linear-gradient(var(--pink), var(--pink)) no-repeat 0 55% / 0 2px; transition: background-size .3s cubic-bezier(.2, 1, .3, 1); }
+.row:has(:is([data-do="device:out"], [data-do="token:stop"], [data-do="passkey:remove"], [data-do="link:revoke"], [data-do="end:grant"])[aria-busy]) .grow > b { background-size: 100% 2px; }
 /* what has no words of its own: its knob, or its icon, swells */
 .toggle[aria-busy]::after, button[aria-busy]:not(.btn) .icon, .going .icon, .going canvas { animation: breathes .9s infinite ease-in-out; }
 @keyframes breathes { 50% { scale: .62; } }

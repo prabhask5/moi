@@ -1,7 +1,7 @@
 /* The passcode: the keypad, its lock, and what this device keeps to open by itself.
    ARCHITECTURE.md § The app (Getting in). The keypad has no words of its own and no button that sends:
    the last digit does. The page before moi, the lock and every risky action ask on this one. */
-import { draw } from "./dots.js";
+import { atDusk, draw } from "./dots.js";
 import { POP, calm, mv, pause, run } from "./moves.js";
 import { icon } from "./parts.js";
 
@@ -26,12 +26,12 @@ export class Lock {
     // in the next frame: what is drawn for the first time is watched from then on, and not in the middle of looking
     this.see = new ResizeObserver(() => requestAnimationFrame(() => this.rest()));
     this.see.observe(cv);
-    this.dusk = matchMedia("(prefers-color-scheme: dark)");
-    this.dusk.addEventListener("change", (this.again = () => this.rest()));
+    this.off = new AbortController();
+    atDusk(() => this.rest(), this.off.signal);
   }
   close() {
     this.see.disconnect();
-    this.dusk.removeEventListener("change", this.again);
+    this.off.abort();
   }
   shape(n) {
     const w = this.cv.clientWidth, h = this.cv.clientHeight, big = w > 500;
@@ -220,7 +220,7 @@ export class Pad {
   async asks() {
     if (this.busy) return;
     this.busy = true;
-    const b = this.el.querySelector('[data-pad="passkey"]'), shows = setTimeout(() => b.setAttribute("aria-busy", "true"), 160);
+    const b = this.el.querySelector('[data-pad="passkey"]'), shows = setTimeout(() => b.setAttribute("aria-busy", "true"), 120);
     try {
       if ((await this.passkey(this)) !== "on") return;
     } catch (e) {

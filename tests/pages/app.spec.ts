@@ -498,11 +498,37 @@ test("a context link that is made or ended moves where it was pressed, until it 
   await expect(title(page)).toBeVisible();
   await page.waitForTimeout(700);
   await says([one], 1);
-  const revoke = does(page, "link:revoke");
+  const revoke = does(page, "link:revoke"), name = view(page).locator(".row .grow > b").first();
+  const struck = () => name.evaluate((e) => getComputedStyle(e).backgroundSize);
+  expect(await struck()).toMatch(/^0(%|px) /);
   await revoke.click();
   await moves(revoke, 3200);
+  expect(await struck()).toMatch(/^100% /);
   await says([], turn);
   await expect(revoke).toHaveCount(0);
+});
+
+test("Try now stays for as long as the server does not answer", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  await page.goto(`${s.origin}/`);
+  await expect(title(page)).toBeVisible();
+  let away = true;
+  await page.route("**/api/v1/**", async (route) => {
+    if (!away) return route.fallback();
+    await new Promise((ok) => setTimeout(ok, 700));
+    await route.abort();
+  });
+  const said = page.locator(".say"), tries = page.locator(".say .do");
+  await page.evaluate(`import(document.querySelector("script[type=module]").src.replace(/app\\.js$/, "server.js")).then((m) => m.again())`);
+  await expect(said).toContainText("answering", { timeout: 15_000 });
+  await tries.click();
+  await page.waitForTimeout(300);
+  await expect(tries).toHaveAttribute("aria-busy", "true");
+  await expect(tries).not.toHaveAttribute("aria-busy", "true", { timeout: 5000 });
+  await expect(tries).toHaveText("Try now");
+  away = false;
+  await tries.click();
+  await expect(said.last()).toContainText("Back online.");
 });
 
 test("a button is at work until the page has what it did, on whichever device it was pressed", async ({ page, context }) => {

@@ -4,7 +4,7 @@
 import { FitAddon } from "./xterm/fit.mjs";
 import { WebLinksAddon } from "./xterm/links.mjs";
 import { Terminal as Screen } from "./xterm/xterm.mjs";
-import { night } from "./dots.js";
+import { atDusk, night } from "./dots.js";
 import { mv } from "./moves.js";
 
 const sheet = document.createElement("link");
@@ -75,7 +75,7 @@ export class Terminal {
     this.seen.observe(place);
     if (!wide) this.row(keys);
     this.touches(signal);
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => (this.term.options.theme = theme()), { signal });
+    atDusk(() => (this.term.options.theme = theme()), signal);
     addEventListener("moi:types", (e) => [...e.detail].forEach((c, i) => setTimeout(() => this.sends(c), i * 60)), { signal });
     addEventListener("moi:cut", (e) => shell.cut?.(e.detail), { signal });
     visualViewport?.addEventListener("resize", () => this.keyboard(), { signal });
