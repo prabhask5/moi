@@ -77,4 +77,4 @@ The tests run on macOS and Linux and never touch the machine they run on: they g
 
 ## License
 
-[MIT](LICENSE) © 2026 Prabhas Kurapati
+[MIT](LICENSE) © 2026 Claude Code

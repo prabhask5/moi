@@ -698,21 +698,20 @@ pub fn demo(
     let state = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
     let cx = routes::Cx { host, loaded: &loaded, state: &state, db };
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let asked = public::Asked {
-        open: Some(open_paths(&loaded.config.app)),
-        editing: Some(entry),
-        yes: true,
-        ..public::Asked::default()
-    };
+    let open = open_paths(&loaded.config.app);
+    let asked = public::Asked { open: Some(open.clone()), editing: Some(entry), yes: true, ..public::Asked::default() };
     match public::plan(&cx, &docker, &asked)? {
         public::Planned::Go(plan) => routes::open(&cx, &docker, false)
             .and_then(|opened| public::apply(&cx, &opened, &plan))
             .map(|_| ())
-            .map_err(|why| Error::Usage(format!("{}. `moi app demo {word}` tries again", loaded.masker.mask(&why)))),
+            .map_err(|why| Error::Usage(format!("{}. `moi app demo {word}` tries again", loaded.masker.mask(&why))))?,
         // its path is as asked already: it was opened or closed by hand (`moi route edit`)
-        public::Planned::Stop(_, true) => Ok(()),
-        public::Planned::Stop(why, false) => Err(Error::Usage(loaded.masker.mask(&why).to_string())),
+        public::Planned::Stop(_, true) => {}
+        public::Planned::Stop(why, false) => return Err(Error::Usage(loaded.masker.mask(&why).to_string())),
     }
+    // said here, or the daemon's next look would take what the user opens or closes until then for moi's own to say
+    db.set_setting(OPENED, &open);
+    Ok(())
 }
 
 /// The app's public name: a route of moi's that the tunnel leads straight to moi-app, which listens on this
@@ -772,7 +771,9 @@ fn lead(cx: &crate::routes::Cx<'_>, name: &str, listen: &str, yes: bool) -> Resu
     match public::plan(cx, &docker, &asked).map_err(|e| e.to_string())? {
         public::Planned::Go(plan) => {
             let opened = routes::open(cx, &docker, false)?;
-            public::apply(cx, &opened, &plan).map(|_| ())
+            public::apply(cx, &opened, &plan)?;
+            cx.db.set_setting(OPENED, &open_paths(&cx.loaded.config.app));
+            Ok(())
         }
         public::Planned::Stop(why, _) => Err(why),
     }
