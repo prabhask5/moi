@@ -104,6 +104,17 @@ pub fn subscribe(here: &Here<'_>, who: &Who) -> Result<Value, String> {
     sent.map(|()| json!({ "ok": true, "device": id }))
 }
 
+/// `DELETE /api/push`: this browser rings no more.
+pub fn hush(here: &Here<'_>, who: &Who) -> Result<Value, String> {
+    let session = who.session().ok_or("only a browser that is signed in rings")?;
+    here.db
+        .conn()
+        .execute("DELETE FROM app_devices WHERE session = ?1", [session])
+        .map_err(|e| format!("that was not kept: {e}"))?;
+    here.cx.live.stir();
+    Ok(json!({ "ok": true }))
+}
+
 /// `POST /api/rang`: the test arrived on this device.
 pub fn rang(here: &Here<'_>, who: &Who) -> Result<Value, String> {
     let session = who.session().ok_or("only a browser that is signed in rings")?;

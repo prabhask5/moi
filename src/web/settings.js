@@ -71,11 +71,11 @@ export const tokens = ({ D, ui, now }) => {
   });
 };
 export const notifications = ({ D, now }) => {
-  const s = D.settings, all = D.pages !== "mcp";
-  const device = (d) => row(dot(d.rings ? "up" : "off"), d.here ? `This ${esc(d.name)}` : esc(d.name), d.last ? `last push ${when(d.last, now)}` : "no push yet", button("Test", { do: "push:test", on: d.id }), { key: `ring-${d.id}` });
+  const s = D.settings, all = D.pages !== "mcp", mine = s.ringing.find((d) => d.here), others = s.ringing.filter((d) => !d.here);
+  const device = (d) => row(dot(d.rings ? "up" : "off"), esc(d.name), d.last ? `last push ${when(d.last, now)}` : "no push yet", button("Test", { do: "push:test", on: d.id }), { key: `ring-${d.id}` });
   return column({
     title: "Notifications",
-    body: `${list(all && row("", "Something is down", s.here_rings ? "and when it is up again" : "and when it is up again, once this device rings", s.here_rings ? toggle(s.rings_down, "push:down", "Something is down") : "", { key: "down" }), row("", "A session asks you", "always rings", "", { key: "asks" }))}${s.ringing.length ? h2("Devices that ring") + list(s.ringing.map(device)) : ""}${s.here_rings ? "" : `<div class="over">${button("Let this device ring", { b: 1, k: !s.ringing.length, do: "push:on" })}</div>`}`,
+    body: `${list(row("", "On this device", s.here_rings ? "also while moi is closed" : "off: nothing rings here", toggle(s.here_rings, s.here_rings ? "push:off" : "push:on", "Notifications on this device"), { key: "here" }), s.here_rings && mine && row("", "Send a test", "it comes in a moment", button("Send", { do: "push:test", on: mine.id }), { key: `ring-${mine.id}` }))}${h2("What rings")}${list(all && row("", "Something is down", s.here_rings ? "and when it is up again" : "and when it is up again, once this device rings", s.here_rings ? toggle(s.rings_down, "push:down", "Something is down") : "", { key: "down" }), row("", "A session asks you", s.here_rings ? "always rings" : "once this device rings", "", { key: "asks" }))}${others.length ? h2("Other devices that ring") + list(others.map(device)) : ""}`,
     back: BACK,
     right: "",
   });

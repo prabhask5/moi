@@ -725,6 +725,14 @@ const verbs = {
       wrong(Object.assign(e, { title: "it can't ring yet" }));
     }
   },
+  "push:off": async () => {
+    try {
+      await source.hush();
+      done("Notifications are off here.");
+    } catch (e) {
+      wrong(e);
+    }
+  },
   "push:down": () => act("push down", { on: !D.settings.rings_down }),
   "push:test": async (id) => (await act("app devices test", { device: id })) && done("The test is on its way.", `${D.settings.ringing.find((d) => d.id === id)?.name || "It"} rings in a moment.`),
   link,
