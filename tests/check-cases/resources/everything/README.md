@@ -1,1 +1,1 @@
-All branches at once: the order of `bad` (swap, CPU, RAM, temperature, OOM) and the single space before `|`.
+All branches at once: the order of `bad` (swap, CPU, RAM, temperature, OOM) and the single space before `|`. The kernel keeps no count of what waits for memory here, so how much is taken decides alone.

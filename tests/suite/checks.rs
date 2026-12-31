@@ -520,7 +520,7 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
     s.host
         .write(
             Path::new("/proc/meminfo"),
-            b"MemTotal: 16163412 kB\nMemAvailable: 9876540 kB\nSwapTotal: 4194300 kB\nSwapFree: 400000 kB\n",
+            b"MemTotal: 16163412 kB\nMemAvailable: 6142096 kB\nSwapTotal: 4194300 kB\nSwapFree: 400000 kB\n",
             0o644,
         )
         .unwrap();
@@ -534,7 +534,7 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
     assert_eq!(code, 1);
     assert!(
         out.starts_with(
-            "[resources] down: Problem: swap read back at 2 MB/s for 15+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n[storage] up: "
+            "[resources] down: Problem: swap read back at 2 MB/s for 15+ min (memory pressure) | RAM 62%, swap 90%, CPU 48C\n[storage] up: "
         ),
         "{out}"
     );
@@ -542,7 +542,7 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
     let (code, out) = s.moi(&["check", "resources"]);
     assert_eq!(
         (code, out.as_str()),
-        (1, "down: Problem: swap read back at 2 MB/s for 15+ min (memory pressure) | RAM 38%, swap 90%, CPU 48C\n")
+        (1, "down: Problem: swap read back at 2 MB/s for 15+ min (memory pressure) | RAM 62%, swap 90%, CPU 48C\n")
     );
 
     let (code, out) = s.moi(&["check", "--json"]);

@@ -120,6 +120,8 @@ fn resources_messages() {
             "swap-full-first-run",
             "swap-busy",
             "swap-busy-for-long",
+            "swap-busy-nothing-waits",
+            "swap-busy-room-left",
             "swap-burst",
             "swap-calmed-down",
             "swap-after-a-boot",
