@@ -37,3 +37,4 @@ body{padding:0 4px 5px 0}
 @keyframes beat{50%{transform:scale(1.7)}}@keyframes setin{from{transform:scale(.3)}}
 @media(max-width:480px){.wb{padding:14px 12px 16px}.wt{flex-wrap:nowrap}.wt h2{font-size:20px}.io{padding-left:14px}.wg .series{--h:88px}}
 @media(prefers-reduced-motion:reduce){.fold{transition:none}}
+.over .calls .lit{animation:none}

@@ -47,7 +47,8 @@ async function chat(page: Page, app: App, said: string, result: object, theme = 
     await page.exposeFunction("moiCall", async (name: string, args: object) => {
       hosts.get(page)!.host.calls.push(name);
       const { feed } = hosts.get(page)!;
-      if (feed) return feed;
+      // what is played is given once, and nothing is new after it
+      if (feed) return hosts.get(page)!.host.calls.length > 1 ? { structuredContent: { ok: true, entries: [], over: false } } : feed;
       return (await hosts.get(page)!.app.rpc("tools/call", { name, arguments: args })).body.result;
     });
     await page.exposeFunction("moiLink", (url: string) => hosts.get(page)!.host.links.push(url));
@@ -164,7 +165,24 @@ test("a no lands with the user's words", async ({ page, context }) => {
   await expect(w.locator(".quote")).toHaveText("Keep it, I still use it.");
 });
 
-const answered = (entries: object[], more = {}) => ({ structuredContent: { ok: true, rev: entries.length, entries, over: true, now: at + 60, ...more } });
+test("shown again further down it has everything, and the one before it stops", async ({ page, context }) => {
+  const app = await signedIn(page, context, s);
+  const first = await app.call("moi_board", {});
+  const list = first.structuredContent.board;
+  await app.call("moi_read", { command: "route list", list });
+  const [before, after] = [await context.newPage(), await context.newPage()];
+  await chat(before, app, "Earlier:", first);
+  await expect(inside(before).locator(".call")).toHaveCount(1);
+  await chat(after, app, "Further down:", await app.call("moi_board", { list }));
+  await expect(inside(before).locator(".chip")).toHaveText("goes on below", { timeout: 30000 });
+  await expect(inside(before).locator(".end")).toContainText("This list goes on further down, with everything in it.");
+  await app.call("moi_read", { command: "status", list });
+  await expect(inside(after).locator(".call")).toHaveCount(2);
+  await expect(call(after, "route list").locator(".how")).toHaveText("Done");
+  await expect(inside(before).locator(".call")).toHaveCount(1);
+});
+
+const answered = (entries: object[], more = {}) => ({ structuredContent: { ok: true, rev: entries.length, entries, over: false, now: at + 60, ...more } });
 const opened = { structuredContent: { ok: true, board: "b1", by: { app: "Claude", name: "Claude, laptop", level: "write" } } };
 
 test("text from the server stays text in the list", async ({ page, context }) => {

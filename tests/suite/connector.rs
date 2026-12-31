@@ -1991,12 +1991,44 @@ fn the_list_has_every_call_with_its_input_and_output() {
     let then = feed(&s, &app, &board, rev);
     assert_eq!(then["entries"].as_array().unwrap().len(), 1, "{then}");
     assert_eq!((&then["entries"][0]["state"], &then["entries"][0]["reason"]), (&json!("denied"), &json!("not now")));
-    // a second list has what comes after it, and the first one is over
-    let second = call(&s, &app, "moi_board", json!({}))["structuredContent"]["board"].clone();
-    call(&s, &app, "moi_read", json!({ "command": "status" }));
-    assert_eq!(feed(&s, &app, &second, 0)["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(feed(&s, &app, &board, 0)["entries"].as_array().unwrap().len(), 5);
-    assert_eq!(feed(&s, &app, &board, 0)["over"], true);
+    // shown again further down it has everything, and the one before it stops where it was
+    let again = call(&s, &app, "moi_board", json!({ "list": board }));
+    assert_eq!(again["structuredContent"]["again"], true, "{again}");
+    let second = again["structuredContent"]["board"].clone();
+    let status = call(&s, &app, "moi_read", json!({ "command": "status", "list": second }));
+    assert_eq!(status["structuredContent"]["list"], json!({ "id": second, "calls_since_shown": 1 }));
+    let lines = |board: &Value| feed(&s, &app, board, 0)["entries"].as_array().unwrap().len();
+    assert_eq!((lines(&board), lines(&second)), (5, 6));
+    assert_eq!(
+        (&feed(&s, &app, &board, 0)["over"], &feed(&s, &app, &second, 0)["over"]),
+        (&json!(true), &json!(false))
+    );
+    // a call that still gives the first one's id is of the same chat
+    call(&s, &app, "moi_read", json!({ "command": "log", "list": board }));
+    assert_eq!((lines(&board), lines(&second)), (5, 7));
+}
+
+/// Two chats of one grant at the same time, where the app does not say which chat a call is of: the id of
+/// its list does, and neither stops the other's.
+#[test]
+fn two_chats_of_one_grant_keep_their_own_lists() {
+    let (mut s, mut phone) = signed_in("connector-two-chats");
+    let app = granted(&mut s, &mut phone, "read");
+    let open = |list: Option<&Value>| {
+        let args = list.map_or(json!({}), |l| json!({ "list": l }));
+        call(&s, &app, "moi_board", args)["structuredContent"]["board"].clone()
+    };
+    let (one, two) = (open(None), open(None));
+    call(&s, &app, "moi_read", json!({ "command": "status", "list": one }));
+    call(&s, &app, "moi_read", json!({ "command": "route list", "list": two }));
+    call(&s, &app, "moi_read", json!({ "command": "log", "list": one }));
+    let later = open(Some(&one));
+    let lines = |board: &Value| -> Vec<String> {
+        let fed = feed(&s, &app, board, 0);
+        fed["entries"].as_array().unwrap().iter().map(|e| e["line"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!((lines(&later), lines(&two)), (vec!["status".into(), "log".into()], vec!["route list".to_string()]));
+    assert_eq!((&feed(&s, &app, &one, 0)["over"], &feed(&s, &app, &two, 0)["over"]), (&json!(true), &json!(false)));
 }
 
 /// A list is one grant's, and one chat's where its app says which chat it is.

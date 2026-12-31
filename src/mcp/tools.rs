@@ -29,7 +29,8 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 fn instructions(level: Level) -> String {
     let mut said = String::from(
         "moi runs this Linux server: apps, names, backups, monitors, the firewall. \
-Call moi_board once, before any other moi tool: it puts one list in the chat that shows every call from there on, and no other tool shows anything of its own. \
+Call moi_board before any other moi tool: it puts one list in the chat that shows every call, and no other tool shows anything of its own. Give the id it answers as `list` in every other call, so that the call shows in this chat's list. \
+The list has to stay near the end of the chat: call moi_board again, with that `list`, before the next moi call once the user has written two messages since it was last shown, once `calls_since_shown` in an answer is over 30, or when a change has begun to wait for the user and the list was shown in an earlier reply. Not more often. The new one has everything, and the old one stops. \
 moi_read runs anything that only reads. Pass the command line without `moi` (for example `route list`). moi_commands lists every command with what it needs, and gives the full help of any one. ",
     );
     if level >= Level::Plan {
@@ -80,8 +81,8 @@ fn board_tool() -> Value {
     let mut t = tool(
         "moi_board",
         "moi: what was asked, in the chat",
-        "Show one list in the chat of everything moi is asked: each command with its input and output, plans, what waits for the user, changes made, root commands. Call it once, at the start, before any other moi tool; the list fills itself. No other moi tool shows anything in the chat.",
-        json!({ "type": "object", "properties": {} }),
+        "Show one list in the chat of everything moi is asked: each command with its input and output, plans, what waits for the user, changes made, root commands. Call it at the start, before any other moi tool; the list fills itself, and no other moi tool shows anything in the chat. Call it again with its `list` to show the same list further down, with everything in it: when the user has written two messages since it was last shown, after 30 calls, or when a change waits for the user and the list is in an earlier reply.",
+        json!({ "type": "object", "properties": { "list": { "type": "string", "description": "The id this tool answered before in this chat; left out the first time" } } }),
         true,
         false,
     );
@@ -182,6 +183,13 @@ fn tools(level: Level) -> Vec<Value> {
         ),
         (Level::Read, feed_tool()),
     ];
+    for (_, tool) in &mut all {
+        let name = tool["name"].as_str().unwrap_or_default();
+        if !name.starts_with("moi_board") && name != "moi_wait" {
+            tool["inputSchema"]["properties"]["list"] =
+                json!({ "type": "string", "description": "The id moi_board answered: this chat's list" });
+        }
+    }
     all.retain(|(needs, _)| level >= *needs);
     all.into_iter().map(|(_, t)| t).collect()
 }
@@ -260,11 +268,13 @@ pub fn handle(here: &Here<'_>) -> Response {
                 return rpc(&id, answer(&words, value, error));
             }
             // which chat it is, where the app says so: ChatGPT does
-            let chat = body["params"]["_meta"]["openai/session"].as_str().unwrap_or_default();
-            let entry = board::shows(name).then(|| board::begin(here, &grant, chat, name, args)).flatten();
+            let session = body["params"]["_meta"]["openai/session"].as_str().unwrap_or_default();
+            let list = args["list"].as_str().filter(|l| !l.is_empty());
+            let chat = board::shows(name).then(|| board::chat(here, &grant, session, list));
+            let entry = chat.as_deref().and_then(|chat| board::begin(here, &grant, chat, name, args));
             let began = here.host().monotonic();
             let (words, mut value, error) = match name {
-                "moi_board" => board::open(here, &grant, chat),
+                "moi_board" => board::open(here, &grant, session, list),
                 "moi_board_feed" => board::feed(here, &grant, args),
                 _ => call(here, &grant, name, args),
             };
@@ -274,6 +284,11 @@ pub fn handle(here: &Here<'_>) -> Response {
                     "by".into(),
                     json!({ "name": grant.name, "app": grant.app, "level": grant.level.name(), "server": THE_SERVER, "at": here.now }),
                 );
+            }
+            if let (Some(map), Some(list)) =
+                (value.as_object_mut(), chat.as_deref().and_then(|chat| board::standing(here, &grant, chat)))
+            {
+                map.insert("list".into(), list);
             }
             said::same(&mut value);
             if let Some(entry) = entry {

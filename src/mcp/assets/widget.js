@@ -232,12 +232,14 @@
     });
     none.hidden = n > 0;
     none.textContent = all.length ? "No call says that." : "Nothing yet. What moi is asked comes in here.";
-    chip.textContent = !all.length ? "listening" : [plural(all.length, "call"), runs ? `${runs} running` : bad ? `${bad} failed` : ""].filter(Boolean).join(" · ");
+    chip.textContent = moved ? "goes on below" : !all.length ? "listening" : [plural(all.length, "call"), runs ? `${runs} running` : bad ? `${bad} failed` : ""].filter(Boolean).join(" · ");
     found.textContent = stopped || (n === all.length ? (n ? "Tap a call for what went in and what came out." : "") : plural(n, "call"));
     again.hidden = all.length < 2 && !stopped;
     again.textContent = playing ? "Skip to the end" : stopped && !over ? "Look again" : "Play again";
     dots.setAttribute("viewBox", `0 0 ${COLS * 9} ${Math.max(1, Math.ceil(all.length / COLS)) * 10}`);
-    waits(all.filter((c) => c.e.state === "waiting"));
+    wg.classList.toggle("over", over);
+    // one that went on elsewhere asks for nothing any more
+    waits(over ? [] : all.filter((c) => c.e.state === "waiting"));
     size();
   }
 
@@ -319,7 +321,7 @@
     document.addEventListener("visibilitychange", look);
   });
   let ahead = 0; // how far the server's clock is from this one, in milliseconds
-  let board = "", rev = 0, looking = false, stopped = "", over = false;
+  let board = "", rev = 0, looking = false, stopped = "", over = false, moved = false;
   const HOLD = 20, QUIET = 10 * 60 * 1000, LONG = 60 * 60 * 1000;
   async function look() {
     if (looking || !board || over) return;
@@ -354,13 +356,15 @@
         take(sc.entries, first);
       } else if (Date.now() - began < 1000) await wait(1000);
       first = false;
-      if (sc.over && ![...calls.values()].some((c) => c.e.state === "waiting" || c.e.state === "running")) { over = true; break; }
-      // the list's end is known, and what waits in it is still looked at
-      if (sc.over) await wait(3000);
+      // it was shown again further down, where everything goes on
+      if (sc.over) { over = moved = true; stopped = "This list goes on further down, with everything in it."; break; }
     }
     looking = false;
     sift();
   }
+
+  // back in view, one that gave up looks again by itself
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && stopped && !over) look(); });
 
   function open(result) {
     const sc = result.structuredContent || {};
@@ -369,7 +373,7 @@
     if (app) title.textContent = `What ${app} asked`;
     if (typeof sc.board === "string" && sc.board !== board) {
       looking = false;
-      over = false;
+      over = moved = false;
       rev = 0;
       board = sc.board;
       for (const c of calls.values()) { c.row.remove(); c.mark.remove(); }
