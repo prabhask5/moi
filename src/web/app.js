@@ -1055,7 +1055,8 @@ const works = (b) => {
 };
 const marks = () => {
   // a button that became another one, which does nothing by itself, is on its way to nothing
-  $$("button[aria-busy]:not([data-do])", document.body).forEach((b) => b.removeAttribute("aria-busy"));
+  // (a message's button, a passkey's and one of a window that asks look after themselves)
+  $$("button[aria-busy]:not([data-do], [data-pad], .do, .use, .asks *)", document.body).forEach((b) => b.removeAttribute("aria-busy"));
   for (const b of $$("button[data-do]", document.body)) {
     if (ui.away && !OWN.has(b.dataset.do)) b.setAttribute("aria-disabled", "true");
     else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");

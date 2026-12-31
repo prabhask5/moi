@@ -151,7 +151,7 @@ p.lower, .lower { margin-bottom: 12px; }
 .btn[aria-busy], .say .do[aria-busy] { -webkit-text-fill-color: transparent; }
 .btn[aria-busy] .icon { opacity: 0; }
 /* what has no words of its own: its knob, or its icon, swells */
-.toggle[aria-busy]::after, .hb[aria-busy] .icon, .going .icon, .going canvas { animation: breathes .9s infinite ease-in-out; }
+.toggle[aria-busy]::after, button[aria-busy]:not(.btn) .icon, .going .icon, .going canvas { animation: breathes .9s infinite ease-in-out; }
 @keyframes breathes { 50% { scale: .62; } }
 @keyframes swells {
   0%, 100% { background-size: 12px 100%, 7px 50%, 5px 34%; }
@@ -515,7 +515,7 @@ a.lead { color: inherit; text-decoration: none; }
   .ask .why { margin-top: var(--under); }
   .halves > div > h2:first-child { margin-top: 26px; }
 }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } [aria-busy]::after, [aria-busy] .icon, .going, .going * { animation: none !important; } .toggle[aria-busy], .hb[aria-busy], .going { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } [aria-busy]::after, [aria-busy] .icon, .going, .going * { animation: none !important; } .toggle[aria-busy], button[aria-busy]:not(.btn, .do), .going { opacity: .5; } }
 
 /* a small phone, and a phone on its side: the picture gives its height to what is read and pressed */
 @media (max-height: 620px) {
