@@ -230,6 +230,7 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '(--ttl --list)--revoke[Delete every shared copy now (links stop working immediately)]' \
+'(--ttl --list --revoke)--new-address[Give the link another address\: the one before never shows anything again]' \
 '(--ttl)--list[List active shares and their expiry]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
@@ -2282,7 +2283,7 @@ _moi__subcmd__config__subcmd__path_commands() {
 (( $+functions[_moi__subcmd__context_commands] )) ||
 _moi__subcmd__context_commands() {
     local commands; commands=(
-'share:Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)' \
+'share:Print the link that shows CONTEXT.md to whoever has it, for an hour\: with moi'\''s app the same address each time, else a new one from a private bucket (the first time, asks for the bucket and sets it up)' \
     )
     _describe -t commands 'moi context commands' commands "$@"
 }

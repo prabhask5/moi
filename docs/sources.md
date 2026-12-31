@@ -87,6 +87,7 @@ How to read this file: each fact gives its source and its reader. The last colum
 | Copy | Of | Made right again by |
 |---|---|---|
 | `/run/moi/screen.json` (`screen::FACTS`) | what the daemon saw last | every daemon job's end (`Core::screen`). `moi` alone reads it, or gathers anew without a daemon |
+| The context link: its address, what it shows, how often it was read | `moi.db` settings `context_link`, `context_link_copy`, `context_link_read` | `context::link` (`now`, `answer`, `read`) | the app's state, `moi context share` and `/context/<word>` |
 | CONTEXT.md and its copies | the snapshot and the configuration | `moi context`, and the daemon's snapshot job (`context::write`) |
 | The snapshot in the state directory | the machine | the next `moi snapshot` (the daemon's schedule) |
 | moi.db `cloudflare.r2.standing` | R2's usage as the guard last saw it | every guard look before an upload, and `moi cloudflare status` |

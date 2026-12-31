@@ -416,7 +416,7 @@ pub fn classify(words: &[String]) -> Result<(&'static Row, Tier), String> {
         ("backup", _) if flags.contains(&"--history") => tier = Read,
         ("check", _) if flags.contains(&"--ack") => tier = Write,
         ("context share", _) if flags.contains(&"--list") => tier = Read,
-        ("context share", _) if flags.contains(&"--revoke") => tier = Write,
+        ("context share", _) if flags.contains(&"--revoke") || flags.contains(&"--new-address") => tier = Write,
         (_, Write | Waits(_)) if dry => tier = Read,
         _ => {}
     }

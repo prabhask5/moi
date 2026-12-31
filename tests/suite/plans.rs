@@ -586,3 +586,36 @@ fn a_plan_is_not_stopped_by_the_trial_of_the_token() {
     assert_eq!(sent.len(), 1, "{sent:#?}");
     assert!(sent[0].ends_with("/cfd_tunnel"), "{sent:#?}");
 }
+
+/// Sharing waits for a yes, so its plan does not give the address away, and shares nothing.
+#[test]
+fn a_plan_to_share_does_not_tell_the_link() {
+    let s = Server::open("plans-context-link");
+    let toml = Path::new("/etc/moi/moi.toml");
+    let config = s.host.read_to_string(toml).unwrap();
+    let app = "\n[app]\nenabled = true\nhostname = \"moi.example.com\"\n";
+    s.host.write(toml, format!("{config}{app}").as_bytes(), 0o600).unwrap();
+    let snapshot = cestmoi::cli::parse(&["snapshot"]).unwrap();
+    cestmoi::cli::execute(&snapshot, std::sync::Arc::clone(&s.host), &mut Vec::new()).unwrap();
+    let at = cestmoi::host::unix_seconds(s.host.now());
+    for line in ["context share", "context share --new-address"] {
+        let line = words(line);
+        for _ in 0..2 {
+            let before = cestmoi::context::link::now(&s.db());
+            let made = plan::make(&s.host, &line, &BTreeMap::new()).unwrap();
+            assert_eq!(made.error, None, "{}", made.output);
+            assert!(made.output.contains("https://moi.example.com/context/***"), "{} {:?}", made.output, made.partial);
+            assert_eq!(cestmoi::context::link::now(&s.db()), before, "a plan changed the link");
+            assert_eq!(made.tier, if line.len() == 2 { "waits" } else { "write" });
+            let Applied::Done { output, error, .. } =
+                plan::apply(&s.host, &made, &BTreeMap::new(), "Claude", None).unwrap()
+            else {
+                panic!("the plan was not applied");
+            };
+            assert_eq!(error, None);
+            let link = cestmoi::context::link::now(&s.db()).unwrap();
+            assert!(output.starts_with(&link.address("https://moi.example.com")), "{output}");
+            assert_eq!(link.open(at), line.len() == 2);
+        }
+    }
+}

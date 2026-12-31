@@ -51,7 +51,7 @@ TRIES = {
     "log": Try("log"),
     "diff": Try("diff"),
     "context": Try("context", stays=MAKES_NONE),
-    "context share": Try("context share", says="buckets", never="it uploads to an R2 bucket, which has no stand-in here"),
+    "context share": Try("context share", last="moi context share --revoke > /dev/null", stays="it shows a copy at an address for an hour, and changes nothing of the server"),
     "notes": Try("notes"),
     "audit": Try("audit"),
     "status": Try("status"),

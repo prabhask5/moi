@@ -43,6 +43,7 @@ pub const ALL: &[&str] = &[
     "backup",
     "context share",
     "context share revoke",
+    "context share new-address",
     "deny",
     "device out",
     "devbox sleep",
@@ -157,12 +158,21 @@ fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> 
         "context share" => share(here, who),
         "context share revoke" => {
             let id = text("id")?;
-            let links = crate::context::share::open_links(&here.db, here.now);
+            let links = crate::context::link::all_open(&here.db, here.now);
             let link =
                 links.iter().find(|l| crate::mcp::store::hash(&l.key)[..12] == *id).ok_or("that link is over")?;
-            crate::context::share::revoke_one(&here.cx.host, &here.loaded.config, &here.db, &link.key)
-                .map_err(|e| here.loaded.masker.mask(&e.to_string()))?;
+            let ended = if crate::context::link::now(&here.db).is_some_and(|l| l.id() == link.key) {
+                crate::context::link::close(&here.db, here.now).map(|_| ())
+            } else {
+                crate::context::share::revoke_one(&here.cx.host, &here.loaded.config, &here.db, &link.key)
+            };
+            ended.map_err(|e| here.loaded.masker.mask(&e.to_string()))?;
             fresh(here.cx, &["links"]);
+            ok
+        }
+        "context share new-address" => {
+            whole(here.cx, &who.words(), &words(&["context", "share", "--new-address", "--json"]))?;
+            fresh(here.cx, &["links", "logs"]);
             ok
         }
         // what only the user answers
@@ -469,11 +479,8 @@ fn set(here: &Here<'_>, who: &Who, id: &str, value: &str) -> Result<Value, Strin
     Ok(json!({}))
 }
 
-/// A context link for an hour, for a chat.
+/// The context link, open for an hour from now, for a chat.
 fn share(here: &Here<'_>, who: &Who) -> Result<Value, String> {
-    if here.loaded.config.context.share.endpoint.is_none() {
-        return Err("moi has no bucket to share it from: `moi cloudflare r2`, at the terminal, makes one".into());
-    }
     let out = whole(here.cx, &who.words(), &words(&["context", "share", "--ttl", "1h", "--json"]))?;
     let answer: Value = serde_json::from_str(&out).map_err(|_| "the link was not made".to_string())?;
     fresh(here.cx, &["links", "logs"]);

@@ -445,6 +445,8 @@ a.lead { color: inherit; text-decoration: none; }
 .screen { position: relative; }
 .closed { margin: auto; max-width: 320px; display: grid; gap: 8px; justify-items: center; text-align: center; font-size: calc(14 * var(--t)); }
 .closed .btn { margin-top: 8px; }
+.link-closed .art { min-height: 200px; }
+.link-closed a.btn { text-decoration: none; }
 .tty-copy { position: absolute; right: 16px; bottom: 14px; z-index: 3; }
 
 /* on a computer: the places at the left, cards side by side */
@@ -493,6 +495,9 @@ a.lead { color: inherit; text-decoration: none; }
   .sheet .sb, .face { padding-bottom: 28px; }
   .levels { grid-template-columns: repeat(4, 1fr); }
   .alone .body { max-width: 640px; margin: 0 auto; }
+  .link-closed .bar { display: none; }
+  .link-closed .art { margin-top: 16vh; }
+  .link-closed .body { width: 460px; max-width: 100%; }
   .asked .card { min-width: auto; }
   .logo.big { font-size: calc(30 * var(--t)); display: block; margin-bottom: 22px; }
   .split { display: flex; }

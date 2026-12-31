@@ -1,5 +1,5 @@
 /* Settings: a list of pages, and each of them. ARCHITECTURE.md § The app (Settings). */
-import { button, card, dot, gap, h2, icon, list, one, row, series, small, toggle } from "./parts.js";
+import { GHOST, button, card, dot, gap, h2, icon, list, one, row, series, small, toggle } from "./parts.js";
 import { capital, clock, dayOf, esc, plural, roughly, when } from "./words.js";
 
 const NEXT = '<svg class="next" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
@@ -20,7 +20,7 @@ const lastly = (t, now) => {
 };
 export const settings = ({ D, ui, now, wide }) => {
   const s = D.settings, all = D.pages !== "mcp", here = wide ? "computer" : "phone", others = s.devices.filter((d) => !d.here).length;
-  const link = s.links[0];
+  const link = openLink(s, now);
   return column({
     art: series([["bell", "b"], ["key", "c"], ["lock", "a"]], wide ? 104 : 110),
     title: "Settings",
@@ -32,7 +32,7 @@ export const settings = ({ D, ui, now, wide }) => {
       leads("Devices", others ? `This one and ${plural(others, "other", "others")}` : "Only this one", "/settings/devices"),
       leads("API tokens", s.tokens.length ? `${s.tokens.length} in use` : "None yet", "/settings/tokens"),
       leads("Apps you let in", D.mcp.grants.length ? esc([...new Set(D.mcp.grants.map((g) => g.name.split(",")[0]))].join(" and ")) : "Claude and ChatGPT, when you add them", "/mcp-sessions"),
-      all && leads("Context links", link ? `${plural(s.links.length, "open", "open")}, ${s.links.length > 1 ? "the first " : ""}ends in ${roughly(Math.min(...s.links.map((l) => l.until)) - now)}` : "None is open", "/settings/links"),
+      all && leads("Context link", link ? `Open, ends in ${roughly(link.until - now)}` : "Closed", "/settings/links"),
       s.demo && row("", "Demo mode", "Invented things, to show somebody.", button("Open", { do: "demo" }), { key: "demo" }),
       leads("About", `moi ${esc(s.version)}`, "/settings/about"),
     ),
@@ -80,12 +80,19 @@ export const notifications = ({ D, now }) => {
     right: "",
   });
 };
+const left = (s) => (s < 5400 ? plural(Math.max(1, Math.round(s / 60)), "more minute", "more minutes") : `${roughly(s)} more`);
+const times = (n) => (n ? `opened ${n === 1 ? "once" : n === 2 ? "twice" : `${n} times`}` : "not opened yet");
+/** The one link, where it is open now. */
+const openLink = (s, now) => (s.link?.until > now ? s.link : null);
 export const links = ({ D, now }) => {
-  const s = D.settings;
+  const l = D.settings.link, open = openLink(D.settings, now);
+  const state = open
+    ? row(small("tunnel", "c"), `Open for ${left(open.until - now)}`, `copied at ${clock(open.made)} · ${times(open.read)}`, button("End it", { do: "link:revoke", on: open.id }), { key: "link" })
+    : row(small("tunnel", GHOST), "Closed", l?.until ? `last open until ${when(l.until, now)}` : "not copied yet", "", { key: "link" });
   return column({
-    title: "Context links",
-    sub: "Each shows a chat what this server is, for an hour, and nothing secret.",
-    body: `${s.links.length ? list(s.links.map((l) => row(small("tunnel", "c"), `Made at ${clock(l.made)}`, `ends in ${roughly(l.until - now)}${l.opened == null ? "" : ` · ${l.opened ? "opened " : ""}${l.opened === 1 ? "once" : l.opened === 2 ? "twice" : l.opened ? `${l.opened} times` : "not opened yet"}`}`, button("End it", { do: "link:revoke", on: l.id }), { key: `link-${l.id}` }))) : card('<p class="quiet">None is open.</p>')}<div class="over">${button(`${icon("link")}Copy a new one`, { b: 1, do: "link" })}</div>`,
+    title: "Context link",
+    sub: "Shows a chat what this server is, for an hour, and nothing secret. The address stays the same.",
+    body: `${list(state)}${l ? `<div class="field mono over" data-k="address">${esc(l.address).replace("/context/", "/context/<wbr>")}</div>` : ""}<div class="over">${button(`${icon("link")}${open ? "Copy it again" : "Open it and copy"}`, { b: 1, k: 1, do: "link" })}</div><p class="quiet small over">Copying it puts today's description there, and starts the hour anew.</p>${l ? h2("Given it to somebody by mistake?") + card(`<b>Make a new address</b><p class="quiet small under">The one above never shows anything again, wherever it was pasted.</p>${button("New address", { red: 1, do: "link:new" })}`) : ""}`,
     back: BACK,
     right: "",
   });

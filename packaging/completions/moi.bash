@@ -1203,7 +1203,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__context__subcmd__share)
-            opts="-q -h -V --ttl --revoke --list --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --ttl --revoke --new-address --list --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

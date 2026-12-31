@@ -132,10 +132,22 @@ fn a_new_thing_gets_one_stub_appended_and_nothing_else_changes() {
         after,
         format!("{before}\n## Unit: nightly-report.service\n_Not described yet — what this unit does_\n")
     );
-    // removing the unit removes nothing from the notes
+    // with the unit goes its stub, and nothing else
     s.host.remove_file(Path::new("/etc/systemd/system/nightly-report.service")).unwrap();
     s.moi(&["snapshot"]).unwrap();
-    assert_eq!(s.notes(), after);
+    assert_eq!(s.notes().trim_end(), before.trim_end());
+}
+
+#[test]
+fn only_an_untouched_stub_goes_with_its_thing() {
+    let s = server("notes-gone");
+    s.moi(&["snapshot"]).unwrap();
+    let mine = "\n## Stack: photos\nkept for the grandparents\n\n## Stack: wiki\n_Not described yet — what it does_\nold, ask Alex\n\n## Attic\n_Not described yet — a heading of my own_\n\n## Unit: attic.service\nnobody knows\n";
+    let before = s.notes();
+    s.set_notes(&format!("{before}{mine}\n## Stack: gone\n_Not described yet — what it does, its URL_\n"));
+    assert!(notes::update(s.host.as_ref(), &s.state).unwrap());
+    assert_eq!(s.notes().trim_end(), format!("{before}{mine}").trim_end());
+    assert!(!notes::update(s.host.as_ref(), &s.state).unwrap(), "and once is enough");
 }
 
 #[test]
@@ -145,6 +157,14 @@ fn placeholders_are_not_notes() {
     assert!(!notes::meaningful("  _Not described yet — anything_  \n"));
     assert!(notes::meaningful("_Not described yet — what this unit does_\nActually: it applies the firewall."));
     assert!(notes::meaningful("Applies the firewall."));
+    // a section that only marks what is still to be written says nothing
+    let mark = concat!("TO", "DO");
+    for empty in ["@", "_@: what this is for_", "- @ what\n- @ why", "<!-- @ -->", "@ — its URL\n\n@"] {
+        assert!(!notes::meaningful(&empty.replace('@', mark)), "{empty}");
+    }
+    for said in ["@: ask Alex\nIt feeds the birds.", "@S is the name of the app", "The to-do app"] {
+        assert!(notes::meaningful(&said.replace('@', mark)), "{said}");
+    }
     let parsed = notes::parse("intro\n## A\none\n\ntwo\n## B\n\n## C  \n three ");
     assert_eq!(parsed, [("A".into(), "one\n\ntwo".into()), ("B".into(), String::new()), ("C".into(), "three".into())]);
 }
