@@ -622,6 +622,8 @@ test("a button is at work until the page has what it did, on whichever device it
   await page.goto(`${s.origin}/apps/bookorbit`);
   const stop = does(page, "stop"), restart = does(page, "restart");
   await expect(stop).toBeVisible();
+  // the stream's own first state is there, and would end what is said below
+  await page.waitForTimeout(700);
   /** The server's word, as its stream brings it. */
   const says = (doing: string[], turn: number) =>
     page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take({ ...m.data(), doing: ${JSON.stringify(doing)} }, ${turn}))`);
