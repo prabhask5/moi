@@ -217,7 +217,7 @@ fn manifest(base: &str, setup: Option<&str>) -> Response {
         200,
         &json!({
             "id": format!("{base}/"), "name": if base.is_empty() { "moi" } else { "moi demo" }, "short_name": if base.is_empty() { "moi" } else { "moi demo" },
-            "start_url": format!("{base}{start}"), "scope": format!("{base}/"), "display": "standalone",
+            "start_url": format!("{base}{start}"), "scope": format!("{base}/"), "display": "standalone", "orientation": "portrait",
             "background_color": "#F5F0E6", "theme_color": "#F5F0E6",
             "icons": [
                 { "src": at("icon-192.png"), "sizes": "192x192", "type": "image/png", "purpose": "any" },
