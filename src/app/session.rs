@@ -7,6 +7,8 @@
 //! tmux. Only on coming back does moi draw: the lines above the screen, the screen, and the modes the
 //! program in it had set.
 
+use std::time::Duration;
+
 use crate::host::Cmd;
 
 /// tmux's server of its own, apart from any the user runs.
@@ -25,6 +27,16 @@ fn asked(args: &[&str]) -> Cmd {
 /// Whether there is a session.
 pub fn there() -> Cmd {
     asked(&["has-session", "-t", &format!("={NAME}")])
+}
+
+/// The clients of the session, each with its process and whether it is in control mode.
+pub fn clients() -> Cmd {
+    asked(&["list-clients", "-F", "#{client_pid} #{client_control_mode}"]).timeout(Duration::from_secs(5))
+}
+
+/// The processes of those in control mode, as [`clients`] is answered.
+pub fn in_control_mode(answer: &str) -> Vec<u32> {
+    answer.lines().filter_map(|line| line.strip_suffix(" 1")?.parse().ok()).collect()
 }
 
 /// tmux as moi starts it: a client in control mode, which makes the session where there is none and

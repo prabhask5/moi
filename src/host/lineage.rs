@@ -1,5 +1,6 @@
 //! The processes this command was started from, itself first, as `/proc` has them: whether sshd is one of
-//! them (`firewall::over_ssh`), and whether a command that holds moi's change lock is (`mcp::lock`).
+//! them (`firewall::over_ssh`), and whether a command that holds moi's change lock is (`mcp::lock`). And of any
+//! process, whether the one that started it is gone (`app::terminal`).
 
 use std::path::Path;
 
@@ -27,17 +28,28 @@ impl Process {
     }
 }
 
+/// What the kernel calls a process, and the one it was started from: the system's first (1) once that is gone.
+fn born(host: &dyn Host, pid: u32) -> Option<(String, u32)> {
+    let stat = host.read_to_string(Path::new(&format!("/proc/{pid}/stat"))).ok()?;
+    // `pid (comm) state ppid …`: comm may hold spaces and parentheses, so it ends at the last `)`
+    let (head, rest) = stat.rsplit_once(')')?;
+    let name = head.split_once('(').map_or("", |(_, name)| name).to_string();
+    Some((name, rest.split_whitespace().nth(1)?.parse().ok()?))
+}
+
+/// Whether what started this process is gone: the kernel gave it to the system's first.
+pub fn orphaned(host: &dyn Host, pid: u32) -> bool {
+    born(host, pid).is_some_and(|(_, parent)| parent == 1)
+}
+
 /// This process and those it was started from, up to the first of the system.
 pub fn of_this(host: &dyn Host) -> Vec<Process> {
     let mut all = Vec::new();
     let mut next = host.read_link(Path::new("/proc/self")).ok().and_then(|p| p.to_str()?.parse::<u32>().ok());
     while let Some(pid) = next.filter(|_| all.len() < DEPTH) {
-        let Ok(stat) = host.read_to_string(Path::new(&format!("/proc/{pid}/stat"))) else { break };
-        // `pid (comm) state ppid …`: comm may hold spaces and parentheses, so it ends at the last `)`
-        let Some((head, rest)) = stat.rsplit_once(')') else { break };
-        let name = head.split_once('(').map_or("", |(_, name)| name).to_string();
+        let Some((name, parent)) = born(host, pid) else { break };
         all.push(Process { pid, name });
-        next = rest.split_whitespace().nth(1).and_then(|p| p.parse().ok()).filter(|parent| *parent > 1);
+        next = Some(parent).filter(|parent| *parent > 1);
     }
     all
 }

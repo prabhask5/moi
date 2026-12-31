@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use super::session::{self, Client};
 use super::ws::{self, Message};
 use crate::config::{Loaded, Pages};
-use crate::host::{Conn, Host, Listener};
+use crate::host::{Cmd, Conn, Host, Listener};
 use crate::mcp::http::{self, Request, Response};
 use crate::mcp::store::{hash, random};
 use crate::mcp::webauthn::{Credential, Party, verify};
@@ -591,8 +591,24 @@ impl Drop for Counted {
     }
 }
 
+/// End the clients that a moi-terminal before this one left in the session. When it goes while something it
+/// did not take yet waits for it, tmux waits for that to be read, for good (tmux 3.6, `control_all_done`),
+/// and lets go of the client not even when it is told to detach it. Only a
+/// client whose starter is gone is one: another program's, and this one's own, stay.
+pub fn clear_up(host: &dyn Host) {
+    let Ok(out) = host.run(&session::clients()) else { return };
+    for pid in session::in_control_mode(&out.stdout_str()) {
+        if out.success() && crate::host::lineage::orphaned(host, pid) {
+            let _ = host.run(&Cmd::new("kill").args(["-TERM", &pid.to_string()]).timeout(Duration::from_secs(5)));
+        }
+    }
+}
+
 /// `moi terminal serve`: every connection of moi-app's is one request, or a page's shell.
 pub fn serve(listener: &dyn Listener, shells: &Arc<Shells>) {
+    // beside the first page, which waits for nothing of it
+    let host = Arc::clone(&shells.host);
+    std::thread::spawn(move || clear_up(host.as_ref()));
     let open = Arc::new(AtomicUsize::new(0));
     loop {
         let Ok(mut conn) = listener.accept() else {
