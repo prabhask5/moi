@@ -476,10 +476,10 @@ test("a context link that is made or ended moves where it was pressed, until it 
     const makes = route.request().postDataJSON().what === "context share";
     await route.fulfill({ json: makes ? { ok: true, link: "https://example.com/x", id: "abc" } : { ok: true, turn: ++turn } });
   });
-  const now = Math.floor(Date.now() / 1000), one = { id: "abc", made: now, until: now + 3000, opened: 0 };
-  /** The server's word: these links are open. */
-  const says = (links: object[], t: number) =>
-    page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take({ ...m.data(), settings: { ...m.data().settings, links: ${JSON.stringify(links)} } }, ${t}))`);
+  const now = Math.floor(Date.now() / 1000), one = { id: "abc", address: "https://moi.example.com/context/abc", made: now, until: now + 3000, read: 0 };
+  /** The server's word: how the link stands. */
+  const says = (link: object, t: number) =>
+    page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take({ ...m.data(), settings: { ...m.data().settings, link: ${JSON.stringify(link)} } }, ${t}))`);
   /** What was pressed moves, at every look for so long. */
   const moves = async (b: ReturnType<Page["locator"]>, ms: number) => {
     await page.waitForTimeout(300);
@@ -495,20 +495,30 @@ test("a context link that is made or ended moves where it was pressed, until it 
   await end.click();
   // answered after two and a half seconds, and only then does the page hear that it is over
   await moves(end, 3200);
-  await says([], turn);
+  await says({ ...one, until: 1 }, turn);
   await expect(page.locator(".say")).toContainText("Ended.");
   await page.goto(`${s.origin}/settings/links`);
   await expect(title(page)).toBeVisible();
   await page.waitForTimeout(700);
-  await says([one], 1);
+  await says(one, 1);
   const revoke = does(page, "link:revoke"), name = view(page).locator(".row .grow > b").first();
   const struck = () => name.evaluate((e) => getComputedStyle(e).backgroundSize);
   expect(await struck()).toMatch(/^0(%|px) /);
   await revoke.click();
   await moves(revoke, 3200);
   expect(await struck()).toMatch(/^100% /);
-  await says([], turn);
+  await says({ ...one, until: 1 }, turn);
   await expect(revoke).toHaveCount(0);
+  // another address: the old one is struck through until the new one is there
+  const anew = does(page, "link:new"), address = view(page).locator('[data-k="address"]');
+  await anew.click();
+  await does(page, "link:new!").click();
+  await page.waitForTimeout(300);
+  await moves(anew, 2800);
+  await expect(address).toHaveCSS("text-decoration-line", "line-through");
+  await says({ ...one, address: "https://moi.example.com/context/new", until: null }, turn);
+  await expect(address).toContainText("/context/new");
+  await expect(page.locator(".say").last()).toContainText("A new address.");
 });
 
 test("Try now stays for as long as the server does not answer", async ({ page, context }) => {

@@ -153,6 +153,7 @@ p.lower, .lower { margin-bottom: 12px; }
 /* who or what is being let go is struck through meanwhile */
 .row .grow > b { width: fit-content; max-width: 100%; background: linear-gradient(var(--pink), var(--pink)) no-repeat 0 55% / 0 2px; transition: background-size .3s cubic-bezier(.2, 1, .3, 1); }
 .row:has(:is([data-do="device:out"], [data-do="token:stop"], [data-do="passkey:remove"], [data-do="link:revoke"], [data-do="end:grant"])[aria-busy]) .grow > b { background-size: 100% 2px; }
+.body:has([data-do="link:new"][aria-busy]) [data-k="address"] { text-decoration: line-through 2px var(--pink); }
 /* what has no words of its own: its knob, or its icon, swells */
 .toggle[aria-busy]::after, button[aria-busy]:not(.btn) .icon, .going .icon, .going canvas { animation: breathes .9s infinite ease-in-out; }
 @keyframes breathes { 50% { scale: .62; } }
