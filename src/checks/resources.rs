@@ -97,6 +97,26 @@ fn swap_busy(host: &dyn Host, memory: &mut Memory) -> Option<(u64, i64)> {
     (since > 0 && held >= SWAP_BUSY_FOR - ROUND).then_some((rate, (held + ROUND) / 60))
 }
 
+/// Below this much memory taken, in percent, the server lacks none, whatever comes back from swap.
+const MEMORY_SHORT: u64 = 50;
+/// From this share of the last five minutes in which a program waited for memory, in percent, they are held
+/// up by it.
+const MEMORY_WAITS: f64 = 10.0;
+
+/// The share of the last five minutes in which at least one program waited for memory, in percent (the
+/// kernel's `some avg300`); `None` where the kernel does not count it.
+fn memory_waits(host: &dyn Host) -> Option<f64> {
+    let pressure = host.read_to_string(Path::new("/proc/pressure/memory")).ok()?;
+    let some = pressure.lines().find_map(|line| line.strip_prefix("some "))?;
+    some.split_whitespace().find_map(|field| field.strip_prefix("avg300="))?.parse().ok()
+}
+
+/// Whether the server is short of memory while swap is read back. How much is taken does not tell alone: a
+/// server can thrash with two fifths of it available, and have as much taken while nothing waits.
+fn memory_short(host: &dyn Host, taken: u64) -> bool {
+    taken >= MEMORY_SHORT && memory_waits(host).is_none_or(|waits| waits >= MEMORY_WAITS)
+}
+
 /// What the message says of a swap that holds the server up; the screen and `moi doctor` know it by this.
 pub(crate) const SWAP_READ_BACK: &str = "swap read back at ";
 
@@ -207,8 +227,9 @@ impl Check for Resources {
         info.push_str(&format!("RAM {mem}%, "));
         if let Some(swap) = swap {
             // full is not a problem: what lies in swap and is not needed is well there. Reading it back is
+            // one only while memory is short: with room left, programs that were idle just come back
             let busy = swap_busy(host, memory);
-            if let Some((rate, minutes)) = busy {
+            if let Some((rate, minutes)) = busy.filter(|_| memory_short(host, mem)) {
                 bad.push_str(&format!("{SWAP_READ_BACK}{rate} MB/s for {minutes}+ min (memory pressure) "));
             }
             let idle = if busy.is_none() && swap >= u64::from(settings.swap_limit) { " idle" } else { "" };

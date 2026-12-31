@@ -38,6 +38,7 @@ How to read this file: each fact gives its source and its reader. The last colum
 | Whether the backup holds a file in /etc | `identity.paths` and what the backup reads (`backup::under`) | `Audit.etc_in_backup` | The audit's question says it from there, never from `restore.etc_paths` alone |
 | Where Uptime Kuma answers | `[monitors.kuma] container` (asked of Docker each time: the port it publishes on the server, else its address on the shared network), else `url` | `monitors::url` | `init/monitors.rs` shows it, so with a container and a `url` both set it names the address moi uses (the init goldens `init-look/*`: `Uptime Kuma at http://172.19.0.33:3001`). `config::Kuma::place` (url first) is for CONTEXT.md and the bundle: they are written from the configuration alone, and describe it. Grep check: `.kuma.url` |
 | How much swap is read back | `pswpin` in `/proc/vmstat` | `checks::resources::swapped_in` | the `resources` check, which keeps the last reading; the screen and `moi doctor` go by its message |
+| How much programs wait for memory | `some avg300` in `/proc/pressure/memory` | `checks::resources::memory_waits` | the `resources` check, for whether a swap that is read back is a problem |
 | How eagerly the kernel swaps | `/proc/sys/vm/swappiness` | `checks::resources::swappiness` | the screen's problem and `moi doctor`'s steps |
 | The metrics port of moi's tunnel connector | the `--metrics` of `moi-tunnel.service` | `cloudflare::tunnel::metrics` (`port` inside it) | the `tunnel` check and `moi cloudflare status` ask the port it says |
 | Whether the devbox sleeps | Incus's instance, asked through devbox-core's client (`Incus::instance`), as `devbox status` asks it | `devbox::sleeps` | `beszel.rs` and `devbox::awake` (the screen) call `sleeps`. The gateway's `/__devbox/health` (`vm = stopped`, `phase = idle`) can say `running` while `devbox status` says asleep, so its answer is only said beside Incus's, never taken in its place |
@@ -86,6 +87,7 @@ How to read this file: each fact gives its source and its reader. The last colum
 | Copy | Of | Made right again by |
 |---|---|---|
 | `/run/moi/screen.json` (`screen::FACTS`) | what the daemon saw last | every daemon job's end (`Core::screen`). `moi` alone reads it, or gathers anew without a daemon |
+| The context link: its address, what it shows, how often it was read | `moi.db` settings `context_link`, `context_link_copy`, `context_link_read` | `context::link` (`now`, `answer`, `read`) | the app's state, `moi context share` and `/context/<word>` |
 | CONTEXT.md and its copies | the snapshot and the configuration | `moi context`, and the daemon's snapshot job (`context::write`) |
 | The snapshot in the state directory | the machine | the next `moi snapshot` (the daemon's schedule) |
 | moi.db `cloudflare.r2.standing` | R2's usage as the guard last saw it | every guard look before an upload, and `moi cloudflare status` |

@@ -30,7 +30,7 @@ const WORLDS: Record<string, string> = {
     W.backups.failed = { title: L, says: L, done: 2, steps: [N[0], N[1], "To Cloudflare", "Cleaned up"].map((name) => ({ name, note: L })) };
     W.backups.runs = Array.from({ length: 60 }, (_, i) => ({ at: 1798100000 - i * 86400, size: 1.2e12, took: 28000 }));
     W.adguard.most = N.map((n, i) => [L.slice(0, 60 + i * 9).replace(/ /g, "."), 99999999]); W.adguard.questions = 123456789; W.adguard.blocked = 98765432;
-    for (const k of ["devices", "tokens", "links", "passkeys", "ringing"]) W.settings[k] = Array.from({ length: 30 }, (_, i) => ({ ...W.settings[k][Math.min(i, W.settings[k].length - 1)], id: k + i, name: N[i % N.length] }));
+    for (const k of ["devices", "tokens", "passkeys", "ringing"]) W.settings[k] = Array.from({ length: 30 }, (_, i) => ({ ...W.settings[k][Math.min(i, W.settings[k].length - 1)], id: k + i, name: N[i % N.length] }));
     W.devbox.names = [L.slice(60, 130), "b.example.com"]; W.devbox.version = "2026.12.30-nightly.4711";
     Object.assign(W.needs[0], { title: "Remove " + N[3] + "?", asks: "Remove " + N[3] + "?", who: N[0], command: "route remove " + L });
   }`,
@@ -38,7 +38,7 @@ const WORLDS: Record<string, string> = {
     W.needs = []; W.apps = []; W.lately = []; W.mcp.grants = []; W.mcp.windows = []; W.mcp.calls = []; W.logs.changes = []; W.logs.jobs = []; W.logs.today = 0; W.logs.more = false;
     W.secrets.list = []; W.metrics.by_memory = W.metrics.by_cpu = []; W.metrics.disks = []; W.metrics.checks = []; W.metrics.source = null; W.backups = { last: null, size: null, databases: 0, away: false, kept: null, next: null, running: null, failed: null, runs: [], checks: [] };
     W.numbers = { mem: null, mem_max: null, cpu: null, cores: null, heat: null, disk: null, swap: null, swap_max: null };
-    W.adguard.most = []; W.adguard.blocked = 0; W.adguard.questions = 0; W.adguard.checks = []; W.devbox.checks = []; W.settings.tokens = []; W.settings.links = []; W.settings.passkeys = []; W.settings.ringing = []; W.settings.here_rings = false; W.settings.none_rings = true;
+    W.adguard.most = []; W.adguard.blocked = 0; W.adguard.questions = 0; W.adguard.checks = []; W.devbox.checks = []; W.settings.tokens = []; W.settings.link = null; W.settings.passkeys = []; W.settings.ringing = []; W.settings.here_rings = false; W.settings.none_rings = true;
   }`,
 };
 

@@ -785,8 +785,8 @@ pub struct CheckArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum ContextCommand {
-    /// Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for
-    /// the bucket and sets it up)
+    /// Print the link that shows CONTEXT.md to whoever has it, for an hour: with moi's app the same address
+    /// each time, else a new one from a private bucket (the first time, asks for the bucket and sets it up)
     Share {
         /// Link lifetime such as 30m or 2h (default from config, capped at context.share.max_ttl)
         #[arg(long)]
@@ -794,6 +794,9 @@ pub enum ContextCommand {
         /// Delete every shared copy now (links stop working immediately)
         #[arg(long, conflicts_with_all = ["ttl", "list"])]
         revoke: bool,
+        /// Give the link another address: the one before never shows anything again
+        #[arg(long, conflicts_with_all = ["ttl", "list", "revoke"])]
+        new_address: bool,
         /// List active shares and their expiry
         #[arg(long, conflicts_with = "ttl")]
         list: bool,
@@ -1776,8 +1779,8 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Keep { name, list } => keep(cli, name.as_deref(), *list, host, out),
         Command::Data { action } => data(cli, action.as_ref(), host, out),
         Command::Context { action: None } => context(cli, host, out),
-        Command::Context { action: Some(ContextCommand::Share { ttl, revoke, list }) } => {
-            context_share(cli, *ttl, *revoke, *list, host, out)
+        Command::Context { action: Some(ContextCommand::Share { ttl, revoke, new_address, list }) } => {
+            context_share(cli, *ttl, *revoke, *new_address, *list, host, out)
         }
         Command::Check(args) => check(cli, args, host, out),
         Command::Monitors(MonitorsCommand::Pause { app }) => app::watch(cli, app, false, &host, out),
@@ -2851,11 +2854,12 @@ fn context_share(
     cli: &Cli,
     ttl: Option<Dur>,
     revoke: bool,
+    new_address: bool,
     list: bool,
     host: Arc<dyn Host>,
     out: &mut dyn Write,
 ) -> Result<(), Error> {
-    use crate::context::share;
+    use crate::context::{link, share};
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if !loaded.config.context.share.enabled {
         if share::setup::has_section(host.as_ref(), &cli.paths()) {
@@ -2885,7 +2889,7 @@ fn context_share(
                 Ok(()) => crate::config::load(host.as_ref(), &cli.paths())?,
                 Err(_) => share::setup::run(&host, &cli.paths(), &loaded, true, out)?,
             };
-        } else if !cli.json && !revoke && !list {
+        } else if link::place(&loaded.config).is_none() && !cli.json && !revoke && !list && !new_address {
             // the first share sets its bucket up; there is nothing to list or revoke before it
             loaded = share::setup::run(&host, &cli.paths(), &loaded, false, out)?;
         }
@@ -2893,18 +2897,53 @@ fn context_share(
     let log = cli.logger(Arc::clone(&host)).with_masker(loaded.masker.clone());
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let config = Arc::new(loaded.config);
-    // say "not set up" before touching anything
-    share::Bucket::new(&host, &config.context.share)?;
+    // with moi's app the link is an address of the app, and no bucket is asked
+    let place = link::place(&config);
+    if new_address && place.is_none() {
+        return Err(Error::Share(
+            "only the link of moi's app keeps its address, and the app is off (`moi init app`): without it every link has an address of its own".into(),
+        ));
+    }
+    if place.is_none() {
+        // say "not set up" before touching anything
+        share::Bucket::new(&host, &config.context.share)?;
+    }
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
+    let at = crate::host::unix_seconds(host.now());
+    if let (true, Some(place)) = (new_address, &place) {
+        let link = link::renew(host.as_ref(), &db)?;
+        let address = if host.planning() { link::hidden(place) } else { link.address(place) };
+        log.log(Level::Notice, "the context link has a new address", &[]);
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "address": address }));
+        } else {
+            let _ = writeln!(
+                out,
+                "{}\nThe address before it never shows anything again. This one is closed until `moi context share`.",
+                address
+            );
+        }
+        return Ok(());
+    }
     if revoke {
-        let deleted = share::revoke(&host, &config, &db)?;
+        let deleted = if place.is_some() {
+            let closed = usize::from(link::close(&db, at)?);
+            // links from the bucket, made before the app was there
+            let old = !share::open_links(&db, at).is_empty() && config.context.share.enabled;
+            closed + if old { share::revoke(&host, &config, &db)? } else { 0 }
+        } else {
+            share::revoke(&host, &config, &db)?
+        };
         log.log(Level::Notice, "context shares revoked", &[("deleted", &deleted.to_string())]);
         if cli.json {
             print_json(out, &json!({ "ok": true, "revoked": deleted }));
         } else {
             let _ = match deleted {
                 0 => writeln!(out, "nothing was shared"),
+                1 if place.is_some() => {
+                    writeln!(out, "the context link is closed: it shows nothing until `moi context share`")
+                }
                 1 => writeln!(out, "1 shared copy deleted: its link no longer works"),
                 n => writeln!(out, "{n} shared copies deleted: their links no longer work"),
             };
@@ -2912,7 +2951,7 @@ fn context_share(
         return Ok(());
     }
     if list {
-        let active = share::list(&host, &config, &db)?;
+        let active = if place.is_some() { link::all_open(&db, at) } else { share::list(&host, &config, &db)? };
         if cli.json {
             print_json(out, &json!({ "ok": true, "shares": active }));
         } else if active.is_empty() {
@@ -2927,7 +2966,16 @@ fn context_share(
     if !host.exists(&state.snapshot()) {
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let shared = match share::share(&host, &config, &state, &db, &loaded.masker, ttl) {
+    let made = match &place {
+        Some(place) => link::open(&host, &config, &state, &db, &loaded.masker, ttl, place),
+        None => share::share(&host, &config, &state, &db, &loaded.masker, ttl),
+    };
+    // whoever may only plan is not told the way in
+    let made = match &place {
+        Some(place) if host.planning() => made.map(|m| share::Shared { url: link::hidden(place), ..m }),
+        _ => made,
+    };
+    let shared = match made {
         Ok(shared) => shared,
         // the bucket refuses its keys: at a terminal, the user is asked whether to set it up again
         Err(e) if share::Bucket::refused(&e) && !cli.json && host.at_terminal() => {

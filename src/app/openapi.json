@@ -1548,7 +1548,7 @@
      },
      {
       "type": "object",
-      "description": "Make a link for a chat, good for an hour. The answer has `link`.",
+      "description": "Put today's description of the server at the context link, for an hour from now. The answer has `link`, the same each time until it gets a new address.",
       "required": [
        "what"
       ],
@@ -1560,7 +1560,7 @@
      },
      {
       "type": "object",
-      "description": "End such a link.",
+      "description": "End it now: it shows nothing until it is made again.",
       "required": [
        "what",
        "about"
@@ -1580,6 +1580,18 @@
         "required": [
          "id"
         ]
+       }
+      }
+     },
+     {
+      "type": "object",
+      "description": "Give the context link another address, closed: the one before never shows anything again.",
+      "required": [
+       "what"
+      ],
+      "properties": {
+       "what": {
+        "const": "context share new-address"
        }
       }
      },
@@ -2291,7 +2303,7 @@
      },
      "settings": {
       "type": "object",
-      "description": "`passcode`, `passkeys`, `devices`, `tokens`, `ringing`, `links`, `version`."
+      "description": "`passcode`, `passkeys`, `devices`, `tokens`, `ringing`, `links` (those that are open), `link` (the context link once there is one: `address`, `open`, `made`, `until`, how often it was `read`), `version`."
      }
     },
     "description": "What this server does not have is null, with everything about it."

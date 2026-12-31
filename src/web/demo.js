@@ -34,7 +34,6 @@ const ages = () => {
   if (a?.state === "waits" && !on(a)) a.state = "expired";
   W.needs = W.needs.filter(on);
   for (const k of ["windows", "grants"]) W.mcp[k] = W.mcp[k].filter(on);
-  W.settings.links = W.settings.links.filter(on);
 };
 const copy = () => {
   ages();
@@ -442,11 +441,11 @@ export const begin = async (a) => {
   named();
   // a server says by itself when something has run out
   setInterval(() => {
-    const was = JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state]);
+    const was = JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.link?.until > seconds(), W.approval?.state]);
     ages();
     // what ran in the write window has ended
     if (checking && seconds() >= START + 40) ((checking = false), tell?.moved?.());
-    if (was !== JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.links.length, W.approval?.state])) (sends(), tell?.moved?.());
+    if (was !== JSON.stringify([W.needs.length, W.mcp.windows.length, W.mcp.grants.length, W.settings.link?.until > seconds(), W.approval?.state])) (sends(), tell?.moved?.());
   }, 1000);
   const begins = (J) => {
     theirs ??= classes.contains("dark") ? "on" : classes.contains("light") ? "off" : "";

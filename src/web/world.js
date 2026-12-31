@@ -151,7 +151,7 @@ version: document.querySelector("meta[name=version]")?.content || "2", rings_dow
     ringing: [{ id: "iphone", name: "iPhone", here: true, last: when(9, 38), rings: true }, { id: "mac", name: "MacBook", last: when(21, 10, 23), rings: true }],
     devices: [{ id: "d1", name: "Safari on iPhone", here: true, last: START }, { id: "d2", name: "moi on iPhone", last: START - 240 }, { id: "d3", name: "Chrome on Mac", last: when(18, 0, 23) }],
     tokens: [{ id: "t1", name: "Morning script", starts: "moi_x2Af", last: when(6, 0) }],
-    links: [{ id: "l1", made: when(9, 20), until: START + 39 * 60 + 20, opened: 2 }],
+    link: { id: "l1", address: `https://server.${DOMAIN}/context/q7Rk2vXw9TfLm4ZpB8sHcA`, made: when(9, 20), until: START + 39 * 60 + 20, read: 2 },
     passkeys: [{ id: "k1", name: "iPhone", made: when(12, 0, 3), used: START - 60 }, { id: "k2", name: "MacBook", made: when(12, 0, 3), used: when(18, 0, 23) }],
   },
 });
@@ -354,11 +354,12 @@ export const answers = ({ W, sends, after, now }) => {
       if (hours) W().mcp.windows = [...W().mcp.windows.filter((w) => w.grant !== "checks" || w.kind !== "write"), { grant: "checks", kind: "write", name: "Claude, checks", from: now(), until: now() + hours * 3600, changes: 0, why: "when you approved the removal of photos" }];
     },
     "context share": () => {
-      const id = `l${now()}`;
-      W().settings.links.unshift({ id, made: now(), until: now() + 3600, opened: 0 });
-      return { id, link: `https://moi.${DOMAIN}/demo#nothing-real` };
+      const link = (W().settings.link ||= { id: "l1", address: `https://server.${DOMAIN}/context/q7Rk2vXw9TfLm4ZpB8sHcA` });
+      Object.assign(link, { made: now(), until: now() + 3600, read: 0 });
+      return { id: link.id, link: link.address };
     },
-    "context share revoke": ({ id }) => (W().settings.links = W().settings.links.filter((l) => l.id !== id)),
+    "context share revoke": () => (W().settings.link.until = now()),
+    "context share new-address": () => (W().settings.link = { id: "l2", address: `https://server.${DOMAIN}/context/Yb3nWd8KxT5gVu1RzQ6mEj`, made: null, until: null, read: 0 }),
     "app devices test": ({ device }) => {
       W().settings.ringing.find((d) => d.id === device).last = now();
       if (W().settings.ringing.find((d) => d.id === device).here) after(500, () => W().pushes?.({ icon: "phone", inks: "a", title: "moi", words: "Test push. It works.", at: "now" }));

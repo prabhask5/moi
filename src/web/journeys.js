@@ -243,7 +243,9 @@ export const JOURNEYS = [
       { says: "Stopped, it opens nothing any more.", does: async (h) => (await h.press('[data-do="token:stop"]', { nth: 1 }), await h.rest(1100), await h.press('[data-do="token:stop!"]')) },
       { part: "What rings", says: "A test push for each device.", does: async (h) => (await back(h), await h.press('[data-go="/settings/notifications"]'), await h.rest(700), await h.press('[data-do="push:test"]'), await h.rest(2600), await h.press('[data-do="push:down"]')) },
       { says: "This one doesn't ring yet.", does: async (h) => (h.change((W) => ((W.settings.here_rings = false), (W.settings.ringing = [{ id: "pad", name: "iPad", last: null, rings: true }]), (W.deaf = "Notifications are off for moi."))), await h.rest(900), await h.press('[data-do="push:on"]'), await h.rest(2400), h.change((W) => (W.deaf = null)), await h.press('[data-do="push:on"]'), await h.rest(1700)) },
-      { part: "Links, and about", says: "Links that chats still have.", does: async (h) => (h.change((W, now) => W.settings.links.unshift({ id: "l2", made: now - 300, until: now + 3300, opened: 0 })), await back(h), await h.press('[data-go="/settings/links"]'), await h.rest(700), await h.press('[data-do="link:revoke"]'), await h.rest(1200)) },
+      { part: "The context link", says: "One address, which chats read for an hour.", does: async (h) => (await back(h), await h.press('[data-go="/settings/links"]'), await h.rest(1500), await h.press('[data-do="link:revoke"]'), await h.rest(1300)) },
+      { says: "Copied again, it is the same address.", does: async (h) => (await h.press('.body [data-do="link"]'), await h.rest(3200)) },
+      { says: "Another address, and the old one is over for good.", does: async (h) => (await h.press('[data-do="link:new"]'), await h.rest(1300), await h.press('[data-do="link:new!"]'), await h.rest(1500)) },
       { says: "The version, the API and the source.", does: async (h) => (await back(h), await h.press('[data-go="/settings/about"]')) },
       { part: "Goodbye", says: "Signed out, this device keeps nothing.", does: async (h) => (await back(h), await h.press('[data-go="/settings/devices"]'), await h.press('[data-do="signout:all"]'), await h.rest(1200), await h.tap("Stay"), await h.press('[data-do="signout"]'), await h.rest(900), await h.press('[data-do="signout!"]')) },
     ],
@@ -282,7 +284,7 @@ export const JOURNEYS = [
       Object.assign(W.backups, { last: null, runs: [] });
       W.backups.checks.forEach((c) => (c.last = null));
       Object.assign(W.logs, { today: 0, changes: [], more: false });
-      Object.assign(W.settings, { links: [], tokens: [], devices: W.settings.devices.slice(0, 1) });
+      Object.assign(W.settings, { link: null, tokens: [], devices: W.settings.devices.slice(0, 1) });
       W.settings.passkeys = [{ ...W.settings.passkeys[0], used: null }];
       W.secrets.list = W.secrets.list.slice(0, 1);
     },
