@@ -193,3 +193,25 @@ test("on a phone the keys above the keyboard reach the shell", async ({ page, co
   await expect(key("ctrl")).toHaveAttribute("aria-pressed", "false");
   await expect.poll(() => shows(page)).toMatch(/\^C\n.*\$$/);
 });
+
+test("nothing of the terminal's lies over what moi says there, and no line stands at its edge", async ({ page, context }) => {
+  await setUp(page, context, s);
+  await open(page);
+  // the strip beside the text, where xterm.js draws a border in the text's colour unless it is told a colour it can read
+  const drawn = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLCanvasElement>("canvas.xterm-decoration-overview-ruler")!;
+    return [...strip.getContext("2d")!.getImageData(0, 0, strip.width, strip.height).data].some((v) => v > 0);
+  });
+  expect(drawn).toBe(false);
+  s.halt();
+  const note = page.locator(".tty-note");
+  await expect(note).toContainText("The connection was lost.");
+  const over = await note.evaluate((e) => {
+    const { left, right, top, bottom } = e.getBoundingClientRect(), all: boolean[] = [];
+    // what is drawn is asked for, also where it lets the pointer through
+    document.querySelectorAll<HTMLElement>(".xterm, .xterm *").forEach((x) => x.style.setProperty("pointer-events", "auto", "important"));
+    for (let x = left + 10; x < right - 10; x += 2) for (const y of [top + 4, (top + bottom) / 2, bottom - 4]) all.push(document.elementFromPoint(x, y) === e);
+    return all.every(Boolean);
+  });
+  expect(over).toBe(true);
+});

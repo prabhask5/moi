@@ -17,7 +17,7 @@ const theme = () => {
   const dark = night();
   return {
     background: dark ? "#0F1016" : "#2B3A8F", foreground: dark ? "#E6E3F4" : "#F5F0E6", cursor: "#FF7EB6", cursorAccent: dark ? "#0F1016" : "#2B3A8F", selectionBackground: "rgba(255,126,182,.45)",
-    black: dark ? "#2C3052" : "#1D2869", red: "#FF9C8F", green: "#9CE0BA", yellow: "#FFD98A", blue: "#B9C4F6", magenta: "#FF9DC8", cyan: "#A5DFF0", white: "#F5F0E6", scrollbarSliderBackground: "rgba(255,126,182,.45)", scrollbarSliderHoverBackground: "rgba(255,126,182,.7)", scrollbarSliderActiveBackground: "#FF7EB6", overviewRulerBorder: "transparent",
+    black: dark ? "#2C3052" : "#1D2869", red: "#FF9C8F", green: "#9CE0BA", yellow: "#FFD98A", blue: "#B9C4F6", magenta: "#FF9DC8", cyan: "#A5DFF0", white: "#F5F0E6", scrollbarSliderBackground: "rgba(255,126,182,.45)", scrollbarSliderHoverBackground: "rgba(255,126,182,.7)", scrollbarSliderActiveBackground: "#FF7EB6", overviewRulerBorder: "rgba(0,0,0,0)",
     brightBlack: "#8F9BD8", brightRed: "#FFB8AE", brightGreen: "#B9ECD0", brightYellow: "#FFE6B0", brightBlue: "#D5D8EC", brightMagenta: "#FF7EB6", brightCyan: "#C6ECF7", brightWhite: "#FFFFFF",
   };
 };

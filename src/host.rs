@@ -193,8 +193,30 @@ pub trait Watch: Send + fmt::Debug {
 pub struct Pipes {
     pub read: Box<dyn io::Read + Send>,
     pub write: Box<dyn io::Write + Send>,
-    /// Waits for the program to end when it is dropped.
+    /// Sees to it that the program ends when it is dropped ([`Ended`]).
     pub child: Box<dyn std::any::Any + Send>,
+}
+
+/// How long a program whose conversation is over has to end by itself.
+const ENDS_IN: Duration = Duration::from_secs(1);
+
+/// A program that is talked to: dropped, it is over within [`ENDS_IN`]. One that still waits for more to
+/// read, or for somebody to read what it says, is killed: whoever drops this never waits for good.
+#[derive(Debug)]
+pub struct Ended(pub std::process::Child);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let began = std::time::Instant::now();
+        while began.elapsed() < ENDS_IN {
+            if !matches!(self.0.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// A listening unix socket (the daemon's `/run/moi.sock`).
