@@ -68,6 +68,8 @@ pub fn mark(db: &Db) -> Option<String> {
 /// Why a try did not open anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum No {
+    /// Whoever sent it may not ask any more: their token was stopped. It is no try.
+    Stopped,
     /// Nobody chose one yet.
     None,
     Wrong,
@@ -89,14 +91,19 @@ pub enum Wrong {
     Again,
 }
 
-/// Try a passcode.
+/// Try a passcode. `asks`: whether whoever sent it may still ask, which is looked at right before and right
+/// after: a try takes its time, and waits for those before it.
 ///
 /// # Errors
 /// When it is not the one, or none is taken now.
-pub fn check(db: &Db, typed: &str, now: i64) -> Result<(), No> {
+pub fn check(db: &Db, typed: &str, now: i64, asks: &dyn Fn() -> bool) -> Result<(), No> {
     // one at a time: tries that come together are counted one after another
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    // whoever waited for their turn here may have been shut out meanwhile
+    if !asks() {
+        return Err(No::Stopped);
+    }
     let c = db.conn();
     let (kept, wrong): (String, i64) = c
         .query_row("SELECT value, tries FROM mcp_secrets WHERE name = 'passcode'", [], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -110,7 +117,12 @@ pub fn check(db: &Db, typed: &str, now: i64) -> Result<(), No> {
     let until = (wait > 0).then_some(now + wait);
     let set = "UPDATE mcp_secrets SET tries = ?1, locked_until = ?2 WHERE name = 'passcode'";
     c.execute(set, (wrong, until)).map_err(|_| No::Wrong)?;
-    if is_one(typed) && verify(&kept, typed) {
+    let right = is_one(typed) && verify(&kept, typed);
+    if !asks() {
+        let _ = c.execute(set, (wrong - 1, None::<i64>));
+        return Err(No::Stopped);
+    }
+    if right {
         let _ = c.execute(set, (0, None::<i64>));
         return Ok(());
     }

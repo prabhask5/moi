@@ -933,7 +933,7 @@ fn settings(here: &Here<'_>, who: &Who, links: &Value) -> Value {
         .collect();
     let tokens: Vec<Value> = devices::tokens(&here.db)
         .iter()
-        .map(|t| json!({ "id": t.id, "name": t.name, "starts": t.starts, "last": t.used }))
+        .map(|t| json!({ "id": t.id, "name": t.name, "starts": t.starts, "last": t.used, "this": matches!(who, Who::Token { id, .. } if *id == t.id) }))
         .collect();
     let keys = s.passkeys().unwrap_or_default();
     json!({

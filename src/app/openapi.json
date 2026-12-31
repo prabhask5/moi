@@ -660,6 +660,9 @@
     "summary": "Sign this browser out, or every one. Tokens go on working.",
     "security": [
      {
+      "token": []
+     },
+     {
       "cookie": []
      }
     ],
@@ -681,7 +684,10 @@
       "$ref": "#/components/responses/SignedOut"
      },
      "403": {
-      "$ref": "#/components/responses/NotForTokens"
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
      }
     },
     "requestBody": {
@@ -694,18 +700,27 @@
          "everywhere": {
           "type": "boolean",
           "description": "Every browser, this one too."
+         },
+         "proof": {
+          "$ref": "#/components/schemas/Proof",
+          "description": "Needed with a token, left out by a browser."
          }
         }
        }
       }
      }
-    }
+    },
+    "x-proof": "passcode",
+    "description": "With a token, which sends the passcode as `proof`: without `everywhere` the token itself is stopped, with it every browser is signed out and tokens go on."
    }
   },
   "/api/v1/passcode": {
    "post": {
     "summary": "Choose another passcode.",
     "security": [
+     {
+      "token": []
+     },
      {
       "cookie": []
      }
@@ -728,7 +743,7 @@
       "$ref": "#/components/responses/SignedOut"
      },
      "403": {
-      "$ref": "#/components/responses/NotForTokens"
+      "$ref": "#/components/responses/NotAllowed"
      },
      "429": {
       "$ref": "#/components/responses/Wait"
@@ -755,7 +770,9 @@
        }
       }
      }
-    }
+    },
+    "x-proof": "passcode",
+    "description": "Nobody is signed out by it, and tokens go on working. A token sends the passcode there is as `proof`."
    }
   },
   "/api/v1/passkeys": {
@@ -1288,7 +1305,7 @@
     }
    },
    "NotAllowed": {
-    "description": "Not without a proof: `needs_proof` (send one), `wrong_passcode`, or `not_allowed`.",
+    "description": "Not without a proof: `needs_proof` (send one), `wrong_passcode`, or `not_allowed`; `not_for_tokens` for what is a browser's alone.",
     "content": {
      "application/json": {
       "schema": {
@@ -1574,6 +1591,13 @@
        "null"
       ],
       "description": "moi's own key for pushes, 65 bytes as base64url: an iPhone app names it to its standards dashboard as who may ring it."
+     },
+     "proof": {
+      "type": "array",
+      "items": {
+       "const": "passcode"
+      },
+      "description": "What a token may send as its proof for what it may not do alone."
      }
     },
     "required": [
@@ -1852,7 +1876,7 @@
      },
      {
       "type": "object",
-      "description": "Sign a device out. Not for a token.",
+      "description": "Sign a device out. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about"
@@ -1872,8 +1896,12 @@
         "required": [
          "id"
         ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",
@@ -2036,7 +2064,7 @@
      },
      {
       "type": "object",
-      "description": "Remove a passkey; whoever came in with it is signed out. Its proof is made for `passkey remove:<id>`. Not for a token.",
+      "description": "Remove a passkey; whoever came in with it is signed out. Its proof is made for `passkey remove:<id>`. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about",
@@ -2061,7 +2089,8 @@
        "proof": {
         "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",
@@ -2169,7 +2198,7 @@
      },
      {
       "type": "object",
-      "description": "Make a token. The answer has `token`, this once. Its proof is made for `token make`. Not for a token.",
+      "description": "Make a token. The answer has `token`, this once. Its proof is made for `token make`. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about",
@@ -2191,11 +2220,12 @@
        "proof": {
         "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",
-      "description": "Stop a token: its streams end at once. Not for a token.",
+      "description": "Stop a token: its streams end at once. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about"
@@ -2215,8 +2245,12 @@
         "required": [
          "id"
         ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",

@@ -145,8 +145,9 @@ pub fn grant(here: &Here<'_>) -> Response {
 /// The passcode as it was typed: whether it is the one. Everybody's wrong tries count together, and
 /// after too many none is taken for a while.
 fn typed(here: &Here<'_>, passcode: &Value) -> Result<(), Response> {
-    match passcode::check(&here.db, passcode.as_str().unwrap_or_default(), here.now) {
+    match passcode::check(&here.db, passcode.as_str().unwrap_or_default(), here.now, &|| still(here)) {
         Ok(()) => Ok(()),
+        Err(passcode::No::Stopped) => Err(stopped()),
         Err(passcode::No::Wrong) => Err(Response::refused(403, "wrong_passcode", "not that one")),
         Err(passcode::No::None) => Err(Response::refused(
             409,
@@ -172,6 +173,18 @@ fn typed(here: &Here<'_>, passcode: &Value) -> Result<(), Response> {
             Err(r.header("retry-after", left.max(1).to_string()))
         }
     }
+}
+
+/// Whether a token that came with this request is still one. (Whoever comes without one is looked at by
+/// the page that asks.)
+pub fn still(here: &Here<'_>) -> bool {
+    here.req.header("authorization").is_none() || who(here).is_some()
+}
+
+/// The answer to a token that is none any more.
+#[must_use]
+pub fn stopped() -> Response {
+    refuse(401, "this token is no good any more: make another in moi, Settings, API tokens")
 }
 
 /// A passkey's answer over the challenge moi made for `purpose`: which passkey it was.
@@ -200,7 +213,8 @@ fn proof(here: &Here<'_>, purpose: &str, proof: &Value) -> Result<Option<String>
     if proof["credential"].is_null() {
         return Err(Response::refused(403, "needs_proof", "this needs your passcode, or a passkey"));
     }
-    signature(here, purpose, proof).map(Some)
+    let key = signature(here, purpose, proof)?;
+    if still(here) { Ok(Some(key)) } else { Err(stopped()) }
 }
 
 /// Whether whoever asks proved who they are for `purpose`: with the passcode, sent with this very
@@ -210,6 +224,17 @@ fn proof(here: &Here<'_>, purpose: &str, proof: &Value) -> Result<Option<String>
 /// The answer that refuses it.
 pub fn proven(here: &Here<'_>, purpose: &str, given: &Value) -> Result<(), Response> {
     proof(here, purpose, given).map(|_| ())
+}
+
+/// The passcode, sent by a token with this very request, for what the token alone may not do.
+///
+/// # Errors
+/// The answer that refuses it.
+pub fn by_passcode(here: &Here<'_>, given: &Value) -> Result<(), Response> {
+    if given["passcode"].is_string() {
+        return typed(here, &given["passcode"]);
+    }
+    Err(Response::refused(403, "needs_proof", "this needs your passcode with it"))
 }
 
 /// `POST …/setup`: the one-time link's page chose a passcode. It signs this browser in; what else is
@@ -230,9 +255,10 @@ pub fn setup(here: &Here<'_>) -> Response {
 }
 
 /// `POST …/passcode`: another passcode, or the first for whoever has only a passkey.
-pub fn change(here: &Here<'_>) -> Response {
+/// `proven_already`: a token's passcode was looked at before.
+pub fn change(here: &Here<'_>, proven_already: bool) -> Response {
     let body = here.req.json();
-    if let Err(refused) = proven(here, "passcode", &body["proof"]) {
+    if !proven_already && let Err(refused) = proven(here, "passcode", &body["proof"]) {
         return refused;
     }
     match chosen(here, &body["new"]) {

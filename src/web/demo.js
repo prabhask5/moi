@@ -72,7 +72,7 @@ export const state = async () => {
   if (W.away || W.off) throw failed("moi can't be reached", { away: true });
   return copy();
 };
-export const instance = async () => ({ name: "moi", version: W.settings.version, api_version: 1, now: seconds(), configured: !W.setup, passcode: W.settings.passcode && { digits: 6, wait_until: W.until > seconds() ? W.until : null }, passkeys: W.settings.passkeys.length > 0, pages: W.pages, demo: true, push_key: null, build: W.build });
+export const instance = async () => ({ name: "moi", version: W.settings.version, api_version: 1, now: seconds(), configured: !W.setup, passcode: W.settings.passcode && { digits: 6, wait_until: W.until > seconds() ? W.until : null }, passkeys: W.settings.passkeys.length > 0, pages: W.pages, demo: true, push_key: null, proof: ["passcode"], build: W.build });
 /** Any six digits are right here, but 111111. */
 const right_ = async (proof) => {
   if (!proof?.passcode) return;

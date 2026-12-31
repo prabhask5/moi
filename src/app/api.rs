@@ -73,7 +73,9 @@ pub enum May {
     Anybody,
     /// A browser that is signed in, or a token.
     User,
-    /// Only a browser that is signed in: it is about the browser itself, or about who may come in.
+    /// A browser that is signed in, or a token with the passcode in the same request: who may come in.
+    Proof,
+    /// Only a browser that is signed in: it is about the browser itself.
     Browser,
     /// It is moi-terminal's, which asks for a proof itself.
     Terminal,
@@ -95,8 +97,8 @@ pub const ROUTES: &[(&str, &str, May)] = &[
     ("GET", "approval/{id}", May::User),
     ("GET", "feed/{grant}/{kind}", May::User),
     ("POST", "act", May::User),
-    ("POST", "signout", May::Browser),
-    ("POST", "passcode", May::Browser),
+    ("POST", "signout", May::Proof),
+    ("POST", "passcode", May::Proof),
     ("POST", "passkeys", May::Browser),
     ("GET", "push", May::Browser),
     ("POST", "push", May::Browser),
@@ -153,6 +155,8 @@ fn instance(here: &Here<'_>) -> Value {
         "demo": here.loaded.config.app.demo,
         // what an iPhone app names to its relay: only who signs with it rings the phone
         "push_key": super::push::public(&here.db).ok(),
+        // what a token may send as its proof, for what it may not do alone
+        "proof": ["passcode"],
     })
 }
 
@@ -182,11 +186,10 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         _ => {}
     }
     let Some(who) = who(here) else {
-        let words = match here.req.header("authorization") {
-            Some(_) => "this token is no good any more: make another in moi, Settings, API tokens",
-            None => "sign in first",
+        return match here.req.header("authorization") {
+            Some(_) => auth::stopped(),
+            None => refuse(401, "sign in first"),
         };
-        return refuse(401, words);
     };
     if may == May::Browser && who.session().is_none() {
         return Response::refused(
@@ -194,6 +197,12 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
             "not_for_tokens",
             "a token can't do this: it is done in moi itself, in Settings",
         );
+    }
+    if may == May::Proof
+        && who.session().is_none()
+        && let Err(refused) = auth::by_passcode(here, &here.req.json()["proof"])
+    {
+        return refused;
     }
     let answer = match (here.req.method.as_str(), path) {
         (_, "state") => {
@@ -213,7 +222,7 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         ("POST", "push/app") => return super::phones::register(here, &who),
         (_, "push/app") => return super::phones::unregister(here, &who),
         (_, "push/app/test") => return super::phones::test(here, &who),
-        (_, "passcode") => return auth::change(here),
+        (_, "passcode") => return auth::change(here, who.session().is_none()),
         (_, "passkeys") => return auth::passkey(here),
         (_, "signout") => return signout(here, &who),
         (_, "act") => return act(here, &who),
@@ -225,17 +234,26 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
     }
 }
 
-/// Sign this browser out, or every one that is signed in. Tokens go on working.
+/// Sign this browser out, or every one that is signed in. Tokens go on working. For an app its token is
+/// the sign-in: signing out stops it.
 fn signout(here: &Here<'_>, who: &Who) -> Response {
     if here.req.json()["everywhere"] == true {
         devices::sign_out_all(&here.db);
     } else {
-        devices::sign_out(&here.db, who.session().unwrap_or_default());
+        match who {
+            Who::Browser(s) => devices::sign_out(&here.db, &s.hash),
+            Who::Token { id, .. } => {
+                devices::remove_token(&here.db, id);
+            }
+        }
     }
     super::terminal::close_all(here);
     here.cx.live.stir();
-    Response::json(200, &json!({ "ok": true }))
-        .header("set-cookie", format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"))
+    let done = Response::json(200, &json!({ "ok": true }));
+    if who.session().is_none() {
+        return done;
+    }
+    done.header("set-cookie", format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"))
 }
 
 /// What the stream is sent as: what holds the connection knows it by this.
@@ -269,14 +287,19 @@ fn act(here: &Here<'_>, who: &Who) -> Response {
     if !acts::ALL.contains(&what) {
         return refuse(404, "moi knows no such button: /api/v1/openapi.json has them all");
     }
-    if acts::OWNER.contains(&what) && who.session().is_none() {
+    let token = who.session().is_none();
+    if acts::BROWSER.contains(&what) && token {
         return Response::refused(
             403,
             "not_for_tokens",
             "a token can't do this: it is done in moi itself, in Settings",
         );
     }
-    if let Some(purpose) = acts::risky(what, about)
+    if acts::OWNER.contains(&what) && token {
+        if let Err(refused) = auth::by_passcode(here, &body["proof"]) {
+            return refused;
+        }
+    } else if let Some(purpose) = acts::risky(what, about)
         && let Err(refused) = auth::proven(here, &purpose, &body["proof"])
     {
         return refused;

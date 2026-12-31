@@ -965,13 +965,17 @@ fn a_token_does_what_the_app_does_and_lets_nobody_in() {
     );
     let (status, said) = act(&s, "secret show", secret, json!({ "passcode": crate::connector::PASSCODE }));
     assert!(status == 200 && said["value"].is_string());
-    // who may come in is not its to say, with the passcode neither
+    // who may come in is not its to say alone; what is a browser's own not with the passcode either
     let right = json!({ "passcode": crate::connector::PASSCODE });
     for what in acts::OWNER {
-        let (status, said) = act(&s, what, json!({ "id": one["id"], "name": "x" }), right.clone());
+        let (status, said) = act(&s, what, json!({ "id": one["id"], "name": "x" }), Value::Null);
+        assert_eq!((status, &said["error"]["code"]), (403, &json!("needs_proof")), "{what}");
+    }
+    for what in acts::BROWSER {
+        let (status, said) = act(&s, what, json!({ "on": true }), right.clone());
         assert_eq!((status, &said["error"]["code"]), (403, &json!("not_for_tokens")), "{what}");
     }
-    for path in ["signout", "passcode", "passkeys", "push", "rang"] {
+    for path in ["passkeys", "push", "rang"] {
         let (status, said) =
             with_token(&s, &token, "POST", &format!("/api/v1/{path}"), &json!({ "new": "111111", "proof": right }));
         assert_eq!((status, &said["error"]["code"]), (403, &json!("not_for_tokens")), "{path}");
@@ -992,6 +996,233 @@ fn a_token_does_what_the_app_does_and_lets_nobody_in() {
     // a cookie beside a token that is no good counts for nothing
     let both = s.send("GET", "/api/v1/state", &[("authorization", "Bearer moi_nothing")], b"");
     assert_eq!(both.status, 401);
+}
+
+/// What a token may do only with the passcode in the same request: each address and button, and what
+/// each needs to be done.
+fn with_the_passcode() -> Vec<(&'static str, Value)> {
+    let act = |what: &str, about: Value| ("act", json!({ "what": what, "about": about }));
+    vec![
+        act("token make", json!({ "name": "Watch" })),
+        act("token stop", json!({ "id": "OTHER" })),
+        act("device out", json!({ "id": "DEVICE" })),
+        act("passkey remove", json!({ "id": "PASSKEY" })),
+        ("passcode", json!({ "new": "135790" })),
+        ("signout", json!({ "everywhere": true })),
+        ("signout", json!({})),
+    ]
+}
+
+/// A moi with a browser and a passkey, two tokens, and the ids that are in the requests above.
+fn with_two_tokens(test: &str) -> (Server, String, impl Fn(&Value) -> Value) {
+    let (s, phone) = signed_in(test, "");
+    let (_, token) = devices::make_token(s.cx.host.as_ref(), &db(&s), "iPhone app", 1).unwrap();
+    let (other, _) = devices::make_token(s.cx.host.as_ref(), &db(&s), "script", 2).unwrap();
+    let device = devices::sessions(&db(&s))[0].id().to_string();
+    let key = b64::url(&phone.id);
+    let filled = move |body: &Value| {
+        let text = body.to_string().replace("OTHER", &other.id).replace("DEVICE", &device).replace("PASSKEY", &key);
+        serde_json::from_str(&text).unwrap()
+    };
+    (s, token, filled)
+}
+
+fn tries(s: &Server) -> i64 {
+    db(s).conn().query_row("SELECT tries FROM mcp_secrets WHERE name = 'passcode'", [], |r| r.get(0)).unwrap()
+}
+
+/// How it stands with who may come in: any change of it shows here.
+fn who_may(s: &Server) -> String {
+    let d = db(s);
+    let count = |table: &str| -> i64 {
+        d.conn().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    };
+    let hash: String =
+        d.conn().query_row("SELECT value FROM mcp_secrets WHERE name = 'passcode'", [], |r| r.get(0)).unwrap();
+    format!("{} {} {} {hash}", count("app_tokens"), count("app_sessions"), count("passkeys"))
+}
+
+#[test]
+fn a_token_alone_or_with_a_wrong_passcode_changes_nothing_of_who_may_come_in() {
+    use cestmoi::app::api::{May, ROUTES};
+    let (s, token, filled) = with_two_tokens("app-proof-refused");
+    assert_eq!(s.json("/api/v1/instance")["proof"], json!(["passcode"]));
+    // every such address and button is among these, so a new one has to be put somewhere
+    let these = with_the_passcode();
+    let named = |what: &&str| these.iter().any(|(path, body)| *path == *what || body["what"] == **what);
+    assert!(acts::OWNER.iter().all(named));
+    assert!(ROUTES.iter().filter(|(.., may)| *may == May::Proof).all(|(_, path, _)| named(path)));
+    let before = who_may(&s);
+    let send = |path: &str, body: &Value| with_token(&s, &token, "POST", &format!("/api/v1/{path}"), body);
+    for (path, body) in &these {
+        let mut body = filled(body);
+        for proof in [Value::Null, json!({}), json!({ "passcode": 402_711 }), json!({ "credential": { "id": "x" } })] {
+            body["proof"] = proof;
+            let (status, said) = send(path, &body);
+            assert_eq!((status, &said["error"]["code"]), (403, &json!("needs_proof")), "{body}");
+        }
+        // in an address or a header it is none
+        body["proof"] = Value::Null;
+        let (auth, passcode) = (format!("Bearer {token}"), crate::connector::PASSCODE);
+        let headers = [("authorization", auth.as_str()), ("x-passcode", passcode), ("proof", passcode)];
+        let r = s.send("POST", &format!("/api/v1/{path}?passcode={passcode}"), &headers, body.to_string().as_bytes());
+        assert_eq!(r.status, 403, "{path}");
+        assert_eq!(tries(&s), 0, "it was no try");
+    }
+    let mut body = filled(&these[0].1);
+    body["proof"] = json!({ "passcode": "908172" });
+    let (status, said) = send("act", &body);
+    assert_eq!((status, &said["error"]["code"]), (403, &json!("wrong_passcode")));
+    assert_eq!((tries(&s), who_may(&s)), (1, before));
+    // neither is anywhere: not in the answer, the log, the journal or the database
+    let kept = std::fs::read(s.fixture.real_path(Path::new("/var/lib/moi/moi.db")).unwrap()).unwrap();
+    let all = format!(
+        "{said}{}{:?}{}",
+        s.moi(&["log", "--json"]),
+        s.fixture.journal_entries(),
+        String::from_utf8_lossy(&kept)
+    );
+    assert!(!all.contains("908172") && !all.contains(crate::connector::PASSCODE));
+}
+
+#[test]
+fn many_wrong_passcodes_at_once_are_five_and_a_stopped_token_is_not_asked() {
+    let (mut s, token, _) = with_two_tokens("app-proof-many");
+    let before = who_may(&s);
+    let make = |code: &str| json!({ "what": "token make", "about": { "name": "x" }, "proof": { "passcode": code } });
+    let ask = |s: &Server, token: &str, code: &str| with_token(s, token, "POST", "/api/v1/act", &make(code));
+    let codes: Mutex<Vec<String>> = Mutex::default();
+    std::thread::scope(|all| {
+        for i in 0..24 {
+            let (s, codes, token, ask) = (&s, &codes, &token, &ask);
+            all.spawn(move || {
+                let (_, said) = ask(s, token, &format!("9000{i:02}"));
+                let error = &said["error"];
+                codes.lock().unwrap().push(format!("{} {}", error["code"].as_str().unwrap(), error["wrong"]));
+            });
+        }
+    });
+    let codes = codes.into_inner().unwrap();
+    let n = |what: &str| codes.iter().filter(|c| *c == what).count();
+    assert_eq!((n("wrong_passcode null"), n("wait true"), n("wait false")), (4, 1, 19), "{codes:?}");
+    assert_eq!((tries(&s), who_may(&s)), (5, before.clone()));
+    // the right one waits too, here and on the page that signs in; what needs none goes on
+    let (status, said) = ask(&s, &token, crate::connector::PASSCODE);
+    assert_eq!((status, &said["error"]["code"]), (429, &json!("wait")));
+    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 200);
+    assert_eq!(s.get("/api/v1/state").status, 200);
+    let cookie = s.cookie.take();
+    assert_eq!(s.post("/api/v1/signin", &json!({ "passcode": crate::connector::PASSCODE })).0, 429);
+    s.cookie = cookie;
+    // a stopped token learns nothing about it, and counts nothing
+    s.fixture.advance(Duration::from_secs(31));
+    let id = devices::tokens(&db(&s)).iter().find(|t| t.name == "iPhone app").unwrap().id.clone();
+    assert!(devices::remove_token(&db(&s), &id));
+    for code in ["900099", crate::connector::PASSCODE] {
+        let (status, said) = ask(&s, &token, code);
+        assert_eq!((status, &said["error"]["code"]), (401, &json!("signed_out")));
+    }
+    assert_eq!(tries(&s), 5);
+}
+
+/// A token that is stopped while its request is on the way is a stopped one: nothing is done, and its passcode is
+/// no try. Another try holds the only place there is, until this one waits behind it and is stopped.
+#[test]
+fn a_token_that_is_stopped_while_its_passcode_waits_does_nothing() {
+    use cestmoi::app::passcode::{self, No};
+    use std::sync::mpsc::channel;
+    for (code, risky) in [(crate::connector::PASSCODE, false), ("900001", false), (crate::connector::PASSCODE, true)] {
+        let place = format!("app-proof-race-{code}-{risky}");
+        let (s, token, filled) = with_two_tokens(&place);
+        let id = devices::tokens(&db(&s)).iter().find(|t| t.name == "iPhone app").unwrap().id.clone();
+        let (at_it, holds) = channel();
+        let (go, may_go) = channel::<()>();
+        let now = cestmoi::host::unix_seconds(s.cx.host.now());
+        let what = if risky { "secret show" } else { "token make" };
+        let body =
+            filled(&json!({ "what": what, "about": { "name": "x", "id": "r2_key" }, "proof": { "passcode": code } }));
+        let before = who_may(&s);
+        let (status, said) = std::thread::scope(|all| {
+            let other = db(&s);
+            all.spawn(move || {
+                let first = std::cell::Cell::new(true);
+                let held = || {
+                    if first.take() {
+                        at_it.send(()).unwrap();
+                        may_go.recv().unwrap();
+                    }
+                    true
+                };
+                passcode::check(&other, crate::connector::PASSCODE, now, &held).unwrap();
+            });
+            holds.recv().unwrap();
+            let asks = all.spawn(|| with_token(&s, &token, "POST", "/api/v1/act", &body));
+            // it was let in, and waits for its passcode's turn
+            let used = || devices::tokens(&db(&s)).iter().any(|t| t.id == id && t.used.is_some());
+            while !used() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(devices::remove_token(&db(&s), &id));
+            go.send(()).unwrap();
+            asks.join().unwrap()
+        });
+        assert_eq!((status, &said["error"]["code"]), (401, &json!("signed_out")), "{said}");
+        let after = before.replacen("2 ", "1 ", 1);
+        assert_eq!((tries(&s), who_may(&s)), (0, after));
+    }
+    // stopped while it is looked at: the same, right or wrong
+    let (s, ..) = with_two_tokens("app-proof-race-late");
+    for code in [crate::connector::PASSCODE, "900001"] {
+        let first = std::cell::Cell::new(true);
+        assert_eq!(passcode::check(&db(&s), code, 1_000_000, &|| first.take()), Err(No::Stopped));
+        assert_eq!(tries(&s), 0);
+    }
+}
+
+#[test]
+fn a_token_with_the_passcode_does_what_a_signed_in_browser_does() {
+    let (mut s, token, filled) = with_two_tokens("app-proof-right");
+    let send = |s: &Server, path: &str, body: &Value, code: &str| {
+        let mut body = filled(body);
+        body["proof"] = json!({ "passcode": code });
+        with_token(s, &token, "POST", &format!("/api/v1/{path}"), &body)
+    };
+    let these = with_the_passcode();
+    let old = crate::connector::PASSCODE;
+    let state = with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).1;
+    let marked: Vec<Value> =
+        state["settings"]["tokens"].as_array().unwrap().iter().map(|t| t["this"].clone()).collect();
+    assert_eq!(marked, [json!(true), json!(false)]);
+    let (status, said) = send(&s, "act", &these[0].1, old);
+    let made = said["token"].as_str().unwrap_or_default().to_string();
+    assert!(status == 200 && made.starts_with("moi_"), "{said}");
+    assert_eq!(with_token(&s, &made, "GET", "/api/v1/state", &Value::Null).0, 200);
+    assert_eq!(devices::tokens(&db(&s)).len(), 3);
+    assert_eq!(send(&s, "act", &these[1].1, old).0, 200);
+    assert_eq!(devices::tokens(&db(&s)).iter().filter(|t| t.name == "script").count(), 0);
+    // another passcode: nobody is signed out by it, and the new one counts at once
+    let (status, said) = send(&s, "passcode", &json!({ "new": "12" }), old);
+    assert_eq!((status, &said["error"]["code"]), (400, &json!("not_understood")));
+    assert_eq!(send(&s, "passcode", &these[4].1, old).0, 200);
+    assert_eq!(s.get("/api/v1/state").status, 200, "the browser goes on");
+    assert_eq!(with_token(&s, &made, "GET", "/api/v1/state", &Value::Null).0, 200, "every token goes on");
+    let (status, said) = send(&s, "act", &these[0].1, old);
+    assert_eq!((status, &said["error"]["code"]), (403, &json!("wrong_passcode")));
+    let new = "135790";
+    // a browser needs none for this, and goes on needing none
+    assert_eq!(send(&s, "act", &these[2].1, new).0, 200);
+    assert_eq!(s.get("/api/v1/state").status, 401, "the browser is out");
+    assert_eq!(send(&s, "act", &these[3].1, new).0, 200);
+    assert_eq!(db(&s).conn().query_row("SELECT COUNT(*) FROM passkeys", [], |r| r.get::<_, i64>(0)), Ok(0));
+    s.cookie = None;
+    assert_eq!(s.post("/api/v1/signin", &json!({ "passcode": new })).0, 200);
+    assert_eq!(send(&s, "signout", &these[5].1, new).0, 200);
+    assert_eq!(s.get("/api/v1/state").status, 401);
+    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 200, "tokens go on");
+    // signing out here is the end of the token that asks, and of no other
+    assert_eq!(send(&s, "signout", &these[6].1, new).0, 200);
+    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 401);
+    assert_eq!(with_token(&s, &made, "GET", "/api/v1/state", &Value::Null).0, 200);
 }
 
 /// `openapi.json` holds every address and every button, and nothing that is not there; whatever is asked

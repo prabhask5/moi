@@ -150,7 +150,7 @@ export const fresh = () => ({
 version: document.querySelector("meta[name=version]")?.content || "2", rings_down: true, here_rings: true, none_rings: false, demo: true, passcode: { digits: 6, mark: "demo" },
     ringing: [{ id: "iphone", name: "iPhone", here: true, last: when(9, 38), rings: true }, { id: "mac", name: "MacBook", last: when(21, 10, 23), rings: true }],
     devices: [{ id: "d1", name: "Safari on iPhone", here: true, last: START }, { id: "d2", name: "moi on iPhone", last: START - 240 }, { id: "d3", name: "Chrome on Mac", last: when(18, 0, 23) }],
-    tokens: [{ id: "t1", name: "Morning script", starts: "moi_x2Af", last: when(6, 0) }],
+    tokens: [{ id: "t1", name: "Morning script", starts: "moi_x2Af", last: when(6, 0), this: false }],
     link: { id: "l1", address: `https://server.${DOMAIN}/context/q7Rk2vXw9TfLm4ZpB8sHcA?v=${when(9, 20)}`, made: when(9, 20), until: START + 39 * 60 + 20, read: 2 },
     passkeys: [{ id: "k1", name: "iPhone", made: when(12, 0, 3), used: START - 60 }, { id: "k2", name: "MacBook", made: when(12, 0, 3), used: when(18, 0, 23) }],
   },

@@ -68,8 +68,12 @@ pub const ALL: &[&str] = &[
     "window root",
 ];
 
-/// The buttons of a browser that is signed in: a token doesn't let others in or out.
-pub const OWNER: &[&str] = &["device out", "passkey remove", "push down", "token make", "token stop"];
+/// The buttons that let others in or out: a token alone doesn't press them, only with the passcode in the
+/// same request. A passkey's answer is none here: an app has no page to ask for one.
+pub const OWNER: &[&str] = &["device out", "passkey remove", "token make", "token stop"];
+
+/// The buttons about the browser that presses them, which no token has.
+pub const BROWSER: &[&str] = &["push down"];
 
 /// What is not done a second time while the very same is at work, whoever pressed again and on whichever device: a
 /// command that takes a while, and answers with nothing that a second one would need.

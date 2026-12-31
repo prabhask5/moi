@@ -57,7 +57,15 @@ Each is a command of moi, with the same name, and `/openapi.json` has every one 
 
 **What is risky needs a proof each time**, in the same request, also with a token: `"proof": {"passcode": "…"}`. Without one the answer is `403` with `needs_proof`, so ask for the passcode then. It is never kept on the phone. `/openapi.json` marks these: `approve`, `secret show`, `secret set` and `terminal` among them.
 
-**What a token can't do**: sign in or out, change the passcode or the passkeys, make or stop tokens, or say whether a browser rings (`not_for_tokens`). These are in moi itself.
+**What a token can't do alone** is let others in or out: `token make`, `token stop`, `device out`, `passkey remove`, `POST /passcode` with `new`, and `POST /signout`. With the passcode in the same request it can:
+
+```json
+{"what": "token make", "about": {"name": "Watch"}, "proof": {"passcode": "…"}}
+```
+
+The passcode goes only into the body, never into an address or a header. Wrong ones are counted together with everybody's. Signing out stops the token that asks; with `everywhere` every browser is signed out, and tokens go on. The token that asks is the one with `this` in `settings.tokens`. `proof` of `GET /instance` says that this server takes it. Never send such a request a second time by yourself: a second one makes a second token.
+
+**What stays a browser's** (`not_for_tokens`, with the passcode too): signing in, making a passkey, and whether that browser rings.
 
 **With no signal nothing can be done, and nothing is kept for later.** A restart that comes an hour late would be wrong. Show the last state in gray with how old it is, and the buttons gray too.
 
