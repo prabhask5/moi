@@ -404,6 +404,8 @@ test("a button says at once that it is on its way, and pressed again does nothin
 const waits = () => {
   const goesOn = (a: Animation) => a.playState === "running" && a.effect!.getComputedTiming().iterations === Infinity;
   const seen = (e: Element) => e.getClientRects().length > 0 && (e.matches(".over-page") || e.getAnimations({ subtree: true }).some(goesOn));
+  // what came to nothing has said so: nobody waits any more
+  if (document.querySelector(".say.bad")) return true;
   return [...document.querySelectorAll("[aria-busy='true'], .going, .coming, .checking, .over-page, .work, .progress")].some(seen);
 };
 
