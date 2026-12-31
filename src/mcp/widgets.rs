@@ -17,12 +17,13 @@ pub const MIME: &str = "text/html;profile=mcp-app";
 #[must_use]
 pub fn page() -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>moi</title><style>{}{}</style></head><body><div id=\"w\" aria-live=\"polite\"></div><script type=\"module\">const PRINTS=\"{}\",PICTURES={};{}{}</script></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>moi</title><style>{}{}</style></head><body><div id=\"w\" aria-live=\"polite\"></div><script type=\"module\">const PRINTS=\"{}\",PICTURES={};{}{}{}</script></body></html>",
         include_str!("assets/moi.css"),
         include_str!("assets/widget.css"),
         super::b64::encode(include_bytes!("assets/prints.bin")),
         super::prints::tables(),
         crate::web::bare(include_str!("assets/prints.js")),
+        include_str!("assets/scenes.js"),
         include_str!("assets/widget.js")
     )
 }

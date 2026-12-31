@@ -647,7 +647,19 @@ fn a_grant_never_does_more_than_it_says() {
     let expect = [
         ("read", vec!["moi_board", "moi_commands", "moi_read", "moi_wait", "moi_board_feed"]),
         ("plan", vec!["moi_board", "moi_commands", "moi_read", "moi_plan", "moi_wait", "moi_board_feed"]),
-        ("write", vec!["moi_board", "moi_commands", "moi_read", "moi_plan", "moi_apply", "moi_wait", "moi_board_feed"]),
+        (
+            "write",
+            vec![
+                "moi_board",
+                "moi_commands",
+                "moi_read",
+                "moi_plan",
+                "moi_apply",
+                "moi_wait",
+                "moi_board_feed",
+                "moi_board_deny",
+            ],
+        ),
         (
             "exec",
             vec![
@@ -659,6 +671,7 @@ fn a_grant_never_does_more_than_it_says() {
                 "moi_wait",
                 "moi_exec",
                 "moi_board_feed",
+                "moi_board_deny",
             ],
         ),
     ];
@@ -1858,7 +1871,7 @@ fn one_tool_shows_one_list_in_the_chat_with_moi_s_own_widget() {
             "moi_board" => {
                 assert_eq!((&meta["ui"]["resourceUri"], &meta["openai/outputTemplate"]), (&json!(uri), &json!(uri)));
             }
-            "moi_board_feed" => {
+            "moi_board_feed" | "moi_board_deny" => {
                 assert_eq!(meta["ui"]["visibility"], json!(["app"]));
                 assert_eq!(meta["openai/widgetAccessible"], true);
                 assert!(meta["ui"]["resourceUri"].is_null());
@@ -1991,12 +2004,96 @@ fn the_list_has_every_call_with_its_input_and_output() {
     let then = feed(&s, &app, &board, rev);
     assert_eq!(then["entries"].as_array().unwrap().len(), 1, "{then}");
     assert_eq!((&then["entries"][0]["state"], &then["entries"][0]["reason"]), (&json!("denied"), &json!("not now")));
-    // a second list has what comes after it, and the first one is over
-    let second = call(&s, &app, "moi_board", json!({}))["structuredContent"]["board"].clone();
-    call(&s, &app, "moi_read", json!({ "command": "status" }));
-    assert_eq!(feed(&s, &app, &second, 0)["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(feed(&s, &app, &board, 0)["entries"].as_array().unwrap().len(), 5);
-    assert_eq!(feed(&s, &app, &board, 0)["over"], true);
+    // shown again further down it has everything, and the one before it stops where it was
+    let again = call(&s, &app, "moi_board", json!({ "list": board }));
+    assert_eq!(again["structuredContent"]["again"], true, "{again}");
+    let second = again["structuredContent"]["board"].clone();
+    let status = call(&s, &app, "moi_read", json!({ "command": "status", "list": second }));
+    assert_eq!(status["structuredContent"]["list"], json!({ "id": second, "calls_since_shown": 1 }));
+    let lines = |board: &Value| feed(&s, &app, board, 0)["entries"].as_array().unwrap().len();
+    assert_eq!((lines(&board), lines(&second)), (5, 6));
+    assert_eq!(
+        (&feed(&s, &app, &board, 0)["over"], &feed(&s, &app, &second, 0)["over"]),
+        (&json!(true), &json!(false))
+    );
+    // a call that still gives the first one's id is of the same chat
+    call(&s, &app, "moi_read", json!({ "command": "log", "list": board }));
+    assert_eq!((lines(&board), lines(&second)), (5, 7));
+}
+
+/// The user's no from the list itself, with their reason. It stops only what this grant asked for, once,
+/// and nothing in the list can say yes.
+#[test]
+fn the_list_denies_what_waits_and_never_approves() {
+    let (mut s, mut phone) = signed_in("connector-list-denies");
+    let app = granted(&mut s, &mut phone, "write");
+    let other = granted(&mut s, &mut phone, "write");
+    let board = call(&s, &app, "moi_board", json!({}))["structuredContent"]["board"].clone();
+    let plan = call(&s, &app, "moi_plan", json!({ "command": "firewall open 8443" }));
+    call(&s, &app, "moi_apply", json!({ "plan": plan["structuredContent"]["plan"]["id"] }));
+    let waits = feed(&s, &app, &board, 0)["entries"][1].clone();
+    assert_eq!(waits["state"], "waiting", "{waits}");
+    // what it would change is there before anything is made
+    assert!(!waits["changes"].as_array().unwrap().is_empty() && waits["made"].is_null(), "{waits}");
+    let no = json!({ "approval": waits["approval"], "reason": " not now " });
+    let theirs = call(&s, &other, "moi_board_deny", no.clone());
+    assert_eq!(theirs["structuredContent"]["problem"], "missing", "{theirs}");
+    assert_eq!(call(&s, &app, "moi_board_deny", no.clone())["structuredContent"]["state"], "denied");
+    let then = feed(&s, &app, &board, 0)["entries"][1].clone();
+    assert_eq!((&then["state"], &then["reason"]), (&json!("denied"), &json!("not now")), "{then}");
+    assert_eq!(call(&s, &app, "moi_board_deny", no)["isError"], true);
+}
+
+/// An answer is drawn from its view: the checks as marks, the names as a table, moments as moments.
+#[test]
+fn an_answer_in_the_list_has_what_it_is_drawn_from() {
+    let (mut s, mut phone) = signed_in("connector-views");
+    let app = granted(&mut s, &mut phone, "read");
+    let board = call(&s, &app, "moi_board", json!({}))["structuredContent"]["board"].clone();
+    let asked =
+        [("status", "marks"), ("route list", "table"), ("apps", "apps"), ("metrics", "graphs"), ("diff", "marks")];
+    for (line, _) in asked {
+        call(&s, &app, "moi_read", json!({ "command": line }));
+    }
+    let fed = feed(&s, &app, &board, 0);
+    for ((line, kind), e) in asked.iter().zip(fed["entries"].as_array().unwrap()) {
+        assert_eq!((&e["line"], &e["view"]["kind"]), (&json!(line), &json!(kind)), "{e}");
+        assert!(e["view"].to_string().len() < 20_000, "{line}: a view is small");
+    }
+    let names = &fed["entries"][1]["view"];
+    assert_eq!(names["columns"][0], "name", "{names}");
+    // where there is nothing, it says what there is none of
+    assert_eq!(fed["entries"][4]["view"]["rows"][0]["name"], "No commits");
+    let changed =
+        json!({ "ok": true, "files": [{ "path": "a.yaml", "status": "M", "diff": "@@ -1 +1 @@\n-a\n+b\n" }] });
+    let view = cestmoi::mcp::views::of("diff", &changed).unwrap();
+    assert_eq!((&view["kind"], &view["files"][0]["lines"][2]), (&json!("diff"), &json!("+b")), "{view}");
+    // a view of the most rows says how many it left out
+    assert_eq!(names["rows"].as_array().unwrap().len(), 24);
+    assert!(names["more"].as_u64().unwrap() > 0);
+}
+
+/// Two chats of one grant at the same time, where the app does not say which chat a call is of: the id of
+/// its list does, and neither stops the other's.
+#[test]
+fn two_chats_of_one_grant_keep_their_own_lists() {
+    let (mut s, mut phone) = signed_in("connector-two-chats");
+    let app = granted(&mut s, &mut phone, "read");
+    let open = |list: Option<&Value>| {
+        let args = list.map_or(json!({}), |l| json!({ "list": l }));
+        call(&s, &app, "moi_board", args)["structuredContent"]["board"].clone()
+    };
+    let (one, two) = (open(None), open(None));
+    call(&s, &app, "moi_read", json!({ "command": "status", "list": one }));
+    call(&s, &app, "moi_read", json!({ "command": "route list", "list": two }));
+    call(&s, &app, "moi_read", json!({ "command": "log", "list": one }));
+    let later = open(Some(&one));
+    let lines = |board: &Value| -> Vec<String> {
+        let fed = feed(&s, &app, board, 0);
+        fed["entries"].as_array().unwrap().iter().map(|e| e["line"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!((lines(&later), lines(&two)), (vec!["status".into(), "log".into()], vec!["route list".to_string()]));
+    assert_eq!((&feed(&s, &app, &one, 0)["over"], &feed(&s, &app, &two, 0)["over"]), (&json!(true), &json!(false)));
 }
 
 /// A list is one grant's, and one chat's where its app says which chat it is.
