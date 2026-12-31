@@ -6,6 +6,7 @@
 //! (`redact`), and by value over the whole document (`Masker`).
 
 mod docker;
+pub mod link;
 mod pointer;
 pub(crate) mod sections;
 pub mod share;
@@ -108,15 +109,30 @@ impl Doc<'_> {
     }
 }
 
+/// Whether what stands before a `=` names a setting, and is no opaque token whose padding the `=` is: words
+/// in one case with `_` between them, or short with a value after it.
+fn setting_name(name: &str, value: &str) -> bool {
+    let has = |is: fn(&char) -> bool| name.chars().any(|c| is(&c));
+    let words = name.contains('_') && !(has(char::is_ascii_uppercase) && has(char::is_ascii_lowercase));
+    !name.is_empty() && !redact::looks_random(name) && (words || (name.len() < 40 && value.chars().any(|c| c != '=')))
+}
+
 /// Mask a command line or free text the way the context file shows it: by shape, plus long opaque
-/// tokens (40+ characters of `[A-Za-z0-9_+=-]`, which no path or word is).
+/// tokens (40+ characters of `[A-Za-z0-9_+=-]`, which no path or word is). Of `NAME=value` the name stays,
+/// so that a reader knows which setting it is, and the value is judged by itself.
 pub(crate) fn shown(text: &str) -> String {
     let masked = redact::line(text);
     let mut out = String::with_capacity(masked.len());
     let mut token = String::new();
     let flush = |token: &mut String, out: &mut String| {
         if token.chars().count() >= 40 {
-            out.push_str(redact::MASK)
+            match token.split_once('=') {
+                Some((name, value)) if setting_name(name, value) => {
+                    let hidden = value.len() >= 40 || redact::looks_random(value);
+                    out.push_str(&format!("{name}={}", if hidden { redact::MASK } else { value }));
+                }
+                _ => out.push_str(redact::MASK),
+            }
         } else {
             out.push_str(token)
         }
@@ -284,4 +300,28 @@ pub fn write(host: &dyn Host, config: &Config, state: &StateDir, masker: &Masker
         }
     }
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown;
+
+    #[test]
+    fn a_setting_keeps_its_name_and_only_what_looks_like_a_key_is_hidden() {
+        let cases = [
+            ("CHOKIDAR_USEPOLLING_FOR_THE_WHOLE_TREE=true", "CHOKIDAR_USEPOLLING_FOR_THE_WHOLE_TREE=true"),
+            ("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false"),
+            ("NEXT_PUBLIC_BUILD_IDENTIFIER=FAKE8f3k2j5h7g9d1s4a6q", "NEXT_PUBLIC_BUILD_IDENTIFIER=***"),
+            ("SEED=FAKEabcdefabcdefabcdefabcdefabcdefabcdefabcdef", "SEED=***"),
+            // no name: an opaque token, and one with its padding
+            ("FAKEabcdefghijklmnopqrstuvwxyzabcdefghijklmnop", "***"),
+            ("FAKE1bcdefghijklmnopqrstuvwxyzabcdefgh==", "***"),
+            ("FAKE1bcdefghijklmnopq2stuvwxyz=abcdefghijklmn", "***"),
+            // a name that is one of a secret goes on hiding whatever it holds
+            ("A_RATHER_LONG_NAME_OF_AN_API_TOKEN_SETTING=short", "A_RATHER_LONG_NAME_OF_AN_API_TOKEN_SETTING=***"),
+        ];
+        for (given, wanted) in cases {
+            assert_eq!(shown(given), wanted, "{given}");
+        }
+    }
 }

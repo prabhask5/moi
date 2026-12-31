@@ -423,10 +423,10 @@ test("Update all stays away until all are done", async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { back: boolean }).back)).toBe(false);
 });
 
-test("Settings tells of the first link that ends, and who uses moi is who is there", async ({ page }) => {
-  await at(page, "/settings", "(W) => { W.settings.links.unshift({ id: 'l2', made: 1798123200, until: W.settings.links[0].until + 1200, opened: 0 }); W.mcp.grants = W.mcp.grants.slice(2); }");
+test("Settings tells whether the link is open, and who uses moi is who is there", async ({ page }) => {
+  await at(page, "/settings", "(W) => { W.mcp.grants = W.mcp.grants.slice(2); }");
   const view = page.locator(".view:last-of-type");
-  await expect(view).toContainText("2 open, the first ends in 39 min");
+  await expect(view).toContainText("Open, ends in 39 min");
   await page.evaluate("h.open('/mcp-sessions')");
   await expect(view).toContainText("ChatGPT, with what you let it do.");
 });

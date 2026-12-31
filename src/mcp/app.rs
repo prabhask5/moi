@@ -151,6 +151,7 @@ pub fn tick(cx: &Cx) {
     let req = Request { method: "GET".into(), path: "/".into(), ..Request::default() };
     let _ = within(cx, &req, |here| {
         super::approvals::tidy(here);
+        crate::context::link::expire(&here.db, here.now);
         here.keys_changed();
         Response::default()
     });
@@ -247,6 +248,10 @@ fn answer(here: &Here<'_>) -> Response {
             // what a session asked for or did is on the pages: they hear of it at once
             here.cx.live.stir();
             answer
+        }
+        // the context link: for whoever has its address
+        ("GET" | "HEAD", ["context", word @ ..]) => {
+            crate::context::link::answer(&here.db, here.now, &word.join("/"), method == "HEAD")
         }
         ("GET" | "HEAD", _) => {
             let all = here.loaded.config.app.pages == Pages::All;

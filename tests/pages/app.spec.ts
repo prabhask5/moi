@@ -127,8 +127,9 @@ test("the state of a server has the shape of the demo's, so the demo is the app"
   same(real, demo, "state");
   expect(off).toEqual([]);
 });
-/** The time, which the demo has a clock of its own for. */
-const MORE = new Set(["state.now"]);
+/** The time, which the demo has a clock of its own for, and the links that are open, for other apps: moi's own
+ * page has the one link. */
+const MORE = new Set(["state.now", "state.settings.links"]);
 
 test("a port to open waits, and the user's passcode approves it", async ({ page, context }) => {
   const app = await signedIn(page, context, s);
@@ -737,4 +738,38 @@ test("what runs once a night says when, never a share of the day", async ({ page
   await play(page, "adguard-long");
   const cut = await page.locator("#stage .view").last().locator(".addr").evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
   expect(cut).toBe(0);
+});
+
+test("the context link opens with no sign-in, and closed it says so, script or none", async ({ browser, page }) => {
+  // whoever has the link is no browser of the user's
+  const link = s.moi("context", "share").split("\n")[0];
+  const at = `${s.origin}${new URL(link).pathname}`;
+  const words = await (await fetch(at)).text();
+  expect(words).toMatch(/^# Server context: atlas/);
+  expect((await page.goto(at))!.headers()["content-type"]).toBe("text/plain; charset=utf-8");
+  expect(s.moi("context", "share", "--revoke")).toContain("the context link is closed");
+
+  const wrong: string[] = [];
+  page.on("pageerror", (e) => wrong.push(e.message));
+  page.on("console", (m) => m.type() === "error" && !/404/.test(m.text()) && wrong.push(m.text()));
+  expect((await page.goto(at))!.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "This link is closed" })).toBeVisible();
+  await expect(page.locator(".art canvas")).toBeVisible();
+  // the tunnel is drawn, in both lights
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect.poll(() => page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>(".art canvas")!;
+      return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 0).length;
+    })).toBeGreaterThan(1000);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.getByRole("link", { name: "Open moi" })).toHaveAttribute("href", "/settings/links");
+  expect(wrong).toEqual([]);
+
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  const bare = await plain.newPage();
+  await bare.goto(at);
+  await expect(bare.getByText("then open this same address again")).toBeVisible();
+  await plain.close();
 });

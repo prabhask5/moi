@@ -732,6 +732,8 @@ const verbs = {
     gone("undo");
     return act("context share revoke", { id });
   },
+  "link:new": () => sure("Make a new address?", "The one you have never shows anything again, wherever it was pasted.", "New address", "link:new!"),
+  "link:new!": async () => (shut(), gone("undo"), (await act("context share new-address")) && done("A new address.", "It is closed until you copy it.")),
   "passkey:add": async () => {
     try {
       await prove("Add a passkey?", "Your passcode first. Then this device asks for your face or your finger.", "add", (proof) => source.key(proof), "Not now");
@@ -814,7 +816,7 @@ async function link(_, b) {
   const mark = b.querySelector(".icon");
   mark.outerHTML = icon("tick");
   mv(b.querySelector(".line"), [{ strokeDasharray: 30, strokeDashoffset: 30 }, { strokeDasharray: 30, strokeDashoffset: 0 }], 320);
-  say("undo", { ...MSG.undo("Copied: a context link, for an hour."), a: "End it" }, async () => (await act("context share revoke", { id: l.id })) && done("Ended.", "The link shows nothing any more."));
+  say("undo", { ...MSG.undo("Copied: the context link, open for an hour."), a: "End it" }, async () => (await act("context share revoke", { id: l.id })) && done("Ended.", "The link shows nothing until you copy it again."));
   after(2900, () => {
     if (!b.isConnected) return;
     b.querySelector(".icon").outerHTML = icon("link");

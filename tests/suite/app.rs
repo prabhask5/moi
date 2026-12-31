@@ -169,6 +169,7 @@ fn an_app_that_shows_only_the_connector_has_no_other_page_or_button() {
         "secret set",
         "devbox wake",
         "context share",
+        "context share new-address",
         "monitors mute",
         "answer",
         "log earlier",
@@ -236,34 +237,109 @@ fn what_is_risky_is_named_as_the_page_names_it() {
     }
 }
 
-/// The copied link is the one that was made, whole, and "Revoke" ends it by the id it came with.
+/// The context link is one address: copied again it shows today's description for another hour, and what
+/// shows nothing answers everybody alike.
 #[test]
-fn a_context_link_comes_back_whole_and_is_revoked_by_its_id() {
+fn the_context_link_is_one_address_that_opens_for_an_hour() {
     let (mut s, _) = signed_in("app-context-link", "");
-    let kept: Arc<Mutex<Vec<String>>> = Arc::default();
-    let seen = Arc::clone(&kept);
-    s.fixture.set_http_at(
-        "FAKE-share-endpoint.r2.example.com:443",
-        Arc::new(move |_, request| {
-            let line = String::from_utf8_lossy(request).lines().next().unwrap_or_default().to_string();
-            seen.lock().unwrap().push(line);
-            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()
-        }),
-    );
+    let settings = |s: &Server| {
+        s.cx.live.stale(&["links"]);
+        s.json("/api/v1/state");
+        std::thread::sleep(Duration::from_millis(50));
+        s.json("/api/v1/state")["settings"].clone()
+    };
+    assert_eq!(settings(&s)["link"], Value::Null, "nobody copied it yet");
+
     let (status, made) = s.act(None, "context share", json!({}));
     assert_eq!(status, 200, "{made}");
-    let link = made["link"].as_str().unwrap();
-    let (place, signed) = link.split_once('?').unwrap();
-    assert!(place.starts_with("https://FAKE-share-endpoint.r2.example.com/") && place.ends_with(".md"), "{link}");
-    let signature = signed.split_once("X-Amz-Signature=").unwrap().1;
-    assert!(signature.len() == 64 && signature.bytes().all(|b| b.is_ascii_hexdigit()), "{link}");
-    assert!(!link.contains("***") && !link.contains('…'), "{link}");
+    let link = made["link"].as_str().unwrap().to_string();
+    let word = link.strip_prefix("https://moi.example.com/context/").expect("a name of the app's").to_string();
+    assert!(word.len() == 22 && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)), "{word}");
+    let path = format!("/context/{word}");
 
+    // whoever has it reads the masked description as text, with no sign-in, and nothing keeps it
+    let stranger = |path: &str| s.send("GET", path, &[], b"");
+    let r = stranger(&path);
+    let text = String::from_utf8(r.body.clone()).unwrap();
+    assert_eq!(r.status, 200);
+    assert!(text.starts_with("# Server context: atlas\n"), "{text}");
+    assert_eq!(r.get("content-type"), Some("text/plain; charset=utf-8"));
+    assert_eq!((r.get("cache-control"), r.get("x-robots-tag")), (Some("no-store"), Some("noindex, nofollow")));
+    let secrets = s.fixture.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    for value in secrets.lines().filter_map(|l| l.split_once(" = ")?.1.trim_matches('"').strip_prefix("FAKE")) {
+        assert!(!text.contains(&format!("FAKE{value}")), "a secret is in it");
+    }
+    let head = s.send("HEAD", &path, &[], b"");
+    assert_eq!(head.status, 200);
+    let l = settings(&s)["link"].clone();
+    assert_eq!(
+        (l["address"].as_str(), l["open"].as_bool(), l["read"].as_i64()),
+        (Some(link.as_str()), Some(true), Some(1))
+    );
+    assert_eq!(settings(&s)["links"][0]["id"], made["id"], "it is one of the open ones");
+
+    // half an hour later it is copied again: the same address, and the hour begins anew
+    s.fixture.advance(Duration::from_secs(1800));
+    let (_, again) = s.act(None, "context share", json!({}));
+    assert_eq!((again["link"].as_str(), &again["id"]), (Some(link.as_str()), &made["id"]));
+    s.fixture.advance(Duration::from_secs(3000));
+    assert_eq!(s.send("GET", &path, &[], b"").status, 200);
+    s.fixture.advance(Duration::from_secs(700));
+
+    // its hour is over: the words are in the page itself, and a guess is told the same
+    let closed = s.send("GET", &path, &[], b"");
+    let words = String::from_utf8(closed.body.clone()).unwrap();
+    assert_eq!(closed.status, 404);
+    assert!(words.contains("This link is closed") && words.contains("then open this same address again"), "{words}");
+    assert!(!words.contains("atlas") && !words.contains("example.com"), "it names nothing of the server: {words}");
+    for guess in ["/context", "/context/", "/context/x", "/context/x/y", "/context/%00"] {
+        let r = s.send("GET", guess, &[], b"");
+        assert_eq!((r.status, &r.body, &r.headers), (404, &closed.body, &closed.headers), "{guess}");
+    }
+    assert!(db(&s).setting("context_link_copy").is_none(), "the copy went with its hour");
+
+    // ended, it stays the same address; given another, the old one is over for good
+    s.act(None, "context share", json!({}));
     let (status, said) = s.act(None, "context share revoke", json!({ "id": made["id"] }));
     assert_eq!(status, 200, "{said}");
-    let object = place.rsplit('/').next().unwrap();
-    assert!(kept.lock().unwrap().iter().any(|l| l.starts_with("DELETE ") && l.contains(object)));
-    assert!(cestmoi::context::share::open_links(&db(&s), 0).is_empty());
+    assert_eq!(s.send("GET", &path, &[], b"").status, 404);
+    assert_eq!(settings(&s)["link"]["address"], link);
+    s.act(None, "context share", json!({}));
+    let (status, said) = s.act(None, "context share new-address", json!({}));
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(s.send("GET", &path, &[], b"").status, 404);
+    let l = settings(&s)["link"].clone();
+    assert!(l["address"] != link && l["open"] == false && l["until"].is_null(), "{l}");
+    let (_, new) = s.act(None, "context share", json!({}));
+    assert_eq!(new["link"], l["address"]);
+    assert_eq!(s.send("GET", &path, &[], b"").status, 404, "the old address stays closed");
+}
+
+/// With the app the command gives the same link, and no bucket is asked for anything.
+#[test]
+fn the_command_shares_at_the_app_s_address() {
+    let (s, _) = signed_in("app-context-command", "");
+    let moi = |args: &[&str]| {
+        let mut out = Vec::new();
+        cestmoi::cli::execute(&cestmoi::cli::parse(args).unwrap(), Arc::clone(&s.cx.host), &mut out)
+            .map(|()| String::from_utf8(out).unwrap())
+            .map_err(|e| e.to_string())
+    };
+    assert_eq!(moi(&["context", "share", "--list"]).unwrap(), "no active shares\n");
+    let said = moi(&["context", "share", "--ttl", "30m"]).unwrap();
+    let link = said.lines().next().unwrap().to_string();
+    assert!(link.starts_with("https://moi.example.com/context/") && said.contains("(in 30m)"), "{said}");
+    assert!(moi(&["context", "share", "--ttl", "2d"]).unwrap_err().contains("max_ttl"));
+    // the list may be read by whoever may not have the link
+    let list = moi(&["context", "share", "--list"]).unwrap();
+    assert!(list.contains("expires") && !list.contains(link.rsplit('/').next().unwrap()), "{list}");
+    assert_eq!(
+        moi(&["context", "share", "--revoke"]).unwrap(),
+        "the context link is closed: it shows nothing until `moi context share`\n"
+    );
+    let moved = moi(&["context", "share", "--new-address"]).unwrap();
+    assert!(moved.contains("never shows anything again") && !moved.contains(&link), "{moved}");
+    assert!(cestmoi::cli::parse(&["context", "share", "--new-address", "--revoke"]).is_err());
 }
 
 /// Claude takes a connector's address only with its scheme.

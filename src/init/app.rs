@@ -54,7 +54,7 @@ const RUNS: &str = "app.runs";
 #[must_use]
 pub fn open_paths(app: &crate::config::App) -> String {
     let mut paths =
-        String::from("/mcp /oauth/token /oauth/register /.well-known /api /health /app /manifest.webmanifest");
+        String::from("/mcp /oauth/token /oauth/register /.well-known /api /health /app /manifest.webmanifest /context");
     if app.demo {
         paths.push_str(" /demo");
     }

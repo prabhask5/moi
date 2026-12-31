@@ -27,6 +27,7 @@ const SCRIPT: &str = "text/javascript; charset=utf-8";
 const STYLE: &str = "text/css; charset=utf-8";
 const SHELL: &str = include_str!("web/shell.html");
 const WORKER: &str = include_str!("web/sw.js");
+const CLOSED: &str = include_str!("web/closed.html");
 
 /// The files the app opens with: what the service worker keeps. The rest is fetched when it is needed.
 const OPENS_WITH: &[&str] = &[
@@ -89,6 +90,7 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         "asking.js",
         "bar.js",
         "clock.js",
+        "closed.js",
         "demo.js",
         "dots.js",
         "gate.js",
@@ -141,7 +143,7 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
 /// A short hash of all of the app's files, in their address.
 pub fn version() -> &'static str {
     static V: LazyLock<String> = LazyLock::new(|| {
-        let mut all = format!("{SHELL}{WORKER}");
+        let mut all = format!("{SHELL}{WORKER}{CLOSED}");
         for f in FILES.iter() {
             all.push_str(f.name);
             all.push_str(&crate::mcp::b64::encode(&f.bytes));
@@ -162,6 +164,12 @@ pub fn page(base: &str, status: u16) -> Response {
     let text = SHELL.replace("{base}", base).replace("{version}", version()).replace("{name}", name);
     let text = text.replace("{number}", env!("CARGO_PKG_VERSION"));
     Response::with(status, "text/html; charset=utf-8", text)
+}
+
+/// What the address of a context link says while it shows nothing. Its words are in the page itself: who
+/// reads them may be a chat, which runs no script.
+pub fn closed_link() -> Response {
+    Response::with(404, "text/html; charset=utf-8", CLOSED.replace("{version}", version()))
 }
 
 /// What the app's pages may load: their own files, and nothing written into the page. A style of one

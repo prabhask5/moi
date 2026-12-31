@@ -150,7 +150,7 @@ pub fn text_of(path: &str, input: &str) -> String {
 }
 
 /// Whether a value reads like a key somebody was given: long, one word, letters and digits mixed.
-fn looks_random(value: &str) -> bool {
+pub(crate) fn looks_random(value: &str) -> bool {
     value.len() >= 20
         && value.chars().all(|c| c.is_ascii_alphanumeric() || "_-+/=.".contains(c))
         && value.chars().any(|c| c.is_ascii_digit())

@@ -199,11 +199,12 @@ complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share" -f -a "share" -d 'Print the link that shows CONTEXT.md to whoever has it, for an hour: with moi\'s app the same address each time, else a new one from a private bucket (the first time, asks for the bucket and sets it up)'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l ttl -d 'Link lifetime such as 30m or 2h (default from config, capped at context.share.max_ttl)' -r
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l revoke -d 'Delete every shared copy now (links stop working immediately)'
+complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l new-address -d 'Give the link another address: the one before never shows anything again'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l list -d 'List active shares and their expiry'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s q -l quiet -d 'Only print warnings and errors'

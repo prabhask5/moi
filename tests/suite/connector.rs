@@ -1569,6 +1569,58 @@ fn the_daemon_leads_the_app_s_name_straight_to_it() {
     assert_eq!(s.api.state().requests.len(), asked_before, "nothing is asked where it is right");
 }
 
+/// After an update that opens another path, the next look opens it at Cloudflare, with nobody asked, and
+/// nothing else of the app.
+#[test]
+fn a_path_that_a_new_moi_opens_is_open_at_the_next_look() {
+    let s = ready_for_the_app("connector-new-path");
+    set_up(&s, &["app"], None, true);
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    let loaded = cestmoi::config::load(s.host.as_ref(), &paths).unwrap();
+    let (state, db) = (cestmoi::state::StateDir::new("/var/lib/moi"), s.db());
+    let cx = cestmoi::routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+    let docker = cestmoi::docker::Docker::new(Arc::clone(&s.host));
+    let all = cestmoi::init::app::open_paths(&loaded.config.app);
+    let before = all.replace(" /context", "");
+    assert_ne!(all, before);
+    let entry = || cestmoi::routes::Book::load(&db).entry("server.example.com").cloned().unwrap();
+    let asked = cestmoi::routes::public::Asked {
+        direct: Some("http://127.0.0.1:8471".into()),
+        open: Some(before.clone()),
+        editing: Some(entry()),
+        yes: true,
+        ..Default::default()
+    };
+    let cestmoi::routes::public::Planned::Go(plan) = cestmoi::routes::public::plan(&cx, &docker, &asked).unwrap()
+    else {
+        panic!("no plan");
+    };
+    let opened = cestmoi::routes::open(&cx, &docker, false).unwrap();
+    cestmoi::routes::public::apply(&cx, &opened, &plan).unwrap();
+    // what the moi before it wrote down
+    db.set_setting("app.opened", &before);
+    let open_at_cloudflare = || {
+        let mut uris: Vec<String> = s
+            .api
+            .state()
+            .apps
+            .iter()
+            .filter(|a| a["name"].as_str().is_some_and(|n| n.contains(" API")))
+            .flat_map(|a| a["destinations"].as_array().cloned().unwrap_or_default())
+            .filter_map(|d| d["uri"].as_str().map(str::to_string))
+            .collect();
+        uris.sort();
+        uris
+    };
+    assert!(!open_at_cloudflare().iter().any(|u| u.ends_with("/context")), "{:?}", open_at_cloudflare());
+
+    cestmoi::init::app::keep_name(&cx).unwrap();
+    let mut wanted: Vec<String> = all.split(' ').map(|p| format!("server.example.com{p}")).collect();
+    wanted.sort();
+    assert_eq!(open_at_cloudflare(), wanted, "the link's path is open, and only what moi names");
+    assert!(!wanted.contains(&"server.example.com/".to_string()));
+}
+
 /// A browser's end of Web Push: its keys, and every push its push service was given.
 pub(crate) struct Rings {
     pub(crate) sent: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,

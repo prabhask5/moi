@@ -14,6 +14,7 @@ use super::api::Who;
 use super::apps::{self, App, State};
 use super::devices;
 use crate::config::{Loaded, Pages};
+use crate::context::link;
 use crate::docker::Docker;
 use crate::host::Host;
 use crate::mcp::app::{Cx, Here};
@@ -717,16 +718,27 @@ fn part_devbox(cx: &Cx) -> Value {
     crate::devbox::for_app(host, config, &w.db)
 }
 
-/// The context links that are open.
+/// The context link of the app, and every link that is open.
 fn part_links(cx: &Cx) -> Value {
-    let Some(w) = with(cx) else { return json!([]) };
+    let Some(w) = with(cx) else { return json!({}) };
     let at = |t: &str| crate::host::parse_rfc3339(t).map(crate::host::unix_seconds);
-    json!(
-        crate::context::share::open_links(&w.db, w.now)
-            .iter()
-            .map(|a| json!({ "id": crate::mcp::store::hash(&a.key)[..12], "made": at(&a.created), "until": at(&a.expires) }))
-            .collect::<Vec<_>>()
-    )
+    let named = |key: &str| crate::mcp::store::hash(key)[..12].to_string();
+    let open: Vec<Value> = link::all_open(&w.db, w.now)
+        .iter()
+        .map(|a| json!({ "id": named(&a.key), "made": at(&a.created), "until": at(&a.expires) }))
+        .collect();
+    let ours = link::now(&w.db).zip(link::place(&w.loaded.config)).map(|(l, place)| {
+        json!({
+            "id": named(&l.id()),
+            "address": l.address(&place),
+            "open": l.open(w.now),
+            // a new address was never open
+            "made": (l.made > 0).then_some(l.made),
+            "until": (l.until > 0).then_some(l.until),
+            "read": link::read(&w.db),
+        })
+    });
+    json!({ "open": open, "link": ours })
 }
 
 // ------------------------------------------------------------------------- what is put together
@@ -931,7 +943,8 @@ fn settings(here: &Here<'_>, who: &Who, links: &Value) -> Value {
         "ringing": ringing,
         "devices": signed_in,
         "tokens": tokens,
-        "links": if links.is_array() { links.clone() } else { json!([]) },
+        "links": if links["open"].is_array() { links["open"].clone() } else { json!([]) },
+        "link": links["link"],
         "passkeys": keys.iter().map(|k| json!({ "id": k.credential.id, "name": k.name, "made": k.made, "used": k.used })).collect::<Vec<_>>(),
     })
 }

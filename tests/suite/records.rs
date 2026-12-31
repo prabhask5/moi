@@ -69,6 +69,13 @@ const NO_VERDICT: &[(&str, &str)] = &[
         "src/init/app.rs::keep_name",
         "the paths moi opened last without the sign-in: without it, they are opened once more",
     ),
+    (
+        "src/context/link.rs::now",
+        "the address of the context link: without it, nothing is shared and the first copy makes one",
+    ),
+    ("src/context/link.rs::read", "how often the link was read: without it, never"),
+    ("src/context/link.rs::expire", "the copy the link shows: without it, there is none to remove"),
+    ("src/context/link.rs::answer", "the copy the link shows: without it, the link is closed"),
     // an answer of the user's, remembered so that it is not asked again: without it, moi asks
     ("src/audit/etc.rs::declined", "a no of the user's"),
     ("src/audit/large.rs::declined", "a no of the user's"),

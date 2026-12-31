@@ -1,1 +1,1 @@
-Busy since twenty minutes before the last run, and still: the minutes add up.
+Busy since twenty minutes before the last run, and still, with programs waiting for memory: the minutes add up.

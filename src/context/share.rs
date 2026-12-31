@@ -1,5 +1,5 @@
-//! `moi context share`: an expiring link to CONTEXT.md, for pasting into an AI chat without publishing
-//! anything.
+//! `moi context share` on a server without moi's app: an expiring link to CONTEXT.md, for pasting into an
+//! AI chat without publishing anything. With the app it is [`super::link`].
 //!
 //! Spec: ARCHITECTURE.md § Context (Sharing). The file is uploaded to a *private* S3-compatible bucket
 //! under a random 128-bit key; the link is an S3 presigned GET URL, computed locally. Deleting the
@@ -440,7 +440,7 @@ fn db_err(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
 }
 
-fn rfc3339(seconds: i64) -> String {
+pub(super) fn rfc3339(seconds: i64) -> String {
     host::format_rfc3339(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(seconds).unwrap_or(0)))
 }
 
@@ -463,6 +463,21 @@ pub fn expire(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<usize, E
     Ok(expired.len())
 }
 
+/// How long a link lasts: `ttl` where it is allowed, else `default_ttl`.
+pub(super) fn lasting(settings: &ContextShare, ttl: Option<Dur>) -> Result<Dur, Error> {
+    let ttl = ttl.unwrap_or(settings.default_ttl);
+    if ttl > settings.max_ttl {
+        return Err(Error::Usage(format!(
+            "--ttl {ttl} is longer than context.share.max_ttl ({}): links must stay short-lived",
+            settings.max_ttl
+        )));
+    }
+    if ttl.as_secs() == 0 || ttl.as_secs() > S3_MAX_TTL {
+        return Err(Error::Usage(format!("--ttl {ttl} is not possible: a link lives between 1s and 7d")));
+    }
+    Ok(ttl)
+}
+
 /// Upload the current CONTEXT.md and return a link valid for `ttl` (default `default_ttl`).
 pub fn share(
     host: &Arc<dyn Host>,
@@ -474,16 +489,7 @@ pub fn share(
 ) -> Result<Shared, Error> {
     let settings = &config.context.share;
     let bucket = Bucket::new(host, settings)?;
-    let ttl = ttl.unwrap_or(settings.default_ttl);
-    if ttl > settings.max_ttl {
-        return Err(Error::Usage(format!(
-            "--ttl {ttl} is longer than context.share.max_ttl ({}): links must stay short-lived",
-            settings.max_ttl
-        )));
-    }
-    if ttl.as_secs() == 0 || ttl.as_secs() > S3_MAX_TTL {
-        return Err(Error::Usage(format!("--ttl {ttl} is not possible: a link lives between 1s and 7d")));
-    }
+    let ttl = lasting(settings, ttl)?;
     expire(host, config, db)?;
 
     // always the current description, masked like every other copy of it
