@@ -82,7 +82,9 @@ const put = (was, m) => {
       Object.assign(was, { ms: 1, line: false });
       $("u", el)?.remove();
       b.setAttribute("aria-busy", "true");
-      await going.catch(() => {});
+      const still = await going.catch(() => {});
+      // it is as it was: so is what is said of it
+      if (still === true && shown === was) return void (b.removeAttribute("aria-busy"), (was.ms = 0));
     }
     if (shown === was && b.isConnected) leave();
   });

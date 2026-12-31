@@ -401,10 +401,13 @@ test("a button says at once that it is on its way, and pressed again does nothin
   expect(await page.evaluate(() => history.length)).toBe(before + 1);
 });
 
-/** Whether anything on the page says that something is on its way, or asks, or tells. */
+/** Whether something that is on its way moves for as long as it takes, or a window waits for an answer. */
 const waits = () => {
-  const seen = (e: Element) => e.getClientRects().length > 0;
-  return [...document.querySelectorAll("[aria-busy='true'], .going, .coming, .checking, .over-page, .say, .progress")].some(seen);
+  const goesOn = (a: Animation) => a.playState === "running" && a.effect!.getComputedTiming().iterations === Infinity;
+  const seen = (e: Element) => e.getClientRects().length > 0 && (e.matches(".over-page") || e.getAnimations({ subtree: true }).some(goesOn));
+  // what came to nothing has said so: nobody waits any more
+  if (document.querySelector(".say.bad")) return true;
+  return [...document.querySelectorAll("[aria-busy='true'], .going, .coming, .checking, .over-page, .work, .progress")].some(seen);
 };
 
 test("no button waits in silence, however long the server takes", async ({ page, context }) => {
@@ -463,6 +466,82 @@ test("no button waits in silence, however long the server takes", async ({ page,
   if (process.env.SAYS) console.log(tried.join("\n"));
   expect(tried.length).toBeGreaterThan(10);
   expect(silent, answers.join(", ")).toEqual([]);
+});
+
+test("a context link that is made or ended moves where it was pressed, until it is done", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  let turn = 1_000_000;
+  await page.route("**/api/v1/act", async (route) => {
+    await new Promise((ok) => setTimeout(ok, 2500));
+    const makes = route.request().postDataJSON().what === "context share";
+    await route.fulfill({ json: makes ? { ok: true, link: "https://example.com/x", id: "abc" } : { ok: true, turn: ++turn } });
+  });
+  const now = Math.floor(Date.now() / 1000), one = { id: "abc", address: "https://moi.example.com/context/abc", made: now, until: now + 3000, read: 0 };
+  /** The server's word: how the link stands. */
+  const says = (link: object, t: number) =>
+    page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take({ ...m.data(), settings: { ...m.data().settings, link: ${JSON.stringify(link)} } }, ${t}))`);
+  /** What was pressed moves, at every look for so long. */
+  const moves = async (b: ReturnType<Page["locator"]>, ms: number) => {
+    await page.waitForTimeout(300);
+    for (const until = Date.now() + ms; Date.now() < until; await page.waitForTimeout(150))
+      expect(await b.evaluate((e) => e.getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect!.getComputedTiming().iterations === Infinity))).toBe(true);
+  };
+  await page.goto(`${s.origin}/`);
+  await expect(title(page)).toBeVisible();
+  const link = page.locator('[data-do="link"]:visible').first(), end = page.locator(".say .do");
+  await link.click();
+  await moves(link, 1900);
+  await expect(end).toHaveText("End it", { timeout: 6000 });
+  await end.click();
+  // answered after two and a half seconds, and only then does the page hear that it is over
+  await moves(end, 3200);
+  await says({ ...one, until: 1 }, turn);
+  await expect(page.locator(".say")).toContainText("Ended.");
+  await page.goto(`${s.origin}/settings/links`);
+  await expect(title(page)).toBeVisible();
+  await page.waitForTimeout(700);
+  await says(one, 1);
+  const revoke = does(page, "link:revoke"), name = view(page).locator(".row .grow > b").first();
+  const struck = () => name.evaluate((e) => getComputedStyle(e).backgroundSize);
+  expect(await struck()).toMatch(/^0(%|px) /);
+  await revoke.click();
+  await moves(revoke, 3200);
+  expect(await struck()).toMatch(/^100% /);
+  await says({ ...one, until: 1 }, turn);
+  await expect(revoke).toHaveCount(0);
+  // another address: the old one is struck through until the new one is there
+  const anew = does(page, "link:new"), address = view(page).locator('[data-k="address"]');
+  await anew.click();
+  await does(page, "link:new!").click();
+  await page.waitForTimeout(300);
+  await moves(anew, 2800);
+  await expect(address).toHaveCSS("text-decoration-line", "line-through");
+  await says({ ...one, address: "https://moi.example.com/context/new", until: null }, turn);
+  await expect(address).toContainText("/context/new");
+  await expect(page.locator(".say").last()).toContainText("A new address.");
+});
+
+test("Try now stays for as long as the server does not answer", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  await page.goto(`${s.origin}/`);
+  await expect(title(page)).toBeVisible();
+  let away = true;
+  await page.route("**/api/v1/**", async (route) => {
+    if (!away) return route.fallback();
+    await new Promise((ok) => setTimeout(ok, 700));
+    await route.abort();
+  });
+  const said = page.locator(".say"), tries = page.locator(".say .do");
+  await page.evaluate(`import(document.querySelector("script[type=module]").src.replace(/app\\.js$/, "server.js")).then((m) => m.again())`);
+  await expect(said).toContainText("answering", { timeout: 15_000 });
+  await tries.click();
+  await page.waitForTimeout(300);
+  await expect(tries).toHaveAttribute("aria-busy", "true");
+  await expect(tries).not.toHaveAttribute("aria-busy", "true", { timeout: 5000 });
+  await expect(tries).toHaveText("Try now");
+  away = false;
+  await tries.click();
+  await expect(said.last()).toContainText("Back online.");
 });
 
 test("a button is at work until the page has what it did, on whichever device it was pressed", async ({ page, context }) => {

@@ -499,3 +499,34 @@ test("a wrong address has the places and what waits, and an empty field says so"
   await page.locator('[data-do="save"]').click();
   await expect(page.locator("[data-error]").last()).toHaveText("Type or paste the new one first.");
 });
+
+test("what is drawn stays as it was while nobody looks", async ({ page }) => {
+  await at(page, "/server/metrics");
+  await page.locator(".graph:not(.waits)").first().waitFor();
+  await page.waitForTimeout(2500);
+  /** The colours of a graph. */
+  const inks = () => page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>(".view:last-of-type .graph canvas")!, d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, n = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) n[k] += (d[i + k] * d[i + 3]) / 255;
+    return n.map((v) => Math.round((10 * v) / d.length)).join(" ");
+  });
+  const hidden = (is: boolean) => page.evaluate((v) => {
+    Object.defineProperty(document, "hidden", { value: v, configurable: true });
+    Object.defineProperty(document, "visibilityState", { value: v ? "hidden" : "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  }, is);
+  const day = await inks();
+  await hidden(true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(300);
+  expect(await inks()).toBe(day);
+  // back to day before anybody looked, as an iPhone does it: nothing was drawn anew
+  await page.emulateMedia({ colorScheme: "light" });
+  await hidden(false);
+  expect(await inks()).toBe(day);
+  // and where it is night by the time somebody looks, it is at once
+  await hidden(true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await hidden(false);
+  expect(await inks()).not.toBe(day);
+});

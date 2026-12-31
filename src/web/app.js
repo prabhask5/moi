@@ -2,7 +2,7 @@
    becomes the next, and what every button does. ARCHITECTURE.md § The app.
    Pages are functions of what the server sends (pages.js, asking.js). Where it comes from is `source`:
    the server (server.js), or in the demo an invented one in this tab (demo.js). */
-import { load, night, print, prints, rest, restAll, shows } from "./dots.js";
+import { atDusk, load, night, print, prints, rest, restAll, shows } from "./dots.js";
 import { $, $$, OUT, POP, SPRING, after, back, beats, calm, develop, edges, gone as lifted, ink, isMoving, lift, lines, morph, mv, near, no, pause, puff, put, ring, rows, seal, slip, stop, titles, touch, types, wait } from "./moves.js";
 import { Graph, again } from "./graph.js";
 import { GHOST, METRICS, RANGES, button, coming, dot, icon, list, one, row, step } from "./parts.js";
@@ -333,7 +333,7 @@ export const go = async (to, how = {}) => {
 };
 addEventListener("popstate", () => go(path() + location.search, { stay: true, scroll: places.get(path()) }));
 computer.addEventListener("change", () => view && show(at, { still: true }));
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw());
+atDusk(() => redraw());
 /** Every canvas again, where the ink changed under it. */
 export const redraw = () => {
   $$("canvas.stamp").forEach((c) => imprint(c));
@@ -1050,14 +1050,15 @@ let states = 0;
 const told = new Set();
 const keyOf = (b) => `${b.dataset.do.replace(/!$|:(1h|morning|up)$/, "")} ${b.dataset.on || ""}`;
 /** What the server calls what a button does: it is at work on every device, also where the page came later. */
-const CALLED = { restart: "apps restart", stop: "apps stop", start: "apps start", update: "updates now", "update:all": "updates now", watch: "monitors resume", unwatch: "monitors pause", mute: "monitors mute", ring: "monitors mute", "answer:yes": "answer", "answer:no": "answer", "end:grant": "mcp revoke", "end:writes": "window end", "end:root": "window end", more: "window more", root: "window root", backup: "backup", undo: "undo", earlier: "log earlier", wake: "devbox wake", sleep: "devbox sleep", "devbox:update": "devbox update", "device:out": "device out", "token:stop": "token stop", "passkey:remove": "passkey remove", "link:revoke": "context share revoke", "push:test": "app devices test" };
+const CALLED = { restart: "apps restart", stop: "apps stop", start: "apps start", update: "updates now", "update:all": "updates now", watch: "monitors resume", unwatch: "monitors pause", mute: "monitors mute", ring: "monitors mute", "answer:yes": "answer", "answer:no": "answer", "end:grant": "mcp revoke", "end:writes": "window end", "end:root": "window end", more: "window more", root: "window root", backup: "backup", undo: "undo", earlier: "log earlier", wake: "devbox wake", sleep: "devbox sleep", "devbox:update": "devbox update", "device:out": "device out", "token:stop": "token stop", "passkey:remove": "passkey remove", "link:revoke": "context share revoke", "link:new": "context share new-address", link: "context share", "push:test": "app devices test" };
 const works = (b) => {
   const what = CALLED[b.dataset.do];
   return !!what && !!D?.doing?.includes([what, b.dataset.on].filter(Boolean).join(":"));
 };
 const marks = () => {
   // a button that became another one, which does nothing by itself, is on its way to nothing
-  $$("button[aria-busy]:not([data-do])", document.body).forEach((b) => b.removeAttribute("aria-busy"));
+  // (a message's button, a passkey's and one of a window that asks look after themselves)
+  $$("button[aria-busy]:not([data-do], [data-pad], .do, .use, .asks *)", document.body).forEach((b) => b.removeAttribute("aria-busy"));
   for (const b of $$("button[data-do]", document.body)) {
     if (ui.away && !OWN.has(b.dataset.do)) b.setAttribute("aria-disabled", "true");
     else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");
@@ -1077,7 +1078,7 @@ const does = async (b) => {
   if (!going?.then) return;
   doing.set(k, "");
   settled = false;
-  const shows = setTimeout(() => (doing.set(k, "shown"), marks()), 160);
+  const shows = setTimeout(() => (doing.set(k, "shown"), marks()), 120);
   try {
     await going;
     // it is done when the page has it: the state that tells of it is a moment behind the answer
@@ -1092,7 +1093,7 @@ let goes = null;
 const goesTo = async (to, how, b) => {
   if (goes === to) return;
   goes = to;
-  const here = view, shows = setTimeout(() => here === view && !$(".over-page", view) && b?.classList.add("going"), 160);
+  const here = view, shows = setTimeout(() => here === view && !$(".over-page", view) && b?.classList.add("going"), 120);
   try {
     await go(to, how);
   } finally {
@@ -1248,7 +1249,10 @@ export const lost = (last) => {
   // nobody hears any more how it ended
   hears();
   if (off) say("off", MSG.off(at_ ? `You see it as it was ${ago(now() - at_)} ago.` : ""));
-  else say("server", MSG.server(), () => source.again());
+  else say("server", MSG.server(), async () => {
+    await source.again();
+    return !!ui.away;
+  });
   refresh();
   marks();
 };
