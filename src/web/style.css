@@ -438,7 +438,8 @@ a.lead { color: inherit; text-decoration: none; }
 @media (prefers-color-scheme: dark) { :root:not(.light) .screen { background: #0f1016; color: #e6e3f4; } }
 :root.dark .screen { background: #0f1016; color: #e6e3f4; }
 
-.xterm-place { flex: 1; min-height: 0; height: 100%; }
+/* its own layers stay within it: what moi says and offers there lies over all of them */
+.xterm-place { flex: 1; min-height: 0; height: 100%; isolation: isolate; }
 .xterm .xterm-viewport { background: none !important; }
 .xterm-decoration-overview-ruler { display: none; }
 .tty-note { position: absolute; right: 16px; top: 12px; background: var(--pink); color: #2b3a8f; border-radius: 9px; padding: 6px 10px; font-size: calc(12.5 * var(--t)); font-weight: 600; }

@@ -251,12 +251,6 @@ impl Host for RealHost {
     }
 
     fn converse(&self, cmd: &Cmd) -> io::Result<Pipes> {
-        struct Ended(std::process::Child);
-        impl Drop for Ended {
-            fn drop(&mut self) {
-                let _ = self.0.wait();
-            }
-        }
         if !self.is_system() {
             return Err(self.refuse(&format!("run `{}`", cmd.line())));
         }
@@ -273,7 +267,7 @@ impl Host for RealHost {
         let (Some(write), Some(read)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(io::Error::other("no pipes"));
         };
-        Ok(Pipes { read: Box::new(read), write: Box::new(write), child: Box::new(Ended(child)) })
+        Ok(Pipes { read: Box::new(read), write: Box::new(write), child: Box::new(super::Ended(child)) })
     }
 
     fn connect_unix(&self, path: &Path) -> io::Result<Box<dyn Conn>> {

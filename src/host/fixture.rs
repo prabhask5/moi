@@ -203,7 +203,7 @@ impl OwnTmux {
         let (Some(write), Some(read)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(io::Error::other("no pipes"));
         };
-        Ok(super::Pipes { read: Box::new(read), write: Box::new(write), child: Box::new(()) })
+        Ok(super::Pipes { read: Box::new(read), write: Box::new(write), child: Box::new(super::Ended(child)) })
     }
 }
 

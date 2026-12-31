@@ -16,6 +16,7 @@ use cestmoi::host::Host;
 use cestmoi::mcp::http::Request;
 use serde_json::{Value, json};
 
+use crate::common;
 use crate::connector::{ORIGIN, Phone, Server, server};
 
 // ------------------------------------------------------------------------------------- WebSocket
@@ -589,4 +590,112 @@ fn moi_app_hands_the_shell_on_also_when_moi_has_stopped() {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("what was typed never reached tmux: {}", told(&t));
+}
+
+/// moi-terminal as systemd runs it, and moi-app's way to it.
+fn served(s: &Server, shells: &Arc<Shells>) {
+    let listener = s.cx.host.listen_unix(Path::new(terminal::SOCKET), 0o660).unwrap();
+    let shells = Arc::clone(shells);
+    std::thread::spawn(move || terminal::serve(listener.as_ref(), &shells));
+}
+
+/// A page on it, with what it has been sent once `until` is in there, or once it is closed.
+fn visits(s: &Server, first: &Value, until: &str) -> (Box<dyn cestmoi::host::Conn>, String) {
+    let mut page = s.cx.host.connect_unix(Path::new(terminal::SOCKET)).unwrap();
+    page.set_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut line = serde_json::to_vec(&asks("/api/v1/terminal/live", ORIGIN)).unwrap();
+    line.push(b'\n');
+    page.write_all(&line).unwrap();
+    let _ = page.write_all(&frame(true, 1, first.to_string().as_bytes()));
+    let (mut seen, mut part) = (Vec::new(), [0u8; 4096]);
+    while !String::from_utf8_lossy(&seen).contains(until) {
+        match page.read(&mut part) {
+            Ok(n) if n > 0 => seen.extend(&part[..n]),
+            _ => break,
+        }
+    }
+    (page, String::from_utf8_lossy(&seen).into_owned())
+}
+
+/// A program in tmux's place that runs for real: it says what tmux says of a session, and then does `then`.
+fn runs_as_tmux(s: &Server, dir: &Path, then: &str) {
+    let said = dir.join("said");
+    let lines = answers(0, "%0 1 2 0 0 0 0 1 0 0 1 0 0 0 0 0 0 23 0", "before", "", "$ ");
+    std::fs::write(&said, format!("{}\n", lines.join("\n"))).unwrap();
+    let program = dir.join("tmux");
+    let text = format!("#!/bin/sh\ncase \"$*\" in *has-session*) exit 0 ;; esac\ncat '{}'\n{then}\n", said.display());
+    std::fs::write(&program, text).unwrap();
+    std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    s.fixture.set_env("MOI_FIXTURE_TMUX", &program.display().to_string());
+}
+
+/// Every page that is left lets go of the program it talked to and of its place: Terminal opens however
+/// often it was opened before.
+#[test]
+fn a_page_that_is_left_gives_its_place_back() {
+    let (s, mut phone, shells) = app("terminal-left", "");
+    let dir = common::scratch("terminal-left-tmux");
+    runs_as_tmux(&s, &dir, "cat >/dev/null");
+    served(&s, &shells);
+    let first = json!({ "pass": pass(&shells, &mut phone), "size": [80, 24] });
+    for visit in 0..80 {
+        let (page, seen) = visits(&s, &first, "before");
+        assert!(seen.contains("before"), "visit {visit}: {seen:?}");
+        drop(page);
+        // the next one comes when this one has been noticed to be gone, as a person's does
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The same where the program does not end by itself: it goes on printing, and nobody reads it any more.
+#[test]
+fn a_page_that_is_left_while_much_is_printed_gives_its_place_back_too() {
+    let (s, mut phone, shells) = app("terminal-left-busy", "");
+    let dir = common::scratch("terminal-left-busy-tmux");
+    runs_as_tmux(&s, &dir, "exec yes '%extended-output %0 0 : more'");
+    let first = json!({ "pass": pass(&shells, &mut phone), "size": [80, 24] });
+    let (mine, theirs) = UnixStream::pair().unwrap();
+    let (over, ends) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        shells.talk(&asks("/api/v1/terminal/live", ORIGIN), Box::new(theirs));
+        let _ = over.send(());
+    });
+    let mut page = mine;
+    page.write_all(&frame(true, 1, first.to_string().as_bytes())).unwrap();
+    let mut seen = vec![0u8; 20_000];
+    page.read_exact(&mut seen).unwrap();
+    drop(page);
+    ends.recv_timeout(Duration::from_secs(20)).expect("the page's place is given back");
+}
+
+/// With every place taken, one more page is told so, and a request too; when one is left, there is room.
+#[test]
+fn a_page_there_is_no_room_for_is_told_so() {
+    let (s, mut phone, shells) = app("terminal-full", "");
+    let dir = common::scratch("terminal-full-tmux");
+    runs_as_tmux(&s, &dir, "cat >/dev/null");
+    served(&s, &shells);
+    let first = json!({ "pass": pass(&shells, &mut phone), "size": [80, 24] });
+    let mut open: Vec<_> = (0..32)
+        .map(|_| {
+            let (page, seen) = visits(&s, &first, "before");
+            assert!(seen.contains("before"), "{seen:?}");
+            page
+        })
+        .collect();
+    let full = "Terminal is open on as many pages as it takes";
+    let (_, seen) = visits(&s, &first, "nothing it is sent");
+    assert!(seen.starts_with("HTTP/1.1 101 ") && seen.contains(full), "{seen:?}");
+    let front = cestmoi::mcp::serve::Forward(s.cx.host.clone());
+    let ask = Request { method: "GET".into(), path: "/api/v1/terminal/challenge".into(), ..Request::default() };
+    let said = cestmoi::mcp::serve::Answers::answer(&front, &ask);
+    assert!(said.status == 503 && String::from_utf8_lossy(&said.body).contains(full), "{said:?}");
+    open.pop();
+    for _ in 0..200 {
+        if visits(&s, &first, "before").1.contains("before") {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("there is no room again");
 }
