@@ -148,7 +148,7 @@ p.lower, .lower { margin-bottom: 12px; }
 /* on its way: three dots swell where its words were, until what it does is on the page */
 [aria-busy] { cursor: default; }
 .btn[aria-busy], .say .do[aria-busy] { position: relative; }
-.btn[aria-busy]::after, .say .do[aria-busy]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(46px, 100% - 12px); height: 12px; background: radial-gradient(circle closest-side, currentColor 92%, transparent) 0 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 50% 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 100% 50% / 12px 100% no-repeat; animation: swells 1s infinite; }
+.btn[aria-busy]::after, .say .do[aria-busy]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(46px, 100% - 12px); height: 12px; background: radial-gradient(circle closest-side, currentColor 92%, transparent) 0 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 50% 50% / 12px 100% no-repeat, radial-gradient(circle closest-side, currentColor 92%, transparent) 100% 50% / 12px 100% no-repeat; animation: by-turns 1s infinite; }
 .btn[aria-busy], .say .do[aria-busy] { -webkit-text-fill-color: transparent; }
 .btn[aria-busy] .icon { opacity: 0; }
 /* who or what is being let go is struck through meanwhile */
@@ -158,7 +158,7 @@ p.lower, .lower { margin-bottom: 12px; }
 /* what has no words of its own: its knob, or its icon, swells */
 .toggle[aria-busy]::after, button[aria-busy]:not(.btn) .icon, .going .icon, .going canvas { animation: breathes .9s infinite ease-in-out; }
 @keyframes breathes { 50% { scale: .62; } }
-@keyframes swells {
+@keyframes by-turns {
   0%, 100% { background-size: 12px 100%, 7px 50%, 5px 34%; }
   33% { background-size: 5px 34%, 12px 100%, 7px 50%; }
   66% { background-size: 7px 50%, 5px 34%, 12px 100%; }
@@ -191,9 +191,9 @@ p + .field.command { margin-top: -2px; }
 .hides { min-height: 40px; }
 .dash { border-top: 1.5px dashed color-mix(in srgb, var(--line) 40%, transparent); margin: 16px 0; }
 .toggle { width: 44px; height: 26px; border-radius: 99px; border: 1.5px solid var(--line); position: relative; flex: none; transition: background .25s; }
-.toggle::after { content: ""; position: absolute; left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--line); transition: left .3s cubic-bezier(.2, 1.6, .3, 1), background .25s; }
+.toggle::after { content: ""; position: absolute; left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--line); transition: transform .3s cubic-bezier(.2, 1.6, .3, 1), background .25s; }
 .toggle.on { background: var(--ink); }
-.toggle.on::after { left: 21px; background: var(--pink); border-color: var(--pink); }
+.toggle.on::after { transform: translateX(18px); background: var(--pink); border-color: var(--pink); }
 
 s { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 55% / 100% 1.5px no-repeat; }
 
