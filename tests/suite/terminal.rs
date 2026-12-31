@@ -699,3 +699,51 @@ fn a_page_there_is_no_room_for_is_told_so() {
     }
     panic!("there is no room again");
 }
+
+/// What a moi-terminal before this one left in the session is ended when the next one starts, and nothing
+/// else: not a client that is drawn in somebody's terminal, not another program's, not this one's own.
+#[test]
+fn clients_that_an_earlier_service_left_are_ended() {
+    let (s, _, shells) = app("terminal-left-over", "");
+    let listed =
+        "env -u TMUX -u TMUX_PANE -u TMUX_TMPDIR tmux -L moi list-clients -F #{client_pid} #{client_control_mode}";
+    s.fixture.add_command(listed, 0, "4001 1\n4002 0\n4003 1\n4004 1\n4005 1\n4006 1\n");
+    let starters = [
+        (4001, "tmux: client", 1),
+        (4002, "tmux: client", 1),
+        (4003, "tmux: client", 900),
+        (4005, "a) 7 (b", 1),
+        (4006, "a) S 1 (b", 900),
+    ];
+    for (pid, name, parent) in starters {
+        let dir = format!("/proc/{pid}");
+        s.cx.host.create_dir_all(Path::new(&dir), 0o755).unwrap();
+        let stat = format!("{pid} ({name}) S {parent} {pid} {pid} 0 -1\n");
+        s.cx.host.write(Path::new(&format!("{dir}/stat")), stat.as_bytes(), 0o644).unwrap();
+    }
+    for pid in 4001..=4006 {
+        s.fixture.add_command(&format!("kill -TERM {pid}"), 0, "");
+    }
+    served(&s, &shells);
+    let ended = || s.fixture.commands_run().into_iter().filter(|c| c.starts_with("kill ")).collect::<Vec<_>>();
+    for _ in 0..500 {
+        if ended().len() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(ended(), ["kill -TERM 4001", "kill -TERM 4005"]);
+}
+
+/// With no session there is nothing to end, and a tmux that answers with an error is not taken at its word.
+#[test]
+fn without_a_session_nothing_is_ended() {
+    let (s, _, _) = app("terminal-none-left", "");
+    terminal::clear_up(s.cx.host.as_ref());
+    let listed =
+        "env -u TMUX -u TMUX_PANE -u TMUX_TMPDIR tmux -L moi list-clients -F #{client_pid} #{client_control_mode}";
+    s.fixture.add_command(listed, 1, "1 1\n");
+    terminal::clear_up(s.cx.host.as_ref());
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("kill ")));
+}
