@@ -102,6 +102,9 @@ pub const ROUTES: &[(&str, &str, May)] = &[
     ("POST", "push", May::Browser),
     ("DELETE", "push", May::Browser),
     ("POST", "rang", May::Browser),
+    ("POST", "push/app", May::User),
+    ("DELETE", "push/app", May::User),
+    ("POST", "push/app/test", May::User),
     ("GET", "terminal/challenge", May::Terminal),
     ("POST", "terminal/open", May::Terminal),
     ("GET", "terminal/live", May::Terminal),
@@ -148,6 +151,8 @@ fn instance(here: &Here<'_>) -> Value {
         "passkeys": passkeys,
         "pages": if here.loaded.config.app.pages == Pages::Mcp { "mcp" } else { "all" },
         "demo": here.loaded.config.app.demo,
+        // what an iPhone app names to its relay: only who signs with it rings the phone
+        "push_key": super::push::public(&here.db).ok(),
     })
 }
 
@@ -158,7 +163,10 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         Err(true) => return refuse(405, "this address takes another method: /api/v1/openapi.json says which"),
         Err(false) => return refuse(404, "moi's API has no such address: /api/v1/openapi.json describes it"),
     };
-    if here.req.method == "POST" && !here.req.body.is_empty() && !here.req.json().is_object() {
+    if matches!(here.req.method.as_str(), "POST" | "DELETE")
+        && !here.req.body.is_empty()
+        && !here.req.json().is_object()
+    {
         return refuse(400, "what was sent is no JSON object");
     }
     let arg = |i: usize| rest.get(i).copied().unwrap_or_default();
@@ -202,6 +210,9 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         ("POST", "push") => super::push::subscribe(here, &who),
         ("DELETE", "push") => super::push::hush(here, &who),
         (_, "rang") => super::push::rang(here, &who),
+        ("POST", "push/app") => return super::phones::register(here, &who),
+        (_, "push/app") => return super::phones::unregister(here, &who),
+        (_, "push/app/test") => return super::phones::test(here, &who),
         (_, "passcode") => return auth::change(here),
         (_, "passkeys") => return auth::passkey(here),
         (_, "signout") => return signout(here, &who),

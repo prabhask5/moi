@@ -150,6 +150,14 @@ fn last_took(db: &Db) -> Option<i64> {
         .filter(|s| *s > 0)
 }
 
+/// About when the run that goes on is over: it takes as long as the last one did. `None` where nobody
+/// knows, or it takes far longer already.
+#[must_use]
+pub fn ends(host: &dyn Host, db: &Db) -> Option<i64> {
+    let (started, last) = (read(host, db)?["started"].as_i64()?, last_took(db)?);
+    (crate::host::unix_seconds(host.now()) - started < last).then_some(started + last)
+}
+
 /// The run that goes on, where it goes on for far too long: when it began, and how long the last one took.
 /// Nothing ends it, since a copy off the server takes as long as it takes, but moi's own update and the
 /// next night's backup wait for it, so somebody has to know.

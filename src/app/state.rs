@@ -755,10 +755,14 @@ fn metrics(here: &Here<'_>, uses: &Value, server: &Value, checks: &Value) -> Val
     })
 }
 
+/// How long the machine runs, in seconds.
+pub(super) fn up_for(host: &dyn crate::host::Host) -> Option<i64> {
+    host.read_to_string(Path::new("/proc/uptime")).ok()?.split('.').next()?.parse().ok()
+}
+
 /// After a boot, until every app answers and for a moment after: who is back is counted on Home.
 fn starting(here: &Here<'_>, list: &Value) -> Value {
-    let up = here.host().read_to_string(Path::new("/proc/uptime")).ok();
-    let Some(up) = up.and_then(|t| t.split('.').next()?.parse::<i64>().ok()) else { return Value::Null };
+    let Some(up) = up_for(here.host()) else { return Value::Null };
     if up >= QUIET {
         here.cx.live.booted(None);
         return Value::Null;

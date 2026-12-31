@@ -277,5 +277,7 @@ pub fn token(db: &Db, token: &str, now: i64) -> Option<Token> {
 
 /// Stop a token: whatever comes with it is shut out from here on.
 pub fn remove_token(db: &Db, id: &str) -> bool {
+    // the iPhones of its app ring no more
+    let _ = db.conn().execute("DELETE FROM app_phones WHERE app = ?1", [id]);
     db.conn().execute("DELETE FROM app_tokens WHERE id = ?1", [id]).is_ok_and(|n| n > 0)
 }

@@ -4,17 +4,18 @@
 //!
 //! Spec: ARCHITECTURE.md § The app (The front door). moi-app runs as its own user with no
 //! root and holds no secret: what it forwards is checked again by the daemon, which has the grants,
-//! the passkeys and moi.db. A connection is read for 30 s at most between requests; at most 64 are
+//! the passkeys and moi.db. A connection is read for 30 s at most between requests, and a request has a minute to arrive; at most 64 are
 //! served at once.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::http::{self, Request, Response};
 use crate::host::{Conn, Host, Listener};
+use crate::net::Timed;
 
 /// The most streams open at once: one for each page that is looked at.
 const STREAMS: usize = 32;
@@ -132,6 +133,9 @@ impl Answers for Forward {
     }
 }
 
+/// How long a request may take to arrive, from its first byte to its last: at most 1 MB.
+const REQUEST: Duration = Duration::from_secs(60);
+
 /// How long a stream may be silent: something is sent every second while a page is open.
 const QUIET: Duration = Duration::from_secs(60);
 
@@ -204,11 +208,20 @@ fn serve_one(conn: Box<dyn Conn>, answer: &Answer, open: &AtomicUsize, streams: 
 
 /// Answer what comes over a connection; the request whose answer goes on, with the connection.
 fn requests(mut conn: Box<dyn Conn>, answer: &Answer) -> Option<(Request, Box<dyn Conn>)> {
-    let _ = conn.set_timeout(Some(Duration::from_secs(30)));
+    let each = Duration::from_secs(30);
+    let _ = conn.set_timeout(Some(each));
     // reads go through the buffer, writes to the connection under it
-    let mut reader = BufReader::new(conn);
+    let mut reader = BufReader::new(Timed::new(conn, each));
     for _ in 0..100 {
-        let request = match http::read_request(&mut reader) {
+        // between two requests it may be silent; one that began comes whole in its time, or not at all: who asks
+        // is looked at once it is there, and a request held open is no way around that
+        if reader.fill_buf().is_err() {
+            return None;
+        }
+        reader.get_mut().until(Some(Instant::now() + REQUEST));
+        let read = http::read_request(&mut reader);
+        reader.get_mut().until(None);
+        let request = match read {
             Ok(Some(r)) => r,
             Ok(None) => return None,
             Err(e) => {
@@ -218,12 +231,14 @@ fn requests(mut conn: Box<dyn Conn>, answer: &Answer) -> Option<(Request, Box<dy
             }
         };
         if crate::app::ws::asked(&request) && request.path.starts_with(crate::app::terminal::PATH) {
-            return Some((request, reader.into_inner()));
+            return Some((request, reader.into_inner().into_inner()));
         }
         let keep = !request.header("connection").is_some_and(|c| c.eq_ignore_ascii_case("close"));
         let mut response = answer.answer(&request);
         if goes_on(&response) && request.method == "GET" {
-            return http::write_head(reader.get_mut(), &response).is_ok().then(|| (request, reader.into_inner()));
+            return http::write_head(reader.get_mut(), &response)
+                .is_ok()
+                .then(|| (request, reader.into_inner().into_inner()));
         }
         if request.method == "HEAD" {
             response.body.clear();
@@ -339,6 +354,7 @@ pub fn in_daemon(
     crate::daemon::vital("moi-app-tick", move || {
         let (mut watch, mut counters) =
             (crate::app::alerts::Watch::default(), crate::app::metrics::Counters::default());
+        let mut activities = crate::app::activity::Activities::default();
         let mut tick = 0_u64;
         loop {
             std::thread::sleep(crate::app::alerts::EVERY);
@@ -351,6 +367,7 @@ pub fn in_daemon(
                     crate::app::metrics::minute(&ticking, &mut counters);
                 }
                 watch.look(&ticking);
+                activities.look(&ticking);
             }));
             tick += 1;
         }

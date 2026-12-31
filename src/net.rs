@@ -12,7 +12,7 @@ pub use probe::{Failure, Probe, probe, seconds};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -135,6 +135,79 @@ impl Conn for Tls {
     }
 }
 
+/// A connection whose reads and writes have an end together: a timeout alone begins anew with every byte, so
+/// that whoever sends one now and then holds it for days.
+#[derive(Debug)]
+pub(crate) struct Timed {
+    conn: Box<dyn Conn>,
+    each: Duration,
+    until: Option<Instant>,
+}
+
+impl Timed {
+    /// Each read and write may take `each`.
+    pub(crate) fn new(conn: Box<dyn Conn>, each: Duration) -> Self {
+        Self { conn, each, until: None }
+    }
+
+    /// What follows is over by then, all of it; `None`: it has no end.
+    pub(crate) fn until(&mut self, until: Option<Instant>) {
+        self.until = until;
+        if until.is_none() {
+            let _ = self.conn.set_timeout(Some(self.each));
+        }
+    }
+
+    pub(crate) fn into_inner(self) -> Box<dyn Conn> {
+        self.conn
+    }
+
+    fn in_time(&mut self) -> io::Result<()> {
+        let Some(until) = self.until else { return Ok(()) };
+        match until.saturating_duration_since(Instant::now()) {
+            Duration::ZERO => Err(io::Error::new(io::ErrorKind::TimedOut, "it took too long")),
+            left => self.conn.set_timeout(Some(left.min(self.each))),
+        }
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.in_time()?;
+        self.conn.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.in_time()?;
+        self.conn.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.conn.flush()
+    }
+}
+
+impl Conn for Timed {
+    fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
+        self.each = timeout.unwrap_or(Duration::MAX);
+        self.conn.set_timeout(timeout)
+    }
+
+    fn close_write(&mut self) -> io::Result<()> {
+        self.conn.close_write()
+    }
+
+    fn split(&self) -> io::Result<Box<dyn Conn>> {
+        self.conn.split()
+    }
+
+    fn fake_tls(&mut self) -> Option<io::Result<()>> {
+        self.conn.fake_tls()
+    }
+}
+
 /// Accepts every certificate ([`Client::unverified`]); the signatures of the handshake are still checked.
 #[derive(Debug)]
 struct AnyCertificate(Arc<rustls::crypto::CryptoProvider>);
@@ -179,19 +252,29 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
 pub struct Client {
     host: Arc<dyn Host>,
     timeout: Duration,
+    /// How long a whole request may take, from connecting to the last byte; none: as long as it goes on.
+    whole: Option<Duration>,
     /// Whether the certificate of an `https://` server is checked.
     verify: bool,
 }
 
 impl Client {
     pub fn new(host: Arc<dyn Host>) -> Self {
-        Self { host, timeout: Duration::from_secs(30), verify: true }
+        Self { host, timeout: Duration::from_secs(30), whole: None, verify: true }
     }
 
     /// How long connecting and each read or write may take (default 30 s).
     #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// How long a whole request may take, whatever drips in: the connection, the handshake and the answer.
+    #[must_use]
+    pub fn within(mut self, whole: Duration) -> Self {
+        self.timeout = whole;
+        self.whole = Some(whole);
         self
     }
 
@@ -293,10 +376,46 @@ impl Client {
         Ok(Response { status, headers, body: response.bytes()? })
     }
 
+    /// POST to the server of a URL at this very address, which was looked at before: its name is asked for in
+    /// the handshake and is not looked up again. Of the answer no more is read than its head.
+    ///
+    /// # Errors
+    /// The server is not reached, or does not answer in time.
+    pub fn post_at(
+        &self,
+        at: std::net::IpAddr,
+        url: &str,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> io::Result<Response> {
+        let url = Url::parse(url).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let host = url.authority();
+        let request = http1::Request {
+            method: "POST",
+            target: &url.target,
+            host: &host,
+            headers,
+            body: Some(body),
+            upgrade: false,
+        };
+        let response = http1::request(self.open_at(&at.to_string(), &url, &url.host)?, &request)?;
+        Ok(Response { status: response.status, headers: response.headers, body: Vec::new() })
+    }
+
     /// A connection to a URL's server; over TLS, asking for `name` in the handshake.
     fn open(&self, url: &Url, name: &str) -> io::Result<Box<dyn Conn>> {
-        let mut conn = self.host.connect_tcp(&url.host, url.port, self.timeout)?;
+        self.open_at(&url.host, url, name)
+    }
+
+    fn open_at(&self, at: &str, url: &Url, name: &str) -> io::Result<Box<dyn Conn>> {
+        let until = self.whole.map(|whole| Instant::now() + whole);
+        let mut conn = self.host.connect_tcp(at, url.port, self.timeout)?;
         conn.set_timeout(Some(self.timeout))?;
+        if let Some(until) = until {
+            let mut timed = Timed::new(conn, self.timeout);
+            timed.until(Some(until));
+            conn = Box::new(timed);
+        }
         if url.https { self.secure(conn, name) } else { Ok(conn) }
     }
 
