@@ -115,8 +115,9 @@ const sheetOf = (w, h) => {
   }
   return s;
 };
-/** A pane of dots in one ink: call it with the middle and the radius in pixels, then `over(context)`. */
-export const pane = (w, h, hex) => {
+/** A pane of dots in one ink: call it with the middle and the radius in pixels, then `over(context)`. `left` is
+ * where it begins, for what is drawn again from there on. */
+export const pane = (w, h, hex, left = 0) => {
   const { x: sheet, bits, ink32 } = sheetOf(w, h);
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), bgr = (b << 16) | (g << 8) | r, line = w;
   const dot = (cx, cy, R) => {
@@ -134,14 +135,14 @@ export const pane = (w, h, hex) => {
   };
   dot.over = (x) => {
     sheet.putImageData(bits, 0, 0);
-    laid(x, sheet.canvas);
+    laid(x, sheet.canvas, left);
   };
   return dot;
 };
-const laid = (x, canvas) => {
+const laid = (x, canvas, left = 0) => {
   x.save();
   x.resetTransform();
-  x.drawImage(canvas, 0, 0);
+  x.drawImage(canvas, left, 0);
   x.restore();
 };
 const grounds = new Map();

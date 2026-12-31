@@ -400,6 +400,122 @@ test("a button says at once that it is on its way, and pressed again does nothin
   expect(await page.evaluate(() => history.length)).toBe(before + 1);
 });
 
+/** Whether anything on the page says that something is on its way, or asks, or tells. */
+const waits = () => {
+  const seen = (e: Element) => e.getClientRects().length > 0;
+  return [...document.querySelectorAll("[aria-busy='true'], .going, .coming, .checking, .over-page, .say, .progress")].some(seen);
+};
+
+test("no button waits in silence, however long the server takes", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  const app = await signedIn(page, context, s);
+  void app;
+  let slow = 0, pressed = "";
+  const answers: string[] = [];
+  await page.route("**/api/v1/{act,challenge*,push,signout,instance}", async (route) => {
+    if (slow) await new Promise((ok) => setTimeout(ok, slow));
+    if (route.request().url().endsWith("/act")) answers.push(route.request().postDataJSON().what);
+    await route.fallback();
+  });
+  // what only asks in a window, or is this device's own and done at once
+  const quiet = /^(shut|night|signout.*|change|terminal|copy.*|hide|demo|setup.*|grant:level|undeny|denying|broke:again|reload|again|save)$/;
+  const pages = ["/", "/apps", "/apps/bookorbit", "/apps/jellyfin", "/server/backups", "/server/logs", "/server/devbox", "/server/secrets", "/mcp-sessions", "/settings/tokens", "/settings/devices", "/settings/notifications", "/settings/links", "/settings/passcode"];
+  const silent: string[] = [], tried: string[] = [];
+  for (const at of pages) {
+    slow = 0;
+    await page.goto(`${s.origin}${at}`);
+    await expect(title(page)).toBeVisible();
+    await page.waitForTimeout(700);
+    const verbs = await view(page).locator("button[data-do]:visible").evaluateAll((all) => [...new Set(all.map((b) => (b as HTMLElement).dataset.do!))]);
+    for (const verb of verbs.filter((v) => !quiet.test(v))) {
+      slow = 0;
+      await page.goto(`${s.origin}${at}`);
+      const b = view(page).locator(`button[data-do="${verb}"]:visible`).first();
+      await expect(b).toBeVisible();
+      await b.scrollIntoViewIfNeeded();
+      slow = 1600;
+      tried.push((pressed = `${at} ${verb}`));
+      await b.click();
+      // a question before it is answered with its yes
+      const yes = view(page).locator(`.over-page [data-do$="!"], .over-page [data-do^="mute:"]`).first();
+      await page.waitForTimeout(300);
+      if (await yes.count()) await yes.click();
+      else if (await view(page).locator(".over-page .pad-keys").count()) await types(page);
+      await page.waitForTimeout(500);
+      const until = Date.now() + 600;
+      while (Date.now() < until) {
+        if (!(await page.evaluate(waits).catch(() => true))) {
+          silent.push(pressed);
+          break;
+        }
+        await page.waitForTimeout(80);
+      }
+    }
+  }
+  // signed out, the page that asks is there at once: nobody waits for the server to say it again
+  slow = 0;
+  await page.goto(`${s.origin}/settings/devices`);
+  await does(page, "signout").click();
+  slow = 4000;
+  await does(page, "signout!").click();
+  await expect(view(page).locator(".pad-keys")).toBeVisible({ timeout: 1500 });
+  if (process.env.SAYS) console.log(tried.join("\n"));
+  expect(tried.length).toBeGreaterThan(10);
+  expect(silent, answers.join(", ")).toEqual([]);
+});
+
+test("a button is at work until the page has what it did, on whichever device it was pressed", async ({ page, context }) => {
+  await signedIn(page, context, s);
+  await page.goto(`${s.origin}/apps/bookorbit`);
+  const stop = does(page, "stop"), restart = does(page, "restart");
+  await expect(stop).toBeVisible();
+  /** The server's word, as its stream brings it. */
+  const says = (doing: string[], turn: number) =>
+    page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take({ ...m.data(), doing: ${JSON.stringify(doing)} }, ${turn}))`);
+  const wrong = () => page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.trouble("Docker did not stop it.", "apps stop:bookorbit"))`);
+  // another device pressed it
+  await says(["apps restart:bookorbit"], 1);
+  await expect(restart).toHaveAttribute("aria-busy", "true");
+  await says([], 1);
+  await expect(restart).not.toHaveAttribute("aria-busy", "true");
+  // the answer is there at once, and what it did only later
+  await page.route("**/api/v1/act", (route) => route.fulfill({ json: { ok: true, turn: 1_000_000 } }));
+  for (const works of [true, false]) {
+    await stop.click();
+    await does(page, "stop!").click();
+    await page.waitForTimeout(2500);
+    await expect(stop).toHaveAttribute("aria-busy", "true");
+    await says(["apps stop:bookorbit"], 1_000_000);
+    await page.waitForTimeout(400);
+    await expect(stop).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator(".say")).toHaveCount(0);
+    // what failed after its answer is told, and nothing says that it is done
+    if (!works) await wrong();
+    await says([], 1_000_001);
+    await expect(stop).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.locator(".say")).toContainText(works ? "is off." : "Docker did not stop it.");
+    if (works) await expect(page.locator(".say")).toHaveCount(0, { timeout: 8000 });
+    // the server counts anew after the first round
+    await page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take(m.data(), 1))`);
+  }
+});
+
+test("a stream that is refused is not asked for again and again", async ({ page, context }) => {
+  await setUp(page, context, s);
+  const asked: string[] = [];
+  await page.route("**/api/v1/{live,state}", async (route) => {
+    asked.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+    if (route.request().url().endsWith("/live")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 15000\n\n" });
+    await route.fallback();
+  });
+  await page.goto(`${s.origin}/`);
+  await page.waitForTimeout(6000);
+  // at first, then after 1, 2 and 4 seconds: each time the state, so the page goes on
+  expect(asked.filter((a) => a === "live").length).toBeLessThanOrEqual(5);
+  expect(asked.length).toBeLessThanOrEqual(11);
+  await expect(view(page)).toContainText("Nothing needs you");
+});
+
 test("a passkey that is asked for too late is asked for again by the next tap", async ({ page, context }) => {
   await setUp(page, context, s);
   await page.goto(`${s.origin}/server/secrets`);

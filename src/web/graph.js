@@ -16,7 +16,15 @@ const paint = (cv, ys, o) => {
   const f = fitted(cv, 3);
   if (!f) return;
   const { x, w, h, dpr } = f, dark = night(), P = INK[dark ? "night" : "day"], cool = o.kind === "c", c = PITCH;
-  x.clearRect(0, 0, w, h);
+  // what stands still stays: only what is right of the first reading that moves is drawn again
+  const left = o.since > 1 ? Math.max(0, Math.floor((((o.since - 1) / (POINTS - 1) - 1 / 160) * w - 2 * c) * dpr)) : 0;
+  if (left) {
+    x.save();
+    x.beginPath();
+    x.rect(left / dpr, 0, w, h);
+    x.clip();
+  }
+  x.clearRect(left / dpr, 0, w, h);
   // the second ink under it, a little out of register
   const end = out((o.dev - 0.25) / 0.75);
   if (end > 0) {
@@ -36,7 +44,9 @@ const paint = (cv, ys, o) => {
   }
   const g = grid(w, h, c), low = [], big = [];
   for (let i = 0; i < g.length; i += 2) {
-    const gx = g[i], gy = g[i + 1], u = gx / w, y = at(ys, u), top = h - (y ?? -1) * h, q = (gy - top) / Math.max(1, h - top);
+    const gx = g[i];
+    if ((gx + 2 * c) * dpr < left) continue;
+    const gy = g[i + 1], u = gx / w, y = at(ys, u), top = h - (y ?? -1) * h, q = (gy - top) / Math.max(1, h - top);
     const on = y == null ? 0 : both(((gy - top) / c + 0.8) / 1.5), grown = out(o.dev * 1.7 - u * 0.7);
     let r = lerp(0.5, c * (0.62 - 0.4 * Math.pow(clamp(q), 0.7)), on);
     // nothing is there yet: a slow swell rolls through the even dots, as over the sea
@@ -50,10 +60,12 @@ const paint = (cv, ys, o) => {
     (on > 0.5 && q < 0.16 + (3 * c) / h ? big : low).push(gx, gy, r);
   }
   for (const [dots, ink] of [[low, cool ? P.soft : P.pink], [big, dark ? P.white : P.blue]]) {
-    const dot = pane(cv.width, cv.height, ink);
-    for (let i = 0; i < dots.length; i += 3) dot(dots[i] * dpr, dots[i + 1] * dpr, dots[i + 2] * dpr);
+    const dot = pane(cv.width - left, cv.height, ink, left);
+    for (let i = 0; i < dots.length; i += 3) dot(dots[i] * dpr - left, dots[i + 1] * dpr, dots[i + 2] * dpr);
     dot.over(x);
   }
+  if (left) x.restore();
+  return `${cv.width},${cv.height},${dark}`;
 };
 
 /** Only the digits that changed roll, up when it grew and down when it fell. */
@@ -185,12 +197,23 @@ export class Graph {
     if (this.waiting && !this.swell) this.swell = now + 150;
     this.dev = this.born == null ? 1 : clamp((now - this.born) / 1500);
     const m = this.from ? clamp((now - this.moved) / this.takes) : 1;
+    // a reading of every second moves the end of the curve, and the rest of it stands
+    let since = 0;
+    if (this.from && !this.sweep && !this.waiting && this.dev === 1 && !this.swell && this.finger == null && !this.touched) {
+      since = this.to.findIndex((v, i) => v !== this.from[i]);
+      if (since < 0) since = POINTS - 1;
+    }
+    this.touched = this.finger != null;
     const ys = m >= 1 ? this.to : this.to.map((v, i) => (v == null || this.from[i] == null ? v : lerp(this.from[i], v, this.sweep ? both(m * 1.7 - (i / (POINTS - 1)) * 0.7) : both(m))));
     if (m >= 1) this.from = null;
     this.ys = ys;
     const swell = this.swell ? (now - this.swell) / 1000 : null, on = swell != null && swell > 0 && swell < 1;
     if (swell >= 1) this.swell = null;
-    paint(this.cv, ys, { dev: this.dev, t: now, kind: this.kind, puff: on ? swell : null, finger: this.finger });
+    const how = { dev: this.dev, t: now, kind: this.kind, puff: on ? swell : null, finger: this.finger };
+    if (this.painted !== `${this.cv.width},${this.cv.height},${night()}` || !this.whole) since = 0;
+    this.painted = paint(this.cv, ys, { ...how, since });
+    // what a swell or a finger left is not how it rests
+    this.whole = this.dev === 1 && !on && this.finger == null;
     this.line.style.cssText = this.finger == null ? "" : `opacity:1;transform:translateX(${this.finger * this.plot.clientWidth}px)`;
     if (this.dev > 0.35) this.says(this.finger == null ? this.to.at(-1) : at(ys, this.finger));
     return this.dev < 1 || m < 1 || this.swell != null || (this.waiting && !calm());

@@ -220,10 +220,14 @@ export class Pad {
   async asks() {
     if (this.busy) return;
     this.busy = true;
+    const b = this.el.querySelector('[data-pad="passkey"]'), shows = setTimeout(() => b.setAttribute("aria-busy", "true"), 160);
     try {
       if ((await this.passkey(this)) !== "on") return;
     } catch (e) {
       if (!e.closed) this.say(e.message);
+    } finally {
+      clearTimeout(shows);
+      b.removeAttribute("aria-busy");
     }
     this.busy = false;
   }

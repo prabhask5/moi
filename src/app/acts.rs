@@ -13,6 +13,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::api::Who;
+use super::live::Doing;
+use super::state::fresh;
 use super::{apps, devices};
 use crate::docker::Docker;
 use crate::mcp::app::{Cx, Here};
@@ -85,11 +87,26 @@ pub fn risky(what: &str, about: &Value) -> Option<String> {
     Some(if about.is_empty() { what.to_string() } else { format!("{what}:{about}") })
 }
 
-/// Do what a button asks. What was proven was checked before.
+/// A button and what it is about, as the state names what is at work: `apps stop:jellyfin`.
+#[must_use]
+pub fn named(what: &str, about: &Value) -> String {
+    let of = ["id", "app", "grant", "code", "device"].iter().find_map(|key| about[key].as_str());
+    of.map_or_else(|| what.to_string(), |of| format!("{what}:{of}"))
+}
+
+/// Do what a button asks. What was proven was checked before. Until it is done, and in the state, the state
+/// says that it is at work, on every page that is open; the answer has the turn from which on it does not.
 ///
 /// # Errors
 /// What went wrong, in words the page shows.
 pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Value, String> {
+    let doing = here.cx.live.does(named(what, about));
+    let mut answer = done(here, who, what, about, doing)?;
+    answer["turn"] = json!(here.cx.live.turns());
+    Ok(answer)
+}
+
+fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> Result<Value, String> {
     let text = |key: &str| -> Result<&str, String> {
         about[key].as_str().filter(|t| !t.is_empty()).ok_or_else(|| format!("moi was not told which {key}"))
     };
@@ -100,12 +117,12 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
             let app = text("app")?;
             let mut words = what.split(' ').map(str::to_string).collect::<Vec<_>>();
             words.push(app.to_string());
-            run(here, who, vec![words], &["apps", "logs"])
+            run(here, who, doing, vec![words], &["apps", "logs"])
         }
-        "updates now" => updates(here, who, about),
+        "updates now" => updates(here, who, doing, about),
         "monitors pause" | "monitors resume" => {
             let verb = what.trim_start_matches("monitors ");
-            run(here, who, vec![words(&["monitors", verb, text("app")?])], &["apps", "checks", "logs"])
+            run(here, who, doing, vec![words(&["monitors", verb, text("app")?])], &["apps", "checks", "logs"])
         }
         "monitors mute" => {
             let app = text("app")?;
@@ -114,25 +131,26 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
                 Some(how @ ("1h" | "morning" | "up")) => words(&["monitors", "mute", app, "--for", how]),
                 _ => return Err("moi mutes for an hour, until the morning, or until it is up".into()),
             };
-            run(here, who, vec![line], &["apps", "logs"])
+            run(here, who, doing, vec![line], &["apps", "logs"])
         }
         "answer" => {
             let id = text("id")?;
             let name = id.split_once(':').map_or(id, |(_, name)| name);
             let line = if about["yes"] == true { words(&["clean", "--only", id]) } else { words(&["keep", name]) };
-            run(here, who, vec![line], &["server", "logs"])
+            run(here, who, doing, vec![line], &["server", "logs"])
         }
-        "backup" => run(here, who, vec![words(&["backup"])], &["backups", "logs", "server"]),
-        "undo" => undo(here, who, text("code")?),
+        "backup" => run(here, who, doing, vec![words(&["backup"])], &["backups", "logs", "server"]),
+        "undo" => undo(here, who, doing, text("code")?),
         "log earlier" => {
             live.show_earlier();
+            fresh(here.cx, &["logs"]);
             ok
         }
-        "devbox wake" => run(here, who, vec![words(&["devbox", "wake"])], &["devbox", "logs"]),
-        "devbox sleep" => run(here, who, vec![words(&["devbox", "sleep", "--yes"])], &["devbox", "logs"]),
+        "devbox wake" => run(here, who, doing, vec![words(&["devbox", "wake"])], &["devbox", "logs"]),
+        "devbox sleep" => run(here, who, doing, vec![words(&["devbox", "sleep", "--yes"])], &["devbox", "logs"]),
         "devbox update" => {
             crate::devbox::updating(Some(true));
-            run(here, who, vec![words(&["devbox", "update", "--yes"])], &["devbox", "logs"])
+            run(here, who, doing, vec![words(&["devbox", "update", "--yes"])], &["devbox", "logs"])
         }
         "secret show" => show(here, who, text("id")?),
         "secret set" => set(here, who, text("id")?, about["value"].as_str().unwrap_or_default()),
@@ -144,7 +162,7 @@ pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Valu
                 links.iter().find(|l| crate::mcp::store::hash(&l.key)[..12] == *id).ok_or("that link is over")?;
             crate::context::share::revoke_one(&here.cx.host, &here.loaded.config, &here.db, &link.key)
                 .map_err(|e| here.loaded.masker.mask(&e.to_string()))?;
-            live.stale(&["links"]);
+            fresh(here.cx, &["links"]);
             ok
         }
         // what only the user answers
@@ -262,7 +280,13 @@ fn words(line: &[&str]) -> Vec<String> {
 
 /// Run commands of moi's one after another, named `you, iPhone` in the log. Waits a moment: what is
 /// over by then answers with how it went, what is not goes on, and the device is told if it fails.
-fn run(here: &Here<'_>, who: &Who, lines: Vec<Vec<String>>, touches: &'static [&'static str]) -> Result<Value, String> {
+fn run(
+    here: &Here<'_>,
+    who: &Who,
+    doing: Doing,
+    lines: Vec<Vec<String>>,
+    touches: &'static [&'static str],
+) -> Result<Value, String> {
     let (cx, by, device) = (here.cx.clone(), who.words(), who.key().to_string());
     let (tell, told) = mpsc::channel();
     std::thread::Builder::new()
@@ -273,18 +297,20 @@ fn run(here: &Here<'_>, who: &Who, lines: Vec<Vec<String>>, touches: &'static [&
                 if let Err(e) = command(&cx, &by, line) {
                     ended = Err(e);
                 }
-                cx.live.stale(touches);
+                fresh(&cx, touches);
+                cx.live.stir();
             }
             if lines.iter().any(|l| l.starts_with(&words(&["devbox", "update"]))) {
                 crate::devbox::updating(Some(false));
             }
+            // whoever still waits hears how it went; whoever does not is told, before it is no longer at work
             if let Err(e) = &ended
                 && tell.send(ended.clone()).is_err()
             {
-                cx.live.trouble(&device, e);
-            } else {
-                let _ = tell.send(ended);
+                cx.live.trouble(&device, doing.what(), e);
             }
+            drop(doing);
+            let _ = tell.send(ended);
         })
         .map_err(|e| e.to_string())?;
     match told.recv_timeout(SOON) {
@@ -327,7 +353,7 @@ fn whole(cx: &Cx, by: &str, line: &[String]) -> Result<String, String> {
 }
 
 /// Update an app, or every app that has something newer, one after another.
-fn updates(here: &Here<'_>, who: &Who, about: &Value) -> Result<Value, String> {
+fn updates(here: &Here<'_>, who: &Who, doing: Doing, about: &Value) -> Result<Value, String> {
     let list = apps::list(&here.cx.host, &here.loaded, &here.db)?;
     let wanted: Vec<&apps::App> = match about["app"].as_str() {
         Some(id) => vec![list.iter().find(|a| a.id == id).ok_or("no app has this name")?],
@@ -351,10 +377,10 @@ fn updates(here: &Here<'_>, who: &Who, about: &Value) -> Result<Value, String> {
     if lines.is_empty() {
         return Err("everything is up to date".into());
     }
-    run(here, who, lines, &["apps", "logs"])
+    run(here, who, doing, lines, &["apps", "logs"])
 }
 
-fn undo(here: &Here<'_>, who: &Who, code: &str) -> Result<Value, String> {
+fn undo(here: &Here<'_>, who: &Who, doing: Doing, code: &str) -> Result<Value, String> {
     let state = crate::state::StateDir::new(std::path::PathBuf::from(&here.loaded.config.state.dir));
     let db = state.open_db(here.host()).map_err(|e| e.to_string())?;
     {
@@ -372,9 +398,10 @@ fn undo(here: &Here<'_>, who: &Who, code: &str) -> Result<Value, String> {
         let done = command(&cx, &by, &words(&["undo", &code, "--yes"]));
         UNDOING.lock().unwrap_or_else(PoisonError::into_inner).retain(|c| *c != code);
         if let Err(e) = done {
-            cx.live.trouble(&device, &e);
+            cx.live.trouble(&device, doing.what(), &e);
         }
-        cx.live.stale(&[]);
+        fresh(&cx, &[]);
+        drop(doing);
     });
     Ok(json!({}))
 }
@@ -396,7 +423,7 @@ fn show(here: &Here<'_>, who: &Who, id: &str) -> Result<Value, String> {
         "none: it was only looked at",
         "moi secret show",
     )?;
-    here.cx.live.stale(&["logs"]);
+    fresh(here.cx, &["logs"]);
     Ok(json!({ "value": value.expose() }))
 }
 
@@ -438,7 +465,7 @@ fn set(here: &Here<'_>, who: &Who, id: &str, value: &str) -> Result<Value, Strin
     crate::talk::store(&here.db, here.host().now(), &changes).map_err(|e| e.to_string())?;
     // what the services said of the old one says nothing of this one
     crate::secret::looked_again(host, &here.loaded, &here.db, &entry.used_by);
-    here.cx.live.stale(&["secrets", "logs", "server", "adguard"]);
+    fresh(here.cx, &["secrets", "logs", "server", "adguard"]);
     Ok(json!({}))
 }
 
@@ -449,7 +476,7 @@ fn share(here: &Here<'_>, who: &Who) -> Result<Value, String> {
     }
     let out = whole(here.cx, &who.words(), &words(&["context", "share", "--ttl", "1h", "--json"]))?;
     let answer: Value = serde_json::from_str(&out).map_err(|_| "the link was not made".to_string())?;
-    here.cx.live.stale(&["links", "logs"]);
+    fresh(here.cx, &["links", "logs"]);
     let made = |field: &str| answer["share"][field].as_str().ok_or("the link was not made");
     // the id is the one the state names the link by: what "Revoke" sends back
     Ok(json!({ "link": made("url")?, "id": &crate::mcp::store::hash(made("key")?)[..12] }))

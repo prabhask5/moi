@@ -931,6 +931,26 @@ fn a_change_of_somebody_elses_still_waits_for_an_update() {
     assert!(another(Some(&mark)).0.unwrap_err().contains("(`moi route add`)"));
 }
 
+/// A daemon that has just started, as after `moi update`, holds the lock for one job after the other:
+/// the next command is still on its way then, and a job of the daemon's has its next turn anyway.
+#[test]
+fn a_command_waits_longer_for_the_daemons_own_jobs() {
+    let s = server("devbox-update-after-an-update");
+    let _held = s.host.lock(Path::new(cestmoi::mcp::lock::LOCK)).unwrap().unwrap();
+    s.host.write(Path::new(cestmoi::mcp::lock::WHO), b"the daemon's job routes\n1.1.0\n", 0o600).unwrap();
+    let started = s.host.monotonic();
+    let why = cestmoi::mcp::lock::take(s.host.as_ref(), "moi devbox update", "moi devbox update").unwrap_err();
+    assert_eq!(
+        why.to_string(),
+        "another change is running (`the daemon's job routes`): moi waited 5 minutes for it; run this again when it is done"
+    );
+    assert!(s.host.monotonic() - started >= cestmoi::mcp::lock::WAIT_FOR_JOBS);
+    let started = s.host.monotonic();
+    let why = cestmoi::mcp::lock::take_for_job(s.host.as_ref(), "the daemon's job monitors").unwrap_err();
+    assert!(why.to_string().contains("moi waited a minute for it"), "{why}");
+    assert!(s.host.monotonic() - started < cestmoi::mcp::lock::WAIT_FOR_JOBS);
+}
+
 /// devbox's rules as devbox writes them (`devbox_core::setup::files::iptables_line`): the gateway's
 /// HTTP port from Traefik's network to the host's address on it.
 const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";

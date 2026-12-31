@@ -1,7 +1,7 @@
 /* Where the app's pages come from: moi on this server. ARCHITECTURE.md § The app (Live, Getting in). The
    state arrives by a stream while the page is looked at; everything else is asked. */
 const API = "/api/v1";
-let tell = null, stream = null, offset = 0, last = null, numbers = null, beat = 0, timer = 0, tries = 0, hiding = 0, wasStopped = false;
+let tell = null, stream = null, offset = 0, last = null, numbers = null, beat = 0, timer = 0, tries = 0, since = 0, hiding = 0, wasStopped = false;
 export const now = () => Date.now() + offset;
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const raw = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -51,7 +51,7 @@ export const listen = (t) => {
   open();
 };
 const HEARS = {
-  state: (s) => tell.take(came(s)),
+  state: (s, { turn }) => tell.take(came(s), turn),
   numbers: (n) => {
     if (n.now) offset = n.now * 1000 - Date.now();
     last = Math.floor(now() / 1000);
@@ -59,8 +59,8 @@ const HEARS = {
     tell.reads(n);
     drawn.forEach((g) => g());
   },
-  more: () => tell.moved?.(),
-  trouble: (words) => tell.trouble?.(words),
+  more: (_, { turn }) => tell.moved?.(turn),
+  trouble: (words, { of }) => tell.trouble?.(words, of),
 };
 const open = () => {
   shut();
@@ -68,15 +68,14 @@ const open = () => {
   const s = (stream = new EventSource(`${API}/live`));
   beat = Date.now();
   s.addEventListener("ready", () => {
-    beat = Date.now();
+    beat = since = Date.now();
     // it was away: the server may have started again, and be another version
     if (tries) tell.here?.();
-    tries = 0;
   });
   s.addEventListener("change", (e) => {
     beat = Date.now();
     const said = JSON.parse(e.data);
-    for (const name of said.names) HEARS[name]?.(said[name]);
+    for (const name of said.names) HEARS[name]?.(said[name], said);
   });
   s.onerror = () => stream === s && gone();
 };
@@ -84,11 +83,16 @@ const shut = () => {
   stream?.close();
   stream = null;
 };
-/** The stream broke: it is asked why, once at once, then after 1 second and twice as long up to 30. */
-const gone = async () => {
+/** The stream broke: it is asked why, once at once, then after 1 second and twice as long up to 30. A stream that
+ * is refused, or cut as soon as it is there, waits as long, also where everything else is answered. */
+const gone = async (now) => {
   shut();
   clearTimeout(timer);
   if (document.hidden || !tell) return;
+  if (since && Date.now() - since > 5000) tries = 0;
+  since = 0;
+  const wait = tries && Math.min(30, 2 ** (tries - 1));
+  tries++;
   try {
     const s = await state();
     if (!tell) return;
@@ -96,23 +100,22 @@ const gone = async () => {
     wasStopped = false;
     tell.take(s);
     // the numbers go on only over a stream that is there
-    tries ||= 1;
-    open();
+    if (now || !wait) open();
+    else timer = setTimeout(open, wait * 1000);
   } catch (e) {
     if (!tell) return;
     if (e.signin) return tell.out();
     if (e.stopped) {
       wasStopped = true;
       tell.stopped();
-    } else if (e.away && tries > 0) tell.lost(last);
-    const wait = Math.min(30, 2 ** Math.max(0, tries - 1));
-    tries++;
-    timer = setTimeout(gone, wait * 1000);
+    } else if (e.away && tries > 1) tell.lost(last);
+    timer = setTimeout(gone, Math.max(1, wait) * 1000);
   }
 };
 export const again = () => {
+  since = 0;
   tries = Math.max(1, Math.min(tries, 2));
-  return gone();
+  return gone(true);
 };
 // a page nobody looks at is sent nothing after half a minute; one that is looked at again catches up at once
 document.addEventListener("visibilitychange", () => {
@@ -207,9 +210,9 @@ export const before = async (to, ui) => {
 };
 /** Let the chat in, with what was chosen for it, or not: the browser goes back to the chat either way. */
 export const grant = async (g, proof) => {
-  if (!g) return location.assign((await ask("/authorize", Object.fromEntries(query()), "/oauth")).go);
+  if (!g) return leads((await ask("/authorize", Object.fromEntries(query()), "/oauth")).go);
   const { go } = await ask("/grant", { proof, form: { ...Object.fromEntries(query()), level: g.level, days: g.days, name: g.name } });
-  location.assign(go);
+  return { go };
 };
 
 // ------------------------------------------------------------------ graphs
@@ -242,8 +245,10 @@ export const graph = (metric, range, of, then) => {
   };
 };
 
+/** The browser is on its way to another page: until it is there, nothing here is over. */
+const leads = (to) => (location.assign(to), new Promise(() => {}));
 /** The row in Settings that leads into the demo. */
-export const demo = () => (location.href = "/demo");
+export const demo = () => leads("/demo");
 // ------------------------------------------------------------------ the shell
 /** A pass opens the shell for as long as Terminal stays unlocked; what comes and goes is the shell's own. */
 let pass = null, typed = [];

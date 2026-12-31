@@ -100,7 +100,9 @@ export const make = ({ store, exit }) => {
   const typed = (x) => {
     if (!e || !x.isTrusted || x.metaKey || x.ctrlKey || x.altKey) return;
     if (x.key === "Escape") return list ? shuts() : folded() || folds(true);
-    if (x.key.length === 1 && x.key !== " " && !list && !folded()) folds(true);
+    // Enter presses what the keyboard is on, as a finger does
+    const presses = ["Enter", " "].includes(x.key) && x.target.matches?.("button,[role]") && !x.target.closest("[data-over]");
+    if ((presses || (x.key.length === 1 && x.key !== " ")) && !list && !folded()) folds(true);
   };
   const looks = () => {
     const n = e ? asked() : 0;

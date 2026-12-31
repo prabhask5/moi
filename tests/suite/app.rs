@@ -487,6 +487,35 @@ fn a_mute_ends_by_its_time_or_with_the_app() {
     assert!((4 * 3600..=28 * 3600).contains(&(until - now)), "{}", until - now);
 }
 
+/// A button is at work until its page can show what it did: the state says so, on every page that is open,
+/// and the answer names the turn from which on the state holds the result.
+#[test]
+fn a_button_is_at_work_until_the_state_holds_what_it_did() {
+    let (mut s, _) = signed_in("app-doing", "");
+    assert_eq!(s.json("/api/v1/state")["doing"], json!([]));
+    let doing = s.cx.live.does("apps stop:jellyfin".into());
+    assert_eq!(s.json("/api/v1/state")["doing"], json!(["apps stop:jellyfin"]));
+    let before = s.cx.live.turns();
+    drop(doing);
+    assert!(s.cx.live.turns() > before, "whoever waits hears that it is over");
+    assert_eq!(s.json("/api/v1/state")["doing"], json!([]));
+    // the first state from the answer's turn on has it: nothing is read behind it any more
+    let (status, said) = s.act(None, "monitors mute", json!({ "app": "bookorbit", "for": "1h" }));
+    assert_eq!(status, 200);
+    let state = s.json("/api/v1/state");
+    let muted = |state: &Value| {
+        let all = state["apps"].as_array().unwrap().clone();
+        all.into_iter().find(|a| a["id"] == "bookorbit").unwrap()["muted_until"].as_i64().unwrap() > 1
+    };
+    if said["turn"].as_u64().unwrap() == s.cx.live.turns() && state["doing"] == json!([]) {
+        assert!(muted(&state), "{state}");
+    }
+    soon("it is done", || s.json("/api/v1/state")["doing"] == json!([]));
+    assert!(muted(&s.json("/api/v1/state")), "no longer at work means that the state has it");
+    assert_eq!(cestmoi::app::acts::named("window end", &json!({ "grant": "g1", "kind": "root" })), "window end:g1");
+    assert_eq!(cestmoi::app::acts::named("backup", &json!({})), "backup");
+}
+
 #[test]
 fn what_goes_wrong_later_is_told_to_the_device_that_asked() {
     let (s, _) = signed_in("app-trouble", "");
@@ -501,10 +530,12 @@ fn what_goes_wrong_later_is_told_to_the_device_that_asked() {
     });
     soon("the state", || lines.lock().unwrap().contains("[\"state\"]"));
     let session = devices::sessions(&db(&s))[0].hash.clone();
-    s.cx.live.trouble("somebody else", "not for you");
-    s.cx.live.trouble(&session, "Docker did not stop it");
+    s.cx.live.trouble("somebody else", "apps stop:x", "not for you");
+    s.cx.live.trouble(&session, "apps stop:jellyfin", "Docker did not stop it");
     soon("the trouble", || lines.lock().unwrap().contains("Docker did not stop it"));
     assert!(!lines.lock().unwrap().contains("not for you"));
+    // and by which button, so that its page does not say that it is done
+    assert!(lines.lock().unwrap().contains(",\"of\":\"apps stop:jellyfin\"}"));
     drop(out);
 }
 
@@ -1532,6 +1563,26 @@ fn each_app_has_a_month_of_moi_s_own_readings() {
     assert_eq!(up, None);
 }
 
+/// To look at every container again takes a second on a server with many: a page that opens an app has
+/// just been told of all of them.
+#[test]
+fn a_graph_of_an_app_does_not_look_for_the_app_again() {
+    let (s, _) = signed_in("app-graph-kept", "");
+    let id = s.json("/api/v1/state")["apps"][0]["id"].as_str().unwrap().to_string();
+    let looks = || s.fixture.docker_requests().iter().filter(|r| r.contains("/containers/")).count();
+    let (before, since) = (looks(), std::time::Instant::now());
+    let g = s.json(&format!("/api/v1/graph?metric=amem&range=24h&of={id}"));
+    assert_eq!(g["values"].as_array().unwrap().len(), 97, "{g}");
+    // what is older than this is read again behind it
+    if since.elapsed() < Duration::from_secs(1) {
+        assert_eq!(looks(), before);
+    }
+    let none = s.json("/api/v1/graph?metric=amem&range=24h&of=nothing");
+    assert_eq!(none["error"]["message"], "No app has this name.", "{none}");
+    assert!(s.json("/api/v1/state")["apps"][0].get("monitor_id").is_none(), "a page has no use for it");
+    assert!(printed(&s, &["apps"])["apps"][0].get("monitor_id").is_none());
+}
+
 fn used(name: &str, image: &str, project: &str, mem: f64, cpu: f64) -> metrics::Used {
     let container = json!({ "Id": name, "Names": [format!("/{name}")], "Image": image, "State": "running",
         "Labels": { "com.docker.compose.project": project } });
@@ -1730,6 +1781,8 @@ fn the_numbers_say_their_time_and_unit() {
         let readings = i64::try_from(g["values"].as_array().unwrap().len()).unwrap();
         assert_eq!((readings - 1) * g["step_seconds"].as_i64().unwrap(), 86_400);
     }
+    // a graph of a part of something is as high as all of it
+    assert_eq!(m["last_24_hours"]["swap"]["max"], m["now"]["swap_max"]);
 }
 
 /// Everything that is reached from outside is in one view, with the firewall's rules as they are.

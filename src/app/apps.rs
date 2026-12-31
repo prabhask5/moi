@@ -107,7 +107,16 @@ pub struct App {
     pub units: Vec<&'static str>,
     /// The Swarm service it is, if one.
     pub service: String,
-    #[serde(skip)]
+    /// Its monitor in Uptime Kuma.
+    pub monitor_id: Option<i64>,
+}
+
+/// What a graph needs to know of an app: under which names its numbers are kept.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Under {
+    pub id: String,
+    pub parts: Vec<String>,
+    pub service: String,
     pub monitor_id: Option<i64>,
 }
 
@@ -157,6 +166,7 @@ pub fn overlay(list: &mut Value) {
         let Some(fields) = app.as_object_mut() else { continue };
         fields.remove("parts");
         fields.remove("service");
+        fields.remove("monitor_id");
         // for the terminal and the chats: a page shows what is ready, and asks no more
         fields.remove("watched");
         fields.remove("looked");

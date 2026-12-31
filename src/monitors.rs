@@ -1522,7 +1522,7 @@ impl Plan {
                 ),
                 held => (
                     format!("you said to delete it ({})", held.while_(&it)),
-                    format!("you said yes to deleting it at a terminal: {}", held.while_(&it)),
+                    format!("you said yes to deleting it: {}", held.while_(&it)),
                 ),
             };
             self.steps.push(Step {

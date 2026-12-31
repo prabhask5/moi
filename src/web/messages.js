@@ -6,12 +6,12 @@ import { esc } from "./words.js";
 const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 /** The words that stand for the same thing in every app of this kind. */
 export const MSG = {
-  undo: (t) => ({ t, a: "Undo", ms: 6000, line: true }),
+  undo: (t) => ({ t, a: "Undo", ms: 6000, line: true, stays: true }),
   plain: (t, s) => ({ t, s, ms: 4000 }),
-  version: () => ({ t: "A new version is ready.", a: "Reload", x: true }),
+  version: () => ({ t: "A new version is ready.", a: "Reload", x: true, stays: true }),
   off: (s) => ({ t: "No signal.", s, ms: 4000, d: "lost" }),
   back: () => ({ t: "Back online.", s: "Everything is new again.", ms: 4000, d: "good" }),
-  server: () => ({ t: "Your server isn’t answering.", s: "Nothing is lost. It keeps trying.", a: "Try now", d: "lost" }),
+  server: () => ({ t: "Your server isn’t answering.", s: "Nothing is lost. It keeps trying.", a: "Try now", d: "lost", stays: true }),
   refused: (s) => ({ t: "That was not done.", s: s || "Nothing was changed.", x: true, d: "bad", ms: 12000 }),
   out: () => ({ t: "You are signed out.", s: "Sign in to go on.", ms: 6000 }),
   more: (n) => ({ t: n === 1 ? "One more thing needs you." : `${n} more things need you.`, a: "Show", x: true }),
@@ -64,16 +64,27 @@ const come = () => {
 };
 const put = (was, m) => {
   const e = was.el;
-  Object.assign(was, { t: "", s: "", a: "", x: false, d: "", ms: 0, line: false, ...m, el: e });
+  Object.assign(was, { t: "", s: "", a: "", x: false, d: "", ms: 0, line: false, stays: false, ...m, el: e });
   e.className = `say${was.d ? ` ${was.d}` : ""}`;
   e.setAttribute("role", was.d === "bad" ? "alert" : "status");
   e.innerHTML = `<span>${esc(was.t)}${was.s ? `<small>${esc(was.s)}</small>` : ""}</span>${was.a ? `<button class="do">${esc(was.a)}</button>` : ""}${was.x ? `<button class="no" aria-label="Close">${CLOSE}</button>` : ""}${was.line ? "<u></u>" : ""}`;
-  $(".do", e)?.addEventListener("click", () => {
-    // it is on its way out already
-    if (shown !== was) return;
-    const then = was.then;
-    leave();
-    then?.();
+  $(".do", e)?.addEventListener("click", async (x) => {
+    const b = x.currentTarget;
+    // it is on its way out already, or on its way
+    if (shown !== was || b.hasAttribute("aria-busy")) return;
+    const { then, stays, el } = was;
+    if (!stays) leave();
+    const going = then?.();
+    if (!stays) return;
+    if (going?.then) {
+      // it stays until it is done, and shows that it is on its way
+      was.stop?.();
+      Object.assign(was, { ms: 1, line: false });
+      $("u", el)?.remove();
+      b.setAttribute("aria-busy", "true");
+      await going.catch(() => {});
+    }
+    if (shown === was && b.isConnected) leave();
   });
   $(".no", e)?.addEventListener("click", () => shown === was && leave());
   if (was.line) mv($("u", e), [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], was.ms, 0, "linear", { fill: "forwards" });

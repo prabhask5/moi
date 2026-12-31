@@ -400,7 +400,7 @@
        "text/event-stream": {
         "schema": {
          "type": "string",
-         "description": "The `data` of a `change` is JSON: `names` says what changed, and each has its value under its own name. `state` is the whole State, at first and whenever it differs. `numbers` are the Numbers, every second. `more` is true where something changed that the State doesn't hold: an approval or a feed that is open is asked for again. `trouble` is a sentence: something you asked for failed after its answer. The stream ends when the token is stopped. Whoever hears nothing for 45 seconds connects again."
+         "description": "The `data` of a `change` is JSON: `names` says what changed, and each has its value under its own name. `state` is the whole State, at first and whenever it differs. `numbers` are the Numbers, every second. `more` is true where something changed that the State doesn't hold: an approval or a feed that is open is asked for again. `trouble` is a sentence: something you asked for failed after its answer; `of` beside it names the button as `doing` does. `state` and `more` have the `turn` up to which they know. The stream ends when the token is stopped. Whoever hears nothing for 45 seconds connects again."
         }
        }
       }
@@ -1202,6 +1202,10 @@
     "properties": {
      "ok": {
       "const": true
+     },
+     "turn": {
+      "type": "integer",
+      "description": "The first `state` or `more` of the stream with this `turn`, or a later one, knows of it. It is done when that State no longer has it in `doing`: until then a button shows that it is at work. The server counts anew when it starts: after a `ready`, `doing` alone says it."
      },
      "value": {
       "type": "string",
@@ -2182,6 +2186,13 @@
      "host": {
       "type": "string",
       "description": "This server's address."
+     },
+     "doing": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "What buttons are at work, whoever pressed them: `what` of the act, and after a colon what it is about (`apps stop:jellyfin`; its `id`, `app`, `grant`, `code` or `device`). One leaves when this State holds what it did."
      },
      "now": {
       "$ref": "#/components/schemas/Time"

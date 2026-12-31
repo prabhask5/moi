@@ -379,6 +379,8 @@ export const sheet = (inside, closes = true) => {
   const h = $("h2", w);
   if (h) $(".sheet", w).setAttribute("aria-label", h.textContent);
   view.append(w);
+  // what was tapped leads here
+  $$(".going").forEach((b) => b.classList.remove("going"));
   prints(w).forEach(rest);
   mv($(".shade", w), [{ opacity: 0 }, { opacity: 1 }], 260);
   mv($(".sheet", w), [{ transform: "translateY(105%)" }, { transform: "none" }], 460);
@@ -423,26 +425,31 @@ const wrong = (e, again) => (e.away ? null : say("refused", { ...MSG.refused(cap
 const done = (t, s) => say("done", MSG.plain(t, s));
 /** It is done, and can be taken back for a moment. */
 const undoes = (t, then) => say("undo", MSG.undo(t), then);
+/** What goes on for longer than a moment, and shows how far it is: something else may happen meanwhile. */
+const LONG = /^(backup|update|restart|start|stop|wake|sleep|devbox)/;
 /** What is said of a copied secret, by whether the page may take it away again. */
 const CLIP = { true: "It is gone from the clipboard in a minute.", false: "It stays on the clipboard until you copy something else." };
 /** What only some pages need is fetched when it is needed, once: where that failed, it is tried again. */
 const parts = {};
 const part = (name) =>
-  (parts[name] ??= import(name).catch((e) => {
+  (parts[name] ??= import(name).catch(() => {
     delete parts[name];
-    throw e;
+    throw new Error(navigator.onLine === false ? "There is no signal. Try again when there is." : "It could not be loaded. Try again.");
   }));
 /** Who gets in, the lock and the window of a risky action: fetched when one of them is needed. */
 let gating = null, gates = null;
 const gate = () =>
-  (gating ??= part("./gate.js").then((m) => (gates = m.make({ ui, source, data, keep, kept, sheet, shut, start, wide: () => computer.matches }))));
+  (gating ??= part("./gate.js").then((m) => (gates = m.make({ ui, source, data, keep, kept, sheet, shut, start, wide: () => computer.matches }))).catch((e) => {
+    gating = null;
+    throw e;
+  }));
 /** Ask for the passcode, or a passkey: `run(proof)` does what is asked, in the same window. */
 export const prove = async (title, line, purpose, run, stay, meanwhile) => {
   try {
     return await (await gate()).asks({ title, line, purpose, run, stay, meanwhile });
   } catch (e) {
     // called off: its button waits for nothing
-    if (e.closed) nothingCame = true;
+    if (e.closed) settled = true;
     throw e;
   }
 };
@@ -453,17 +460,38 @@ const purpose = (what, about) => {
 };
 /** Do something on the server; where it is risky, once the passcode or a passkey said that it is you. Nothing is
  * kept for later: what can't be sent is not done. */
-let nothingCame = false;
+let settled = false;
+/** A button and what it is about, as the server's state names what is at work: `apps stop:jellyfin`. */
+const named = (what, about) => [what, about.id ?? about.app ?? about.grant ?? about.code ?? about.device].filter((x) => x != null).join(":");
+/** What the page knows: up to which of the server's turns, since the server is this one, and what went wrong. */
+let turn = 0, epoch = 0;
+const heard = [], failed = new Set();
+const hears = (t) => {
+  if (t != null) turn = t;
+  heard.splice(0).forEach((ok) => ok());
+};
+/** An answer is no end: it is done when the page has a state that holds it, in which the button is no longer at work. */
+const ended = async (key, until) => {
+  const since = epoch;
+  while (D && !ui.away && !ui.stopped && ((until > turn && since === epoch) || D.doing?.includes(key))) await new Promise((ok) => heard.push(ok));
+  return !failed.delete(key);
+};
 const act = async (what, about = {}, asks) => {
   if (ui.away) return null;
   try {
-    return (asks ? await prove(asks[0], asks[1], purpose(what, about), (proof) => source.act(what, about, proof), asks[2]) : await source.act(what, about)) || {};
+    const key = named(what, about);
+    failed.delete(key);
+    const r = (asks ? await prove(asks[0], asks[1], purpose(what, about), (proof) => source.act(what, about, proof), asks[2]) : await source.act(what, about)) || {};
+    if (r.turn == null) return r;
+    settled = true;
+    // what went wrong was said already
+    return (await ended(key, r.turn)) ? r : null;
   } catch (e) {
     if (!e.closed) {
       wrong(e, () => act(what, about, asks));
       refresh();
     }
-    nothingCame = true;
+    settled = true;
     return null;
   }
 };
@@ -559,7 +587,10 @@ const verbs = {
   save: async (id) => {
     const here = view, f = $("input[type=password]", view), e = $("[data-error]", view), value = f?.value.trim();
     if (!f) return;
-    if (!value) return f.focus();
+    if (!value) {
+      e.textContent = "Type or paste the new one first.";
+      return f.focus();
+    }
     e.textContent = "";
     const s = D.secrets.list.find((x) => x.id === id);
     try {
@@ -695,7 +726,7 @@ const verbs = {
     }
   },
   "push:down": () => act("push down", { on: !D.settings.rings_down }),
-  "push:test": (id) => act("app devices test", { device: id }),
+  "push:test": async (id) => (await act("app devices test", { device: id })) && done("The test is on its way.", `${D.settings.ringing.find((d) => d.id === id)?.name || "It"} rings in a moment.`),
   link,
   "link:revoke": (id) => {
     gone("undo");
@@ -721,13 +752,13 @@ const verbs = {
     ui.grant.name = $("input[name=name]", view).value.trim() || ui.grant.name;
     const g = { level: ["read", "plan", "write", "exec"][ui.grant.level], days: ui.grant.days[ui.grant.until], name: ui.grant.name };
     try {
-      await prove(`Let ${esc(ui.grant.app)} in?`, `It may ${["look", "look and plan", "change things", "run commands as root, each with your yes"][ui.grant.level]}, for ${plural(g.days, "day", "days")}.`, `grant:${ui.grant.client}`, (proof) => source.grant(g, proof), "Not yet");
+      await prove(`Let ${esc(ui.grant.app)} in?`, `It may ${["look", "look and plan", "change things", "run commands as root, each with your yes"][ui.grant.level]}, for ${plural(g.days, "day", "days")}.`, `grant:${ui.grant.client}`, (proof) => source.grant(g, proof), "Not yet").then((r) => r?.go && (location.assign(r.go), new Promise(() => {})));
     } catch (e) {
       if (!e.closed) wrong(e);
     }
   },
   again: () => source.again(),
-  reload: () => location.reload(),
+  reload: () => (location.reload(), new Promise(() => {})),
   "broke:again": () => ((ui.broke = null), show(at)),
 };
 /** The page's words change for others of the same page: they slide, the prints stay or turn. */
@@ -741,13 +772,13 @@ const endWindow = async (id, kind) => {
   // on its own page the window goes with its picture, and only then the page: the server may say first that it is over
   const own = at.name === "root" || at.name === "writes" ? view : null;
   leaving = own;
-  const ended = await act("window end", { grant: id, kind });
-  if (ended && own && own === view) {
+  const over = await act("window end", { grant: id, kind });
+  if (over && own && own === view) {
     lifted(big(own)[0], [0.5, 1.2]);
     await pause(calm() ? 0 : 640);
   }
   leaving = null;
-  if (own && own === view) ended ? go("/mcp-sessions") : refresh();
+  if (own && own === view) over ? go("/mcp-sessions") : refresh();
 };
 const copy = async (words) => {
   try {
@@ -829,6 +860,8 @@ const hidden = async (plays) => {
   if (plays) refresh();
 };
 addEventListener("visibilitychange", () => document.hidden && hidden(false));
+// back from another page, as the browser kept this one: what led there is over
+addEventListener("pageshow", (e) => e.persisted && (doing.clear(), marks()));
 
 // ------------------------------------------------------------------ approvals, windows
 /** Get an approval, and show what became of it: one at a time, or an answer from before the last one could
@@ -925,23 +958,30 @@ const soon = async (s) => {
 /** What moi keeps on this device is about the server: it goes with the sign-in. */
 const forget = () => {
   D = null;
+  hears();
   ui.token = ui.shown = ui.chosen = null;
   ui.after = null;
   for (const name of ["state", "lock", "seen", "asked"]) keep(name, null);
 };
+/** How the page that asks looks is known here already: nobody waits for the server to say it again. */
+const asksAs = () => {
+  const s = D?.settings;
+  if (s?.passkeys) ui.there = { ...ui.there, passkeys: s.passkeys.length > 0, passcode: s.passcode ? { wait_until: null, ...ui.there?.passcode, digits: s.passcode.digits } : null };
+};
 /** Signed out, here or everywhere: this device is empty at once, and the server is told when there is a way to it. */
 const leaves = async (everywhere) => {
+  asksAs();
   forget();
   quiet();
   keep("left", everywhere ? "all" : "here");
   source.signout(everywhere).then(() => keep("left", null), () => {});
-  ui.there = await source.instance().catch(() => ui.there);
   go("/signin", { replace: true });
 };
 /** The server ended it: another device signed this one out, or it was not used for too long. */
 export const out = async () => {
+  asksAs();
   forget();
-  ui.there = await source.instance().catch(() => ui.there);
+  if (!ui.there) ui.there = await source.instance().catch(() => ui.there);
   const to = at?.path;
   await go(`/signin${to && to !== "/" ? `?then=${encodeURIComponent(to)}` : ""}`, { replace: true });
   say("out", MSG.out());
@@ -1006,14 +1046,20 @@ const waiting = [];
 let states = 0;
 /** What a message said is new. */
 const told = new Set();
-const keyOf = (b) => `${b.dataset.do.replace(/!$/, "")} ${b.dataset.on || ""}`;
+const keyOf = (b) => `${b.dataset.do.replace(/!$|:(1h|morning|up)$/, "")} ${b.dataset.on || ""}`;
+/** What the server calls what a button does: it is at work on every device, also where the page came later. */
+const CALLED = { restart: "apps restart", stop: "apps stop", start: "apps start", update: "updates now", "update:all": "updates now", watch: "monitors resume", unwatch: "monitors pause", mute: "monitors mute", ring: "monitors mute", "answer:yes": "answer", "answer:no": "answer", "end:grant": "mcp revoke", "end:writes": "window end", "end:root": "window end", more: "window more", root: "window root", backup: "backup", undo: "undo", earlier: "log earlier", wake: "devbox wake", sleep: "devbox sleep", "devbox:update": "devbox update", "device:out": "device out", "token:stop": "token stop", "passkey:remove": "passkey remove", "link:revoke": "context share revoke", "push:test": "app devices test" };
+const works = (b) => {
+  const what = CALLED[b.dataset.do];
+  return !!what && !!D?.doing?.includes([what, b.dataset.on].filter(Boolean).join(":"));
+};
 const marks = () => {
   // a button that became another one, which does nothing by itself, is on its way to nothing
   $$("button[aria-busy]:not([data-do])", document.body).forEach((b) => b.removeAttribute("aria-busy"));
   for (const b of $$("button[data-do]", document.body)) {
     if (ui.away && !OWN.has(b.dataset.do)) b.setAttribute("aria-disabled", "true");
     else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");
-    const on = doing.get(keyOf(b)) === "shown";
+    const on = doing.get(keyOf(b)) === "shown" || works(b);
     if (on !== b.hasAttribute("aria-busy")) on ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy");
   }
 };
@@ -1024,16 +1070,16 @@ const does = async (b) => {
   if (ui.away && !OWN.has(b.dataset.do)) return;
   did = performance.now();
   const k = keyOf(b), before = states;
-  if (doing.has(k)) return;
+  if (doing.has(k) || works(b)) return;
   const going = verbs[b.dataset.do]?.(b.dataset.on, b);
   if (!going?.then) return;
   doing.set(k, "");
-  nothingCame = false;
+  settled = false;
   const shows = setTimeout(() => (doing.set(k, "shown"), marks()), 160);
   try {
     await going;
     // it is done when the page has it: the state that tells of it is a moment behind the answer
-    if (states === before && !nothingCame) await Promise.race([new Promise((ok) => waiting.push(ok)), pause(1200)]);
+    if (states === before && !settled) await Promise.race([new Promise((ok) => waiting.push(ok)), pause(1200)]);
   } finally {
     clearTimeout(shows);
     doing.delete(k);
@@ -1041,12 +1087,15 @@ const does = async (b) => {
   }
 };
 let goes = null;
-const goesTo = async (to, how) => {
+const goesTo = async (to, how, b) => {
   if (goes === to) return;
   goes = to;
+  const here = view, shows = setTimeout(() => here === view && !$(".over-page", view) && b?.classList.add("going"), 160);
   try {
     await go(to, how);
   } finally {
+    clearTimeout(shows);
+    b?.classList.remove("going");
     if (goes === to) goes = null;
   }
 };
@@ -1078,7 +1127,7 @@ const tapped = (e) => {
   const to = b.dataset.go;
   if (!to) return;
   const picture = b.matches(".hub,.app") && $("canvas", b);
-  goesTo(to, picture ? { rect: picture.getBoundingClientRect() } : b.matches(".back") ? { scroll: places.get(to) } : {});
+  goesTo(to, picture ? { rect: picture.getBoundingClientRect() } : b.matches(".back") ? { scroll: places.get(to) } : {}, b);
 };
 /** The other half of a page: what it lists slides in as one, and what both have stays where it is. */
 const turned = (side) => {
@@ -1120,12 +1169,13 @@ const icons = () => {
   if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 };
 /** Something is not as it was: what this page shows beyond the state is asked for again. */
-export const moved = () => {
+export const moved = (t) => {
+  hears(t);
   if (at?.name === "approval") ask(at.arg);
   if (["root", "writes"].includes(at?.name)) feed(at.arg, at.name).then(() => refresh());
 };
 /** The server's state came: the page changes where it differs. */
-export const take = (state) => {
+export const take = (state, t) => {
   states++;
   waiting.splice(0).forEach((ok) => ok());
   const before = D, was = ui.away;
@@ -1134,6 +1184,7 @@ export const take = (state) => {
   if (ui.updates && D.apps.some((a) => a.state === "updating")) ui.updates = now();
   else if (ui.updates && now() - ui.updates > 5) ui.updates = null;
   skew = 0;
+  hears(t);
   remembers();
   gates?.learns(D.settings.passcode);
   if (was) {
@@ -1156,10 +1207,12 @@ export const take = (state) => {
     return show(at);
   }
   if (!before || !at) return;
-  moved();
+  moved(t);
   const more = D.needs.filter((n) => !before.needs.some((x) => x.id === n.id));
   // what somebody else did glows for a moment where it stands; what this device did needs no telling
-  refresh({ glow: !was && !doing.size && performance.now() - did > 2500 });
+  refresh({ glow: !was && ![...doing.keys()].some((k) => !LONG.test(k)) && performance.now() - did > 2500 });
+  // what is at work is on no page's HTML
+  marks();
   // what it told of was answered meanwhile, here or elsewhere
   more.forEach((n) => told.add(n.id));
   if (told.size && !D.needs.some((n) => told.has(n.id))) (told.clear(), gone("more"));
@@ -1172,7 +1225,7 @@ let remembered = 0;
 const remembers = (now) => {
   if (!D || ui.away || ui.stopped || (!now && performance.now() - remembered < 10000)) return;
   remembered = performance.now() || 1;
-  keep("state", JSON.stringify({ ...D, seen_at: Math.floor(Date.now() / 1000) }));
+  keep("state", JSON.stringify({ ...D, doing: [], seen_at: Math.floor(Date.now() / 1000) }));
 };
 /** Only the numbers came: every second while somebody looks. */
 export const reads = (numbers) => {
@@ -1190,6 +1243,8 @@ export const lost = (last) => {
   ui.away = { off, at: at_ };
   document.documentElement.classList.add("away");
   shut();
+  // nobody hears any more how it ended
+  hears();
   if (off) say("off", MSG.off(at_ ? `You see it as it was ${ago(now() - at_)} ago.` : ""));
   else say("server", MSG.server(), () => source.again());
   refresh();
@@ -1213,14 +1268,20 @@ const nothing = () => {
   after(900, () => ui.lost && slip(c));
 };
 /** What was asked for did not work after all. */
-export const trouble = (words) => wrong(new Error(words));
+export const trouble = (words, of) => {
+  if (of) failed.add(of);
+  wrong(new Error(words));
+};
 /** The server answers again after it was away, or this page was opened or looked at: it may be another version by
  * now. It says so, and never loads itself. */
 export const here = async () => {
+  // it may have started anew, and counts from the beginning
+  epoch++;
+  hears();
   const is = await source.instance().catch(() => null);
   if (!is) return;
   ui.there = is;
-  if (is.build && is.build !== HERE.split("/").pop()) say("version", MSG.version(), () => location.reload());
+  if (is.build && is.build !== HERE.split("/").pop()) say("version", MSG.version(), () => (location.reload(), new Promise(() => {})));
 };
 /** moi itself has stopped, and the part that answers has not. */
 export const stopped = () => {
@@ -1230,7 +1291,7 @@ export const stopped = () => {
 };
 
 // ------------------------------------------------------------------ moi opens
-const tells = { take: (s) => take(s), moved: () => moved(), reads: (n) => reads(n), lost: (l) => lost(l), stopped: () => stopped(), trouble: (w) => trouble(w), here: () => here(), out: () => out() };
+const tells = { take: (s, t) => take(s, t), moved: (t) => moved(t), reads: (n) => reads(n), lost: (l) => lost(l), stopped: () => stopped(), trouble: (w, of) => trouble(w, of), here: () => here(), out: () => out() };
 /** Who is here and what the server is like, then the page that was asked for. */
 export const start = async (to, how = {}) => {
   // a while without an answer: the prints turn into each other, in the middle of the page
@@ -1256,7 +1317,13 @@ export const start = async (to, how = {}) => {
 let early = null;
 const opened = async (to, how = {}) => {
   const next = find(to.split("?")[0]);
-  if (next.name === "missing" && !D) return go(to, { replace: true });
+  // the places are there on a wrong address too, for whoever is in
+  if (next.name === "missing" && !D) {
+    D = await (early || source.state()).catch(() => null);
+    early = null;
+    if (D && !D.seen_at) source.listen(tells);
+    return go(to, { replace: true });
+  }
   // signed out while there was no signal: the server is told before anything else
   if (kept("left")) {
     const done = await source.signout(kept("left") === "all").then(() => true, (e) => !e.away && !e.stopped);
@@ -1373,6 +1440,8 @@ export const boot = async () => {
     };
     setTimeout(tip, 20000);
   }
+  // the window that asks is here before it is needed, also when the signal goes meanwhile
+  setTimeout(() => gate().catch(() => {}), 3000);
   // a tap on a push while moi is open goes to its page
   navigator.serviceWorker?.addEventListener("message", (e) => e.data?.go && go(e.data.go.slice(BASE.length)));
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => {});

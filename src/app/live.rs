@@ -25,6 +25,7 @@ const BEAT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone)]
 struct Part {
+    /// When it began to be read.
     at: Instant,
     value: Arc<Value>,
 }
@@ -44,9 +45,48 @@ pub struct Live {
     /// When everything was back after the boot.
     back: Mutex<Option<i64>>,
     /// What went wrong after it was asked for, for the device that asked.
-    troubles: Mutex<Vec<(Instant, String, String)>>,
+    troubles: Mutex<Vec<Trouble>>,
+    /// What buttons asked for and is not done yet, or not in the state yet: the button and what it is about.
+    doing: Mutex<Vec<String>>,
     /// What each container uses.
     used: Mutex<Usage>,
+}
+
+/// What did not work after its button was answered.
+#[derive(Debug, Clone)]
+struct Trouble {
+    at: Instant,
+    device: String,
+    /// The button, as in [`Live::doing`].
+    of: String,
+    words: String,
+}
+
+/// Something a button asked for, for as long as this is held.
+#[derive(Debug)]
+pub struct Doing {
+    live: Arc<Live>,
+    what: String,
+}
+
+impl Doing {
+    /// The button and what it is about.
+    #[must_use]
+    pub fn what(&self) -> &str {
+        &self.what
+    }
+}
+
+impl Drop for Doing {
+    fn drop(&mut self) {
+        {
+            let mut all = lock(&self.live.doing);
+            if let Some(i) = all.iter().position(|w| *w == self.what) {
+                all.remove(i);
+            }
+        }
+        self.live.stir();
+    }
 }
 
 /// The processor time of each container at the last looks, and what was made of them.
@@ -103,18 +143,31 @@ impl Live {
         *back
     }
 
+    /// A button is at work: every open page shows it as that, until what is given back is dropped.
+    pub fn does(self: &Arc<Self>, what: String) -> Doing {
+        lock(&self.doing).push(what.clone());
+        self.stir();
+        Doing { live: Arc::clone(self), what }
+    }
+
+    /// What buttons are at work.
+    #[must_use]
+    pub fn doing(&self) -> Vec<String> {
+        lock(&self.doing).clone()
+    }
+
     /// Tell the device that asked for something that it did not work after all.
-    pub fn trouble(&self, device: &str, words: &str) {
+    pub fn trouble(&self, device: &str, of: &str, words: &str) {
         let mut all = lock(&self.troubles);
-        all.retain(|(at, ..)| at.elapsed() < Duration::from_secs(60));
-        all.push((Instant::now(), device.to_string(), words.to_string()));
+        all.retain(|t| t.at.elapsed() < Duration::from_secs(60));
+        all.push(Trouble { at: Instant::now(), device: device.into(), of: of.into(), words: words.into() });
         drop(all);
         self.stir();
     }
 
     /// What went wrong for a device since `after`.
-    fn troubles(&self, device: &str, after: Instant) -> Vec<String> {
-        lock(&self.troubles).iter().filter(|(at, d, _)| *at > after && d == device).map(|(.., w)| w.clone()).collect()
+    fn troubles(&self, device: &str, after: Instant) -> Vec<Trouble> {
+        lock(&self.troubles).iter().filter(|t| t.at > after && t.device == device).cloned().collect()
     }
 
     /// How often something changed.
@@ -248,21 +301,40 @@ pub fn parts(cx: &Cx, wanted: &[(&'static str, Duration, Make)]) -> BTreeMap<&'s
             None => missing.push((*name, *make)),
         }
     }
-    std::thread::scope(|s| {
-        let reading: Vec<_> = missing.iter().map(|(name, make)| (*name, s.spawn(move || make(cx)))).collect();
-        for (name, thread) in reading {
-            let value = Arc::new(thread.join().unwrap_or(Value::Null));
-            keep(live, name, Arc::clone(&value));
-            out.insert(name, value);
-        }
+    read(cx, &missing, |name, value| {
+        out.insert(name, value);
     });
     out
 }
 
-fn keep(live: &Live, name: &str, value: Arc<Value>) -> bool {
+/// Read these now, all of them at once.
+fn read(cx: &Cx, wanted: &[(&'static str, Make)], mut then: impl FnMut(&'static str, Arc<Value>)) {
+    let began = Instant::now();
+    std::thread::scope(|s| {
+        let reading: Vec<_> = wanted.iter().map(|(name, make)| (*name, s.spawn(move || make(cx)))).collect();
+        for (name, thread) in reading {
+            let value = Arc::new(thread.join().unwrap_or(Value::Null));
+            keep(&cx.live, name, Arc::clone(&value), began);
+            then(name, value);
+        }
+    });
+}
+
+/// Something was done to these parts: they are read again before anybody is told that it is done. What nobody
+/// looked at yet is read when somebody does.
+pub fn fresh(cx: &Cx, touched: &[(&'static str, Make)]) {
+    let kept: Vec<_> = touched.iter().filter(|(name, _)| lock(&cx.live.parts).contains_key(*name)).copied().collect();
+    read(cx, &kept, |_, _| ());
+}
+
+/// Keep a part that began to be read then: one that was read from later on stays.
+fn keep(live: &Live, name: &str, value: Arc<Value>, began: Instant) -> bool {
     let mut parts = lock(&live.parts);
+    if parts.get(name).is_some_and(|p| p.at > began) {
+        return false;
+    }
     let differs = parts.get(name).is_none_or(|p| p.value != value);
-    parts.insert(name.to_string(), Part { at: Instant::now(), value });
+    parts.insert(name.to_string(), Part { at: began, value });
     differs
 }
 
@@ -275,9 +347,10 @@ fn again(cx: &Cx, name: &'static str, make: Make) {
     let spawned = std::thread::Builder::new().name(format!("moi-app-{name}")).spawn({
         let cx = cx.clone();
         move || {
+            let began = Instant::now();
             let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&cx)));
             if let Ok(value) = value
-                && keep(&cx.live, name, Arc::new(value))
+                && keep(&cx.live, name, Arc::new(value), began)
             {
                 cx.live.stir();
             }
@@ -295,15 +368,16 @@ fn event(out: &mut dyn Write, name: &str, data: &str) -> std::io::Result<()> {
     out.flush()
 }
 
-/// Something changed: its name, and what it is now, already JSON.
-fn change(out: &mut dyn Write, name: &str, is: &str) -> std::io::Result<()> {
-    event(out, "change", &format!("{{\"names\":[\"{name}\"],\"{name}\":{is}}}"))
+/// Something changed: its name, what it is now, already JSON, and what else is said of it.
+fn change(out: &mut dyn Write, name: &str, is: &str, more: &str) -> std::io::Result<()> {
+    event(out, "change", &format!("{{\"names\":[\"{name}\"],\"{name}\":{is}{more}}}"))
 }
 
 /// The stream, while whoever opened it listens: `ready` at once, then `change` for whatever changed. The
 /// state at first and whenever it differs, the numbers every second, `more` where something changed
 /// that the state does not hold (an approval's own changes), and `trouble` where something this device
-/// asked for failed after its answer. It ends when the connection does, or when whoever opened it is
+/// asked for failed after its answer. The state and `more` say up to which `turn` they know: what a
+/// button was answered with has the turn that holds what it did. It ends when the connection does, or when whoever opened it is
 /// signed out or their token stopped.
 pub fn pour(cx: &Cx, req: &Request, out: &mut dyn Write) {
     if cx.live.streams.fetch_add(1, Ordering::SeqCst) >= STREAMS {
@@ -331,19 +405,24 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
             crate::mcp::http::Response::default()
         });
         let Some((state, device)) = now else { return Ok(()) };
-        for words in cx.live.troubles(&device, told) {
-            change(out, "trouble", &json!(crate::mcp::http::sentence(&words)).to_string())?;
+        // what went wrong is told before the state that says that nothing is at work any more
+        let looked = Instant::now();
+        let troubles = cx.live.troubles(&device, told);
+        told = looked;
+        for t in troubles {
+            let of = format!(",\"of\":{}", json!(t.of));
+            change(out, "trouble", &json!(crate::mcp::http::sentence(&t.words)).to_string(), &of)?;
         }
-        told = Instant::now();
+        let turn = format!(",\"turn\":{seen}");
         let text = state.to_string();
         if text != sent {
             let with =
                 with_numbers(&text, &cx.live.numbers(cx.host.as_ref()), crate::host::unix_seconds(cx.host.now()));
-            change(out, "state", &with)?;
+            change(out, "state", &with, &turn)?;
             sent = text;
         } else if stirred {
             // what changed is not in the state: a page that shows more of something asks for it again
-            change(out, "more", "true")?;
+            change(out, "more", "true", &turn)?;
         }
         loop {
             let turn = cx.live.wait(seen, Duration::from_secs(1).saturating_sub(numbers.elapsed()));
@@ -356,7 +435,7 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
                 numbers = Instant::now();
                 let mut read = json!(cx.live.numbers(cx.host.as_ref()));
                 read["now"] = json!(crate::host::unix_seconds(cx.host.now()));
-                change(out, "numbers", &read.to_string())?;
+                change(out, "numbers", &read.to_string(), "")?;
                 stirred = turn != seen;
                 seen = turn;
                 break;

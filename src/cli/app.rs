@@ -153,6 +153,7 @@ fn as_json(a: &apps::App, asleep: bool) -> serde_json::Value {
     doc["updates"] = json!(a.watched);
     if let Some(map) = doc.as_object_mut() {
         map.remove("watched");
+        map.remove("monitor_id");
     }
     doc
 }
