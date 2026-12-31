@@ -1419,16 +1419,20 @@ fn init_mcp_sets_up_the_connector_in_one_go() {
         let apps = s.api.state().apps.clone();
         apps.iter().any(|a| a.to_string().contains("server.example.com/demo"))
     };
+    // and what moi opened is written down with it, or its next look would undo what the user opens until then
+    let written = |s: &crate::routes::Server| s.db().setting("app.opened").unwrap_or_default();
+    assert!(written(&s).ends_with("/demo"), "{}", written(&s));
     let set_up = s.api.state().apps.len();
     assert!(open_now(&s) && s.moi(&["app", "demo"]).1.contains("The demo is on: https://server.example.com/demo"));
     let (code, out) = s.moi(&["app", "demo", "off"]);
     assert!(code == 0 && out.contains("The demo is off."), "{out}");
     assert!(s.read("/etc/moi/moi.toml").contains("demo = false") && !open_now(&s), "{:?}", s.api.state().apps);
+    assert!(!written(&s).contains("/demo"), "{}", written(&s));
     for _ in 0..2 {
         // the second time it is on already, and that is no failure
         let (code, out) = s.moi(&["app", "demo", "on"]);
         assert!(code == 0 && out.contains("The demo is on: https://server.example.com/demo"), "{out}");
-        assert!(open_now(&s));
+        assert!(open_now(&s) && written(&s).ends_with("/demo"));
     }
     assert_eq!(tunnel_sends(&s, "server.example.com"), "http://127.0.0.1:8471");
     assert_eq!(s.api.state().apps.len(), set_up);
