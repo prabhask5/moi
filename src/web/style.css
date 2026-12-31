@@ -248,8 +248,10 @@ s { text-decoration: none; background: linear-gradient(currentColor, currentColo
 .app .day { margin-top: 14px; }
 .app .pr { border-radius: 10px; flex: none; }
 .app .line .grow b { font-size: calc(16 * var(--t)); overflow-wrap: anywhere; }
-/* a third line takes the room of the picture beside it: a card does not grow while its app updates */
-.app .line .grow { overflow-wrap: anywhere; margin-block: calc(-7 * var(--t)); }
+.app .line .grow { overflow-wrap: anywhere; }
+/* "updating" is longer than "up": it takes no more room than that, and stands beside the name, so the address
+   under it breaks where it did, and the card stays as high */
+.app .state.wait { width: calc(34.5 * var(--t)); justify-content: flex-end; align-self: flex-start; margin-top: calc(3 * var(--t)); white-space: nowrap; }
 .foot { display: flex; justify-content: space-between; margin-top: 7px; }
 .foot.near { margin-top: 2px; }
 .foot.more { margin-top: 11px; font-size: calc(14 * var(--t)); }
