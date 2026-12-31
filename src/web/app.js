@@ -1048,21 +1048,32 @@ const waiting = [];
 let states = 0;
 /** What a message said is new. */
 const told = new Set();
-const keyOf = (b) => `${b.dataset.do.replace(/!$|:(1h|morning|up)$/, "")} ${b.dataset.on || ""}`;
+const verbOf = (b) => b.dataset.do.replace(/!$|:(1h|morning|up)$/, "");
+const keyOf = (b) => `${verbOf(b)} ${b.dataset.on || ""}`;
 /** What the server calls what a button does: it is at work on every device, also where the page came later. */
 const CALLED = { restart: "apps restart", stop: "apps stop", start: "apps start", update: "updates now", "update:all": "updates now", watch: "monitors resume", unwatch: "monitors pause", mute: "monitors mute", ring: "monitors mute", "answer:yes": "answer", "answer:no": "answer", "end:grant": "mcp revoke", "end:writes": "window end", "end:root": "window end", more: "window more", root: "window root", backup: "backup", undo: "undo", earlier: "log earlier", wake: "devbox wake", sleep: "devbox sleep", "devbox:update": "devbox update", "device:out": "device out", "token:stop": "token stop", "passkey:remove": "passkey remove", "link:revoke": "context share revoke", "link:new": "context share new-address", link: "context share", "push:test": "app devices test" };
 const works = (b) => {
-  const what = CALLED[b.dataset.do];
+  const what = CALLED[verbOf(b)];
   return !!what && !!D?.doing?.includes([what, b.dataset.on].filter(Boolean).join(":"));
+};
+/** What can't be done while another is at work: one app is restarted or updated, not both; the devbox wakes or sleeps. */
+const APART = [["apps restart", "apps stop", "apps start", "updates now"], ["devbox wake", "devbox sleep", "devbox update"]];
+const inWay = (b) => {
+  const what = CALLED[verbOf(b)], on = b.dataset.on, apart = APART.find((all) => all.includes(what));
+  if (!apart) return false;
+  const here = [...doing.keys()].map((k) => k.split(" ")).map(([verb, of]) => [CALLED[verb], of || undefined]);
+  const there = (D?.doing ?? []).map((k) => [k.split(":")[0], k.slice(k.indexOf(":") + 1 || k.length) || undefined]);
+  // to update all of them is to update each
+  return [...here, ...there].some(([w, of]) => apart.includes(w) && (of === on || (w === what && what === "updates now" && (!of || !on))));
 };
 const marks = () => {
   // a button that became another one, which does nothing by itself, is on its way to nothing
   // (a message's button, a passkey's and one of a window that asks look after themselves)
   $$("button[aria-busy]:not([data-do], [data-pad], .do, .use, .asks *)", document.body).forEach((b) => b.removeAttribute("aria-busy"));
   for (const b of $$("button[data-do]", document.body)) {
-    if (ui.away && !OWN.has(b.dataset.do)) b.setAttribute("aria-disabled", "true");
-    else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");
     const on = doing.get(keyOf(b)) === "shown" || works(b);
+    if ((ui.away && !OWN.has(b.dataset.do)) || on || inWay(b)) b.setAttribute("aria-disabled", "true");
+    else if (b.getAttribute("aria-disabled")) b.removeAttribute("aria-disabled");
     if (on !== b.hasAttribute("aria-busy")) on ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy");
   }
 };
@@ -1073,7 +1084,7 @@ const does = async (b) => {
   if (ui.away && !OWN.has(b.dataset.do)) return;
   did = performance.now();
   const k = keyOf(b), before = states;
-  if (doing.has(k) || works(b)) return;
+  if (doing.has(k) || works(b) || inWay(b)) return;
   const going = verbs[b.dataset.do]?.(b.dataset.on, b);
   if (!going?.then) return;
   doing.set(k, "");
@@ -1123,6 +1134,8 @@ const tapped = (e) => {
   const is = [b.dataset.do, b.dataset.on, b.dataset.go].join(" "), was = tap;
   if (e.detail) tap = { is, x: e.clientX, y: e.clientY, at: performance.now() };
   if (e.detail && was && was.is !== is && tap.at - was.at < 350 && Math.hypot(tap.x - was.x, tap.y - was.y) < 24) return void (tap = { ...was, at: tap.at });
+  // what is at work, or in the way of what is, gives no sign of having been pressed
+  if (b.getAttribute("aria-disabled") && !ui.away) return;
   if (b.matches("button")) mv(b, [{ scale: ".95" }, { scale: "1" }], 220);
   const pick = b.parentElement?.dataset.choice;
   if (pick) return choose(pick, $$("button", b.parentElement).indexOf(b));

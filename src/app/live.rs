@@ -47,7 +47,7 @@ pub struct Live {
     /// What went wrong after it was asked for, for the device that asked.
     troubles: Mutex<Vec<Trouble>>,
     /// What buttons asked for and is not done yet, or not in the state yet: the button and what it is about.
-    doing: Mutex<Vec<String>>,
+    doing: Mutex<Vec<(String, String)>>,
     /// What each container uses.
     used: Mutex<Usage>,
 }
@@ -67,6 +67,7 @@ struct Trouble {
 pub struct Doing {
     live: Arc<Live>,
     what: String,
+    asked: String,
 }
 
 impl Doing {
@@ -81,7 +82,7 @@ impl Drop for Doing {
     fn drop(&mut self) {
         {
             let mut all = lock(&self.live.doing);
-            if let Some(i) = all.iter().position(|w| *w == self.what) {
+            if let Some(i) = all.iter().position(|(what, asked)| *what == self.what && *asked == self.asked) {
                 all.remove(i);
             }
         }
@@ -143,17 +144,24 @@ impl Live {
         *back
     }
 
-    /// A button is at work: every open page shows it as that, until what is given back is dropped.
-    pub fn does(self: &Arc<Self>, what: String) -> Doing {
-        lock(&self.doing).push(what.clone());
+    /// A button is at work: every open page shows it as that, until what is given back is dropped. `asked` is
+    /// everything it was pressed with. `None` where the very same is at work already and `once` says that it is
+    /// not to be done a second time.
+    pub fn does(self: &Arc<Self>, what: String, asked: String, once: bool) -> Option<Doing> {
+        let mut all = lock(&self.doing);
+        if once && all.iter().any(|(w, a)| *w == what && *a == asked) {
+            return None;
+        }
+        all.push((what.clone(), asked.clone()));
+        drop(all);
         self.stir();
-        Doing { live: Arc::clone(self), what }
+        Some(Doing { live: Arc::clone(self), what, asked })
     }
 
     /// What buttons are at work.
     #[must_use]
     pub fn doing(&self) -> Vec<String> {
-        lock(&self.doing).clone()
+        lock(&self.doing).iter().map(|(what, _)| what.clone()).collect()
     }
 
     /// Tell the device that asked for something that it did not work after all.

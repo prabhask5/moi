@@ -468,6 +468,79 @@ test("no button waits in silence, however long the server takes", async ({ page,
   expect(silent, answers.join(", ")).toEqual([]);
 });
 
+test("what is at work can't be pressed again, nor what is in its way", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await signedIn(page, context, s);
+  let slow = 0, sent: string[] = [];
+  await page.route("**/api/v1/{act,challenge*,push,signout,rang}", async (route) => {
+    if (slow && !route.request().url().includes("challenge")) {
+      sent.push(route.request().url().endsWith("/act") ? route.request().postDataJSON().what : route.request().url().split("/").pop()!);
+      await new Promise((ok) => setTimeout(ok, slow));
+      // it is only about how often it is asked for: nothing is done
+      return route.fulfill({ json: { ok: true } }).catch(() => {});
+    }
+    await route.fallback();
+  });
+  /** A finger that goes on and on, wherever the button is now. */
+  const hammer = (verb: string) =>
+    page.evaluate(async (verb) => {
+      for (let i = 0; i < 12; i++) {
+        for (const b of document.querySelectorAll<HTMLElement>(`#stage > .view:not([inert]) button[data-do="${verb}"]`)) b.click();
+        await new Promise((ok) => setTimeout(ok, 60));
+      }
+    }, verb);
+  const quiet = /^(shut|night|signout.*|change|terminal|copy.*|hide|demo|setup.*|grant:level|undeny|denying|broke:again|reload|again|save|lock)$/;
+  const pages = ["/", "/apps", "/apps/bookorbit", "/apps/jellyfin", "/server/backups", "/server/logs", "/server/devbox", "/server/secrets", "/mcp-sessions", "/settings/tokens", "/settings/devices", "/settings/notifications", "/settings/links"];
+  const often: string[] = [], free: string[] = [];
+  let tried = 0;
+  for (const at of pages) {
+    slow = 0;
+    await page.goto(`${s.origin}${at}`);
+    await expect(title(page)).toBeVisible();
+    await page.waitForTimeout(700);
+    const verbs = await view(page).locator("button[data-do]:visible").evaluateAll((all) => [...new Set(all.map((b) => (b as HTMLElement).dataset.do!))]);
+    for (const verb of verbs.filter((v) => !quiet.test(v))) {
+      slow = 0;
+      await page.goto(`${s.origin}${at}`);
+      const b = view(page).locator(`button[data-do="${verb}"]:visible`).first();
+      await expect(b).toBeVisible();
+      await b.scrollIntoViewIfNeeded();
+      const on = await b.getAttribute("data-on");
+      sent = [];
+      slow = 2500;
+      await b.click();
+      const yes = view(page).locator(`.over-page [data-do$="!"], .over-page [data-do^="mute:"]`).first();
+      await page.waitForTimeout(400);
+      if (await yes.count()) await yes.click();
+      else if (await view(page).locator(".over-page .pad-keys").count()) await types(page);
+      await page.waitForTimeout(400);
+      if (!sent.length) continue;
+      tried++;
+      await hammer(verb);
+      if (sent.length !== 1) often.push(`${at} ${verb}: ${sent.join(", ")}`);
+      // it says so too, to who sees it and to who hears it
+      const still = view(page).locator(`button[data-do="${verb}"]${on ? `[data-on="${on}"]` : ""}:visible`).first();
+      if ((await still.count()) && (await still.getAttribute("aria-disabled")) !== "true") free.push(`${at} ${verb}`);
+    }
+  }
+  expect(tried).toBeGreaterThan(8);
+  expect(often).toEqual([]);
+  expect(free).toEqual([]);
+  // what another device asked for holds this one's buttons too: an app is updated or restarted, not both
+  slow = 0;
+  await page.goto(`${s.origin}/apps/bookorbit`);
+  await expect(title(page)).toBeVisible();
+  await page.waitForTimeout(700);
+  const says = (doing: string[]) => page.evaluate(`import(document.querySelector("script[type=module]").src).then((m) => m.take({ ...m.data(), doing: ${JSON.stringify(doing)} }))`);
+  await says(["updates now:bookorbit"]);
+  for (const verb of ["restart", "stop"]) await expect(does(page, verb)).toHaveAttribute("aria-disabled", "true");
+  await does(page, "restart").click({ force: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(does(page, "unwatch")).not.toHaveAttribute("aria-disabled", "true");
+  await says(["updates now:jellyfin"]);
+  await expect(does(page, "restart")).not.toHaveAttribute("aria-disabled", "true");
+});
+
 test("a context link that is made or ended moves where it was pressed, until it is done", async ({ page, context }) => {
   await signedIn(page, context, s);
   let turn = 1_000_000;

@@ -347,7 +347,8 @@ body:has(.shade) { background-color: color-mix(in srgb, var(--paper), rgb(11, 10
 #stage:has(> .say) > .view .scroll::after { content: ""; display: block; height: 76px; }
 /* with no signal: what was there last, in gray, and what needs the server waits */
 .away #stage > .view:not(.gate), .away #rail { filter: grayscale(1); opacity: .72; }
-.away [aria-disabled="true"] { opacity: .4; }
+.away [aria-disabled="true"], [aria-disabled="true"]:not([aria-busy]) { opacity: .4; cursor: default; }
+[aria-disabled="true"][aria-busy]:active { opacity: 1; }
 .chip.off { color: var(--ink2); border-color: currentColor; }
 /* on its way */
 .way { position: absolute; left: 0; right: 0; top: 50%; translate: 0 -50%; display: flex; z-index: 3; }
