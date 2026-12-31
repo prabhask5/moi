@@ -91,7 +91,7 @@ export const links = ({ D, now }) => {
     : row(small("tunnel", GHOST), "Closed", l?.until ? `last open until ${when(l.until, now)}` : "not copied yet", "", { key: "link" });
   return column({
     title: "Context link",
-    sub: "Shows a chat what this server is, for an hour, and nothing secret. The address stays the same.",
+    sub: "Shows a chat what this server is, for an hour, and nothing secret. The address stays the same, and its ending is new each time, so that a chat opens it anew.",
     body: `${list(state)}${l ? `<div class="field mono over" data-k="address">${esc(l.address).replace("/context/", "/context/<wbr>")}</div>` : ""}<div class="over">${button(`${icon("link")}${open ? "Copy it again" : "Open it and copy"}`, { b: 1, k: 1, do: "link" })}</div><p class="quiet small over">Copying it puts today's description there, and starts the hour anew.</p>${l ? h2("Given it to somebody by mistake?") + card(`<b>Make a new address</b><p class="quiet small under">The one above never shows anything again, wherever it was pasted.</p>${button("New address", { red: 1, do: "link:new" })}`) : ""}`,
     back: BACK,
     right: "",

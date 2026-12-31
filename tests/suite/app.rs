@@ -253,7 +253,13 @@ fn the_context_link_is_one_address_that_opens_for_an_hour() {
     let (status, made) = s.act(None, "context share", json!({}));
     assert_eq!(status, 200, "{made}");
     let link = made["link"].as_str().unwrap().to_string();
-    let word = link.strip_prefix("https://moi.example.com/context/").expect("a name of the app's").to_string();
+    let parts = |link: &str| {
+        let rest = link.strip_prefix("https://moi.example.com/context/").expect("a name of the app's");
+        let (word, ending) = rest.split_once("?v=").expect("an ending with a name and a value");
+        assert!(!ending.is_empty() && ending.bytes().all(|b| b.is_ascii_digit()), "{link}");
+        (word.to_string(), ending.to_string())
+    };
+    let (word, first) = parts(&link);
     assert!(word.len() == 22 && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)), "{word}");
     let path = format!("/context/{word}");
 
@@ -277,11 +283,19 @@ fn the_context_link_is_one_address_that_opens_for_an_hour() {
         (Some(link.as_str()), Some(true), Some(1))
     );
     assert_eq!(settings(&s)["links"][0]["id"], made["id"], "it is one of the open ones");
+    // the ending is only for who fetches it: with it, with another and without one it shows the same
+    for ending in [format!("?v={first}"), "?v=1".into()] {
+        assert_eq!(stranger(&format!("{path}{ending}")).body, r.body, "{ending}");
+    }
 
-    // half an hour later it is copied again: the same address, and the hour begins anew
+    // half an hour later it is copied again: the same address with another ending, so that a chat that kept
+    // what the address answered before opens it anew, and the hour begins anew
     s.fixture.advance(Duration::from_secs(1800));
     let (_, again) = s.act(None, "context share", json!({}));
-    assert_eq!((again["link"].as_str(), &again["id"]), (Some(link.as_str()), &made["id"]));
+    let link = again["link"].as_str().unwrap().to_string();
+    let (same, second) = parts(&link);
+    assert_eq!((&same, &again["id"]), (&word, &made["id"]));
+    assert_ne!(second, first, "the ending is the one a chat may have kept");
     s.fixture.advance(Duration::from_secs(3000));
     assert_eq!(s.send("GET", &path, &[], b"").status, 200);
     s.fixture.advance(Duration::from_secs(700));
@@ -290,7 +304,7 @@ fn the_context_link_is_one_address_that_opens_for_an_hour() {
     let closed = s.send("GET", &path, &[], b"");
     let words = String::from_utf8(closed.body.clone()).unwrap();
     assert_eq!(closed.status, 404);
-    assert!(words.contains("This link is closed") && words.contains("then open this same address again"), "{words}");
+    assert!(words.contains("This link is closed") && words.contains("send you the link it copies"), "{words}");
     assert!(!words.contains("atlas") && !words.contains("example.com"), "it names nothing of the server: {words}");
     for guess in ["/context", "/context/", "/context/x", "/context/x/y", "/context/%00"] {
         let r = s.send("GET", guess, &[], b"");
@@ -303,15 +317,16 @@ fn the_context_link_is_one_address_that_opens_for_an_hour() {
     let (status, said) = s.act(None, "context share revoke", json!({ "id": made["id"] }));
     assert_eq!(status, 200, "{said}");
     assert_eq!(s.send("GET", &path, &[], b"").status, 404);
-    assert_eq!(settings(&s)["link"]["address"], link);
+    assert_eq!(parts(settings(&s)["link"]["address"].as_str().unwrap()).0, word);
     s.act(None, "context share", json!({}));
     let (status, said) = s.act(None, "context share new-address", json!({}));
     assert_eq!(status, 200, "{said}");
     assert_eq!(s.send("GET", &path, &[], b"").status, 404);
     let l = settings(&s)["link"].clone();
-    assert!(l["address"] != link && l["open"] == false && l["until"].is_null(), "{l}");
+    let moved = l["address"].as_str().unwrap();
+    assert!(!moved.contains(&word) && !moved.contains('?') && l["open"] == false && l["until"].is_null(), "{l}");
     let (_, new) = s.act(None, "context share", json!({}));
-    assert_eq!(new["link"], l["address"]);
+    assert_eq!(format!("https://moi.example.com/context/{}", parts(new["link"].as_str().unwrap()).0), moved);
     assert_eq!(s.send("GET", &path, &[], b"").status, 404, "the old address stays closed");
 }
 

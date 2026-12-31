@@ -828,7 +828,8 @@ test("what runs once a night says when, never a share of the day", async ({ page
 test("the context link opens with no sign-in, and closed it says so, script or none", async ({ browser, page }) => {
   // whoever has the link is no browser of the user's
   const link = s.moi("context", "share").split("\n")[0];
-  const at = `${s.origin}${new URL(link).pathname}`;
+  const { pathname, search } = new URL(link), at = `${s.origin}${pathname}${search}`;
+  expect(search).toMatch(/^\?v=\d+$/);
   const words = await (await fetch(at)).text();
   expect(words).toMatch(/^# Server context: atlas/);
   expect((await page.goto(at))!.headers()["content-type"]).toBe("text/plain; charset=utf-8");
@@ -855,6 +856,6 @@ test("the context link opens with no sign-in, and closed it says so, script or n
   const plain = await browser.newContext({ javaScriptEnabled: false });
   const bare = await plain.newPage();
   await bare.goto(at);
-  await expect(bare.getByText("then open this same address again")).toBeVisible();
+  await expect(bare.getByText("send you the link it copies")).toBeVisible();
   await plain.close();
 });

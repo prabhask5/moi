@@ -1,5 +1,5 @@
 //! The context link of a server with moi's app: one address that stays, and shows CONTEXT.md for a while
-//! after each time it was copied.
+//! after each time it was copied, with an ending that is new each time.
 //!
 //! Spec: ARCHITECTURE.md § Context (The context link). Everything of it is in moi.db: the word in the
 //! address, the copy it shows, until when, and how often it was read. The copy is a masked CONTEXT.md, as
@@ -54,10 +54,13 @@ pub fn hidden(place: &str) -> String {
 }
 
 impl Link {
-    /// Its whole address.
+    /// Its whole address. The ending is of the moment it was copied last: what fetches pages for an AI chat keeps
+    /// what an address answered, "closed" included, and gives that again for as long as the address is the same.
+    /// It needs a name and a value, since an ending without a value is dropped by some of them.
     #[must_use]
     pub fn address(&self, place: &str) -> String {
-        format!("{place}/context/{}", self.word)
+        let address = format!("{place}/context/{}", self.word);
+        if self.made > 0 { format!("{address}?v={}", self.made) } else { address }
     }
 
     /// Whether it shows something now.
