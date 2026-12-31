@@ -1,0 +1,9 @@
+name: An idea
+description: Something moi could do, or do better
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like to do, and what do you do today instead?
+    validations:
+      required: true

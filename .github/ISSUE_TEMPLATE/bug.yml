@@ -1,0 +1,23 @@
+name: Something is wrong
+description: moi did something it should not, or did not do what it said
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The command you ran or the button you pressed, and what moi said. Never paste a secret, a token or a whole CONTEXT.md.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `moi doctor` prints
+      description: It names the system, moi's version and which parts work. Take out whatever you would rather not show.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: The lines of `journalctl -u moi` around that moment, or a picture of the app.

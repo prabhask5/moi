@@ -569,7 +569,7 @@ fn a_mute_ends_by_its_time_or_with_the_app() {
 fn a_button_is_at_work_until_the_state_holds_what_it_did() {
     let (mut s, _) = signed_in("app-doing", "");
     assert_eq!(s.json("/api/v1/state")["doing"], json!([]));
-    let doing = s.cx.live.does("apps stop:jellyfin".into());
+    let doing = s.cx.live.does("apps stop:jellyfin".into(), "{}".into(), true).unwrap();
     assert_eq!(s.json("/api/v1/state")["doing"], json!(["apps stop:jellyfin"]));
     let before = s.cx.live.turns();
     drop(doing);
@@ -590,6 +590,56 @@ fn a_button_is_at_work_until_the_state_holds_what_it_did() {
     assert!(muted(&s.json("/api/v1/state")), "no longer at work means that the state has it");
     assert_eq!(cestmoi::app::acts::named("window end", &json!({ "grant": "g1", "kind": "root" })), "window end:g1");
     assert_eq!(cestmoi::app::acts::named("backup", &json!({})), "backup");
+}
+
+/// What the kernel keeps for a program only in case it is asked for again is not what the program needs: the files it
+/// read, and the names a backup walked past.
+#[test]
+fn memory_is_what_an_app_holds_and_not_what_the_kernel_keeps_for_it() {
+    let (s, _) = signed_in("app-memory", "");
+    const MB: u64 = 1024 * 1024;
+    let dir = "/sys/fs/cgroup/system.slice/moi.service";
+    let stat = format!(
+        "anon {}\nfile {}\nkernel {}\nshmem {}\ninactive_file {}\nactive_file {}\nslab_reclaimable {}\n",
+        8 * MB,
+        1559 * MB,
+        573 * MB,
+        2 * MB,
+        1292 * MB,
+        265 * MB,
+        571 * MB
+    );
+    s.fixture.create_dir_all(Path::new(dir), 0o755).unwrap();
+    for (file, text) in
+        [("memory.current", (2140 * MB).to_string()), ("memory.stat", stat), ("cpu.stat", "usage_usec 5\n".into())]
+    {
+        s.fixture.write(Path::new(&format!("{dir}/{file}")), text.as_bytes(), 0o644).unwrap();
+    }
+    let (holds, time) = cestmoi::app::metrics::container(s.cx.host.as_ref(), "moi.service").unwrap();
+    assert_eq!(((holds * 1024.0).round() as u64, time), (12, 5));
+}
+
+/// Whoever presses again, here or on another device, has it done once: what differs is another thing.
+#[test]
+fn what_is_at_work_is_not_done_a_second_time() {
+    let (mut s, _) = signed_in("app-once", "");
+    let restarts =
+        |s: &Server| s.fixture.docker_requests().iter().filter(|r| *r == "POST /containers/bookorbit/restart").count();
+    let app = json!({ "app": "bookorbit" });
+    let first = s.cx.live.does("apps restart:bookorbit".into(), app.to_string(), true).unwrap();
+    for _ in 0..5 {
+        let (status, said) = s.act(None, "apps restart", app.clone());
+        assert_eq!(status, 200, "{said}");
+        assert!(said["turn"].is_u64(), "it waits for the same end: {said}");
+    }
+    assert_eq!(s.json("/api/v1/state")["doing"], json!(["apps restart:bookorbit"]));
+    // muted for an hour and rings again: one after the other, never one for the other
+    let _hour = s.cx.live.does("monitors mute:bookorbit".into(), r#"{"for":"1h"}"#.into(), true).unwrap();
+    assert!(s.cx.live.does("monitors mute:bookorbit".into(), r#"{"for":"off"}"#.into(), true).is_some());
+    drop(first);
+    assert_eq!(restarts(&s), 0, "none of the five was done");
+    assert_eq!(s.act(None, "apps restart", app).0, 200);
+    soon("the next one is", || restarts(&s) == 1);
 }
 
 #[test]

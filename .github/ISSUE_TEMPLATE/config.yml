@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A vulnerability
+    url: https://github.com/prabhask5/moi/security/advisories/new
+    about: Please report it in private.

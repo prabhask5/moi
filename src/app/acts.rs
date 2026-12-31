@@ -71,6 +71,23 @@ pub const ALL: &[&str] = &[
 /// The buttons of a browser that is signed in: a token doesn't let others in or out.
 pub const OWNER: &[&str] = &["device out", "passkey remove", "push down", "token make", "token stop"];
 
+/// What is not done a second time while the very same is at work, whoever pressed again and on whichever device: a
+/// command that takes a while, and answers with nothing that a second one would need.
+const ONCE: &[&str] = &[
+    "answer",
+    "apps restart",
+    "apps start",
+    "apps stop",
+    "backup",
+    "devbox sleep",
+    "devbox update",
+    "devbox wake",
+    "monitors mute",
+    "monitors pause",
+    "monitors resume",
+    "updates now",
+];
+
 /// What an act needs to be proven for: `None` where it needs no proof. What it is about is part of it,
 /// so that a passkey asked for one is worth nothing for another.
 #[must_use]
@@ -101,8 +118,11 @@ pub fn named(what: &str, about: &Value) -> String {
 /// # Errors
 /// What went wrong, in words the page shows.
 pub fn act(here: &Here<'_>, who: &Who, what: &str, about: &Value) -> Result<Value, String> {
-    let doing = here.cx.live.does(named(what, about));
-    let mut answer = done(here, who, what, about, doing)?;
+    let mut answer = match here.cx.live.does(named(what, about), about.to_string(), ONCE.contains(&what)) {
+        Some(doing) => done(here, who, what, about, doing)?,
+        // it is at work already: whoever pressed again waits for the same end
+        None => json!({}),
+    };
     answer["turn"] = json!(here.cx.live.turns());
     Ok(answer)
 }

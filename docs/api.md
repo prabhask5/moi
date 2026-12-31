@@ -1,11 +1,11 @@
-# What an iPhone app needs
+# The API
 
-The server's address and an API token, and nothing else. Everything below is under `https://<your moi>/api/v1`; the machine-readable description is at `/api/v1/openapi.json`, for anybody. What is in `v1` only grows.
+Everything moi's app shows and does goes through this API, so a script or an app of your own can do the same. It needs the server's address and an API token, and nothing else. Everything below is under `https://<your moi>/api/v1`; the machine-readable description is at `/api/v1/openapi.json`, for anybody. What is in `v1` only grows.
 
 ## 1. Connect
 
-1. `GET /instance` needs no token. It says that this is moi (`"name": "moi"`), which version, and whether somebody can come in yet (`configured`). `pages: "mcp"` means that only the sessions of Claude and ChatGPT are here, and there is nothing for an app. Anything else than JSON means that something in front of moi covers `/api`.
-2. The token is made in Settings, under *API tokens*, where it is shown once beside the address, each with a button that copies it. Send it with everything: `Authorization: Bearer moi_…`. It doesn't run out, and is stopped in the same place. Keep it in the Keychain.
+1. `GET /instance` needs no token. It says that this is moi (`"name": "moi"`), which version, and whether somebody can come in yet (`configured`). `pages: "mcp"` means that only the sessions of Claude and ChatGPT are here, and there is nothing for you here. Anything else than JSON means that something in front of moi covers `/api`.
+2. The token is made in Settings, under *API tokens*, where it is shown once beside the address, each with a button that copies it. Send it with everything: `Authorization: Bearer moi_…`. It doesn't run out, and is stopped in the same place. On a phone, keep it in the Keychain.
 3. `GET /state` tells whether it is good: `200`, or `401` when it isn't known or was stopped.
 
 ## 2. Show what there is
@@ -53,7 +53,7 @@ data: {"names": ["numbers"], "numbers": {"mem": 9.4, "cpu": 12, …}}
 
 Each is a command of moi, with the same name, and `/openapi.json` has every one with what it needs. The answer comes after a second at most. What takes longer goes on by itself: the state shows how far it is (`work` of an app, `running` of the backups), and `trouble` says if it fails.
 
-**No button waits in silence.** From the tap on it shows that it is at work, until the app has a state that holds what it did: one that came with the answer's `turn` or a later one, and has the button no longer in `doing` (`apps restart:photos`). What another device pressed is in `doing` too, and shows on this one the same way. The server counts its turns anew when it starts: after a new `ready`, `doing` alone says it.
+**No button waits in silence.** From the tap on it shows that it is at work, until the app has a state that holds what it did: one that came with the answer's `turn` or a later one, and has the button no longer in `doing` (`apps restart:photos`). What another device pressed is in `doing` too, and shows on this one the same way. A button that is at work can't be pressed again; where the same is asked for once more all the same, from this device or another, it is done once and both wait for its end. The server counts its turns anew when it starts: after a new `ready`, `doing` alone says it.
 
 **What is risky needs a proof each time**, in the same request, also with a token: `"proof": {"passcode": "…"}`. Without one the answer is `403` with `needs_proof`, so ask for the passcode then. It is never kept on the phone. `/openapi.json` marks these: `approve`, `secret show`, `secret set` and `terminal` among them.
 

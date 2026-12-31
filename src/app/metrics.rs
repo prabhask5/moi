@@ -574,8 +574,11 @@ pub fn container(host: &dyn Host, id: &str) -> Option<(f64, u64)> {
     let field =
         |text: &str, key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim().parse::<u64>().ok()).unwrap_or(0);
     let used: u64 = read("memory.current").trim().parse().ok()?;
-    // as Docker counts it: without the files the kernel only keeps in case they are read again
-    let cached = field(&read("memory.stat"), "inactive_file ");
+    // what it holds: without what the kernel keeps for it only in case it is asked for again, the files it read and
+    // the names it walked past, and gives to whoever needs the room
+    let stat = read("memory.stat");
+    let of = |key: &str| field(&stat, key);
+    let cached = of("file ").saturating_sub(of("shmem ")) + of("slab_reclaimable ");
     let time = field(&read("cpu.stat"), "usage_usec ");
     Some((used.saturating_sub(cached) as f64 / 1_073_741_824.0, time))
 }
