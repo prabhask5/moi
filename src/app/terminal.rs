@@ -9,6 +9,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -46,6 +47,10 @@ const PASSES: &str = "/run/moi-terminal";
 const CHALLENGE: i64 = 120;
 /// How many challenges, and how many pages, there are at most.
 const AT_ONCE: usize = 32;
+/// How many more connections are told that there is no room: what comes beyond them is dropped.
+const TOLD: usize = 32;
+/// What they are told.
+const FULL: &str = "Terminal is open on as many pages as it takes: close one of them";
 /// How long tmux has to answer, and a page to say who it is.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How often a page is asked whether it is there, and after how long without a word it is not.
@@ -55,6 +60,8 @@ const GONE: Duration = Duration::from_secs(80);
 const LOOK: Duration = Duration::from_secs(3);
 /// What a page is told when its pass is worth nothing: it asks for the passkey again.
 const NO_PASS: u16 = 4001;
+/// What a page is closed with when there is no room for it (RFC 6455's registry: try again later).
+const TRY_LATER: u16 = 1013;
 
 // ------------------------------------------------------------------------------------- root's side
 
@@ -287,6 +294,19 @@ impl Shells {
         }
     }
 
+    /// There is no room for one more: whoever asks is told so, in the way they asked.
+    fn full(req: &Request, mut conn: Box<dyn Conn>) {
+        let Some(head) = ws::asked(req).then(|| ws::accepted(req)).flatten() else {
+            return handed(&mut conn, &refuse(503, FULL));
+        };
+        // a browser shows a page nothing of an answer that is not a WebSocket's
+        let _ = conn
+            .write_all(head.as_bytes())
+            .and_then(|()| ws::text(&mut conn, &json!({ "error": FULL }).to_string()))
+            .and_then(|()| ws::close(&mut conn, TRY_LATER));
+        let _ = conn.close_write();
+    }
+
     // --------------------------------------------------------------------------------- the shell
 
     /// The shell itself: `req` asked for a WebSocket on `conn`.
@@ -390,7 +410,11 @@ impl Shells {
             Ok(pipes) => pipes,
             Err(e) => return Ok(End::Failed(format!("tmux, which keeps the session, cannot be started: {e}"))),
         };
-        let crate::host::Pipes { read: said, write: mut say, child: _child } = pipes;
+        // what is named last goes first: tmux ends when nobody can tell it anything any more, so the way to
+        // tell it closes before its end is waited for
+        let crate::host::Pipes { read: said, child, write } = pipes;
+        let _child = child;
+        let mut say = write;
         let lines = sender.clone();
         std::thread::spawn(move || hear(said, number, &lines));
         let (mut client, ask) = Client::new(*size);
@@ -558,31 +582,49 @@ fn language(host: &dyn Host) -> String {
 
 // ------------------------------------------------------------------------------------- the service
 
+/// One connection, counted for as long as it is there, however it ends.
+struct Counted(Arc<AtomicUsize>);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// `moi terminal serve`: every connection of moi-app's is one request, or a page's shell.
 pub fn serve(listener: &dyn Listener, shells: &Arc<Shells>) {
-    let open = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let open = Arc::new(AtomicUsize::new(0));
     loop {
         let Ok(mut conn) = listener.accept() else {
             std::thread::sleep(Duration::from_millis(200));
             continue;
         };
-        if open.load(std::sync::atomic::Ordering::SeqCst) >= AT_ONCE {
+        let before = open.fetch_add(1, Ordering::SeqCst);
+        let counted = Counted(Arc::clone(&open));
+        if before >= AT_ONCE + TOLD {
             continue;
         }
-        open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let (shells, open) = (Arc::clone(shells), Arc::clone(&open));
+        let shells = Arc::clone(shells);
         std::thread::spawn(move || {
+            let _counted = counted;
             let _ = conn.set_timeout(Some(Duration::from_secs(30)));
-            if let Some(req) = asked(&mut conn) {
-                if ws::asked(&req) {
-                    shells.talk(&req, conn);
-                } else if let Ok(mut out) = serde_json::to_vec(&shells.answer(&req)) {
-                    out.push(b'\n');
-                    let _ = conn.write_all(&out).and_then(|()| conn.flush());
-                }
+            let Some(req) = asked(&mut conn) else { return };
+            if before >= AT_ONCE {
+                Shells::full(&req, conn);
+            } else if ws::asked(&req) {
+                shells.talk(&req, conn);
+            } else {
+                handed(&mut conn, &shells.answer(&req));
             }
-            open.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
+    }
+}
+
+/// An answer, as moi-app takes it: one line of JSON.
+fn handed(conn: &mut Box<dyn Conn>, answer: &Response) {
+    if let Ok(mut out) = serde_json::to_vec(answer) {
+        out.push(b'\n');
+        let _ = conn.write_all(&out).and_then(|()| conn.flush());
     }
 }
 
