@@ -141,6 +141,8 @@ test("a plan, the wait for the user and their yes are in the list", async ({ pag
   await expect(w.locator(".need")).toContainText("It waits for you, because it can let the internet in");
   await w.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(w.locator(".stage .cmd")).toHaveText("moi firewall open 8443");
+  // what stands in the large call is the same through its yes: only what is new comes in
+  await w.locator(".stage .mark").first().evaluate((row) => (row.dataset.stood = "yes"));
   await page.goto(`${s.origin}/approve/${applied.structuredContent.waiting}`);
   await page.locator('[data-do="approve"]').click();
   await types(page);
@@ -148,6 +150,7 @@ test("a plan, the wait for the user and their yes are in the list", async ({ pag
   await expect(w.locator(".call .how").nth(1)).toHaveText("Approved", { timeout: 20000 });
   await expect(w.locator(".need")).toHaveCount(0);
   await expect(w.locator(".stage .stamp")).toContainText("APPROVED");
+  await expect(w.locator(".stage .mark").first()).toHaveAttribute("data-stood", "yes");
   // a change that waits for nobody: what it would change, then what it changed, each with its undo
   const keep = await app.call("moi_plan", { command: "keep outline" });
   await call(chatPage, "keep outline").locator("button").first().click();

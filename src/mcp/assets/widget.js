@@ -73,7 +73,8 @@
   function build() {
     const body = el("div", "wb"), top = el("div", "wt"), tools = el("div", "tools"), end = el("div", "end");
     series.setAttribute("aria-hidden", "true");
-    series.append(...strip);
+    four.append(...strip);
+    series.append(four);
     top.append(title, chip);
     pick.setAttribute("role", "group");
     pick.setAttribute("aria-label", "Which calls");
@@ -138,6 +139,7 @@
       follow = false;
       const on = row.classList.toggle("open");
       top.setAttribute("aria-expanded", String(on));
+      if (on) inner.replaceChildren(inside(c.e));
       if (c.e.state !== "running") P.puff(cv, 0, [0, 0.5]);
     });
     const cv = el("canvas", "pr s"), g = el("span", "g"), says = el("span", "says"), how = el("span", "how"), fold = el("div", "fold"), inner = el("div");
@@ -157,11 +159,14 @@
   const inkOf = (c) => (c.e.tool === "moi_plan" && word(c.e) === "Planned" ? PLANNED[c.i % 3] : INKS[c.i % 7]);
   /** A call as it stands: its word, its line, its print and its dot. */
   function put(c, moving) {
-    const e = c.e, how = tone(e);
+    const e = c.e, how = tone(e), stands = `${how} ${word(e)} ${pictureOf(e)}`;
+    c.says.textContent = e.state === "running" ? "" : e.says || "";
+    if (c.row.classList.contains("open")) c.inner.replaceChildren(inside(e));
+    // one more of its changes is made: the row stands as it did
+    if (moving && c.stands === stands) return;
+    c.stands = stands;
     c.how.className = `how ${how}${moving && how !== "run" ? " set" : ""}`;
     c.how.textContent = word(e);
-    c.says.textContent = e.state === "running" ? "" : e.says || "";
-    c.inner.replaceChildren(inside(e));
     const mark = failed(e) ? svg("path", {}) : svg("circle", { r: how === "run" ? 3.4 : 3.6, class: how === "run" || how === "wait" ? "lit" : how === "not" ? "not" : "" });
     c.mark.replaceWith(mark);
     c.mark = mark;
@@ -184,40 +189,50 @@
   }
 
   // ------------------------------------------------------------------ the latest call, large
-  const series = el("div", "series");
+  const series = el("div", "series"), four = el("div", "layer");
+  let layer = null; // the prints of a call's own changes, over the four
   /** The prints of a call: one for each change, white until it is made; for all else the four kinds seen last. */
   function prints(e, moving) {
     const kind = S.kindOf(e), all = (e.changes || []).slice(0, 4), own = kind === "root" || all.length;
-    const cvs = own ? (kind === "root" && !all.length ? ["match"] : all.map((c) => ofChange(c.what) || pictureOf(e))) : null;
-    const key = cvs ? `${e.id}:${cvs.join()}` : "";
-    if (!cvs) {
-      if (series.dataset.of) series.replaceChildren(...strip);
-      series.dataset.of = "";
-      return large(e, moving);
-    }
-    const fresh = series.dataset.of !== key;
-    if (fresh) {
-      series.dataset.of = key;
-      series.replaceChildren(...cvs.map((n) => {
+    const cvs = !own ? [] : all.length ? all.map((c) => ofChange(c.what) || pictureOf(e)) : ["match"];
+    // one print as wide as the list is much to draw on every frame: it fades from one state to the next
+    const key = own ? `${e.id}:${cvs.join()}:${all.length ? "" : tone(e)}` : "";
+    const under = layer, fresh = own && (!layer || layer.dataset.of !== key);
+    if (!own) {
+      layer = null;
+      large(e, moving && !under);
+    } else if (fresh) {
+      layer = el("div", "layer own");
+      layer.dataset.of = key;
+      layer.append(...cvs.map((n) => {
         const cv = el("canvas", "pr");
         Object.assign(cv.dataset, { n, v: "ghost" });
         cv.addEventListener("click", () => P.touch(cv));
         return cv;
       }));
+      series.append(layer);
     }
-    const made = e.state === "done" && kind !== "plan" ? cvs.length : e.made || 0;
-    [...series.children].forEach((cv, i) => {
-      const no = e.state === "denied" || e.state === "expired" || (failed(e) && i >= made);
-      const v = no ? "ghost" : kind === "plan" ? PLANNED[i % 3] : i < made ? INKS[(Number(e.id) + i * 2) % 7] : "ghost";
-      const was = cv.dataset.v, same = !fresh && was === v && !no;
-      if (same && e.state !== "waiting") return;
-      if (!moving) { P.turnInto(cv, { v, thin: no ? 35 : null }); P.settle(series); return; }
-      if (no) { P.turnInto(cv, { v: "ghost", thin: 35 }); P.no(cv, () => P.settle(series)); }
-      else if (e.state === "running" && i >= made) P.wait(cv);
-      else if (e.state === "waiting") P.ring(cv, i * 120);
-      else if (fresh) { P.turnInto(cv, { v, thin: null }); P.develop(cv, i * 160); }
-      else P.ink(cv, v, i * 200);
-    });
+    if (own) {
+      const made = e.state === "done" && kind !== "plan" ? cvs.length : e.made || 0;
+      [...layer.children].forEach((cv, i) => {
+        const no = e.state === "denied" || e.state === "expired" || (failed(e) && i >= made);
+        const v = no ? "ghost" : kind === "plan" ? PLANNED[i % 3] : i < made ? INKS[(Number(e.id) + i * 2) % 7] : "ghost";
+        if (moving && !fresh && !no && v !== "ghost" && cv.dataset.v !== v) P.ink(cv, v, 0);
+        else if (fresh || cv.dataset.v !== v || no !== (cv.dataset.thin === "35")) {
+          P.turnInto(cv, { v, thin: no ? 35 : null });
+          if (moving && !fresh) P.puff(cv, i * 60);
+          else P.settle(layer);
+        }
+      });
+    }
+    // one set of prints fades into the next, as they stand
+    if (under && under !== layer) fade(own ? layer : under, own, moving, () => under.remove());
+    else if (fresh) fade(layer, true, moving);
+  }
+  function fade(node, comes, moving, then) {
+    const done = () => then && then();
+    if (!moving) return done();
+    node.animate({ opacity: comes ? [0, 1] : [1, 0] }, { duration: 320, easing: "ease-out", fill: comes ? "none" : "forwards" }).finished.then(done, done);
   }
   // the four large prints: each new kind of call turns the next one into its object
   function large(e, moving) {
@@ -229,7 +244,7 @@
     const cv = strip[slot++ % strip.length], was = P.rests(cv);
     P.turnInto(cv, { n, v: INKS[(slot * 2 + 1) % 7], thin: null });
     if (moving) P.morph(cv, was);
-    else P.settle(series);
+    else P.settle(four);
   }
 
   // how long a call stands before another takes its place, in milliseconds: the user's answer, longer
@@ -242,7 +257,9 @@
     const all = [...calls.values()].filter((c) => !c.row.classList.contains("yet"));
     const mine = all.find((c) => c.e.id === held && c.e.state === "waiting");
     if (!mine) held = 0;
-    return (playing ? all.at(-1) : mine || all.reduce((a, c) => (!a || c.turn >= a.turn ? c : a), null))?.e;
+    const c = (playing ? all.at(-1) : mine || all.reduce((a, c) => (!a || c.turn >= a.turn ? c : a), null));
+    best.born = c?.born || 0;
+    return c?.e;
   }
   function show(moving) {
     const e = best();
@@ -251,28 +268,51 @@
     if (!e || moved) return;
     const other = !on || on.id !== e.id;
     if (!other && JSON.stringify(on) === JSON.stringify(e)) return;
-    const left = on ? since + dwell(on) - Date.now() : 0;
+    // what is read in a blink goes straight to its answer
+    const soon = e.state === "running" ? best.born + 300 - Date.now() : 0;
+    const left = on ? Math.max(since + dwell(on) - Date.now(), soon) : 0;
     if (other && on && moving && !playing && !held && left > 0) {
       clearTimeout(later);
       later = setTimeout(show, left, moving);
       return;
     }
-    const had = !other && on.changes ? on.made || 0 : 0, was = other ? "" : on.state;
+    const was = other ? "" : on.state;
     on = { ...e };
     if (other || was !== e.state) since = Date.now();
-    const top = el("div", "sh"), line = el("p", `cmd${other && moving ? " fresh" : ""}`);
+    const top = el("div", "sh"), line = el("p", "cmd"), next = el("div", "now-on");
     top.append(el("span", "tag", NAMES[S.kindOf(e)]), el("span", `how ${tone(e)}`, e.changes && e.state === "running" ? `${e.made || 0} of ${e.changes.length}` : word(e)));
     line.append(el("span", "typed", `moi ${e.line || "commands"}`));
     line.hidden = S.kindOf(e) === "root"; // its terminal says it
-    const scene = S.draw(e, { most: 6, had, act: over ? null : act, now: clock });
-    stage.className = `stage${moving ? " moves" : ""}${was && was !== e.state ? " turned" : ""}${other ? " other" : ""}`;
-    stage.replaceChildren(top, line, scene);
+    next.append(top, line, S.draw(e, { most: 6, act: over ? null : act, now: clock }));
+    glide(moving, () => {
+      stage.classList.toggle("moves", !!moving);
+      const old = stage.firstElementChild;
+      if (other || !old) stage.replaceChildren(next);
+      else S.patch(old, next);
+      sift();
+    });
     prints(e, moving);
-    sift();
     clearInterval(ticks);
     const drain = stage.querySelector(".drain");
     if (drain) ticks = setInterval(() => drain.tick(), 1000);
-    size();
+  }
+  /** Change what stands above the list, and let the heights glide to what they become. */
+  let gliding = 0, changing = false;
+  function glide(moving, change) {
+    const parts = [needs, stage], from = parts.map((n) => n.offsetHeight);
+    parts.forEach((n) => n.getAnimations().forEach((a) => a.cancel()));
+    gliding += 1;
+    changing = true;
+    change();
+    changing = false;
+    const to = parts.map((n) => n.offsetHeight), run = [];
+    // the chat makes room once, and not on every frame; it takes room away once all stands
+    if (Math.ceil(document.documentElement.getBoundingClientRect().height) > lastHeight) tell();
+    if (moving) parts.forEach((n, i) => {
+      if (from[i] === to[i]) return;
+      run.push(n.animate([{ height: `${from[i]}px`, overflow: "clip" }, { height: `${to[i]}px`, overflow: "clip" }], { duration: 340, easing: "cubic-bezier(.3,.7,.2,1)" }).finished.catch(() => 0));
+    });
+    Promise.all(run).then(() => { gliding -= 1; size(); });
   }
   const NAMES = { root: "As root", read: "Read", plan: "Plan", change: "Change" };
 
@@ -313,15 +353,18 @@
   /** What waits for the user stays above everything while another call stands large. */
   let standing = "";
   function waits(all) {
-    const rest = all.filter((c) => !on || c.e.id !== on.id), now = rest.map((c) => c.e.id).join();
+    // not the one that is about to stand large
+    const next = moved ? 0 : best()?.id, rest = all.filter((c) => c.e.id !== next && (!on || c.e.id !== on.id)), now = rest.map((c) => c.e.id).join();
     if (now === standing) return;
     standing = now;
-    needs.replaceChildren(...rest.map((c) => {
+    const cards = () => needs.replaceChildren(...rest.map((c) => {
       const e = c.e, box = el("div", "card need new"), g = el("div", "g");
       g.append(el("b", "", e.tool === "moi_exec" ? `# ${e.line}` : `moi ${e.line}`), el("span", "q sm", `It waits for you, because ${e.why || "it needs your yes"}.`));
       box.append(g, button("btn k s", "Answer", () => { held = e.id; show(!P.still.matches); }));
       return box;
     }));
+    if (changing) cards();
+    else glide(!P.still.matches && on, cards);
   }
 
   /** What the feed gave: new calls, and calls that stand differently now. */
@@ -338,15 +381,16 @@
       }
       const c = make(e);
       c.turn = ++turns;
+      c.born = Date.now();
       dots.append(c.mark);
       if (moving) c.row.classList.add("new");
       put(c, moving);
     });
     // what the user answered moved last, so that their answer is seen
     for (const c of theirs) c.turn = ++turns;
-    pictures.then(() => { show(!P.still.matches && !first); sift(); });
     sift();
-    if (follow) list.scrollTop = list.scrollHeight;
+    pictures.then(() => show(!P.still.matches && !first));
+    if (follow) list.scrollTo({ top: list.scrollHeight, behavior: first || P.still.matches ? "auto" : "smooth" });
   }
 
   // ------------------------------------------------------------------ played again
@@ -360,7 +404,7 @@
     }
     on = null;
     show(false);
-    [...series.children].forEach((cv, i) => P.puff(cv, i * 110));
+    [...(layer || four).children].forEach((cv, i) => P.puff(cv, i * 110));
     sift();
   }
   function play() {
@@ -463,12 +507,20 @@
 
   // ------------------------------------------------------------------ size, light and dark
   let lastHeight = 0;
-  function size() {
+  function tell() {
     const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
     if (height !== lastHeight) {
       lastHeight = height;
       notify("ui/notifications/size-changed", { width: Math.ceil(document.documentElement.scrollWidth), height });
     }
+  }
+  /** The chat is told of more room at once, and of less when nothing has moved for a moment. */
+  let less = 0;
+  function size() {
+    if (gliding) return;
+    clearTimeout(less);
+    if (Math.ceil(document.documentElement.getBoundingClientRect().height) >= lastHeight) tell();
+    else less = setTimeout(tell, 250);
   }
   new ResizeObserver(size).observe(document.documentElement);
 

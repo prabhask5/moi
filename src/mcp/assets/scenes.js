@@ -70,7 +70,7 @@ window.moiScenes = (() => {
   // a day in 24 dots: full where it was up all hour, in another ink where it was not, small where nobody looked
   const day = (hours) => {
     const s = svg("svg", { class: "day", viewBox: "0 0 192 8", "aria-hidden": "true" });
-    (hours || []).slice(-24).forEach((h, i) => s.append(svg("circle", { cx: i * 8 + 4, cy: 4, r: h === null ? 1 : 3, class: h === null ? "un" : h === 1 ? "" : "lo", style: `--i:${i}` })));
+    (hours || []).slice(-24).forEach((h, i) => s.append(svg("circle", { cx: i * 8 + 4, cy: 4, r: h === null ? 1 : 3, class: h === null ? "un" : h === 1 ? "" : "lo" })));
     return s;
   };
   const APP = { up: "ok", down: "bad", failed: "bad", stopped: "bad" };
@@ -99,7 +99,7 @@ window.moiScenes = (() => {
       g.values.forEach((v, i) => {
         if (v === null) return;
         const h = Math.max(2, (v / full) * 44);
-        s.append(svg("rect", { x: i * 5 + 0.8, y: 46 - h, width: 3.4, height: h, rx: 1.2, class: v === high && high > 0 ? "hi" : "", style: `--i:${(i / n) * 14}` }));
+        s.append(svg("rect", { x: i * 5 + 0.8, y: 46 - h, width: 3.4, height: h, rx: 1.2, class: v === high && high > 0 ? "hi" : "" }));
       });
       box.append(top, s, el("span", "q sm", known.length ? `24 hours · at most ${high} ${g.unit}` : "no readings"));
       grid.append(box);
@@ -179,21 +179,21 @@ window.moiScenes = (() => {
     return line;
   };
   /** The changes, each with its ring: empty while only wanted, ticked once made. */
-  function changes(e, most, had) {
+  function changes(e, most) {
     const made = e.state === "done" && e.tool !== "moi_plan" ? e.changes.length : e.tool === "moi_plan" ? 0 : e.made || 0;
     const box = el("div", "marks made"), all = e.changes.slice(0, most);
     all.forEach((c, i) => {
-      const is = i < made, row = el("div", `mark${is && i < had ? " was" : ""}`), g = el("div", "g");
+      const is = i < made, row = el("div", "mark"), g = el("div", "g");
       g.append(el("b", "", c.what), sides(c));
       if (is && undoOf(c)) g.append(el("code", "", undoOf(c)));
       const now = e.state === "running" && i === made;
       const r = ring(is ? true : e.state === "failed" && i === made ? false : null);
       if (now) r.classList.add("now");
       row.append(r, g);
-      row.style.setProperty("--i", is ? Math.max(0, i - had) : i);
+      row.style.setProperty("--i", Math.min(i, 8));
       box.append(row);
     });
-    const out = el("div");
+    const out = el("div", "changes");
     out.append(box);
     if (e.changes.length > most) out.append(more(e.changes.length - most));
     return out;
@@ -294,7 +294,7 @@ window.moiScenes = (() => {
     if (kind === "root") box.append(terminal(e, o.most));
     if (e.state === "waiting") {
       box.append(el("p", "say", `It waits for you, because ${e.why || "it needs your yes"}.`));
-      if (e.changes) box.append(changes(e, o.most, 0));
+      if (e.changes) box.append(changes(e, o.most));
       if (e.until) box.append(drain(e, o.now));
       if (o.act) box.append(answer(e, o.act));
       return box;
@@ -304,7 +304,7 @@ window.moiScenes = (() => {
     const bad = e.state === "failed" || e.problem;
     if (bad) box.append(el("p", "wrong", e.says || "It failed."));
     if (e.changes) {
-      box.append(changes(e, o.most, o.had || 0));
+      box.append(changes(e, o.most));
       if (kind === "plan") {
         const why = e.waits ? `It would wait for you, because ${e.waits}.` : bad ? "" : "Nothing is changed yet.";
         if (why) box.append(el("p", "say", why));
@@ -327,16 +327,46 @@ window.moiScenes = (() => {
     return box;
   }
 
-  /** What a call shows. `o.most`: the most rows; `o.had`: how many changes were drawn as made before;
-      `o.act`: what its buttons do, `null` where there are none; `o.now`: the server's clock. */
+  /** What a call shows. `o.most`: the most rows; `o.act`: what its buttons do, `null` where there are none; `o.now`: the server's clock. */
   function draw(e, o) {
     const box = parts(e, o), mark = kindOf(e) === "root" ? null : stamp(e);
-    if (!mark) return box;
     // the stamp lands to the right of what it is about
     const both = el("div", "beside");
-    both.append(box, mark);
+    both.append(box);
+    if (mark) both.append(mark);
     return both;
   }
 
-  return { el, svg, button, plural, took, draw, kindOf };
+  /** Make `old`, which is on the page, into `next`: what is the same in both stays as it is, so only
+      what is new comes in, and what the user is typing is left alone. */
+  const kind = (n) => `${n.nodeName} ${(n.getAttribute("class") || "").split(" ")[0]}`;
+  function patch(old, next) {
+    if (old.isEqualNode(next) || ["DIV drain", "DIV answer"].includes(kind(next))) return;
+    if (!old.childElementCount || !next.childElementCount) {
+      if (next.getAttribute("class")) old.setAttribute("class", next.getAttribute("class"));
+      old.replaceChildren(...next.childNodes);
+      return;
+    }
+    if (next.getAttribute("class")) old.setAttribute("class", next.getAttribute("class"));
+    const had = [...old.children];
+    let after = null;
+    for (const n of [...next.children]) {
+      const at = had.findIndex((h) => kind(h) === kind(n));
+      let is = n;
+      if (at >= 0) {
+        // those passed over are gone
+        had.splice(0, at).forEach((h) => h.remove());
+        is = had.shift();
+        patch(is, n);
+      } else {
+        n.style.setProperty("--i", 0);
+        if (after) after.after(n);
+        else old.prepend(n);
+      }
+      after = is;
+    }
+    had.forEach((h) => h.remove());
+  }
+
+  return { el, svg, button, plural, took, draw, patch, kindOf };
 })();
