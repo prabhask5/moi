@@ -63,41 +63,44 @@ machines = "tests/e2e/whole.toml"
 needs = ["release"]
 nightly = { systems = ["ubuntu", "fedora"], first = "main" }
 
+# The six below hold a machine for some 18 minutes each, so they run at night and for a release alone;
+# `standards run testserver --on ci` runs one before.
+
 # The test server: everything of moi in a virtual machine, and a chat at its connector: what the user answers,
 # with yes, no and nothing, the windows and the passcode.
 [suite.testserver]
 machines = "tests/e2e/testserver.toml"
 needs = ["release"]
-nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+nightly = { systems = ["ubuntu", "fedora"], first = "night" }
 
 # The same server: every command with every grant.
 [suite.testserver-levels]
 machines = "tests/e2e/testserver-levels.toml"
 needs = ["release"]
-nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+nightly = { systems = ["ubuntu", "fedora"], first = "night" }
 
 # The same server: every change made and undone by a chat, and compared with before. Names and the ways in,
 # the apps with their updates, and all the rest, each on a server of its own.
 [suite.testserver-changes]
 machines = "tests/e2e/testserver-changes.toml"
 needs = ["release"]
-nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+nightly = { systems = ["ubuntu", "fedora"], first = "night" }
 
 [suite.testserver-changes-names]
 machines = "tests/e2e/testserver-changes-names.toml"
 needs = ["release"]
-nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+nightly = { systems = ["ubuntu", "fedora"], first = "night" }
 
 [suite.testserver-changes-apps]
 machines = "tests/e2e/testserver-changes-apps.toml"
 needs = ["release"]
-nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+nightly = { systems = ["ubuntu", "fedora"], first = "night" }
 
 # The same server in trouble: moi killed, the disk full, Docker or the network away, a reboot.
 [suite.testserver-crash]
 machines = "tests/e2e/testserver-crash.toml"
 needs = ["release"]
-nightly = { systems = ["ubuntu", "fedora"], first = "main" }
+nightly = { systems = ["ubuntu", "fedora"], first = "night" }
 
 # The names table installs on the real systems, and moi's answers are the package manager's own.
 [suite.systems]
