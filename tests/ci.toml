@@ -122,3 +122,17 @@ forbid = [
   { match = '''\b[Tt]he owner\b|\b[Aa]n owner's\b''', why = "\"you\" in README.md, \"the user\" elsewhere (an owner key or a file's owner is fine)", unless = '''words-ok: |\b[Tt]he owner(s|'s)? (key|keys|of)\b''' },
   { match = '\b0\.9\.[0-9]+\b|\b(an|the|by an|of an) (older|earlier) (moi|version|release)\b|\bCHANGELOG\b|\b(before|since|until|of|in) v?[0-9]+\.[0-9]+\.[0-9]+\b', why = "a version before 1.0.0, or what an older version did", unless = 'words-ok: |[a-z]:0\.9\.[0-9]', not-in = ["Cargo.toml", "Cargo.lock"] },
 ]
+
+# moi for iPhone. docs/iphone.md of standards has every key.
+[iphone]
+name = "moi"
+id = "moi"
+opens = ["moi"]
+rights = ["urgent"]
+
+[iphone.asks]
+face-id = "It opens moi when it sees you, if you switch that on."
+
+# The server's shell, drawn by a terminal that exists: MIT, and nothing of it reaches the network.
+[iphone.packages]
+SwiftTerm = "https://github.com/migueldeicaza/SwiftTerm 1.21.0"
