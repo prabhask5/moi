@@ -8,7 +8,12 @@ import Wire
 @MainActor @Observable
 final class Desk {
   let moi: Moi
-  init(_ moi: Moi) { self.moi = moi }
+  let lock: Lock
+  let choices: Choices
+  let ringer: Ringer
+  init(_ moi: Moi, lock: Lock, choices: Choices, ringer: Ringer) {
+    (self.moi, self.lock, self.choices, self.ringer) = (moi, lock, choices, ringer)
+  }
 
   // MARK: The server
 
@@ -153,6 +158,19 @@ final class Desk {
     return now - last.at > .milliseconds(250)
   }
 
+  /// Counts the times the page that is there arrives anew: out of the opening, the lock, Connect, or when the server
+  /// answers again.
+  private(set) var arrivals = 0
+  func arrives() {
+    firstDelay = 0.06
+    side = 1
+    arrivals += 1
+  }
+  /// The stamp of an approval hangs over everything, the keypad's sheet, too.
+  let stamp = StampTool()
+  /// A metric, opened as a week.
+  var opened: Metric?
+
   /// Counts the sheets of acetate that are lifted off the page, for the context link.
   var lifts = 0
 
@@ -185,7 +203,7 @@ final class Desk {
   }
 
   var hasBar: Bool {
-    all.pages != .mcp && !(looks[top.id]?.bare ?? false) && dock(top.id) == 0 && !types
+    !all.isForSessionsOnly && !(looks[top.id]?.bare ?? false) && dock(top.id) == 0 && !types
   }
 
   // MARK: What is asked over a page

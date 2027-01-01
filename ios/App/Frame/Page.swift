@@ -30,6 +30,9 @@ struct Page<Content: View, End: View>: View {
   @Environment(\.leaf) private var leaf
   @Environment(\.screen) private var screen
   @State private var at = ScrollPosition(edge: .top)
+  /// Which arrival it came with: one that is covered does not come again.
+  @State private var was = 0
+  @State private var low = false
 
   init(
     _ title: String?, sub: String? = nil, art: Art = .none, bare: Bool = false,
@@ -62,6 +65,8 @@ struct Page<Content: View, End: View>: View {
           content
         }
         .foregroundStyle(Ink.text)
+        .offset(y: low ? 26 : 0)
+        .opacity(low ? 0 : 1)
         .padding(.top, art.isNone ? screen.top + 63 : 18)
         .padding(.horizontal, 20)
         .padding(.bottom, dock > 0 ? dock + 34 : bare ? 60 : 132)
@@ -83,12 +88,22 @@ struct Page<Content: View, End: View>: View {
       if desk.top.id == leaf { withAnimation(.easeOut(duration: 0.35)) { at.scrollTo(edge: .top) } }
     }
     .background { Paper() }
-    .onAppear { desk.looks(leaf, Look(bare: bare, goesBack: back != nil), back: back) }
+    .onChange(of: desk.arrivals) {
+      guard desk.top.id == leaf else { return }
+      was = desk.arrivals
+      low = true
+      withAnimation(Move.spring.delay(0.06)) { low = false }
+    }
+    .onAppear {
+      was = desk.arrivals 
+      desk.looks(leaf, Look(bare: bare, goesBack: back != nil), back: back)
+    }
     .onChange(of: Look(bare: bare, goesBack: back != nil)) { desk.looks(leaf, $1, back: back) }
   }
 
   @ViewBuilder private var prints: some View {
-    let first = PrintCue(.lays(side: desk.side), id: 0, delay: desk.firstDelay)
+    let first = PrintCue(
+      .lays(side: desk.side), id: desk.top.id == leaf ? desk.arrivals : was, delay: desk.firstDelay)
     let rises = screen.top + 39
     switch art {
     case .none: EmptyView()
