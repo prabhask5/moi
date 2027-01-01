@@ -23,6 +23,8 @@ PrintView(print, height: 200, cue: PrintCue(.rings, id: rung))   // .lays() .rin
 
 A tap on a print presses it. `Picture.inks` are the inks a picture has where nothing else says so.
 
+`Print`, the inks, the curves and the pictures are in `Shared`, for widgets too, with what stands still there (`Shared/PrintPicture.swift`): `PrintPicture(print, width:height:)`, `DotLine(0.4)`, `DotRing(0.8)`.
+
 ## The stamp
 
 ```swift
