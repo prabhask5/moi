@@ -102,7 +102,8 @@
     func knows(_ why: String) async -> Bool {
       if why.isEmpty { return true }
       // (still: it looks for as long as the picture takes)
-      try? await Task.sleep(for: Standards.still && knows == true ? .seconds(60) : .milliseconds(1100))
+      try? await Task.sleep(
+        for: Standards.still && knows == true ? .seconds(60) : .milliseconds(1100))
       return knows ?? false
     }
   }
@@ -158,7 +159,8 @@
           desk.isle.say(
             Isle.News(
               key: "need photos", mark: .print(Print(.phone, .b)), title: "Claude, checks asks",
-              words: "Remove photos.example.com", button: "See", asks: true) {})
+              words: "Remove photos.example.com", button: "See", asks: true
+            ) {})
         },
         "let-in": at(nil, "/let-in") { _, world in
           await world.change {
@@ -185,7 +187,8 @@
       ("home/nothing-needs-you", "/"), ("home/something-is-wrong", "/"), ("home/much-at-once", "/"),
       ("home/the-server-is-starting", "/"), ("home/everything-is-up", "/"),
       ("home/one-did-not-come-back", "/"), ("home/no-phone-can-ring", "/"),
-      ("apps/all-are-up", "/apps"), ("apps/at-work", "/apps"), ("apps/stopped-not-watched", "/apps"),
+      ("apps/all-are-up", "/apps"), ("apps/at-work", "/apps"),
+      ("apps/stopped-not-watched", "/apps"),
       ("apps/muted", "/apps"), ("apps/in-devbox", "/apps"), ("apps/one-app-only", "/apps"),
       ("apps/twenty-apps", "/apps"), ("apps/no-app-has-a-name", "/apps"),
       ("apps/an-app", "/apps/notes"), ("apps/a-new-version", "/apps/photos"),
@@ -208,18 +211,21 @@
       ("server/metrics", "/server/metrics"), ("server/a-check-fails", "/server/metrics"),
       ("server/without-beszel", "/server/metrics"), ("server/what-cant-be-read", "/server/metrics"),
       ("server/backed-up", "/server/backups"), ("server/backing-up", "/server/backups"),
-      ("server/not-off-this-server", "/server/backups"), ("server/no-backup-yet", "/server/backups"),
+      ("server/not-off-this-server", "/server/backups"),
+      ("server/no-backup-yet", "/server/backups"),
       ("server/adguard", "/server/adguard"), ("server/adguard-long-addresses", "/server/adguard"),
       ("server/set-up-wrong", "/server/adguard"), ("server/secrets", "/server/secrets"),
       ("server/two-are-not-right", "/server/secrets"),
-      ("server/a-new-one", "/server/secrets/github"), ("server/no-such-secret", "/server/secrets/none"),
+      ("server/a-new-one", "/server/secrets/github"),
+      ("server/no-such-secret", "/server/secrets/none"),
       ("server/logs", "/server/logs"), ("server/nothing-yet", "/server/logs"),
       ("server/devbox-is-asleep", "/server/devbox"), ("server/waking-up", "/server/devbox"),
       ("server/awake", "/server/devbox"), ("server/being-updated", "/server/devbox"),
       ("server/it-doesnt-answer", "/server/devbox"), ("settings/settings", "/settings"),
       ("settings/connection", "/settings/connection"), ("settings/lock-off", "/settings/lock"),
       ("settings/passcode", "/settings/passcode"),
-      ("settings/passcode-none-yet", "/settings/passcode"), ("settings/devices", "/settings/devices"),
+      ("settings/passcode-none-yet", "/settings/passcode"),
+      ("settings/devices", "/settings/devices"),
       ("settings/only-this-one", "/settings/devices"), ("settings/api-tokens", "/settings/tokens"),
       ("settings/notifications", "/settings/notifications"),
       ("settings/context-link-open", "/settings/links"),

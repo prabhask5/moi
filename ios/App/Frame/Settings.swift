@@ -11,7 +11,8 @@ struct SettingsPage: View {
     let s = desk.all.settings
     let link = s.link.flatMap { $0.isOpen(now: desk.now) ? $0 : nil }
     let choices = desk.choices
-    Page("Settings", art: .row([Print(.bell, .b), Print(.key, .c), Print(.lock, .a)], height: 110)) {
+    Page("Settings", art: .row([Print(.bell, .b), Print(.key, .c), Print(.lock, .a)], height: 110))
+    {
       Newer()
       Lead(
         "Connection", "\(desk.all.address?.name ?? ""), \(desk.away ? "not answering" : "live")"
@@ -132,7 +133,8 @@ struct LockSettings: View {
     let lock = desk.lock
     Page(
       "Lock",
-      sub: "A passcode of this iPhone's own, chosen here and kept here. It opens with no signal, too."
+      sub:
+        "A passcode of this iPhone's own, chosen here and kept here. It opens with no signal, too."
     ) {
       Row(
         "Lock moi", lock.isOn ? "On" : "Off",
@@ -189,7 +191,8 @@ struct PasscodeSettings: View {
           desk.chooses(.server)
         }
       } else {
-        Lead("Choose one in Safari", "6 to 12 digits. Then moi opens on every device.", sign: .out) {
+        Lead("Choose one in Safari", "6 to 12 digits. Then moi opens on every device.", sign: .out)
+        {
           web()
         }
       }
@@ -432,14 +435,16 @@ struct LinkSettings: View {
           lead: { SmallPrint(Print(.tunnel, .ghost)) })
       }
       if let link { Held(Broken.at(link.address)).struck(desk.shows(.newAddress)) }
-      Key(open == nil ? "Open it and copy" : "Copy it again", .main, .wide, of: .link, sign: .link) {
+      Key(open == nil ? "Open it and copy" : "Copy it again", .main, .wide, of: .link, sign: .link)
+      {
         Task { await desk.link() }
       }
       Foot("Copying it puts today's description there, and starts the hour anew.")
       if link != nil {
         Heading("Given it to somebody by mistake?")
-        Says("Make a new address", "The one above never shows anything again, wherever it was pasted.")
-        { Key("New address", .red, of: .newAddress) { desk.newAddress() } }
+        Says(
+          "Make a new address", "The one above never shows anything again, wherever it was pasted."
+        ) { Key("New address", .red, of: .newAddress) { desk.newAddress() } }
       }
     }
   }
@@ -464,7 +469,8 @@ struct AboutSettings: View {
     let moi = desk.all
     Page(
       "moi",
-      sub: "Version \(Standards.version) on your iPhone, and \(moi.settings.version) on \(moi.host).",
+      sub:
+        "Version \(Standards.version) on your iPhone, and \(moi.settings.version) on \(moi.host).",
       art: .one(Print(.tag, .c, cell: 4.4, fit: 1.02))
     ) {
       Lead("The API", "For a script or an app of your own", sign: .out) {
@@ -495,7 +501,8 @@ struct RingPage: View {
     Page(
       rang ? "It rang" : "You are in",
       sub: rang
-        ? "This iPhone is set up. E-mails go on as before." : "This iPhone is set up, and stays quiet.",
+        ? "This iPhone is set up. E-mails go on as before."
+        : "This iPhone is set up, and stays quiet.",
       art: .row([Print(.phone, .a), Print(.key, .b), Print(.bell, .c)], height: 170), bare: true
     ) {
       Row("Connected", desk.all.address?.name ?? "", lead: { Step(.done) })

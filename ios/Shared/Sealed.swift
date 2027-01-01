@@ -50,7 +50,8 @@ nonisolated enum Sealed {
 nonisolated extension Data {
   /// base64url, without its end.
   var url64: String {
-    base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "")
+    base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing(
+      "=", with: "")
   }
   init?(url64 text: String) {
     var all = text.replacing("-", with: "+").replacing("_", with: "/")

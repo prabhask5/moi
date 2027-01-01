@@ -201,7 +201,9 @@ private struct ServerView: View {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 0) {
           ForEach(0..<4, id: \.self) { i in
-            Wide(print: Print(.phone, i < it.needs.count ? Self.inks[i] : .ghost, cell: 2.8), height: 96)
+            Wide(
+              print: Print(.phone, i < it.needs.count ? Self.inks[i] : .ghost, cell: 2.8),
+              height: 96)
           }
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -384,7 +386,8 @@ private struct DayCurve: View {
       let pitch = 5.0
       let s = pitch * 0.7071
       for i in 0...Int(size.width / s) {
-        let at = min(Int((Double(i) * s / size.width * Double(day.count - 1)).rounded()), day.count - 1)
+        let at = min(
+          Int((Double(i) * s / size.width * Double(day.count - 1)).rounded()), day.count - 1)
         let top = size.height * (1 - (day[at] ?? 0))
         for j in 0...Int(size.height / s) where (i + j).isMultiple(of: 2) {
           let y = Double(j) * s

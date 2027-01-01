@@ -95,8 +95,10 @@ struct SaidView: View {
         .opacity(said.goesAt == nil ? 0 : 1)
         .onChange(of: said.goesAt, initial: true) {
           guard let end = said.goesAt else { return }
-          let left = max(0, Double((end - .now).components.attoseconds) / 1e18
-            + Double((end - .now).components.seconds))
+          let left = max(
+            0,
+            Double((end - .now).components.attoseconds) / 1e18
+              + Double((end - .now).components.seconds))
           part = min(1, left / whole)
           withAnimation(.linear(duration: left)) { part = 0 }
         }
@@ -107,7 +109,8 @@ struct SaidView: View {
   private struct Under: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-      content.scaleEffect(x: on ? 0.82 : 1, y: on ? 0.7 : 1).offset(y: on ? 70 : 0).opacity(on ? 0 : 1)
+      content.scaleEffect(x: on ? 0.82 : 1, y: on ? 0.7 : 1).offset(y: on ? 70 : 0).opacity(
+        on ? 0 : 1)
     }
   }
 }

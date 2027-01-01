@@ -64,7 +64,10 @@ final class Desk {
   private var justCame: (at: ContinuousClock.Instant, words: String)?
 
   func go(_ place: Place) {
-    guard place != top.place else { return toTop += 1 }
+    guard place != top.place else {
+      toTop += 1
+      return
+    }
     if place == .terminal { return terminal() }
     show(place)
   }
@@ -91,7 +94,8 @@ final class Desk {
     if tab == place, leaves.first?.place == place {
       guard leaves.count > 1 else {
         Feel.play(.tick, .paper)
-        return toTop += 1
+        toTop += 1
+        return
       }
       Feel.play(.tick, .paper)
       isTurn = false
@@ -299,8 +303,9 @@ final class Desk {
   func done(_ title: String, _ line: String? = nil) {
     said.say(line.map { .says(title, about: $0, key: UUID().uuidString) } ?? .done(title))
   }
-  func undo(_ title: String, label: String = "Undo", run: @escaping @MainActor @Sendable () async -> Void)
-  {
+  func undo(
+    _ title: String, label: String = "Undo", run: @escaping @MainActor @Sendable () async -> Void
+  ) {
     said.say(.undo(title, label: label, run: run))
   }
   /// *That was not done.*, with the server's sentence, and the same again.

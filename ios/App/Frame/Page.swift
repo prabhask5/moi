@@ -95,7 +95,7 @@ struct Page<Content: View, End: View>: View {
       withAnimation(Move.spring.delay(0.06)) { low = false }
     }
     .onAppear {
-      was = desk.arrivals 
+      was = desk.arrivals
       desk.looks(leaf, Look(bare: bare, goesBack: back != nil), back: back)
     }
     .onChange(of: Look(bare: bare, goesBack: back != nil)) { desk.looks(leaf, $1, back: back) }

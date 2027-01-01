@@ -164,7 +164,12 @@ struct ChoosePage: View {
     var isOnlyNow = false
     /// Does it: nil when it is done, else what stands under the dots, and the first step comes again.
     let done: (_ now: String?, _ new: String) async -> Wrong?
-    enum Wrong { case now(String), rests(Date), new(String), over }
+    enum Wrong {
+      case now(String)
+      case rests(Date)
+      case new(String)
+      case over
+    }
   }
   let steps: Steps
   let leaves: () -> Void
@@ -177,7 +182,8 @@ struct ChoosePage: View {
   @State private var away = false
 
   var body: some View {
-    let words = at == 0 ? steps.now! : at == 1 ? steps.new : ("Once more", "So that it is the one you meant.")
+    let words =
+      at == 0 ? steps.now! : at == 1 ? steps.new : ("Once more", "So that it is the one you meant.")
     ZStack(alignment: .top) {
       Paper().opacity(away ? 0 : 1)
       VStack(spacing: 0) {
@@ -185,9 +191,11 @@ struct ChoosePage: View {
         VStack(spacing: 5) {
           Text(words.0).face(25, .semibold, .serif, most: 1.2).slipped(1.5, 1)
             .accessibilityAddTraits(.isHeader)
-          Text(words.1).face(14, most: 1.2).foregroundStyle(Ink.quiet).multilineTextAlignment(.center)
-          Keypad(typing: typing, spare: at == 1 && typing.digits < Lock.longest ? "Longer" : "Not now")
-          {
+          Text(words.1).face(14, most: 1.2).foregroundStyle(Ink.quiet).multilineTextAlignment(
+            .center)
+          Keypad(
+            typing: typing, spare: at == 1 && typing.digits < Lock.longest ? "Longer" : "Not now"
+          ) {
             if at == 1, typing.digits < Lock.longest {
               Feel.play(.tick, .ink)
               withAnimation(Move.pop) { typing.digits += 1 }

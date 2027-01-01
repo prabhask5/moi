@@ -85,9 +85,10 @@ struct Acetate: ViewModifier {
           if slip { shape.fill(Ink.slip).offset(x: 3, y: 3) }
           shape.fill(Ink.paper)
           shape.fill(Ink.film)
-          shape.fill(LinearGradient(
-            stops: [.init(color: Ink.lit, location: 0), .init(color: .clear, location: 0.38)],
-            startPoint: .topLeading, endPoint: .bottomTrailing))
+          shape.fill(
+            LinearGradient(
+              stops: [.init(color: Ink.lit, location: 0), .init(color: .clear, location: 0.38)],
+              startPoint: .topLeading, endPoint: .bottomTrailing))
           shape.strokeBorder(line, lineWidth: 0.8)
           shape.strokeBorder(
             LinearGradient(

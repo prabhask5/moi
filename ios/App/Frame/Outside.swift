@@ -77,8 +77,9 @@ final class Outside {
   nonisolated private static func update(_ id: String, _ to: Contents) {
     Task { await Activity<MoiActivityAttributes>.activities.first { $0.id == id }?.update(to) }
   }
-  nonisolated private static func end(_ id: String, _ last: Contents?, _ how: ActivityUIDismissalPolicy)
-  {
+  nonisolated private static func end(
+    _ id: String, _ last: Contents?, _ how: ActivityUIDismissalPolicy
+  ) {
     Task {
       await Activity<MoiActivityAttributes>.activities.first { $0.id == id }?
         .end(last, dismissalPolicy: how)

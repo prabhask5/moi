@@ -88,7 +88,8 @@ struct ConnectPage: View {
         }
         .accessibilityLabel(name)
         Button("Paste") {
-          guard let found = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard
+            let found = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines)
           else { return }
           text.wrappedValue = found
           Feel.play(.tap, .tube)

@@ -262,8 +262,10 @@ private enum Relay {
     switch (status, answer["why"]?.text) {
     case (409, "unknown"):
       throw .init(
-        why: "Your dashboard doesn't know this iPhone yet. Open the app's page there once in Safari.")
-    case (409, _): throw .init(why: "Your dashboard has no key from Apple yet, so nothing can ring.")
+        why:
+          "Your dashboard doesn't know this iPhone yet. Open the app's page there once in Safari.")
+    case (409, _):
+      throw .init(why: "Your dashboard has no key from Apple yet, so nothing can ring.")
     case (404, _): throw .init(why: "Your dashboard is older. Update it, and try again.")
     case (403, _): throw .init(why: "This app is not shared with this iPhone any more.")
     default: throw .init(why: "Your dashboard didn't answer. Try again.")
@@ -274,7 +276,8 @@ private enum Relay {
   }
 
   private static func ask(_ method: String, _ body: JSON) async -> (Int, JSON)? {
-    guard let at = said("StandardsUpdates").flatMap(URL.init(string:)), let key = said("StandardsKey")
+    guard let at = said("StandardsUpdates").flatMap(URL.init(string:)),
+      let key = said("StandardsKey")
     else { return nil }
     var request = URLRequest(
       url: at.appending(path: "push"), cachePolicy: .reloadIgnoringLocalCacheData,

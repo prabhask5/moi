@@ -37,7 +37,8 @@ extension Desk {
   /// The passcode is asked for, and `work` is done with it. Wrong: the same keypad stays. `work` calls `accepted` as
   /// soon as the server took it.
   func prove(
-    _ title: String, _ line: String, stay: String = "Stay", digits: @escaping (Int) -> Void = { _ in },
+    _ title: String, _ line: String, stay: String = "Stay",
+    digits: @escaping (Int) -> Void = { _ in },
     wrong: @escaping () -> Void = {}, off: @escaping () -> Void = {},
     _ work: @escaping (String, @escaping @MainActor () -> Void) async -> Outcome
   ) {
@@ -70,12 +71,14 @@ extension Desk {
 
   /// The same for one deed: nil when it was called off. What went wrong afterwards is the caller's to say.
   func prove(
-    _ title: String, _ line: String, stay: String = "Stay", digits: @escaping (Int) -> Void = { _ in },
+    _ title: String, _ line: String, stay: String = "Stay",
+    digits: @escaping (Int) -> Void = { _ in },
     wrong: @escaping () -> Void = {}, accepted: @escaping @MainActor () -> Void = {}, _ deed: Deed
   ) async -> Outcome? {
     await withCheckedContinuation { (then: CheckedContinuation<Outcome?, Never>) in
-      prove(title, line, stay: stay, digits: digits, wrong: wrong, off: { then.resume(returning: nil) })
-      { passcode, went in
+      prove(
+        title, line, stay: stay, digits: digits, wrong: wrong, off: { then.resume(returning: nil) }
+      ) { passcode, went in
         let how = await self.moi.press(deed, passcode: passcode) {
           accepted()
           went()

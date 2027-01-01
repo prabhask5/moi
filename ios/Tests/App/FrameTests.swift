@@ -10,9 +10,11 @@ import Wire
 @MainActor @Suite struct FrameTests {
   @Test(arguments: [
     ("/", Place.home), ("/apps/photos", .app("photos")), ("/approve/FAKEid", .approval("FAKEid")),
-    ("/mcp-sessions/laptop/writes", .writes("laptop")), ("/mcp-sessions/checks/root", .root("checks")),
+    ("/mcp-sessions/laptop/writes", .writes("laptop")),
+    ("/mcp-sessions/checks/root", .root("checks")),
     ("/server/secrets/github", .secret("github")), ("/server/logs", .logs),
-    ("/settings/devices", .devices), ("/let-in", .letIn), ("/nowhere/at/all", .missing("/nowhere/at/all")),
+    ("/settings/devices", .devices), ("/let-in", .letIn),
+    ("/nowhere/at/all", .missing("/nowhere/at/all")),
   ])
   func aPathOpensItsPage(path: String, place: Place) { #expect(Place(path: path) == place) }
 

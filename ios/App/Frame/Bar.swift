@@ -13,7 +13,9 @@ struct Bar: View {
     HStack(spacing: 0) {
       ForEach(Place.tabs, id: \.self) { place in
         let on = place == tab
-        Button { desk.turn(to: place) } label: {
+        Button {
+          desk.turn(to: place)
+        } label: {
           VStack(spacing: 2) {
             Drawn(glyph(place), on: on).frame(width: 24, height: 24)
               .overlay(alignment: .topTrailing) { if place == .home { count.offset(x: 9, y: -4) } }
@@ -46,7 +48,9 @@ struct Bar: View {
     }
     .padding(4)
     .frame(height: 62)
-    .animation(calm ? .easeOut(duration: 0.16) : .spring(response: 0.42, dampingFraction: 0.78), value: tab)
+    .animation(
+      calm ? .easeOut(duration: 0.16) : .spring(response: 0.42, dampingFraction: 0.78), value: tab
+    )
     .glassEffect(.regular.interactive(), in: .capsule)
     .scaleEffect(x: small ? 0.84 : 1, y: small ? 0.78 : 1)
     .offset(y: small ? 12 : 0)
@@ -98,7 +102,9 @@ struct Top: View {
             .accessibilityHidden(true)
             .transition(.opacity)
         } else {
-          Button { desk.back() } label: {
+          Button {
+            desk.back()
+          } label: {
             Drawn(.back).frame(width: 22, height: 22).offset(x: -1)
               .frame(width: 44, height: 44).contentShape(.circle)
           }
@@ -126,7 +132,7 @@ struct Top: View {
   }
 
   private func hasTools(_ place: Place) -> Bool {
-    guard desk.!all.isForSessionsOnly else { return place.tab != nil }
+    guard desk .! all.isForSessionsOnly else { return place.tab != nil }
     switch place {
     case .approval, .writes, .root, .settings: return false
     default: return place.tab != nil
@@ -141,7 +147,9 @@ struct Top: View {
         .glassEffect(.regular, in: .capsule)
         .accessibilityIdentifier("away")
     } else if let root = windows.first(where: { $0.kind == .root }) {
-      Button { desk.go(.root(root.grant)) } label: {
+      Button {
+        desk.go(.root(root.grant))
+      } label: {
         HStack(spacing: 7) {
           Circle().fill(.white).frame(width: 8, height: 8)
           Text("root is on")
@@ -151,9 +159,13 @@ struct Top: View {
       .buttonStyle(.plain)
       .glassEffect(.regular.tint(Ink.stamp).interactive(), in: .capsule)
       .disabled(place == .root(root.grant))
-    } else if let write = windows.first(where: { $0.kind == .write }), place != .writes(write.grant) {
-      Button { desk.go(.writes(write.grant)) } label: {
-        Text("writes · \(Core.Say.roughly(write.until - desk.now))").chip().foregroundStyle(Ink.stamp)
+    } else if let write = windows.first(where: { $0.kind == .write }), place != .writes(write.grant)
+    {
+      Button {
+        desk.go(.writes(write.grant))
+      } label: {
+        Text("writes · \(Core.Say.roughly(write.until - desk.now))").chip().foregroundStyle(
+          Ink.stamp)
       }
       .buttonStyle(.plain)
       .glassEffect(.regular.interactive(), in: .capsule)
@@ -162,7 +174,9 @@ struct Top: View {
 
   private var tools: some View {
     HStack(spacing: 0) {
-      Button { link() } label: {
+      Button {
+        link()
+      } label: {
         Drawn(copied ? .tick : .link).frame(width: 23, height: 23)
           .scaleEffect(desk.shows(.link) && takes ? 0.62 : 1)
           .animation(
@@ -174,7 +188,9 @@ struct Top: View {
       .opacity(desk.takes(.link) || desk.moi.isAtWork(.link) ? 1 : 0.38)
       .accessibilityLabel("Copy a context link")
       .accessibilityValue(desk.shows(.link) ? "at work" : "")
-      Button { desk.go(.settings) } label: {
+      Button {
+        desk.go(.settings)
+      } label: {
         Drawn(.settings).frame(width: 23, height: 23).frame(width: 46, height: 44)
           .contentShape(.rect)
       }

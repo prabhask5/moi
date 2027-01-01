@@ -91,7 +91,9 @@ import Wire
     let made = salt.withUnsafeMutableBytes {
       SecRandomCopyBytes(kSecRandomDefault, $0.count, $0.baseAddress!)
     }
-    guard made == errSecSuccess, let hash = await Self.hash(code, salt, rounds) else { return false }
+    guard made == errSecSuccess, let hash = await Self.hash(code, salt, rounds) else {
+      return false
+    }
     var new = Kept(salt: salt, hash: hash, rounds: rounds, digits: code.count)
     if let kept {
       new.face = kept.face
@@ -200,7 +202,8 @@ import Wire
 
   // MARK: The hash
 
-  @concurrent nonisolated private static func hash(_ code: String, _ salt: Data, _ rounds: Int) async
+  @concurrent nonisolated private static func hash(_ code: String, _ salt: Data, _ rounds: Int)
+    async
     -> Data?
   {
     var out = [UInt8](repeating: 0, count: 32)

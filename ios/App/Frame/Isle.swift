@@ -5,7 +5,11 @@ import SwiftUI
 @MainActor @Observable
 final class Isle {
   struct News: Identifiable {
-    enum Mark: Equatable { case print(Print), lamp(Bool), face }
+    enum Mark: Equatable {
+      case print(Print)
+      case lamp(Bool)
+      case face
+    }
     /// Another one with the same key takes its place.
     let key: String
     let mark: Mark

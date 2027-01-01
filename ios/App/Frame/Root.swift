@@ -37,7 +37,9 @@ struct Root: View {
     }
     .ignoresSafeArea(.keyboard)
     .environment(desk)
-    .preferredColorScheme(desk.top.place == .terminal && !desk.lock.isLocked ? .dark : desk.choices.scheme)
+    .preferredColorScheme(
+      desk.top.place == .terminal && !desk.lock.isLocked ? .dark : desk.choices.scheme
+    )
     .statusBarHidden(desk.isle.shown.map { $0.mark != .face } ?? false)
     .onReceive(
       NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
@@ -69,7 +71,8 @@ struct Root: View {
       StampStage2()
       if let metric = desk.opened {
         MetricOpened(metric: metric).transition(
-          calm ? .opacity : .scale(scale: 0.8).combined(with: .offset(y: 40)).combined(with: .opacity))
+          calm
+            ? .opacity : .scale(scale: 0.8).combined(with: .offset(y: 40)).combined(with: .opacity))
       }
       if let what = desk.choosing {
         ChoosePage(steps: desk.steps(what)) { desk.choosing = nil }
@@ -119,7 +122,9 @@ struct Root: View {
         Pages()
           .saturation(desk.moi.isOld ? 0 : 1)
           .opacity(desk.moi.isOld ? 0.8 : 1)
-          .animation(desk.moi.isOld ? .easeInOut(duration: 0.7) : .easeOut(duration: 0.15), value: desk.moi.isOld)
+          .animation(
+            desk.moi.isOld ? .easeInOut(duration: 0.7) : .easeOut(duration: 0.15),
+            value: desk.moi.isOld)
         LinearGradient(
           stops: [.init(color: Ink.paper, location: 0.2), .init(color: .clear, location: 1)],
           startPoint: .top, endPoint: .bottom
@@ -176,7 +181,8 @@ private struct Pages: View {
           .transition(
             calm
               ? .opacity.animation(.easeOut(duration: 0.16))
-              : .modifier(active: Away(leaf: leaf.id, on: true), identity: Away(leaf: leaf.id, on: false)))
+              : .modifier(
+                active: Away(leaf: leaf.id, on: true), identity: Away(leaf: leaf.id, on: false)))
       }
     }
     .overlay(alignment: .leading) {
@@ -189,9 +195,11 @@ private struct Pages: View {
 
   /// The shadow of a page on the one under it.
   private var edge: some View {
-    LinearGradient(colors: [.clear, .black.opacity(0.3)], startPoint: .leading, endPoint: .trailing)
-      .frame(width: 34).offset(x: -34)
-      .frame(maxWidth: .infinity, alignment: .leading)
+    LinearGradient(
+      colors: [.clear, .black.opacity(0.3)], startPoint: .leading, endPoint: .trailing
+    )
+    .frame(width: 34).offset(x: -34)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var pull: some Gesture {
@@ -329,8 +337,10 @@ private struct Shut: View {
       VStack(spacing: 12) {
         SmallPrint(Print(.door, .ghost), size: 120)
         Text("This app is closed.").face(31, .semibold, .serif, most: 1.3).slipped()
-        Text(by.isEmpty ? "It is not shared with you any more." : "\(by) no longer shares this app.")
-          .face(15).foregroundStyle(Ink.quiet)
+        Text(
+          by.isEmpty ? "It is not shared with you any more." : "\(by) no longer shares this app."
+        )
+        .face(15).foregroundStyle(Ink.quiet)
       }
       .multilineTextAlignment(.center)
       .foregroundStyle(Ink.text)

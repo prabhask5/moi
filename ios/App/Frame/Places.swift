@@ -5,7 +5,8 @@ enum Place: Hashable {
   case home, apps, terminal, sessions, server
   case app(String)
   case approval(String)
-  case writes(String), root(String)
+  case writes(String)
+  case root(String)
   case letIn
   case metrics, backups, adguard, secrets, logs, devbox
   case secret(String)
