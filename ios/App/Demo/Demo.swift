@@ -67,7 +67,7 @@
       let world = World(how.scene, still: Standards.still)
       let pocket = Pocket()
       let folder = URL.temporaryDirectory.appending(path: "step-\(UUID().uuidString)")
-      let moi = Moi(transport: world, vault: pocket, folder: folder, sockets: world)
+      let moi = Moi(transport: world, sockets: world, vault: pocket, folder: folder)
       let choices = Choices(in: nil)
       let ringer = Ringer(choices)
       let lock = Lock(in: pocket, rounds: 1000, biometry: Faces(knows: how.face))
@@ -77,9 +77,9 @@
         _ = await lock.choose("123456")
         if locks { _ = await lock.useFace(true, why: "") }
       }
-      if how.connected {
-        let address = try! Address(typed: World.address)
-        _ = await moi.enter(Account(address: address, token: World.token), About())
+      if how.connected, let address = try? Address(typed: World.address) {
+        Account(address: address, token: World.token).keep(in: pocket)
+        await moi.start()
         for _ in 0..<200 where moi.stage != .open && how.waits {
           try? await Task.sleep(for: .milliseconds(10))
         }
@@ -118,11 +118,11 @@
       /// Locked: with Face ID, or without.
       var lock: Bool?
       var face: Bool?
-      var then: ((Desk, World) async -> Void)?
+      var then: (@MainActor (Desk, World) async -> Void)?
     }
 
     private static func at(
-      _ scene: String?, _ path: String, then: ((Desk, World) async -> Void)? = nil
+      _ scene: String?, _ path: String, then: (@MainActor (Desk, World) async -> Void)? = nil
     ) -> Step { Step(scene: scene, path: path, then: then) }
 
     static let all: [String: Step] = {

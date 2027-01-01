@@ -56,7 +56,7 @@ struct Start: View {
       .onChange(of: phase, initial: true) { _, now in
         let desk = Made.desk
         desk.moi.sight(now == .active)
-        desk.moi.shell.seen(now == .active)
+        desk.moi.shell.line?.seen(now == .active)
         switch now {
         case .active:
           desk.lock.comesBack()
