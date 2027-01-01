@@ -153,6 +153,9 @@ final class Desk {
     return now - last.at > .milliseconds(250)
   }
 
+  /// Counts the sheets of acetate that are lifted off the page, for the context link.
+  var lifts = 0
+
   // MARK: What a page asks of the frame
 
   private(set) var looks: [Int: Look] = [:]
