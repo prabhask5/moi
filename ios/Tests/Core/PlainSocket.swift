@@ -22,6 +22,8 @@ import Synchronization
     private let frames: AsyncThrowingStream<Frame, any Error>
     private let code = Mutex<Int?>(nil)
     private let sending = Mutex(())
+    /// What is to go out once the server said 101: sent before it, it would be taken for the rest of the request.
+    private let early = Mutex<[Data]?>([])
 
     init(_ url: URL) {
       handle = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
@@ -89,6 +91,10 @@ import Synchronization
       guard String(decoding: head, as: UTF8.self).contains(" 101 ") else {
         return tap.finish(throwing: URLError(.badServerResponse))
       }
+      early.withLock {
+        for data in $0 ?? [] { write(data) }
+        $0 = nil
+      }
       var (whole, kind): ([UInt8], UInt8) = ([], 0)
       while let first = read(2) {
         var count = Int(first[1] & 0x7F)
@@ -127,7 +133,8 @@ import Synchronization
       let mask = (0..<4).map { _ in UInt8.random(in: 0...255) }
       out += mask
       out += body.enumerated().map { $1 ^ mask[$0 % 4] }
-      write(out)
+      let data = out
+      early.withLock { if $0 == nil { write(data) } else { $0?.append(data) } }
     }
 
     var closedWith: Int? { code.withLock { $0 } }

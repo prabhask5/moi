@@ -79,7 +79,7 @@ struct RealTests {
     }
     line.ended = { ended += 1 }
     line.resize(Line.Size(columns: 80, rows: 24))
-    try #require(await eventually { line.state == .open })
+    try #require(await eventually { line.state == .open }, "\(line.state)")
     #expect(line.type(Data("echo $((6*7))-moi\r".utf8)))
     #expect(await eventually { text.contains("42-moi") })
     // it comes back, and what was printed is drawn anew

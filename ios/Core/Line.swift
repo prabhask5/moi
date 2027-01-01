@@ -135,7 +135,9 @@ public final class Line {
     /// What goes out, in the order it was typed.
     let out: AsyncStream<Frame>.Continuation
     let came: Came
+    /// Nothing was printed yet; what is typed meanwhile goes out right after it.
     var isFresh = true
+    var held: [Data] = []
     var work: [Task<Void, Never>] = []
 
     init(_ socket: any Socket, _ out: AsyncStream<Frame>.Continuation) {
@@ -187,7 +189,9 @@ public final class Line {
     // (a server takes a message of a megabyte at the most, and what is pasted may be more)
     var rest = bytes[...]
     while !rest.isEmpty {
-      now.out.yield(.data(Data(rest.prefix(65_536))))
+      let part = Data(rest.prefix(65_536))
+      // (coming back, a server that is not there yet with its shell would lose it)
+      if now.isFresh { now.held.append(part) } else { now.out.yield(.data(part)) }
       rest = rest.dropFirst(65_536)
     }
     return true
@@ -304,6 +308,8 @@ public final class Line {
     prints?(bytes, one.isFresh)
     one.isFresh = false
     wasThere = true
+    for part in one.held { one.out.yield(.data(part)) }
+    one.held = []
     tellSize()
     typesSoon()
   }
