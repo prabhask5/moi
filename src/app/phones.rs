@@ -180,7 +180,7 @@ fn registered(here: &Here<'_>, who: &Who, body: &Value) -> Result<Response, Resp
         return Err(refuse(400, "`about` says which activity it is, and comes with the kind activity alone"));
     }
     let c = here.db.conn();
-    let kept = |e: rusqlite::Error| refuse(409, &format!("it was not kept: {e}"));
+    let kept = |e: rusqlite::Error| refuse(503, &format!("it was not kept: {e}"));
     let others = "SELECT COUNT(*) FROM app_phones WHERE endpoint <> ?1";
     c.execute(
         "INSERT OR REPLACE INTO app_phones (endpoint, kind, p256dh, auth, wants, about, app, made) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -206,10 +206,10 @@ pub fn unregister(here: &Here<'_>, who: &Who) -> Response {
     let body = here.req.json();
     let gone = app(who).and_then(|app| Ok((app, endpoint_of(&body)?)));
     match gone {
-        Ok(which) => {
-            let _ = here.db.conn().execute("DELETE FROM app_phones WHERE app = ?1 AND endpoint = ?2", which);
-            Response::json(200, &json!({ "ok": true }))
-        }
+        Ok(which) => match here.db.conn().execute("DELETE FROM app_phones WHERE app = ?1 AND endpoint = ?2", which) {
+            Ok(_) => Response::json(200, &json!({ "ok": true })),
+            Err(e) => refuse(503, &format!("it still rings: {e}")),
+        },
         Err(refused) => refused,
     }
 }
@@ -341,7 +341,7 @@ pub fn activity(event: Event, is: &Content, now: i64) -> Delivery {
 pub enum Failed {
     /// The relay does not know that address any more.
     Gone,
-    /// The app does not want it any more, or its token was stopped.
+    /// The app does not want it any more, its token was stopped, or a newer one about the same came.
     Out,
     Why(String),
 }
@@ -512,6 +512,10 @@ struct Waits {
     push: Delivery,
     /// A newer one of the same takes its place while it waits.
     about: String,
+    /// Which it is of all that went there: one that is tried again gives way to a newer one of the same.
+    number: u64,
+    /// Another about the same gives way to it, and did not arrive yet: dropped, it would leave neither.
+    over: bool,
     done: Option<Done>,
 }
 
@@ -520,6 +524,11 @@ struct Waits {
 struct Lane {
     waiting: VecDeque<Waits>,
     running: usize,
+    /// What those that run are about, between two tries too.
+    going: Vec<String>,
+    /// How many came, and the number of the last one about each thing.
+    came: u64,
+    newest: BTreeMap<String, u64>,
 }
 
 static LANES: Mutex<BTreeMap<String, Lane>> = Mutex::new(BTreeMap::new());
@@ -576,7 +585,7 @@ fn line_up(
     };
     // (an address is one server's: in a test there are several)
     let key = format!("{:p} {}", Arc::as_ptr(host).cast::<()>(), to.endpoint);
-    let new = Waits {
+    let mut new = Waits {
         host: Arc::clone(host),
         state: PathBuf::from(&config.state.dir),
         origin: origin.to_string(),
@@ -584,19 +593,30 @@ fn line_up(
         to,
         push,
         about: about.to_string(),
+        number: 0,
+        over: false,
         done,
     };
     let (mut left, mut begins) = (Vec::new(), false);
     {
         let mut all = lanes();
         let lane = all.entry(key.clone()).or_default();
+        new.over = lane.going.contains(&new.about);
         while let Some(at) = lane.waiting.iter().position(|w| w.about == new.about) {
             left.extend(lane.waiting.remove(at));
+            new.over = true;
         }
-        if lane.waiting.len() >= WAITS {
-            left.extend(lane.waiting.pop_front());
-        }
+        lane.came += 1;
+        new.number = lane.came;
+        lane.newest.insert(new.about.clone(), new.number);
         lane.waiting.push_back(new);
+        // where too many wait the oldest goes that no other gave way to. Where each has one that did, all stay:
+        // they are no more than there may be and those that run
+        if lane.waiting.len() > WAITS
+            && let Some(at) = lane.waiting.iter().position(|w| !w.over)
+        {
+            left.extend(lane.waiting.remove(at));
+        }
         if lane.running < most {
             lane.running += 1;
             begins = true;
@@ -630,7 +650,9 @@ fn run(key: &str) {
             let mut all = lanes();
             let Some(lane) = all.get_mut(key) else { return };
             let next = lane.waiting.pop_front();
-            if next.is_none() {
+            if let Some(w) = &next {
+                lane.going.push(w.about.clone());
+            } else {
                 lane.running -= 1;
                 if lane.running == 0 {
                     all.remove(key);
@@ -640,8 +662,15 @@ fn run(key: &str) {
         };
         let Some(w) = next else { return };
         let db = StateDir::new(w.state).open_db(w.host.as_ref()).ok();
-        let wanted = || db.as_ref().is_none_or(|db| registered_still(db, &w.to));
+        // (asked before each try: what is late would stand over what is newer)
+        let last = || lanes().get(key).and_then(|l| l.newest.get(&w.about)).is_none_or(|n| *n == w.number);
+        let wanted = || last() && db.as_ref().is_none_or(|db| registered_still(db, &w.to));
         let sent = deliver(&w.host, &w.origin, &w.by, &w.to, &w.push, TRIES, PATIENCE, &wanted);
+        if let Some(lane) = lanes().get_mut(key)
+            && let Some(at) = lane.going.iter().position(|about| *about == w.about)
+        {
+            lane.going.swap_remove(at);
+        }
         match &sent {
             Ok(()) | Err(Failed::Out) => {}
             Err(Failed::Gone) => {

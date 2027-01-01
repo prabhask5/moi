@@ -196,7 +196,7 @@ pub fn still(here: &Here<'_>) -> Result<bool, String> {
 /// for that.
 #[must_use]
 pub fn untold(why: &str) -> Response {
-    refuse(503, &format!("moi can't look that up right now, try again in a moment: {why}")).header("retry-after", "5")
+    refuse(503, &format!("moi can't look that up right now, try again in a moment: {why}"))
 }
 
 /// The answer to a token that is none any more.

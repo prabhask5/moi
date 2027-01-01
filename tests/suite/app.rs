@@ -1196,6 +1196,7 @@ fn a_passcode_is_changed_in_its_turn() {
     });
     let won = all.iter().position(|(status, _)| *status == 200).expect("one is changed");
     assert_eq!((all[1 - won].0, &all[1 - won].1["error"]["code"]), (403, &json!("wrong_passcode")), "{all:?}");
+    assert_eq!(tries(&s), 0, "it was the right one when it was sent");
     let now = ["777777", "888888"][won];
     passcode::check(&db(&s), now, 1_000_000, &|| Ok(true)).unwrap();
 
@@ -1230,6 +1231,8 @@ fn what_cannot_be_looked_up_or_kept_is_said() {
         let (status, said) = with_token(&s, &token, method, &format!("/api/v1/{path}"), &json!({ "proof": code }));
         assert_eq!(status, 503, "{path}: {said}");
     }
+    let r = s.send("GET", "/api/v1/state", &[("authorization", &format!("Bearer {token}"))], b"");
+    assert_eq!(r.headers.iter().filter(|(name, _)| name == "retry-after").count(), 1, "{:?}", r.headers);
     all.conn().execute_batch("ALTER TABLE away RENAME TO app_tokens").unwrap();
     assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 200);
 }

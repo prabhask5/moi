@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::net::{IpAddr, TcpListener};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -52,6 +53,10 @@ enum Answer {
     /// Not the relay's: of a proxy before it.
     Proxy(&'static str),
     Hangs,
+    /// After a second.
+    Late(&'static str),
+    /// Once the test lets go of it.
+    Held(&'static str),
 }
 
 /// The relay of a test, and what it answers next to each address; after that it takes everything.
@@ -59,6 +64,7 @@ enum Answer {
 struct Relay {
     got: Mutex<Vec<Got>>,
     next: Mutex<BTreeMap<String, VecDeque<Answer>>>,
+    let_go: AtomicBool,
 }
 
 impl Relay {
@@ -84,6 +90,14 @@ impl Relay {
                         format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
                     }
                     Answer::Proxy(said) => format!("HTTP/1.1 {said}\r\nContent-Length: 0\r\n\r\n").into_bytes(),
+                    Answer::Late(said) => {
+                        std::thread::sleep(Duration::from_secs(1));
+                        format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
+                    }
+                    Answer::Held(said) => {
+                        soon("it is let go", || relay.let_go.load(Ordering::SeqCst));
+                        format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
+                    }
                     Answer::Hangs => {
                         std::thread::sleep(Duration::from_secs(20));
                         Vec::new()
@@ -636,21 +650,119 @@ fn nothing_is_tried_again_for_an_app_that_is_out() {
     let (s, _, relay) = moi("phones-out");
     let (host, db) = (&s.cx.host, db(&s));
     let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
-    for (n, stop) in [(1, true), (2, false)] {
+    for (n, stop) in [(1, Some(true)), (2, Some(false)), (3, None)] {
         let (id, word) = token(&s, "iPhone app");
         register(&s, &word, &device(n, &[]));
-        relay.answers(n, &[Answer::Hangs, Answer::Is("503 Not Now")]);
+        relay.answers(n, &[Answer::Late("503 Not Now")]);
         let to = phones::targets(&db, "device").remove(0);
         phones::behind(host, &config, &db, OWN, to, phones::alert(&push::the_test(), 0));
         relay.wait(n, 1);
-        if stop {
-            devices::remove_token(&db, &id).unwrap();
-        } else {
-            assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(n) })).0, 200);
+        match stop {
+            Some(true) => assert!(devices::remove_token(&db, &id).unwrap()),
+            Some(false) => {
+                assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(n) })).0, 200);
+            }
+            None => {}
         }
     }
-    std::thread::sleep(Duration::from_secs(18));
+    relay.wait(3, 2); // (the one that stays is tried again)
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!((relay.got(1).len(), relay.got(2).len()), (1, 1));
+}
+
+/// What is tried again gives way to a newer one about the same: it would stand over it.
+#[test]
+fn what_is_late_does_not_stand_over_what_is_newer() {
+    let (s, _, relay) = moi("phones-late");
+    let (_, word) = token(&s, "iPhone app");
+    let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
+    register(&s, &word, &device(1, &[]));
+    relay.answers(1, &[Answer::Late("503 Not Now"), Answer::Late("503 Not Now")]);
+    let db = db(&s);
+    let to = phones::targets(&db, "device").remove(0);
+    let send = |about: &str| {
+        let push = phones::alert(&push::Push { about: about.into(), ..push::the_test() }, 0);
+        phones::behind(&s.cx.host, &config, &db, OWN, to.clone(), push);
+    };
+    let topic = |got: &Got| got.head["topic"].clone();
+    send("monitor 1"); // it is down, and that stumbles
+    relay.wait(1, 1);
+    send("monitor 2"); // so does this, about something else
+    relay.wait(1, 2);
+    send("monitor 1"); // it is up again
+    relay.wait(1, 4);
+    std::thread::sleep(Duration::from_secs(1));
+    let got: Vec<String> = relay.got(1).iter().map(topic).collect();
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert_eq!((&got[2], &got[3]), (&got[0], &got[1]), "the newer one, and the other one again");
+}
+
+/// Where too many wait, none goes that another gave way to: neither would arrive.
+#[test]
+fn what_took_another_s_place_is_not_dropped() {
+    let (s, _, relay) = moi("phones-full");
+    let (_, word) = token(&s, "iPhone app");
+    let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
+    for n in 1..=2 {
+        register(&s, &word, &device(n, &[]));
+        relay.answers(n, &[Answer::Held("503 Not Now"); 4]);
+    }
+    let db = db(&s);
+    let all = phones::targets(&db, "device");
+    let send = |n: u8, about: &str| {
+        let push = phones::alert(&push::Push { about: about.into(), ..push::the_test() }, 0);
+        let topic = push.topic.clone().unwrap();
+        let to = all.iter().find(|t| t.endpoint == address(n)).unwrap().clone();
+        phones::behind(&s.cx.host, &config, &db, OWN, to, push);
+        topic
+    };
+    // each of the others comes once to the first iPhone, and twice to the second
+    let sent = [1, 2].map(|n| {
+        for late in 0..4 {
+            send(n, &format!("late {late}"));
+        }
+        relay.wait(n, 4);
+        let newer = send(n, "late 0");
+        let twice = |about: String| {
+            if n == 2 {
+                send(n, &about);
+            }
+            send(n, &about)
+        };
+        let others: Vec<String> = (0..50).map(|other| twice(format!("other {other}"))).collect();
+        (n, newer, others)
+    });
+    relay.let_go.store(true, Ordering::SeqCst);
+    for (n, newer, others) in sent {
+        // four that stumbled, three of them again, the newer one, and the others but one
+        relay.wait(n, 4 + 3 + 1 + 49);
+        let got: Vec<String> = relay.got(n).iter().map(|g| g.head["topic"].clone()).collect();
+        let came = |topic: &String| got.iter().filter(|t| *t == topic).count();
+        assert_eq!(came(&newer), 2, "the one that stumbled, and the newer one");
+        let missing: Vec<usize> = (0..50).filter(|i| came(&others[*i]) == 0).collect();
+        assert_eq!(missing, [if n == 1 { 0 } else { 49 }], "the oldest that no other gave way to");
+    }
+}
+
+/// What the database does not do is said: a switch that is off must not ring on.
+#[test]
+fn what_is_not_kept_is_said() {
+    let (s, ..) = moi("phones-kept");
+    let (_, word) = token(&s, "iPhone app");
+    register(&s, &word, &device(1, &[]));
+    let db = db(&s);
+    let no =
+        |on: &str| format!("CREATE TRIGGER no_{on} BEFORE {on} ON app_phones BEGIN SELECT RAISE(ABORT, 'full'); END");
+    db.conn().execute_batch(&format!("{}; {}", no("DELETE"), no("INSERT"))).unwrap();
+    let auth = format!("Bearer {word}");
+    let gone = json!({ "endpoint": address(1) });
+    for (method, body) in [("DELETE", gone), ("POST", device(2, &[]))] {
+        let r = s.send(method, "/api/v1/push/app", &[("authorization", &auth)], body.to_string().as_bytes());
+        let said: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!((r.status, &said["error"]["code"]), (503, &json!("not_ready")), "{method}");
+        let again: Vec<_> = r.headers.iter().filter(|(name, _)| name == "retry-after").collect();
+        assert_eq!(again.len(), 1, "{method}: {again:?}");
+    }
 }
 
 // ------------------------------------------------------------------------------- what goes on
