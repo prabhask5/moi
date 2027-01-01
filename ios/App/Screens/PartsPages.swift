@@ -97,7 +97,7 @@ struct BackupsPage: View {
       ForEach(b.runs) { r in
         Row(
           Say.capital(Say.dayAndClock(r.at, desk.now)),
-          [r.size.map { Say.size($0) }, r.took.map { Say.span($0) }].joined()
+          [r.size.map { Say.size($0) }, r.took.map { Say.span($0) }].dotted()
         ) {
           SmallPrint(Print(.safe, r.isGood ? .h : .ghost))
         } end: {

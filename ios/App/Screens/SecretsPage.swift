@@ -57,7 +57,7 @@ struct SecretsPage: View {
     let refused =
       s.isMissing
       ? "not set yet" : s.since.map { "refused since \(Say.when($0, desk.now))" } ?? "refused"
-    return Row(s.name, s.isRefused ? [s.usedBy, refused].joined() : s.usedBy) {
+    return Row(s.name, s.isRefused ? [s.usedBy, refused].dotted() : s.usedBy) {
       SmallPrint(Print(.envelope, s.isRefused ? .b : .h))
     } end: {
       if s.isRefused {

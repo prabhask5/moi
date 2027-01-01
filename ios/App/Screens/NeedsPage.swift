@@ -25,7 +25,7 @@ struct HomePage: View {
           Heading("Lately")
           ForEach(all.lately.prefix(3)) { l in
             Row(
-              l.what, [Say.when(l.at, desk.now), l.note].joined(),
+              l.what, [Say.when(l.at, desk.now), l.note].dotted(),
               lead: {
                 SmallPrint(Print(l.sign.picture, l.sign.inks))
               })
@@ -84,7 +84,7 @@ struct NeedRow: View {
     switch need.kind {
     case .approval(let who, let until):
       Row(
-        need.title, [who, until.map { "\(Say.span($0 - desk.now)) left" }].joined()
+        need.title, [who, until.map { "\(Say.span($0 - desk.now)) left" }].dotted()
       ) {
         SmallPrint(Print(.sign, .b))
       } end: {
@@ -95,7 +95,7 @@ struct NeedRow: View {
       Row(
         "\(need.title) is down",
         app?.mutedWords(desk.now)
-          ?? [since.map { "since \(Say.when($0, desk.now))" }, why.map(Say.inside)].joined()
+          ?? [since.map { "since \(Say.when($0, desk.now))" }, why.map(Say.inside)].dotted()
       ) {
         SmallPrint(Print(.bell, .b))
       } end: {

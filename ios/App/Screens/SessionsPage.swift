@@ -124,7 +124,7 @@ struct SessionsPage: View {
     if s.calls.isEmpty { Nothing() }
     ForEach(s.calls) { c in
       Row(
-        c.command, [Say.when(c.at, desk.now), c.who, c.note].joined(),
+        c.command, [Say.when(c.at, desk.now), c.who, c.note].dotted(),
         lead: {
           SmallPrint(Print(c.sign.picture, c.sign.inks))
         })
@@ -264,7 +264,7 @@ struct WindowPage: View {
       if let ran = desk.moi.ran[w.page] {
         if ran.isEmpty { Text("Nothing yet.").face(13.5).foregroundStyle(Ink.quiet) }
         ForEach(ran) { r in
-          Row(r.command, [r.isRunning ? "now" : Say.clock(r.at), r.note].joined()) {
+          Row(r.command, [r.isRunning ? "now" : Say.clock(r.at), r.note].dotted()) {
             SmallPrint(Print(r.sign.picture, r.sign.inks))
           } end: {
             if r.isRunning {
@@ -365,7 +365,7 @@ struct LetInPage: View {
     if let adding = desk.all.sessions.adding {
       Page(
         "\(adding.app) asks to be let in",
-        sub: [adding.name, adding.device].joined(),
+        sub: [adding.name, adding.device].dotted(),
         art: .row(
           [Print(.loupe, .h), Print(.bulb, .b), Print(.pencil, .g), Print(.match, .a)], height: 98)
       ) {

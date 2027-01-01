@@ -205,7 +205,7 @@ struct AppCard: View {
   private var name: some View {
     VStack(alignment: .leading, spacing: 1) {
       Text(app.name).face(16, .semibold)
-      Text([Broken.at(app.address), app.whoWords].joined()).face(12.5)
+      Text([Broken.at(app.address), app.whoWords].dotted()).face(12.5)
         .foregroundStyle(Ink.quiet)
     }
   }
