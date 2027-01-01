@@ -15,7 +15,7 @@ final class StampTool {
     var does: Does
     var from: Double
     /// The height it goes to, and from where and when.
-    var to = 0.95, was = 1.5, turned = 0.0
+    var to = 0.8, was = 1.5, turned = 0.0
     var wrong = -1.0
   }
   fileprivate var act: Act?
@@ -35,7 +35,7 @@ final class StampTool {
   var digits = 0 {
     didSet {
       guard digits != oldValue, case .hangs = act?.does else { return }
-      goes(to: 0.95 - 0.09 * Double(digits))
+      goes(to: 0.8 - 0.07 * Double(digits))
       if digits > oldValue { Feel.play(.rise) }
     }
   }

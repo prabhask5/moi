@@ -251,7 +251,7 @@ final class StampModel {
     let near = min(1, h * 2.4)
     all.size = [s, s, s * squash]
     all.at = [
-      (x - screen.width / 2) / unit + 0.35 * h, (screen.height / 2 - y) / unit - 0.5 * h, 6.4 * h,
+      (x - screen.width / 2) / unit + 0.15 * h, (screen.height / 2 - y) / unit - 0.5 * h, 6.4 * h,
     ]
     all.turned = [-0.42 * near + turned.x, 0.4 * near + turned.y, -0.12 + 0.3 * h + turned.z]
     var inks = PressInks.tool(night)
