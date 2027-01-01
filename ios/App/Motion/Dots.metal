@@ -79,3 +79,32 @@ static float heightAt(device const float *ys, int n, float u) {
   all = mix(all, low, half(a));
   return mix(all, top, half(b));
 }
+
+static float grayAt(texture2d<half> t, float2 p, float2 size) {
+  constexpr sampler soft(filter::linear, address::clamp_to_zero);
+  return t.sample(soft, p / size).r;
+}
+
+/// What a rubber stamp leaves: pink ink under dots, and `wet` while it still spreads. Dry: dots alone.
+[[ stitchable ]] half4 stampInk(float2 pos, half4 none, float2 size, float wet, float dry, float scale, half4 pink, half4 ink,
+                                texture2d<half> mark) {
+  const float pitch = 2.9;
+  half4 all = half4(0);
+  float s = pitch * M_SQRT1_2_F, dots = 0, holes = 0;
+  int2 at = int2(floor(pos / s));
+  for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
+    int2 n = at + int2(i, j);
+    if ((n.x + n.y) & 1) continue;
+    float2 g = float2(n) * s;
+    float q = pitch * .32, k = (grayAt(mark, g, size) * 2 + grayAt(mark, g - float2(q, 0), size) + grayAt(mark, g + float2(q, 0), size)
+      + grayAt(mark, g - float2(0, q), size) + grayAt(mark, g + float2(0, q), size)) / 6;
+    if (k < .12) continue;
+    float v = sin(g.x * 12.9898 + g.y * 78.233) * 43758.5453, r = v - floor(v), slope = g.x / size.x * .55 + g.y / size.y * .45;
+    float d = dry > .5 ? k * (.6 + .34 * slope) * (r < .05 ? .4 : 1) : k * (.1 + .86 * slope);
+    float big = min(pitch * .72, radiusOf(d, pitch) * (1 + .45 * wet)), away = length(pos - g);
+    if (big > .16) dots = max(dots, saturate((big - away) * scale + .5));
+    if (r < .1 * (1 - wet) && k > .8) holes = max(holes, saturate((pitch * .36 - away) * scale + .5));
+  }
+  if (dry < .5) all = pink * half(grayAt(mark, pos - (1 + 3.5 * wet) * float2(1.5, 1.1), size) * (1 - holes));
+  return mix(all, ink, half(dots));
+}

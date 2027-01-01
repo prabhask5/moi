@@ -9,10 +9,11 @@ Day and night follow the SwiftUI `colorScheme`.
 ```swift
 PrintView(Print(.box, .a), height: 200)                 // one print; `Print("box", "a")` from the server's words
 PrintRow([Print(.phone, .a), Print(.phone)], height: 130, rises: 98)  // edge to edge; `rises`: how far it goes up behind the clock
+PrintCrowd(boxes, rises: 98)                            // as many as there are apps, in one to three rows
 SmallPrint(Print("bell", "e"))                          // 44 × 44, in a row; `size: 52` on an app's card
 ```
 
-A print that gets another `Print` moves to it by itself: other inks are laid on it, `.ghost` lifts the colour off, `fell: true` drops it, `waits: true` leaves dots that swell. Keep the identity of the view (the same place in a `ForEach` by the thing's id).
+A print that gets another `Print` moves to it by itself: other inks are laid on it, `.ghost` lifts the colour off, `fell: true` drops it, `waits: true` leaves dots that swell (`PrintView(…, done: 0.4)` lets the picture come out of them). Keep the identity of the view (the same place in a `ForEach` by the thing's id).
 
 What happens once is a cue. A new `id` plays it:
 
@@ -25,26 +26,30 @@ A tap on a print presses it. `Picture.inks` are the inks a picture has where not
 ## The stamp
 
 ```swift
-StampMark(.approved, line: "24 DEC · 09:41 · MOI", land: land)    // the print of it; `land` nil: it is there
-.stampOver(stamp)                                                 // on the whole screen: the tool itself
+@State private var stamp = StampTool()
+page.givesWay(to: stamp)                                   // the page gives way when it lands
+StampMark(.approved, line: "24 DEC · 09:41 · MOI", stamp: stamp)   // where it falls; without `stamp`: the mark at rest
+root.stampOver(stamp)                                      // once, over everything of the app
 ```
 
-`StampTool` is an `@Observable` that the page holds: `hangs()`, `digits = 3`, `wrong()`, `goes()` (called off), `await falls(on: rect, dry: false)` returns when it touches the paper. The ink then dries by itself. `rect` is the mark's place in the space `StampTool.space`.
+`stamp.hangs()` when the keypad comes, `stamp.digits = 3`, `stamp.wrong()`, `stamp.goes()` when it is called off. When the passcode was right: show the page with the `StampMark`, then `await stamp.falls()` (`dry: true` for a No). It returns when it touches the paper, felt and heard; the mark is there then, and dries. `stamp.landed` is a good `id` for `PrintCue(.pressed, id:)` of the page's prints. Leaving the page takes the tool away.
 
 ## 3D
 
+One of them on a screen at a time. Each is paused by leaving the screen.
+
 ```swift
-Padlock3D(lock)            // `LockMotion`: digits, looks, `refused()`, `await opens()`
-Television3D(set)          // `TelevisionMotion` for Connect: `signal` 0…1, `await dives()`
-Pins3D(rows: [[Double]], picked: $pin)   // a metric opened: 7 days of 14 readings, 0…1
+Padlock3D(lock)        // LockMotion: digits, looks, refused(), await opens(), locks()
+Television3D(set)      // TelevisionMotion: signal 0…1, hops(), await dives()
+Pins3D(rows: week, cool: false, picked: $pin)   // 7 days of 14 readings, 0…1, today last; 520 high
 ```
 
-One of them on a screen at a time.
+`await lock.opens()` returns when the page may come; the lock grows and clears by itself. `await set.dives()` the same; take the television away 630 ms later. `refused()` and `opens()` are felt and heard.
 
 ## Graphs and waits
 
 ```swift
-DotGraph(values, kind: .warm, finger: $finger)   // 97 readings 0…1, nil where nothing was read; nil instead of the array: on its way
+DotGraph(values, kind: .warm, finger: $finger, range: range)   // 97 readings 0…1, nil where nothing was read; nil instead of the array: on its way
 DotMeter(0.4)               // how far something is
 TimeLeftDots(0.97)          // time left, the one that goes in pink
 ComingDots(seconds: 20, since: date)   // on its way for about so long
