@@ -20,10 +20,10 @@ struct Root: View {
 
   var body: some View {
     GeometryReader { room in
+      // (all of the glass is the app's: what the clock and the edge take is told to the pages)
       let size = ScreenSize(
-        width: room.size.width + room.safeAreaInsets.leading + room.safeAreaInsets.trailing,
-        height: room.size.height + room.safeAreaInsets.top + room.safeAreaInsets.bottom,
-        top: room.safeAreaInsets.top, bottom: room.safeAreaInsets.bottom)
+        width: room.size.width, height: room.size.height, top: room.safeAreaInsets.top,
+        bottom: room.safeAreaInsets.bottom)
       ZStack {
         Color.black.ignoresSafeArea()
         if let owner = Updates.shared.closed {
@@ -35,7 +35,7 @@ struct Root: View {
       }
       .environment(\.screen, size)
     }
-    .ignoresSafeArea(.keyboard)
+    .ignoresSafeArea()
     .environment(desk)
     .preferredColorScheme(
       desk.top.place == .terminal && !desk.lock.isLocked ? .dark : desk.choices.scheme
