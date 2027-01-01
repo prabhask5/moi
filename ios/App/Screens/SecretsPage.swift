@@ -27,7 +27,8 @@ struct SecretsPage: View {
   private func page(_ all: [Secret]) -> some View {
     Page(
       title(all),
-      sub: "Showing one asks for your passcode every time. The keys to your backups are never here.",
+      sub:
+        "Showing one asks for your passcode every time. The keys to your backups are never here.",
       art: .row([Inks.a, .h, .c].map { Print(.envelope, $0) }, height: 118)
     ) {
       ForEach(all) { s in
@@ -250,7 +251,8 @@ private struct Flying: View {
     let n = Double(i)
     let a = CGPoint(x: from.minX + 31 + n * 9, y: from.midY + 8)
     let over = CGPoint(x: (a.x + to.x) / 2 - 40 + n * 4, y: min(a.y, to.y) - 50 - n * 3)
-    let e = t * t * (3 - 2 * t), o = 1 - e
+    let e = t * t * (3 - 2 * t)
+    let o = 1 - e
     let x = o * o * a.x + 2 * o * e * over.x + e * e * to.x
     let y = o * o * a.y + 2 * o * e * over.y + e * e * to.y
     let r = 4 * (t < 0.55 ? 1 + 0.5 * t / 0.55 : 1.5 - (t - 0.55) / 0.45)

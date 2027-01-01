@@ -197,7 +197,7 @@ struct AppCard: View {
       Feel.play(.tap, .paper)
       desk.go(.app(app.id))
     }
-    .contextMenu { AppMenu(app: app) }
+    .contextMenu { AppMenu(app: app).environment(desk) }
     .accessibilityElement(children: .contain)
     .accessibilityAction(named: "Open \(app.name)") { desk.go(.app(app.id)) }
   }
@@ -412,7 +412,7 @@ struct GonePage: View {
 }
 
 /// Buttons one after another, in as many lines as they need.
-struct Flow: Layout {
+nonisolated struct Flow: Layout {
   var space = 10.0
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let wide = proposal.width ?? .infinity

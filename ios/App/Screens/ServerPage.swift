@@ -6,9 +6,11 @@ extension Moi {
 
   /// What is wrong with the secrets: 2 refused, 1 not set.
   var amiss: String {
-    let bad = (secrets ?? []).filter(\.isRefused), never = bad.filter(\.isMissing).count
+    let bad = (secrets ?? []).filter(\.isRefused)
+    let never = bad.filter(\.isMissing).count
     return [
-      bad.count > never ? "\(bad.count - never) refused" : nil, never > 0 ? "\(never) not set" : nil,
+      bad.count > never ? "\(bad.count - never) refused" : nil,
+      never > 0 ? "\(never) not set" : nil,
     ].compactMap(\.self).joined(separator: ", ")
   }
 }
@@ -28,8 +30,10 @@ struct ServerPage: View {
   }
 
   var body: some View {
-    let all = desk.all, now = desk.now
-    let hubs = hubs(all, now), bad = hubs.filter { $0.lamp == .down }
+    let all = desk.all
+    let now = desk.now
+    let hubs = hubs(all, now)
+    let bad = hubs.filter { $0.lamp == .down }
     Page(
       bad.isEmpty
         ? "The server is well" : bad.count == 1 ? bad[0].wrong : "\(bad.count) things are wrong",
@@ -122,7 +126,8 @@ struct ServerPage: View {
   }
 
   private func hub(_ s: [Secret], _ all: Moi) -> Hub {
-    let bad = s.filter(\.isRefused), missing = bad.contains(where: \.isMissing)
+    let bad = s.filter(\.isRefused)
+    let missing = bad.contains(where: \.isMissing)
     let line: String
     if missing {
       line = all.amiss

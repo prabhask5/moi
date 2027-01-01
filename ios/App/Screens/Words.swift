@@ -32,5 +32,7 @@ extension Say {
 
 extension [String?] {
   /// What there is of them, with a dot between.
-  func joined() -> String { compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ") }
+  func joined() -> String {
+    compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+  }
 }

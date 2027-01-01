@@ -24,9 +24,11 @@ struct HomePage: View {
         if !all.lately.isEmpty {
           Heading("Lately")
           ForEach(all.lately.prefix(3)) { l in
-            Row(l.what, [Say.when(l.at, desk.now), l.note].joined()) {
-              SmallPrint(Print(l.sign.picture, l.sign.inks))
-            }
+            Row(
+              l.what, [Say.when(l.at, desk.now), l.note].joined(),
+              lead: {
+                SmallPrint(Print(l.sign.picture, l.sign.inks))
+              })
           }
         }
       }

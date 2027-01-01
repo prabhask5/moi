@@ -74,10 +74,11 @@ struct SessionsPage: View {
         let deed = Deed.endSession(g.id)
         Row(
           g.name, "\(g.level.rawValue) · \(Say.roughly(g.until - desk.now)) left",
-          gone: desk.shows(deed)
-        ) {
-          Key("End", of: deed) { desk.end(session: g) }
-        }
+          gone: desk.shows(deed),
+          end: {
+            Key("End", of: deed) { desk.end(session: g) }
+          }
+        )
         .transition(.move(edge: .trailing).combined(with: .opacity))
       }
     }
@@ -122,9 +123,11 @@ struct SessionsPage: View {
   @ViewBuilder private func activity(_ s: Sessions) -> some View {
     if s.calls.isEmpty { Nothing() }
     ForEach(s.calls) { c in
-      Row(c.command, [Say.when(c.at, desk.now), c.who, c.note].joined()) {
-        SmallPrint(Print(c.sign.picture, c.sign.inks))
-      }
+      Row(
+        c.command, [Say.when(c.at, desk.now), c.who, c.note].joined(),
+        lead: {
+          SmallPrint(Print(c.sign.picture, c.sign.inks))
+        })
     }
   }
 }
@@ -170,7 +173,8 @@ private struct OpenWindow: View {
   }
 
   var body: some View {
-    let root = window.kind == .root, left = Say.span(window.until - desk.now)
+    let root = window.kind == .root
+    let left = Say.span(window.until - desk.now)
     Row(
       "\(window.name) \(root ? "has root" : "writes without asking")",
       root ? "\(left) left" : "\(left) left · \(Say.plural(window.changes, "change", "changes"))"
@@ -212,7 +216,8 @@ struct WindowPage: View {
   }
 
   private func left(_ w: SessionWindow) -> some View {
-    let s = w.until - desk.now, whole = max(1, w.until - (w.from ?? w.until - 3600))
+    let s = w.until - desk.now
+    let whole = max(1, w.until - (w.from ?? w.until - 3600))
     return TimeLeftLine(
       share: Double(s) / Double(whole), "\(s >= 3600 ? Say.span(s) : Say.roughly(s)) left",
       "until \(Say.clock(w.until))")
@@ -361,7 +366,8 @@ struct LetInPage: View {
       Page(
         "\(adding.app) asks to be let in",
         sub: [adding.name, adding.device].joined(),
-        art: .row([Print(.loupe, .h), Print(.bulb, .b), Print(.pencil, .g), Print(.match, .a)], height: 98)
+        art: .row(
+          [Print(.loupe, .h), Print(.bulb, .b), Print(.pencil, .g), Print(.match, .a)], height: 98)
       ) {
         Says(
           "What it may do is chosen in the browser",

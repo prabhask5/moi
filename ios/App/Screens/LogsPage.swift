@@ -29,9 +29,12 @@ struct LogsPage: View {
   @ViewBuilder private func jobs(_ logs: Logs) -> some View {
     if logs.jobs.isEmpty { Nothing() }
     ForEach(logs.jobs) { j in
-      Row(j.name, "\(Say.capital(Say.when(j.at, desk.now))) · \(j.note)") {
-        Lamp(j.isGood ? .up : .down)
-      }
+      Row(
+        j.name, "\(Say.capital(Say.when(j.at, desk.now))) · \(j.note)",
+        lead: {
+          Lamp(j.isGood ? .up : .down)
+        }
+      )
       .accessibilityValue(j.isGood ? "" : "failed")
     }
   }
@@ -61,7 +64,8 @@ private struct ChangeCard: View {
   private var hasMore: Bool { change.before != nil || change.after != nil }
 
   var body: some View {
-    let c = change, over = c.undone != nil || c.isUndoing
+    let c = change
+    let over = c.undone != nil || c.isUndoing
     Card(inside: 13) {
       HStack(spacing: 12) {
         SmallPrint(Print(c.sign.picture, over ? "ghost" : c.sign.inks))

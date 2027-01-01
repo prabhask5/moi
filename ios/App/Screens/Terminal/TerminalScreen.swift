@@ -51,7 +51,8 @@ final class TerminalScreen: TerminalView {
     hand.screen = self
     terminalDelegate = hand
     inputAccessoryView = nil  // the row of keys is the app's own
-    allowMouseReporting = false  // (it would drop what is selected at each new line; a tap is told below)
+    // (it would drop what is selected at each new line; a tap is told below)
+    allowMouseReporting = false
     linkReporting = .none
     keyboardAppearance = .dark
     keyboardDismissMode = .interactive
@@ -106,7 +107,8 @@ final class TerminalScreen: TerminalView {
   /// A whole session replaces what stands there in one frame: nothing flickers, and whoever read further up still does.
   func takes(_ bytes: Data, whole: Bool) {
     if whole {
-      let far = contentSize.height - contentOffset.y, reading = !atEnd
+      let far = contentSize.height - contentOffset.y
+      let reading = !atEnd
       coming = []
       feed(byteArray: ArraySlice(Self.anew + bytes))
       if reading, cell.height > 0 {
@@ -121,7 +123,7 @@ final class TerminalScreen: TerminalView {
       told(missed)
     }
     if frames == nil {
-      let link = CADisplayLink(target: Weak(self), selector: #selector(Weak.frame))
+      let link = CADisplayLink(target: Weak(self), selector: #selector(Weak.draws))
       link.add(to: .main, forMode: .common)
       frames = link
     }
@@ -133,7 +135,7 @@ final class TerminalScreen: TerminalView {
     ("\u{1B}[?1049l\u{1B}[r\u{1B}[?6l\u{1B}[?7h\u{1B}[?1l\u{1B}>\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l"
       + "\u{1B}[?1006l\u{1B}[?2004l\u{1B}[?25h\u{1B}[0m\u{1B}[H\u{1B}[J\u{1B}[3J").utf8)
 
-  fileprivate func frame() {
+  fileprivate func takesIn() {
     guard !coming.isEmpty else {
       frames?.isPaused = true
       return
@@ -185,13 +187,15 @@ final class TerminalScreen: TerminalView {
   }
 
   private var cell: CGSize {
-    let t = getTerminal(), all = getOptimalFrameSize().size
+    let t = getTerminal()
+    let all = getOptimalFrameSize().size
     return CGSize(
       width: all.width / CGFloat(max(1, t.cols)), height: all.height / CGFloat(max(1, t.rows)))
   }
 
   private func place(_ at: CGPoint) -> Position {
-    let t = getTerminal(), c = cell
+    let t = getTerminal()
+    let c = cell
     return Position(
       col: max(0, min(t.cols - 1, Int(at.x / c.width))), row: max(0, Int(at.y / c.height)))
   }
@@ -273,8 +277,10 @@ final class TerminalScreen: TerminalView {
       setNeedsDisplay()
       return
     }
-    let at = place(g.location(in: self)), t = getTerminal()
-    if let words = t.link(at: .buffer(at), mode: .explicitAndImplicit), let url = URL(string: words),
+    let at = place(g.location(in: self))
+    let t = getTerminal()
+    if let words = t.link(at: .buffer(at), mode: .explicitAndImplicit),
+      let url = URL(string: words),
       ["http", "https"].contains(url.scheme?.lowercased())
     {
       return opens(url)
@@ -285,7 +291,8 @@ final class TerminalScreen: TerminalView {
 
   /// Tells the program in front of a press of the mouse, or of its wheel (4 up, 5 down).
   private func clicks(_ at: Position, _ buttons: [Int]) {
-    let t = getTerminal(), row = max(0, min(t.rows - 1, at.row - t.buffer.yDisp))
+    let t = getTerminal()
+    let row = max(0, min(t.rows - 1, at.row - t.buffer.yDisp))
     for b in buttons {
       let flags = t.encodeButton(
         button: b, release: false, shift: false, meta: false, control: false)
@@ -309,7 +316,9 @@ final class TerminalScreen: TerminalView {
     guard half != size else { return }
     size = half
     // SwiftTerm puts a program's modes back with each new size; the program doesn't know, and would hear wrong keys
-    let t = getTerminal(), cursor = t.applicationCursor, marks = t.bracketedPasteMode
+    let t = getTerminal()
+    let cursor = t.applicationCursor
+    let marks = t.bracketedPasteMode
     let mouse = t.mouseMode
     font = Self.letters(half)
     lineSpacing = Self.spacing(half)
@@ -386,7 +395,8 @@ final class TerminalScreen: TerminalView {
   }
 
   private func nearer(_ at: CGPoint, _ a: Position, _ b: Position) -> Bool {
-    let one = middle(a), two = middle(b)
+    let one = middle(a)
+    let two = middle(b)
     return hypot(at.x - one.x, at.y - one.y) < hypot(at.x - two.x, at.y - two.y)
   }
 
@@ -400,7 +410,8 @@ final class TerminalScreen: TerminalView {
 
   private func extends(to at: CGPoint) {
     finger = CGPoint(x: at.x, y: at.y - contentOffset.y)
-    let start = selection.start, end = selection.end
+    let start = selection.start
+    let end = selection.end
     selection.pivotExtend(bufferPosition: place(at))
     if start != selection.start || end != selection.end { ticks() }
     setNeedsDisplay()
@@ -488,7 +499,7 @@ final class TerminalScreen: TerminalView {
   private final class Weak: NSObject {
     weak var screen: TerminalScreen?
     init(_ screen: TerminalScreen) { self.screen = screen }
-    @objc func frame() { screen?.frame() }
+    @objc func draws() { screen?.takesIn() }
     @objc func rolls() { screen?.rolls() }
   }
 

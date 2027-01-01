@@ -78,7 +78,8 @@ struct TerminalPane: View {
         }
         .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityLabel(
-          missed > 0 ? "To the newest line, \(missed) came" : "To the newest line")
+          missed > 0 ? "To the newest line, \(missed) came" : "To the newest line"
+        )
         .transition(.scale(scale: 0.5).combined(with: .opacity))
       }
     }

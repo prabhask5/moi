@@ -42,7 +42,7 @@ struct BackupsPage: View {
       "Backing up", sub: "\(run.done) of \(run.steps.count) done. You can close this.", art: art(b)
     ) {
       ForEach(Array(run.steps.enumerated()), id: \.offset) { i, s in
-        Row(s.name, s.note) { Step(i < run.done ? .done : i == run.done ? .runs : .not) }
+        Row(s.name, s.note, lead: { Step(i < run.done ? .done : i == run.done ? .runs : .not) })
       }
       TimeLeftLine(
         share: run.share ?? 0,
@@ -58,7 +58,7 @@ struct BackupsPage: View {
       key("Try again")
     } content: {
       ForEach(Array(f.steps.enumerated()), id: \.offset) { i, s in
-        Row(s.name, s.note) { Step(i < f.done ? .done : i == f.done ? .failed : .not) }
+        Row(s.name, s.note, lead: { Step(i < f.done ? .done : i == f.done ? .failed : .not) })
       }
       runs(b)
       Checks(b.checks)
@@ -66,7 +66,9 @@ struct BackupsPage: View {
   }
 
   private func made(_ b: Backups) -> some View {
-    let now = desk.now, last = b.last ?? now, day = Say.dayOf(last, now)
+    let now = desk.now
+    let last = b.last ?? now
+    let day = Say.dayOf(last, now)
     let when =
       now - last < 300
       ? "Just now"
@@ -172,8 +174,10 @@ private struct Site: View {
     let all = address.split(separator: ".").map { w in
       w.count > 24 ? "\(w.prefix(8))…\(w.suffix(6))" : String(w)
     }
-    let own = all.count > 2 && all[all.count - 1].count == 2 && all[all.count - 2].count <= 3 ? 3 : 2
-    let before = Text(all.dropLast(own).map { $0 + ".\u{200B}" }.joined()).foregroundStyle(Ink.quiet)
+    let own =
+      all.count > 2 && all[all.count - 1].count == 2 && all[all.count - 2].count <= 3 ? 3 : 2
+    let before = Text(all.dropLast(own).map { $0 + ".\u{200B}" }.joined()).foregroundStyle(
+      Ink.quiet)
     let site = Text(all.suffix(own).joined(separator: ".\u{200B}")).fontWeight(.semibold)
     Text("\(before)\(site)").face(16).accessibilityLabel(address)
   }

@@ -152,7 +152,9 @@ struct ApprovalPage: View {
   // MARK: it is answered
 
   private func applied(_ it: Approval) -> some View {
-    let n = it.changes.count, made = it.changes.filter(\.isMade).count, done = it.state == .done
+    let n = it.changes.count
+    let made = it.changes.filter(\.isMade).count
+    let done = it.state == .done
     return Page(
       done ? "Done" : made < n ? "Applying \(made + 1) of \(n)" : "Applied",
       sub: done
@@ -214,7 +216,7 @@ struct ApprovalPage: View {
       TimeLeftLine(share: 0, "0 min left", it.until.map { "ended at \(Say.clock($0))" } ?? "")
       Heading("What it wanted")
       VStack(spacing: 12) {
-        ForEach(it.changes) { c in Row(c.what, c.note) { Step(.not) } }
+        ForEach(it.changes) { c in Row(c.what, c.note, lead: { Step(.not) }) }
       }
       .opacity(0.6)
     }
@@ -225,7 +227,8 @@ struct ApprovalPage: View {
   /// White while it is planned, in its inks when it is made, dots when it won't be.
   private func art(_ it: Approval, ghost: Double? = nil) -> Art {
     let all: [Approval.Change?] = it.changes.isEmpty ? [nil] : it.changes
-    let proof: [Inks] = [.pa, .pb, .pc], full: [Inks] = [.a, .e, .c]
+    let proof: [Inks] = [.pa, .pb, .pc]
+    let full: [Inks] = [.a, .e, .c]
     let many = all.count > 4
     let prints = all.enumerated().map { i, c -> Print in
       var print = Print(c?.icon ?? "match", cell: many ? 2.3 : nil)
@@ -265,11 +268,12 @@ struct ApprovalPage: View {
       Card { Mono(it.command, size: 13).textSelection(.enabled) }
     } else {
       Heading(it.moved == nil ? "What changes" : "What changes now")
-      ForEach(it.changes.filter { !$0.isDropped }) { c in Row(c.what, c.note) { Step(.not) } }
+      ForEach(it.changes.filter { !$0.isDropped }) { c in Row(c.what, c.note, lead: { Step(.not) })
+      }
       let dropped = it.changes.filter(\.isDropped)
       if !dropped.isEmpty {
         VStack(spacing: 12) {
-          ForEach(dropped) { c in Row(c.what, c.note, gone: true) { Step(.done) } }
+          ForEach(dropped) { c in Row(c.what, c.note, gone: true, lead: { Step(.done) }) }
         }
         .opacity(0.6)
       }
@@ -304,27 +308,30 @@ struct ApprovalPage: View {
     let n = planned(it)
     let line =
       "\(it.who) asked: \(n > 0 ? Say.plural(n, "change", "changes") : "one command, as root")"
-      + (hours > 0 ? ", then to write without asking for \(Say.plural(hours, "hour", "hours"))" : "")
+      + (hours > 0
+        ? ", then to write without asking for \(Say.plural(hours, "hour", "hours"))" : "")
       + "."
     let stamp = desk.stamp
     stamp.hangs()
-    let how = await desk.prove(
-      "Approve it?", line, stay: "Not yet", digits: { stamp.digits = $0 }, wrong: { stamp.wrong() },
-      accepted: {
-        given = .applying
-        typed = [:]
-        Task {
-          await stamp.falls()
-          try? await Task.sleep(for: .milliseconds(800))
-          if desk.top.place == .approval(id), desk.moi.approvals[id]?.state != .done {
-            desk.isle.say(
-              Isle.News(
-                key: "applying", mark: .print(Print(.pencil, .d)), title: "Applying",
-                words: "You can close this.", stays: 2.6))
+    guard
+      let how = await desk.prove(
+        "Approve it?", line, stay: "Not yet", digits: { stamp.digits = $0 },
+        wrong: { stamp.wrong() },
+        accepted: {
+          given = .applying
+          typed = [:]
+          Task {
+            await stamp.falls()
+            try? await Task.sleep(for: .milliseconds(800))
+            if desk.top.place == .approval(id), desk.moi.approvals[id]?.state != .done {
+              desk.isle.say(
+                Isle.News(
+                  key: "applying", mark: .print(Print(.pencil, .d)), title: "Applying",
+                  words: "You can close this.", stays: 2.6))
+            }
           }
-        }
-      }, .approve(it, hours: hours, secrets: typed))
-    guard let how else { return stamp.goes() }
+        }, .approve(it, hours: hours, secrets: typed))
+    else { return stamp.goes() }
     if case .done = how { return }
     // the server refuses after all: the plan stands there again, and the sentence says why
     given = nil
@@ -344,7 +351,9 @@ struct ApprovalPage: View {
 struct TimeLeftLine: View {
   let share: Double
   let a: String, b: String
-  init(share: Double, _ a: String, _ b: String = "") { (self.share, self.a, self.b) = (share, a, b) }
+  init(share: Double, _ a: String, _ b: String = "") {
+    (self.share, self.a, self.b) = (share, a, b)
+  }
   var body: some View {
     VStack(spacing: 7) {
       HStack {

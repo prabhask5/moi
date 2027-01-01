@@ -239,8 +239,10 @@ private struct Told: AXChartDescriptorRepresentable {
   let graph: Graph?
 
   func makeChartDescriptor() -> AXChartDescriptor {
-    let values = graph?.values ?? [], past = past
-    let points = values.enumerated().compactMap { i, v in v.map { AXDataPoint(x: Double(i), y: $0) } }
+    let values = graph?.values ?? []
+    let past = past
+    let points = values.enumerated().compactMap { i, v in v.map { AXDataPoint(x: Double(i), y: $0) }
+    }
     let n = Double(max(1, values.count - 1))
     return AXChartDescriptor(
       title: metric.title, summary: nil,
