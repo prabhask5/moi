@@ -98,5 +98,6 @@
   {"id": "settings-context-link-open", "name": "Settings context link open"},
   {"id": "settings-context-link-closed", "name": "Settings context link closed"},
   {"id": "settings-about", "name": "Settings about"},
-  {"id": "says-no-such-page", "name": "Says no such page"}
+  {"id": "says-no-such-page", "name": "Says no such page"},
+  {"id": "let-in", "name": "A chat asks to be let in"}
 ]

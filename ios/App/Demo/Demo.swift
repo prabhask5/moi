@@ -157,6 +157,13 @@
               key: "need photos", mark: .print(Print(.phone, .b)), title: "Claude, checks asks",
               words: "Remove photos.example.com", button: "See", asks: true) {})
         },
+        "let-in": at(nil, "/let-in") { _, world in
+          await world.change {
+            $0.edit("mcp") {
+              $0[set: "adding"] = ["app": "Claude", "name": "Claude", "device": "On a tablet"]
+            }
+          }
+        },
         "done": at(nil, "/apps") { desk, _ in
           desk.undo("Radio is off.") {}
         },
