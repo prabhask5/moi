@@ -29,6 +29,10 @@ final class FingerTests: XCTestCase {
     sees(app, "devbox")
     app.buttons["Settings"].tap()
     sees(app, "Connection")
+    // VoiceOver reads nothing of the page under it
+    let under = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", "AdGuard"))
+    XCTAssertEqual(under.count, 0)
     app.buttons["back"].tap()
     sees(app, "devbox")
   }

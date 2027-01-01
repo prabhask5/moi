@@ -70,6 +70,16 @@ extension Desk {
       }
     }
   }
+  /// Turned back where the server did not hear of it.
+  func ringsDown(_ on: Bool) {
+    choices.ringsDown = on
+    Task {
+      do throws(Ringer.Silent) { try await ringer.wantsChanged() } catch {
+        choices.ringsDown = !on
+        refused(error.why)
+      }
+    }
+  }
   func keepsQuiet() {
     Task {
       do throws(Ringer.Silent) { try await ringer.off() } catch { refused(error.why) }

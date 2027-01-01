@@ -75,6 +75,9 @@ final class Ringer {
   }
   /// It is off once the server or the dashboard has let go of each address: before that it would go on ringing.
   func off() async throws(Silent) {
+    guard !isAtWork else { return }
+    isAtWork = true
+    defer { isAtWork = false }
     for one in Kept.all.map({ Array($0.endpoints.values) }) ?? [] {
       let (server, dashboard) = (await forgot(one), await Relay.forgets(one))
       guard server || dashboard else {
@@ -124,7 +127,7 @@ final class Ringer {
   }
 
   /// What shall come, after a switch was turned.
-  func wantsChanged() async { if stand == .on { try? await registers() } }
+  func wantsChanged() async throws(Silent) { if stand == .on { try await registers() } }
 
   private var wants: [JSON] {
     (["asks", "window", "who"] + (choices.ringsDown ? ["down"] : [])).map(JSON.text)
@@ -226,7 +229,7 @@ final class Ringer {
   }
   func activitiesChanged() {
     guard !choices.activities else {
-      Task { await wantsChanged() }
+      Task { try? await wantsChanged() }
       return
     }
     for task in following.values { task.cancel() }

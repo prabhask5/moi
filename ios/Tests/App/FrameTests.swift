@@ -299,6 +299,24 @@ nonisolated struct Nowhere: Vault {
     #expect(desk.over == nil)
   }
 
+  /// The signal went while the server had the passcode: the sheet stood there until it came back.
+  @Test func aSheetGoesWhenNoAnswerComes() async throws {
+    var pace = Moi.Pace()
+    pace.limits.act = .milliseconds(300)
+    let (desk, _) = try await Connected.desk(world, pace: pace)
+    await world.behave(.silent)
+    async let came = desk.prove("A token?", "", deed)
+    try #require(await Connected.soon { desk.over != nil })
+    let ask = try ask(desk)
+    await ask.look("123456")
+    #expect(desk.over == nil)
+    #expect(await came == .unsure)
+    // it is not pressed once more before anybody knows
+    #expect(desk.moi.isAtWork(deed))
+    await world.behave(.well)
+    #expect(await Connected.soon { !desk.moi.isAtWork(deed) })
+  }
+
   @Test func anotherTryAfterAWrongOne() async throws {
     let desk = try await connected()
     async let came = desk.prove("A token?", "", deed)
@@ -450,10 +468,10 @@ nonisolated struct Nowhere: Vault {
     }
     nonisolated init() {}
   }
-  static func desk(_ world: World) async throws -> (Desk, Lock) {
+  static func desk(_ world: World, pace: Moi.Pace = Moi.Pace()) async throws -> (Desk, Lock) {
     let pocket = Pocket()
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let moi = Moi(transport: world, sockets: world, vault: pocket, folder: folder)
+    let moi = Moi(transport: world, sockets: world, vault: pocket, folder: folder, pace: pace)
     let address = try Address(typed: World.address)
     #expect(Account(address: address, token: World.token).keep(in: pocket))
     let (lock, choices) = (Lock(in: pocket, rounds: 10), Choices(in: nil))

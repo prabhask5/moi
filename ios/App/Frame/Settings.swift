@@ -360,7 +360,7 @@ struct NotificationsSettings: View {
           })
       }
       if rings {
-        Key("Keep this iPhone quiet", .plain, .wide) { desk.keepsQuiet() }
+        Key("Keep this iPhone quiet", .plain, .wide, waits: ringer.isAtWork) { desk.keepsQuiet() }
       } else if ringer.stand == .off {
         Key(
           "Let this iPhone ring", moi.settings.ringing.isEmpty ? .main : .plain, .wide,
@@ -388,8 +388,7 @@ struct NotificationsSettings: View {
           ? "and when it is up again" : "and when it is up again, once this iPhone rings",
         end: {
           Toggle2("Something is down", on: desk.choices.ringsDown) {
-            desk.choices.ringsDown = $0
-            Task { await desk.ringer.wantsChanged() }
+            desk.ringsDown($0)
           }
         })
     }

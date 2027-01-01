@@ -175,6 +175,7 @@ final class TerminalScreen: TerminalView {
     // as much as fits into half a frame; the rest is the next one's
     let until = CACurrentMediaTime() + 0.005
     var done = 0
+    let hides = cover != nil
     while done < coming.count, CACurrentMediaTime() < until {
       var piece = coming[done]
       if piece.count > 32_768 {
@@ -186,7 +187,8 @@ final class TerminalScreen: TerminalView {
       feed(byteArray: ArraySlice(piece))
     }
     coming.removeFirst(done)
-    if coming.isEmpty, cover != nil { stands() }
+    // (the session itself is the first of them: what a program goes on writing holds nothing up)
+    if hides, done > 0 { stands() }
   }
 
   func closes() {

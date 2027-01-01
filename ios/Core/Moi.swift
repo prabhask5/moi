@@ -619,29 +619,49 @@ public final class Moi {
     var body: [String: JSON] = ["what": .text(deed.what), "about": .object(deed.about)]
     if let passcode { body["proof"] = ["passcode": .text(passcode)] }
     let said = JSON.object(body).data
-    return await once(deed.key) { await self.send("act", said, for: deed, accepted) }
+    // whoever typed a passcode stands before its sheet: it can't wait until the server answers again
+    return await once(deed.key) { lost in
+      await self.send("act", said, for: deed, lost: passcode == nil ? {} : lost, accepted)
+    }
   }
 
   /// `signout` and `passcode` are at work under these names.
   public func isAtWork(_ key: String) -> Bool { mine.contains(key) }
 
-  private func once(_ key: String, _ work: @escaping @MainActor () async -> Outcome) async
-    -> Outcome
-  {
+  /// `work` can say that its request ended without an answer: then it is `unsure` at once, and stays at work, so that it
+  /// is not pressed again, until the state says how it stands.
+  private func once(
+    _ key: String,
+    _ work: @escaping @MainActor (_ lost: @escaping @MainActor () -> Void) async -> Outcome
+  ) async -> Outcome {
     guard mine.insert(key).inserted else { return .busy }
     // (the sign of the press before it stays for its 400 ms, and that one is over)
     while presses.isBusy(key) { try? await Task.sleep(for: .milliseconds(20)) }
     return await withCheckedContinuation { ends in
+      let told = Told(ends)
       presses.press(key) {
-        let outcome = await work()
+        let outcome = await work { told.ends(.unsure) }
         self.mine.remove(key)
-        ends.resume(returning: outcome)
+        if !told.ends(outcome), case .refused(let words) = outcome { self.onTrouble?(key, words) }
       }
     }
   }
 
+  /// Who pressed hears it once.
+  @MainActor private final class Told {
+    private var waits: CheckedContinuation<Outcome, Never>?
+    init(_ waits: CheckedContinuation<Outcome, Never>) { self.waits = waits }
+    @discardableResult func ends(_ outcome: Outcome) -> Bool {
+      guard let waits else { return false }
+      self.waits = nil
+      waits.resume(returning: outcome)
+      return true
+    }
+  }
+
   private func send(
-    _ path: String, _ body: Data, for deed: Deed?, _ accepted: @MainActor () -> Void
+    _ path: String, _ body: Data, for deed: Deed?, lost: @MainActor () -> Void,
+    _ accepted: @MainActor () -> Void
   ) async -> Outcome {
     guard let connection else { return .signedOut }
     let mine = life
@@ -663,6 +683,7 @@ public final class Moi {
     } catch {
       guard life == mine else { return .signedOut }
       if let no = refuses(error) { return no }
+      lost()
       // it may be done all the same: what the server says now is shown, and nothing is sent again
       if let deed { return await isOver(deed, Answer(), turn: nil, isSure: false) }
       await look()
@@ -790,7 +811,9 @@ public final class Moi {
     if reach == .noSignal { return .noSignal }
     if about?.takesPasscode == false { return .older }
     let said = body.data
-    return await once(path) { await self.send(path, said, for: nil, {}) }
+    return await once(path) { lost in
+      await self.send(path, said, for: nil, lost: lost, {})
+    }
   }
 
   /// What the app asks for itself: where it can be rung. No button, so nothing waits for it.

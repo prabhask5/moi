@@ -70,7 +70,8 @@ struct Root: View {
         .scaleEffect(recedes && !calm ? 0.94 : 1)
         .offset(y: recedes && !calm ? 30 : 0)
         .animation(.timingCurve(0.25, 1, 0.3, 1, duration: 0.42), value: recedes)
-        .accessibilityHidden(recedes || locked || desk.opened != nil)
+        .accessibilityHidden(
+          recedes || locked || films || hasConnect || desk.opened != nil || desk.choosing != nil)
       SaidView(said: desk.said, over: saidOver)
       Sheets()
       StampStage2()

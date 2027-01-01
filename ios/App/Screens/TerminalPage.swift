@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The server's own shell, from edge to edge.
 struct TerminalPage: View {
+  /// When a program last asked for the clipboard.
+  @State private var asked: ContinuousClock.Instant?
   @Environment(Desk.self) private var desk
   @Environment(\.screen) private var screen
   @Environment(\.openURL) private var openURL
@@ -62,6 +64,10 @@ struct TerminalPage: View {
     asksFor("Open this address?", url.absoluteString, "Open it") { openURL(url) }
   }
   private func copies(_ words: String) {
+    // a program that asks again and again is heard once in a minute
+    let now = ContinuousClock.now
+    guard desk.over == nil, asked.map({ now - $0 > .seconds(60) }) ?? true else { return }
+    asked = now
     let all = words.trimmingCharacters(in: .whitespacesAndNewlines)
     let some = all.count > 160 ? "\(all.prefix(160))…" : all
     asksFor("Let a program copy this?", "It goes on your clipboard: \(some)", "Copy it") {
