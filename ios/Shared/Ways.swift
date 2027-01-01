@@ -12,7 +12,8 @@ import Foundation
     case deny(String)
     case ends(grant: String, kind: String)
     case backUp
-    case restart(String), update(String)
+    case restart(String)
+    case update(String)
     case link
   }
 
@@ -45,7 +46,6 @@ struct BackUpNow: AppIntent {
   static let description = IntentDescription("Your server makes a backup.")
   static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
   static let openAppWhenRun = true
-  init() {}
   @MainActor func perform() async throws -> some IntentResult {
     Ways.opens?("/server/backups")
     if let wrong = await Ways.does?(.backUp) { throw WontDo(words: wrong) }
