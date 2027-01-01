@@ -19,6 +19,9 @@
         .transaction { if Standards.still { $0.animation = nil } }
     }
 
+    /// Those of the list that lead nowhere.
+    static func missing(_ ids: [String]) -> [String] { ids.filter { Steps.all[$0] == nil } }
+
     private var menu: some View {
       Menu {
         ForEach(Standards.steps) { one in Button(one.name) { show(one.id) } }
