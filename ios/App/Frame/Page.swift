@@ -33,6 +33,8 @@ struct Page<Content: View, End: View>: View {
   /// Which arrival it came with: one that is covered does not come again.
   @State private var was = 0
   @State private var low = false
+  /// The signal was back so many times: what is printed is pressed.
+  @State private var pressed = 0
 
   init(
     _ title: String?, sub: String? = nil, art: Art = .none, bare: Bool = false,
@@ -88,9 +90,11 @@ struct Page<Content: View, End: View>: View {
       if desk.top.id == leaf { withAnimation(.easeOut(duration: 0.35)) { at.scrollTo(edge: .top) } }
     }
     .background { Paper() }
+    .onChange(of: desk.presses) { pressed = desk.presses }
     .onChange(of: desk.arrivals) {
       guard desk.top.id == leaf else { return }
       was = desk.arrivals
+      pressed = 0
       low = true
       withAnimation(Move.spring.delay(0.06)) { low = false }
     }
@@ -102,8 +106,12 @@ struct Page<Content: View, End: View>: View {
   }
 
   @ViewBuilder private var prints: some View {
-    let first = PrintCue(
-      .lays(side: desk.side), id: desk.top.id == leaf ? desk.arrivals : was, delay: desk.firstDelay)
+    let first =
+      pressed > 0
+      ? PrintCue(.pressed, id: 10_000 + pressed)
+      : PrintCue(
+        .lays(side: desk.side), id: desk.top.id == leaf ? desk.arrivals : was,
+        delay: desk.firstDelay)
     let rises = screen.top + 39
     switch art {
     case .none: EmptyView()

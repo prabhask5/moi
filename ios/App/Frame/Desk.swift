@@ -197,13 +197,13 @@ final class Desk {
 
   // MARK: What a page asks of the frame
 
-  private(set) var looks: [Int: Look] = [:]
+  private(set) var styles: [Int: Look] = [:]
   @ObservationIgnored private var backs: [Int: () -> Void] = [:]
   /// How high the keys of a page's dock are.
   var docks: [Int: Double] = [:]
   func dock(_ leaf: Int) -> Double { docks[leaf] ?? 0 }
   func looks(_ leaf: Int, _ look: Look, back: (() -> Void)?) {
-    if looks[leaf] != look { looks[leaf] = look }
+    if styles[leaf] != look { styles[leaf] = look }
     backs[leaf] = back
   }
   /// The keyboard of Terminal is up: the bar goes.
@@ -224,7 +224,7 @@ final class Desk {
   }
 
   var hasBar: Bool {
-    !all.isForSessionsOnly && !(looks[top.id]?.bare ?? false) && dock(top.id) == 0 && !types
+    !all.isForSessionsOnly && !(styles[top.id]?.bare ?? false) && dock(top.id) == 0 && !types
   }
 
   // MARK: What is asked over a page

@@ -90,7 +90,7 @@ struct Top: View {
 
   var body: some View {
     let place = desk.top.place
-    let look = desk.looks[desk.top.id] ?? Look()
+    let look = desk.styles[desk.top.id] ?? Look()
     HStack(spacing: 8) {
       if !look.bare {
         if Place.tabs.contains(place), !look.goesBack {

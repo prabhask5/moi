@@ -69,11 +69,15 @@ struct Root: View {
       SaidView(said: desk.said, over: saidOver)
       Sheets()
       StampStage2()
-      if let metric = desk.opened {
-        MetricOpened(metric: metric).transition(
-          calm
-            ? .opacity : .scale(scale: 0.8).combined(with: .offset(y: 40)).combined(with: .opacity))
+      ZStack {
+        if let metric = desk.opened {
+          MetricOpened(metric: metric).transition(
+            calm
+              ? .opacity
+              : .scale(scale: 0.8).combined(with: .offset(y: 40)).combined(with: .opacity))
+        }
       }
+      .animation(Move.spring, value: desk.opened)
       if let what = desk.choosing {
         ChoosePage(steps: desk.steps(what)) { desk.choosing = nil }
           .id(what)
