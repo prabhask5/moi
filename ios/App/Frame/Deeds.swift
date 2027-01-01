@@ -7,7 +7,6 @@ extension Desk {
   @discardableResult
   func does(_ deed: Deed, passcode: String? = nil) async -> Answer? {
     guard moi.takes(deed), !moi.isAtWork(deed) else { return nil }
-    isFresh(deed)
     return says(await moi.press(deed, passcode: passcode)) { await self.does(deed) }
   }
 
@@ -17,14 +16,14 @@ extension Desk {
     switch outcome {
     case .done(let answer): return answer
     case .refused(let sentence): refused(sentence, again: again)
-    case .older: refused(Words.older)
+    case .older: refused(Core.Say.older)
     case .noPasscode:
       refused("Your server has none yet. Choose one first.") { self.go(.passcode) }
     case .noSignal: refused("No signal.", again: again)
     case .notAnswering: refused("Your server isn't answering.", again: again)
     case .wrongPasscode: refused("Not that one.")
     case .wait(let until, _):
-      refused("Too many tries. Again in \(Keypad.long(Int(until.timeIntervalSinceNow))).")
+      refused(Core.Say.tooMany(Int(until.timeIntervalSinceNow)))
     case .unsure, .needsPasscode, .busy, .signedOut: break
     }
     return nil
@@ -77,7 +76,6 @@ extension Desk {
     await withCheckedContinuation { (then: CheckedContinuation<Outcome?, Never>) in
       prove(title, line, stay: stay, digits: digits, wrong: wrong, off: { then.resume(returning: nil) })
       { passcode, went in
-        self.isFresh(deed)
         let how = await self.moi.press(deed, passcode: passcode) {
           accepted()
           went()
@@ -283,8 +281,8 @@ extension Desk {
   }
   /// What an older server refuses to every token is not asked a passcode for.
   private func allowed() -> Bool {
-    guard moi.takesProof else {
-      refused(Words.older)
+    guard moi.about?.takesPasscode == true else {
+      refused(Core.Say.older)
       return false
     }
     return true

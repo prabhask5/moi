@@ -17,27 +17,28 @@ final class Desk {
 
   // MARK: The server
 
-  /// How the server stands, as far as it is known.
-  var all: Everything { moi.all }
-  /// Now, by the server's clock.
-  var now: Int { moi.now }
+  /// How the server stands, as far as it is known. Each of its parts is watched for itself.
+  var all: Moi { moi }
+  /// Now, by the server's clock: it goes on each second while the app is looked at.
+  private(set) var now = 0
   /// The signal or the server is gone: everything is gray, and stays to be read.
-  var away: Bool { moi.isAway }
+  var away: Bool { !moi.canAsk }
   /// The button of it shows that it is at work.
-  func shows(_ deed: Deed) -> Bool { moi.isAtWork(deed) && !fresh.contains(deed.key) }
+  func shows(_ deed: Deed) -> Bool { moi.showsWork(deed) }
   /// It can be pressed: there is a signal, and nothing is in its way.
-  func takes(_ deed: Deed) -> Bool { moi.takes(deed) }
-  /// Pressed less than 120 ms ago: nothing shows yet.
-  @ObservationIgnored private var freshUntil: [String: Task<Void, Never>] = [:]
-  private(set) var fresh: Set<String> = []
+  func takes(_ deed: Deed) -> Bool { moi.canAsk && (moi.isAtWork(deed) || moi.takes(deed)) }
+  /// `No signal · 4 min`, while it is so.
+  var awayWords: String? {
+    guard moi.isOld else { return nil }
+    let since = moi.oldSince.map { " · " + Core.Say.roughly(max(60, now - $0)) } ?? ""
+    return (moi.reach == .noSignal ? "No signal" : "Not answering") + since
+  }
 
-  func isFresh(_ deed: Deed) {
-    let key = deed.key
-    fresh.insert(key)
-    freshUntil[key]?.cancel()
-    freshUntil[key] = Task {
-      try? await Task.sleep(for: .milliseconds(120))
-      if !Task.isCancelled { fresh.remove(key) }
+  func ticks() async {
+    while !Task.isCancelled {
+      let new = moi.now
+      if new != now { now = new }
+      try? await Task.sleep(for: .seconds(1))
     }
   }
 
@@ -314,7 +315,7 @@ final class Desk {
   /// A pass is there, and Terminal was not left for longer than the server allows.
   var isOpen: Bool {
     guard shell != nil else { return false }
-    return left.map { Date.now.timeIntervalSince($0) < Double(all.terminalLock) } ?? true
+    return left.map { Date.now.timeIntervalSince($0) < Double(moi.terminalLock) } ?? true
   }
 
   func terminal(_ command: String? = nil) {

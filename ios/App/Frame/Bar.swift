@@ -136,7 +136,7 @@ struct Top: View {
   @ViewBuilder private var chip: some View {
     let windows = desk.all.sessions.windows
     let place = desk.top.place
-    if let words = desk.moi.awayWords {
+    if let words = desk.awayWords {
       Text(words).chip().foregroundStyle(Ink.quiet)
         .glassEffect(.regular, in: .capsule)
         .accessibilityIdentifier("away")
@@ -153,7 +153,7 @@ struct Top: View {
       .disabled(place == .root(root.grant))
     } else if let write = windows.first(where: { $0.kind == .write }), place != .writes(write.grant) {
       Button { desk.go(.writes(write.grant)) } label: {
-        Text("writes · \(Words.roughly(write.until - desk.now))").chip().foregroundStyle(Ink.stamp)
+        Text("writes · \(Core.Say.roughly(write.until - desk.now))").chip().foregroundStyle(Ink.stamp)
       }
       .buttonStyle(.plain)
       .glassEffect(.regular.interactive(), in: .capsule)

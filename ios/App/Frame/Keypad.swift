@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 /// The keys and dots of a passcode, for the phone's own lock and for the server's. What is typed stays in here, and is
@@ -146,16 +147,10 @@ struct Keypad: View {
         typing.says = ""
         return
       }
-      typing.says = "Too many tries. Again in \(Self.long(left))."
+      typing.says = Core.Say.tooMany(left)
       try? await Task.sleep(for: .seconds(1))
     }
   }
-  static func long(_ s: Int) -> String {
-    if s < 60 { return s == 1 ? "1 second" : "\(s) seconds" }
-    let m = Int((Double(s) / 60).rounded(.up))
-    return m == 1 ? "1 minute" : m < 60 ? "\(m) minutes" : "1 hour"
-  }
-
   private struct Dot: View {
     let on: Bool
     let hops: Bool
