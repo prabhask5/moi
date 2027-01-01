@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// moi's own signs: a line on 24 by 24, and where it is chosen its pink, out of register under it.
-enum Sign: String, CaseIterable {
+enum Glyph: String, CaseIterable {
   case home =
     "M4 8.5Q4 4 12 4T20 8.5V10q0 1-1 1H16.5q-1 0-1-1V9q-3.5-1-7 0v1q0 1-1 1H5q-1 0-1-1ZM7 12.5Q12 10.5 17 12.5L19 19q.2 1-1 1H6q-1.2 0-1-1ZM12 14.6a1.7 1.7 0 1 0 .01 0"
   case apps = "M3.5 8L12 4L20.5 8V16.5L12 20.5L3.5 16.5ZM3.5 8L12 12L20.5 8M12 12V20.5"
@@ -29,11 +29,11 @@ enum Sign: String, CaseIterable {
 
 /// A sign, as large as its place.
 struct Drawn: View {
-  let sign: Sign
+  let sign: Glyph
   let line: Double
   let on: Bool
 
-  init(_ sign: Sign, line: Double = 1.6, on: Bool = false) {
+  init(_ sign: Glyph, line: Double = 1.6, on: Bool = false) {
     self.sign = sign
     self.line = line
     self.on = on
@@ -54,7 +54,7 @@ struct Drawn: View {
   }
 
   private nonisolated struct Lines: Shape {
-    let sign: Sign
+    let sign: Glyph
     func path(in r: CGRect) -> Path {
       SVG.path(sign.rawValue).applying(CGAffineTransform(scaleX: r.width / 24, y: r.width / 24))
     }

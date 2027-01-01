@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 // What every page is made of. Words come as they are; nothing here knows the server.
@@ -17,14 +18,14 @@ struct Key: View {
   /// At work with something that is no deed (asking iOS, say).
   var waits = false
   var off = false
-  var sign: Sign?
+  var sign: Glyph?
   let action: () -> Void
 
   @Environment(Desk.self) private var desk
 
   init(
     _ words: String, _ style: Style = .plain, _ size: Size = .row, of: Deed? = nil,
-    waits: Bool = false, off: Bool = false, sign: Sign? = nil, action: @escaping () -> Void
+    waits: Bool = false, off: Bool = false, sign: Glyph? = nil, action: @escaping () -> Void
   ) {
     self.words = words
     self.style = style
@@ -41,7 +42,7 @@ struct Key: View {
     let barred = off || (of.map { !desk.takes($0) } ?? false)
     Button {
       guard !works, !barred, desk.takesTap(words) else { return }
-      Feel.play(.press)
+      Feel.play(.tap, .paper)
       action()
     } label: {
       HStack(spacing: 8) {
@@ -222,10 +223,10 @@ extension Row where Lead == EmptyView, End == EmptyView {
 struct Lead: View {
   let title: String
   let line: String
-  let sign: Sign
+  let sign: Glyph
   let action: () -> Void
 
-  init(_ title: String, _ line: String, sign: Sign = .next, action: @escaping () -> Void) {
+  init(_ title: String, _ line: String, sign: Glyph = .next, action: @escaping () -> Void) {
     self.title = title
     self.line = line
     self.sign = sign
@@ -358,7 +359,7 @@ struct Choice<Value: Hashable>: View {
         let barred = off.contains(one.value)
         Button {
           guard !on else { return }
-          Feel.play(.tick)
+          Feel.play(.tick, .paper)
           withAnimation(Move.spring) { value = one.value }
         } label: {
           Text(one.words).face(13, .semibold).lineLimit(1).minimumScaleFactor(0.7)
@@ -411,7 +412,7 @@ struct Toggle2: View {
     let free = of.map { desk.takes($0) } ?? true
     Button {
       guard !works, free else { return }
-      Feel.play(.press)
+      Feel.play(.tap, .paper)
       turn(!on)
     } label: {
       ZStack(alignment: on ? .trailing : .leading) {
@@ -562,7 +563,7 @@ struct Held: View {
   var body: some View {
     if let copies {
       Button {
-        Feel.play(.press)
+        Feel.play(.tap, .paper)
         copies()
       } label: {
         held
