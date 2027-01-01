@@ -22,7 +22,7 @@ extension Desk {
     case .noSignal: refused("No signal.", again: again)
     case .notAnswering: refused("Your server isn't answering.", again: again)
     case .wrongPasscode: refused("Not that one.")
-    case .wait(let until, _):
+    case .wait(let until):
       refused(Core.Say.tooMany(Int(until.timeIntervalSinceNow)))
     case .unsure, .needsPasscode, .busy, .signedOut: break
     }
@@ -58,8 +58,8 @@ extension Desk {
         case .wrongPasscode:
           wrong()
           ask.typing.fail()
-        case .wait(let until, let wasWrong):
-          if wasWrong { wrong() }
+        case .wait(let until):
+          wrong()
           ask.typing.fail("")
           ask.typing.rests = until
         default:

@@ -7,7 +7,7 @@ final class PlateStore {
     let images: PlateImages
     init(_ images: PlateImages) { self.images = images }
   }
-  private final class Key: NSObject {
+  nonisolated private final class Key: NSObject {
     let print: Print, framing: Framing
     init(_ print: Print, _ framing: Framing) { (self.print, self.framing) = (print, framing) }
     override var hash: Int {

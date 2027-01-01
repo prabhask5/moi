@@ -192,7 +192,7 @@ private final class Shop {
       for _ in 0..<5 {
         let voice = AVAudioPlayerNode()
         engine.attach(voice)
-        engine.connect(voice, to: engine.mainMixerNode, format: format)
+        do { try engine.connectNode(voice, to: engine.mainMixerNode, format: format) } catch { continue }
         voices.append(voice)
       }
     }
@@ -212,12 +212,12 @@ private final class Shop {
     }
     // a call or another app may have stopped it
     start()
-    guard engine.isRunning else { return }
+    guard engine.isRunning, !voices.isEmpty else { return }
     let voice = voices[next % voices.count]
     next += 1
     voice.stop()
     voice.scheduleBuffer(buffer)
-    voice.play()
+    try? voice.playAudio()
   }
 }
 

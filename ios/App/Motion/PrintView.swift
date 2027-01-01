@@ -487,8 +487,8 @@ final class PlatesView: UIView {
   /// The colours lie a little out of register, always.
   private func moved(_ p: Pose) -> Pose {
     var p = p
-    p.x += framing?.register.width ?? 1.6
-    p.y += framing?.register.height ?? 1.2
+    p.x += Double(framing?.register.width ?? 1.6)
+    p.y += Double(framing?.register.height ?? 1.2)
     return p
   }
 

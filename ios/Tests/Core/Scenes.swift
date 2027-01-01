@@ -1,7 +1,7 @@
 // Made from the board's own scenes (design/moi: world.js and screens.js). Everything in it is invented.
 
 /// What an invented server begins with, and how each scene of the board differs from it.
-enum Scenes {
+nonisolated enum Scenes {
   static let base = #"""
     {"pages":"all","host":"moi.example.com","test":null,"up_since":1794562860,"looked":1798105240,
     "boot":null,"terminal_lock":900,"needs":[{"id":"photos","kind":"approval","title":"Remove photos.example.com",

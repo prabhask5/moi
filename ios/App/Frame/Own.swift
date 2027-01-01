@@ -61,7 +61,7 @@ extension Desk {
   var turnsOnRinging: Bool { ringer.isAtWork }
   func letItRing() {
     Task {
-      do {
+      do throws(Ringer.Silent) {
         try await ringer.letItRing()
         Feel.play(.success, .bell)
         done("It rang.")
@@ -136,7 +136,7 @@ extension Desk {
           self.done("Done.", "The passcode before it no longer opens moi.")
           return nil
         case .wrongPasscode: return .now("Not that one.")
-        case .wait(let until, _): return .rests(until)
+        case .wait(let until): return .rests(until)
         default:
           self.says(how)
           return .over

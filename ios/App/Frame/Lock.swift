@@ -40,7 +40,7 @@ import Wire
   static let shortest = 6
   static let longest = 12
   /// Four wrong ones are free. The fifth costs 30 seconds, and each after it twice as long, an hour at most.
-  static let free = 4
+  nonisolated static let free = 4
   nonisolated static func rest(after tries: Int) -> TimeInterval {
     tries <= free ? 0 : min(30 * pow(2, Double(tries - free - 1)), 3600)
   }

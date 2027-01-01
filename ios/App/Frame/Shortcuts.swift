@@ -8,7 +8,7 @@ struct AppOfYours: AppEntity {
   static let defaultQuery = AppsOfYours()
   let id: String
   let name: String
-  var displayRepresentation: DisplayRepresentation { "\(name)" }
+  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
 struct AppsOfYours: EnumerableEntityQuery {
   func allEntities() async throws -> [AppOfYours] {
@@ -37,7 +37,7 @@ struct RestartAnApp: AppIntent {
   @Parameter(title: "App") var app: AppOfYours
   func perform() async throws -> some IntentResult {
     try await requestConfirmation(dialog: "Restart \(app.name)? It is away for about 20 seconds.")
-    Ways.opens?("/apps/\(app.id)")
+    await Ways.opens?("/apps/\(app.id)")
     if let wrong = await Ways.does?(.restart(app.id)) { throw WontDo(words: wrong) }
     return .result()
   }
@@ -49,7 +49,7 @@ struct UpdateAnApp: AppIntent {
   static let openAppWhenRun = true
   @Parameter(title: "App") var app: AppOfYours
   func perform() async throws -> some IntentResult {
-    Ways.opens?("/apps/\(app.id)")
+    await Ways.opens?("/apps/\(app.id)")
     if let wrong = await Ways.does?(.update(app.id)) { throw WontDo(words: wrong) }
     return .result()
   }

@@ -132,7 +132,7 @@ struct Top: View {
   }
 
   private func hasTools(_ place: Place) -> Bool {
-    guard desk .! all.isForSessionsOnly else { return place.tab != nil }
+    guard !desk.all.isForSessionsOnly else { return place.tab != nil }
     switch place {
     case .approval, .writes, .root, .settings: return false
     default: return place.tab != nil

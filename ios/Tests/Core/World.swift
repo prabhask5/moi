@@ -803,7 +803,7 @@ actor World: Transport, Sockets {
 }
 
 /// An invented shell: it says a little, and repeats what is typed.
-private final class WorldShell: Socket {
+nonisolated private final class WorldShell: Socket {
   private let world: World
   private let frames: AsyncThrowingStream<Frame, any Error>
   private let tap: AsyncThrowingStream<Frame, any Error>.Continuation
@@ -895,7 +895,7 @@ private final class WorldShell: Socket {
   func close() { tap.finish() }
 }
 
-private final class Code: @unchecked Sendable {
+nonisolated private final class Code: @unchecked Sendable {
   private let lock = NSLock()
   private var it: Int?
   var value: Int? {
@@ -906,7 +906,7 @@ private final class Code: @unchecked Sendable {
 
 // MARK: JSON that changes
 
-extension JSON {
+nonisolated extension JSON {
   /// Every time in it moved: a whole number of these years is one.
   func moved(by seconds: Int64) -> JSON {
     switch self {

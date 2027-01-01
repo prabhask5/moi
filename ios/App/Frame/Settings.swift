@@ -395,7 +395,7 @@ struct NotificationsSettings: View {
   }
   private func test() {
     Task {
-      do {
+      do throws(Ringer.Silent) {
         try await desk.ringer.test()
         silent = ""
         desk.done("The test is on its way.", "This iPhone rings in a moment.")
@@ -404,7 +404,7 @@ struct NotificationsSettings: View {
   }
   private func ring() {
     Task {
-      do {
+      do throws(Ringer.Silent) {
         try await desk.ringer.letItRing()
         silent = ""
         Feel.play(.success, .bell)
@@ -531,7 +531,7 @@ struct RingPage: View {
   private func ring() {
     rings += 1
     Task {
-      do {
+      do throws(Ringer.Silent) {
         try await desk.ringer.letItRing()
         Feel.play(.success, .bell)
         withAnimation(Move.spring) { rang = true }

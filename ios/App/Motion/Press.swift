@@ -305,7 +305,7 @@ final class Press {
         let seen = view * m
         let kind: Float = thing.kind == .tube ? 1 : 0
         var each = Each(
-          whole: simd_float4x4(sees * seen), view: simd_float4x4(seen), plate: thing.plate.mask,
+          whole: .of(sees * seen), view: .of(seen), plate: thing.plate.mask,
           how: [Float(thing.bias), Float(thing.k), thing.star ? 1 : 0, kind],
           light: [Float(p.light.x), Float(p.light.y), Float(p.light.z), 0], beam: p.tube.beam,
           more: [Float(p.seconds), Float(p.tube.noise), p.tube.clear ? 1 : 0, 0])
@@ -468,5 +468,14 @@ struct PressView: UIViewRepresentable {
         $0.present(drawable)
       }
     }
+  }
+}
+
+nonisolated extension simd_float4x4 {
+  /// The same, in the numbers a shader takes.
+  fileprivate static func of(_ m: simd_double4x4) -> simd_float4x4 {
+    simd_float4x4(
+      SIMD4<Float>(m.columns.0), SIMD4<Float>(m.columns.1), SIMD4<Float>(m.columns.2),
+      SIMD4<Float>(m.columns.3))
   }
 }
