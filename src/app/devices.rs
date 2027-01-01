@@ -7,6 +7,7 @@
 use crate::host::Host;
 use crate::mcp::store::{hash, random};
 use crate::state::db::Db;
+use rusqlite::OptionalExtension;
 
 /// What every token of moi's begins with.
 pub const TOKEN: &str = "moi_";
@@ -80,7 +81,10 @@ pub fn sign_in(
 }
 
 /// The browser a cookie belongs to, if it was used within `days`. Using it counts.
-pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> Option<Session> {
+///
+/// # Errors
+/// When moi.db cannot say it, which is not that it is nobody's.
+pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> rusqlite::Result<Option<Session>> {
     let oldest = now - i64::try_from(days).unwrap_or(30) * 86_400;
     let found = db
         .conn()
@@ -89,7 +93,8 @@ pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> Option<Session> {
             (hash(cookie), oldest),
             session_of,
         )
-        .ok()?;
+        .optional()?;
+    let Some(found) = found else { return Ok(None) };
     if now - found.used > 300 {
         let c = db.conn();
         let _ = c.execute("UPDATE app_sessions SET used = ?2 WHERE hash = ?1", (&found.hash, now));
@@ -100,7 +105,7 @@ pub fn session(db: &Db, cookie: &str, days: u64, now: i64) -> Option<Session> {
         );
         let _ = c.execute("DELETE FROM app_sessions WHERE used <= ?1", [oldest]);
     }
-    Some(found)
+    Ok(Some(found))
 }
 
 /// Every signed-in browser, the one used last first.
@@ -119,14 +124,26 @@ pub fn moved(db: &Db, old: &str, cookie: &str) {
 }
 
 /// Sign a browser out: its cookie is worth nothing, and it doesn't ring any more.
-pub fn sign_out(db: &Db, session: &str) {
+///
+/// # Errors
+/// When moi.db cannot be written: it is still signed in.
+pub fn sign_out(db: &Db, session: &str) -> Result<(), String> {
+    let out = db.conn().execute("DELETE FROM app_sessions WHERE hash = ?1", [session]);
+    out.map_err(|e| format!("nobody was signed out: {e}"))?;
     let _ = db.conn().execute("DELETE FROM app_devices WHERE session = ?1", [session]);
-    let _ = db.conn().execute("DELETE FROM app_sessions WHERE hash = ?1", [session]);
+    Ok(())
 }
 
 /// Sign every browser out.
-pub fn sign_out_all(db: &Db) {
-    let _ = db.conn().execute_batch("DELETE FROM app_devices; DELETE FROM app_sessions;");
+///
+/// # Errors
+/// When moi.db cannot be written: they are still signed in.
+pub fn sign_out_all(db: &Db) -> Result<(), String> {
+    let out = db.conn().execute_batch("BEGIN; DELETE FROM app_devices; DELETE FROM app_sessions; COMMIT;");
+    out.map_err(|e| {
+        let _ = db.conn().execute_batch("ROLLBACK");
+        format!("nobody was signed out: {e}")
+    })
 }
 
 /// Sign out every browser that came in with a passkey that is removed.
@@ -266,18 +283,27 @@ pub fn make_token(host: &dyn Host, db: &Db, name: &str, now: i64) -> Result<(Tok
 }
 
 /// Which token this is. Using it counts.
-pub fn token(db: &Db, token: &str, now: i64) -> Option<Token> {
+///
+/// # Errors
+/// When moi.db cannot say it, which is not that it is none: an app forgets a token that is refused.
+pub fn token(db: &Db, token: &str, now: i64) -> rusqlite::Result<Option<Token>> {
     let hash = hash(token);
-    let found = db.conn().query_row(&format!("{TOKENS} WHERE hash = ?1"), [&hash], token_of).ok()?;
+    let found = db.conn().query_row(&format!("{TOKENS} WHERE hash = ?1"), [&hash], token_of).optional()?;
+    let Some(found) = found else { return Ok(None) };
     if found.used.is_none_or(|used| now - used > 60) {
         let _ = db.conn().execute("UPDATE app_tokens SET used = ?2 WHERE hash = ?1", (&hash, now));
     }
-    Some(found)
+    Ok(Some(found))
 }
 
-/// Stop a token: whatever comes with it is shut out from here on.
-pub fn remove_token(db: &Db, id: &str) -> bool {
-    // the iPhones of its app ring no more
+/// Stop a token: whatever comes with it is shut out from here on. Whether there was one.
+///
+/// # Errors
+/// When moi.db cannot be written: it goes on.
+pub fn remove_token(db: &Db, id: &str) -> Result<bool, String> {
+    let there = db.conn().execute("DELETE FROM app_tokens WHERE id = ?1", [id]);
+    let there = there.map_err(|e| format!("the token was not stopped, and still works: {e}"))?;
+    // the iPhones of its app ring no more: without their token nothing finds them, whatever becomes of this
     let _ = db.conn().execute("DELETE FROM app_phones WHERE app = ?1", [id]);
-    db.conn().execute("DELETE FROM app_tokens WHERE id = ?1", [id]).is_ok_and(|n| n > 0)
+    Ok(there > 0)
 }

@@ -9,6 +9,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use argon2::{Algorithm, Argon2, Params, Version};
+use rusqlite::OptionalExtension;
 
 use crate::host::Host;
 use crate::mcp::b64;
@@ -66,8 +67,12 @@ pub fn mark(db: &Db) -> Option<String> {
 }
 
 /// Why a try did not open anything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum No {
+    /// moi.db could not be read or written.
+    Failed(String),
+    /// The new one is none that can be.
+    Misfit(String),
     /// Whoever sent it may not ask any more: their token was stopped. It is no try.
     Stopped,
     /// Nobody chose one yet.
@@ -96,18 +101,46 @@ pub enum Wrong {
 ///
 /// # Errors
 /// When it is not the one, or none is taken now.
-pub fn check(db: &Db, typed: &str, now: i64, asks: &dyn Fn() -> bool) -> Result<(), No> {
-    // one at a time: tries that come together are counted one after another
-    static ONE: Mutex<()> = Mutex::new(());
+pub fn check(db: &Db, typed: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    // whoever waited for their turn here may have been shut out meanwhile
-    if !asks() {
-        return Err(No::Stopped);
+    tried(db, typed, now, asks)
+}
+
+/// Whether whoever sent something may still ask; nobody can say it: why.
+pub type Asks<'a> = &'a dyn Fn() -> Result<bool, String>;
+
+/// One at a time: tries that come together are counted one after another, and a passcode is changed in
+/// its turn among them.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn may(asks: Asks<'_>) -> Result<(), No> {
+    if asks().map_err(No::Failed)? { Ok(()) } else { Err(No::Stopped) }
+}
+
+/// Keep another passcode, in one turn: whoever asks is looked at once more after the slow part, and
+/// `typed`, where the one there is proved it, is held to the one there is now.
+///
+/// # Errors
+/// As [`check`], and when it is none that can be.
+pub fn change(host: &dyn Host, db: &Db, typed: Option<&str>, new: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
+    let made = made(host, new).map_err(No::Misfit)?;
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(typed) = typed {
+        tried(db, typed, now, asks)?;
     }
+    may(asks)?;
+    keep(db, &made, new.len()).map_err(No::Failed)
+}
+
+fn tried(db: &Db, typed: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
+    // whoever waited for their turn here may have been shut out meanwhile
+    may(asks)?;
     let c = db.conn();
     let (kept, wrong): (String, i64) = c
         .query_row("SELECT value, tries FROM mcp_secrets WHERE name = 'passcode'", [], |r| Ok((r.get(0)?, r.get(1)?)))
-        .map_err(|_| No::None)?;
+        .optional()
+        .map_err(|e| No::Failed(e.to_string()))?
+        .ok_or(No::None)?;
     if let Some(until) = shape(db, now).and_then(|s| s.wait) {
         return Err(No::Wait { until, wrong: Wrong::Early });
     }
@@ -116,11 +149,11 @@ pub fn check(db: &Db, typed: &str, now: i64, asks: &dyn Fn() -> bool) -> Result<
     let wait = wait_after(wrong);
     let until = (wait > 0).then_some(now + wait);
     let set = "UPDATE mcp_secrets SET tries = ?1, locked_until = ?2 WHERE name = 'passcode'";
-    c.execute(set, (wrong, until)).map_err(|_| No::Wrong)?;
+    c.execute(set, (wrong, until)).map_err(|e| No::Failed(e.to_string()))?;
     let right = is_one(typed) && verify(&kept, typed);
-    if !asks() {
+    if let Err(no) = may(asks) {
         let _ = c.execute(set, (wrong - 1, None::<i64>));
-        return Err(No::Stopped);
+        return Err(no);
     }
     if right {
         let _ = c.execute(set, (0, None::<i64>));
@@ -135,12 +168,19 @@ pub fn check(db: &Db, typed: &str, now: i64, asks: &dyn Fn() -> bool) -> Result<
 /// # Errors
 /// When it is not 6 to 12 digits, or cannot be stored.
 pub fn set(host: &dyn Host, db: &Db, passcode: &str) -> Result<(), String> {
+    keep(db, &made(host, passcode)?, passcode.len())
+}
+
+fn made(host: &dyn Host, passcode: &str) -> Result<String, String> {
     if !is_one(passcode) {
         return Err("a passcode is 6 to 12 digits".into());
     }
     let salt = host.random_bytes(16).map_err(|e| e.to_string())?;
-    let hash = hash(passcode, &salt)?;
-    let digits = i64::try_from(passcode.len()).unwrap_or(0);
+    hash(passcode, &salt)
+}
+
+fn keep(db: &Db, hash: &str, digits: usize) -> Result<(), String> {
+    let digits = i64::try_from(digits).unwrap_or(0);
     db.conn()
         .execute(
             "INSERT INTO mcp_secrets (name, value, tries, digits) VALUES ('passcode', ?1, 0, ?2)

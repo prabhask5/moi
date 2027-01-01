@@ -49,6 +49,8 @@ impl Got {
 #[derive(Clone, Copy)]
 enum Answer {
     Is(&'static str),
+    /// Not the relay's: of a proxy before it.
+    Proxy(&'static str),
     Hangs,
 }
 
@@ -78,7 +80,10 @@ impl Relay {
                 let is = relay.next.lock().unwrap().get_mut(&path).and_then(VecDeque::pop_front);
                 relay.got.lock().unwrap().push(Got { path, head, body: request[end + 4..].to_vec() });
                 match is.unwrap_or(Answer::Is("201 Created")) {
-                    Answer::Is(said) => format!("HTTP/1.1 {said}\r\nContent-Length: 0\r\n\r\n").into_bytes(),
+                    Answer::Is(said) => {
+                        format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
+                    }
+                    Answer::Proxy(said) => format!("HTTP/1.1 {said}\r\nContent-Length: 0\r\n\r\n").into_bytes(),
                     Answer::Hangs => {
                         std::thread::sleep(Duration::from_secs(20));
                         Vec::new()
@@ -452,7 +457,7 @@ fn tried(host: &Arc<dyn Host>, origin: &str, n: u8, tries: u32, patience: Durati
         name: "iPhone app".into(),
     };
     let push = phones::alert(&push::Push { lasts: 60, ..push::the_test() }, 0);
-    phones::deliver(host, origin, "vapid t=FAKE, k=FAKE", &to, &push, tries, patience)
+    phones::deliver(host, origin, "vapid t=FAKE, k=FAKE", &to, &push, tries, patience, &|| true)
 }
 
 const OWN: &str = "https://moi.example.com";
@@ -469,11 +474,9 @@ fn what_the_relay_answers_is_taken_for_what_it_says() {
     let tried = |n, tries| tried(&host, OWN, n, tries, patience);
 
     // gone: never again
-    for gone in ["410 Gone", "404 Not Found"] {
-        relay.answers(1, &[Answer::Is(gone)]);
-        assert_eq!(tried(1, 4), Err(Failed::Gone));
-    }
-    assert_eq!((relay.got(1).len(), waited()), (2, Duration::ZERO));
+    relay.answers(1, &[Answer::Is("410 Gone")]);
+    assert_eq!(tried(1, 4), Err(Failed::Gone));
+    assert_eq!((relay.got(1).len(), waited()), (1, Duration::ZERO));
     // it stumbles: again, after 2 and 8 seconds, or when it says
     relay.answers(2, &[Answer::Is("429 Too Many"), Answer::Is("503 Not Now\r\nRetry-After: 20")]);
     assert_eq!(tried(2, 4), Ok(()));
@@ -481,12 +484,24 @@ fn what_the_relay_answers_is_taken_for_what_it_says() {
     let lasts: Vec<String> = relay.got(2).iter().map(|g| g.head["ttl"].clone()).collect();
     assert_eq!(lasts, ["60", "58", "38"], "what is late is worth less");
     // what is wrong for good is not tried again, and is said without the address
-    for said in ["403 Forbidden", "413 Too Long", "502 Bad Gateway", "302 Found\r\nLocation: http://127.0.0.1/"] {
+    for said in [
+        "404 Not Found",
+        "403 Forbidden",
+        "413 Too Long",
+        "502 Bad Gateway",
+        "302 Found\r\nLocation: http://127.0.0.1/",
+    ] {
         let before = relay.got(3).len();
         relay.answers(3, &[Answer::Is(said)]);
         let Err(Failed::Why(why)) = tried(3, 4) else { panic!("it is refused") };
         assert_eq!(why, format!("the relay of the app answered {}", &said[..3]));
         assert_eq!(relay.got(3).len(), before + 1);
+    }
+    // what a proxy answers while the dashboard starts anew is not the relay's: nobody is gone, nothing is final
+    for said in ["404 Not Found", "410 Gone", "502 Bad Gateway", "200 OK"] {
+        let before = relay.got(4).len();
+        relay.answers(4, &[Answer::Proxy(said), Answer::Proxy(said)]);
+        assert_eq!((tried(4, 4), relay.got(4).len()), (Ok(()), before + 3), "{said}");
     }
     // and one that is worth nothing any more is given up: 2 + 8 + 32 seconds are past its minute with one more
     relay.answers(1, &[Answer::Is("503 Not Now"); 9]);
@@ -524,7 +539,7 @@ fn a_relay_is_no_way_into_the_server() {
             &format!("{ip}:443"),
             Arc::new(move |_, _| {
                 *count.lock().unwrap() += 1;
-                b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n".to_vec()
+                b"HTTP/1.1 201 Created\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n".to_vec()
             }),
         );
         for (own, may) in [("https://moi.example.com", stranger), ("https://moi.example.org", family)] {
@@ -590,6 +605,52 @@ fn a_phone_that_is_gone_is_forgotten_and_one_that_hangs_holds_up_nobody() {
     soon("the browser rings", || rings.sent.lock().unwrap().len() > browsers);
     assert!(began.elapsed() < Duration::from_secs(8), "the others waited for the one that hangs");
     soon("the one that is gone is forgotten", || there(&s) == ["device 1", "device 3"]);
+}
+
+/// An address that hangs has a few at once and keeps the newest that wait; another gets everything.
+#[test]
+fn what_waits_for_one_takes_nothing_from_another() {
+    let (s, _, relay) = moi("phones-many");
+    let (id, word) = token(&s, "iPhone app");
+    for n in 1..=2 {
+        register(&s, &word, &device(n, &[]));
+    }
+    relay.answers(1, &[Answer::Hangs; 200]);
+    let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
+    let (db, all) = (db(&s), phones::targets(&db(&s), "device"));
+    for n in 0..60 {
+        let push = phones::alert(&push::Push { about: format!("monitor {n}"), ..push::the_test() }, 0);
+        for to in &all {
+            phones::behind(&s.cx.host, &config, &db, OWN, to.clone(), push.clone());
+        }
+        // (the healthy one is not asked for more at once than it takes)
+        relay.wait(2, n + 1);
+    }
+    assert_eq!(relay.got(1).len(), 4);
+    assert_eq!(id, all[0].app);
+}
+
+/// What is tried again goes nowhere once its token is stopped, or its app wants none any more.
+#[test]
+fn nothing_is_tried_again_for_an_app_that_is_out() {
+    let (s, _, relay) = moi("phones-out");
+    let (host, db) = (&s.cx.host, db(&s));
+    let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
+    for (n, stop) in [(1, true), (2, false)] {
+        let (id, word) = token(&s, "iPhone app");
+        register(&s, &word, &device(n, &[]));
+        relay.answers(n, &[Answer::Hangs, Answer::Is("503 Not Now")]);
+        let to = phones::targets(&db, "device").remove(0);
+        phones::behind(host, &config, &db, OWN, to, phones::alert(&push::the_test(), 0));
+        relay.wait(n, 1);
+        if stop {
+            devices::remove_token(&db, &id).unwrap();
+        } else {
+            assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(n) })).0, 200);
+        }
+    }
+    std::thread::sleep(Duration::from_secs(18));
+    assert_eq!((relay.got(1).len(), relay.got(2).len()), (1, 1));
 }
 
 // ------------------------------------------------------------------------------- what goes on
@@ -756,4 +817,50 @@ fn after_a_reboot_it_says_who_is_still_away() {
     assert_eq!((&end["event"], &end["content-state"]["state"]), (&json!("end"), &json!("ended")));
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(relay.got(1).len(), 1);
+}
+
+/// What did not arrive is owed: the start of an activity while it is news, and its end until it is told.
+#[test]
+fn what_an_activity_was_not_told_is_owed() {
+    let (s, _, relay) = moi("phones-owed");
+    let (_, word) = token(&s, "iPhone app");
+    register(&s, &word, &starts(1, &["backup"]));
+    let mut activities = Activities::default();
+    activities.look(&s.cx);
+    let never = [Answer::Is("503 Not Now"); 4];
+    let db = db(&s);
+    let now = || cestmoi::host::unix_seconds(s.cx.host.now());
+    relay.answers(1, &never);
+    let run = progress::begin(&db, now(), None);
+    activities.look(&s.cx);
+    relay.wait(1, 4);
+    let settles = || std::thread::sleep(Duration::from_millis(300));
+    settles();
+    activities.look(&s.cx);
+    settles();
+    assert_eq!(relay.got(1).len(), 4, "not at every look");
+    s.cx.host.sleep(Duration::from_secs(31));
+    activities.look(&s.cx);
+    assert_eq!(aps(&relay.wait(1, 5)[4])["event"], "start");
+    settles();
+
+    register(&s, &word, &activity(3, "backup"));
+    activities.look(&s.cx);
+    relay.wait(3, 1);
+    settles();
+    relay.answers(3, &never);
+    progress::end(&db, 2, None);
+    drop(run);
+    activities.look(&s.cx);
+    relay.wait(3, 5);
+    settles();
+    assert_eq!(there(&s), ["activity 3", "activity_start 1"], "it still stands there, and says that it runs");
+    // also by the moi after this one
+    let mut activities = Activities::default();
+    activities.look(&s.cx);
+    assert_eq!(aps(&relay.wait(3, 6)[5])["event"], "end");
+    soon("it is over", || there(&s) == ["activity_start 1"]);
+    activities.look(&s.cx);
+    settles();
+    assert_eq!((relay.got(1).len(), relay.got(3).len()), (5, 6));
 }

@@ -134,7 +134,7 @@ impl Answers for Forward {
 }
 
 /// How long a request may take to arrive, from its first byte to its last: at most 1 MB.
-const REQUEST: Duration = Duration::from_secs(60);
+const REQUEST: Duration = Duration::from_secs(10);
 
 /// How long a stream may be silent: something is sent every second while a page is open.
 const QUIET: Duration = Duration::from_secs(60);

@@ -285,7 +285,7 @@ fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> 
             let id = text("id")?;
             let all = devices::sessions(&here.db);
             let one = all.iter().find(|s| s.id() == id).ok_or("no device with this id is signed in")?;
-            devices::sign_out(&here.db, &one.hash);
+            devices::sign_out(&here.db, &one.hash)?;
             super::terminal::close_all(here);
             live.stir();
             ok
@@ -297,7 +297,7 @@ fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> 
             Ok(json!({ "id": made.id, "name": made.name, "token": token, "address": here.party.origin }))
         }
         "token stop" => {
-            if !devices::remove_token(&here.db, text("id")?) {
+            if !devices::remove_token(&here.db, text("id")?)? {
                 return Err("moi has no such token".into());
             }
             super::terminal::close_all(here);

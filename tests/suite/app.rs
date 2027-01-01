@@ -1117,7 +1117,7 @@ fn many_wrong_passcodes_at_once_are_five_and_a_stopped_token_is_not_asked() {
     // a stopped token learns nothing about it, and counts nothing
     s.fixture.advance(Duration::from_secs(31));
     let id = devices::tokens(&db(&s)).iter().find(|t| t.name == "iPhone app").unwrap().id.clone();
-    assert!(devices::remove_token(&db(&s), &id));
+    assert!(devices::remove_token(&db(&s), &id).unwrap());
     for code in ["900099", crate::connector::PASSCODE] {
         let (status, said) = ask(&s, &token, code);
         assert_eq!((status, &said["error"]["code"]), (401, &json!("signed_out")));
@@ -1151,7 +1151,7 @@ fn a_token_that_is_stopped_while_its_passcode_waits_does_nothing() {
                         at_it.send(()).unwrap();
                         may_go.recv().unwrap();
                     }
-                    true
+                    Ok(true)
                 };
                 passcode::check(&other, crate::connector::PASSCODE, now, &held).unwrap();
             });
@@ -1162,7 +1162,7 @@ fn a_token_that_is_stopped_while_its_passcode_waits_does_nothing() {
             while !used() {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            assert!(devices::remove_token(&db(&s), &id));
+            assert!(devices::remove_token(&db(&s), &id).unwrap());
             go.send(()).unwrap();
             asks.join().unwrap()
         });
@@ -1174,9 +1174,64 @@ fn a_token_that_is_stopped_while_its_passcode_waits_does_nothing() {
     let (s, ..) = with_two_tokens("app-proof-race-late");
     for code in [crate::connector::PASSCODE, "900001"] {
         let first = std::cell::Cell::new(true);
-        assert_eq!(passcode::check(&db(&s), code, 1_000_000, &|| first.take()), Err(No::Stopped));
+        assert_eq!(passcode::check(&db(&s), code, 1_000_000, &|| Ok(first.take())), Err(No::Stopped));
         assert_eq!(tries(&s), 0);
     }
+}
+
+/// Two changes at once are one after the other: what proved the second is the wrong one by then. And who was
+/// stopped within the slow part changes nothing.
+#[test]
+fn a_passcode_is_changed_in_its_turn() {
+    use cestmoi::app::passcode::{self, No};
+    let (s, token, _) = with_two_tokens("app-proof-two");
+    let old = crate::connector::PASSCODE;
+    let send = |new: &str| {
+        let body = json!({ "new": new, "proof": { "passcode": old } });
+        with_token(&s, &token, "POST", "/api/v1/passcode", &body)
+    };
+    let all: Vec<(u16, Value)> = std::thread::scope(|t| {
+        let both = ["777777", "888888"].map(|new| t.spawn(move || send(new)));
+        both.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let won = all.iter().position(|(status, _)| *status == 200).expect("one is changed");
+    assert_eq!((all[1 - won].0, &all[1 - won].1["error"]["code"]), (403, &json!("wrong_passcode")), "{all:?}");
+    let now = ["777777", "888888"][won];
+    passcode::check(&db(&s), now, 1_000_000, &|| Ok(true)).unwrap();
+
+    let asked = std::cell::Cell::new(0);
+    let twice = || {
+        asked.set(asked.get() + 1);
+        Ok(asked.get() < 3)
+    };
+    let host = s.cx.host.as_ref();
+    assert_eq!(passcode::change(host, &db(&s), Some(now), "999999", 1_000_000, &twice), Err(No::Stopped));
+    passcode::check(&db(&s), now, 1_000_000, &|| Ok(true)).unwrap();
+}
+
+/// A database that cannot say who asks shuts nobody out: an app forgets a token that is refused. And one
+/// that cannot be written stops no token, and says so.
+#[test]
+fn what_cannot_be_looked_up_or_kept_is_said() {
+    let (s, token, filled) = with_two_tokens("app-untold");
+    let code = json!({ "passcode": crate::connector::PASSCODE });
+    let all = db(&s);
+    let stop = filled(&json!({ "proof": code, "what": "token stop", "about": { "id": devices::tokens(&all)[0].id } }));
+    all.conn()
+        .execute_batch("CREATE TRIGGER no BEFORE DELETE ON app_tokens BEGIN SELECT RAISE(ABORT, 'full'); END")
+        .unwrap();
+    for (path, body) in [("signout", json!({ "proof": code })), ("act", stop)] {
+        let (status, said) = with_token(&s, &token, "POST", &format!("/api/v1/{path}"), &body);
+        assert!(status >= 400 && said.to_string().contains("still works"), "{path}: {status} {said}");
+    }
+    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 200);
+    all.conn().execute_batch("DROP TRIGGER no; ALTER TABLE app_tokens RENAME TO away").unwrap();
+    for (method, path) in [("GET", "state"), ("POST", "passcode"), ("POST", "push/app/test")] {
+        let (status, said) = with_token(&s, &token, method, &format!("/api/v1/{path}"), &json!({ "proof": code }));
+        assert_eq!(status, 503, "{path}: {said}");
+    }
+    all.conn().execute_batch("ALTER TABLE away RENAME TO app_tokens").unwrap();
+    assert_eq!(with_token(&s, &token, "GET", "/api/v1/state", &Value::Null).0, 200);
 }
 
 #[test]

@@ -522,10 +522,10 @@ fn left(s: &mut Session<'_>, db: &crate::state::db::Db, had: &str, name: &str) -
     }
     let (sessions, tokens) = (crate::app::devices::sessions(db), crate::app::devices::tokens(db));
     for session in &sessions {
-        crate::app::devices::sign_out(db, &session.hash);
+        crate::app::devices::sign_out(db, &session.hash).map_err(Error::Usage)?;
     }
     for token in &tokens {
-        crate::app::devices::remove_token(db, &token.id);
+        crate::app::devices::remove_token(db, &token.id).map_err(Error::Usage)?;
     }
     let devices = sessions.len() + tokens.len();
     if !passkeys.is_empty() || !grants.is_empty() || devices > 0 {

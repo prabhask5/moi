@@ -127,14 +127,21 @@ fn route(method: &str, rest: &[&str]) -> Result<(&'static str, May), bool> {
 pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Who sent this request: by its token where it has one, else by its cookie.
-pub fn who(here: &Here<'_>) -> Option<Who> {
+///
+/// # Errors
+/// When moi.db cannot say it now: nobody is shut out for that.
+pub fn who(here: &Here<'_>) -> Result<Option<Who>, String> {
+    let cannot = |e: rusqlite::Error| e.to_string();
     if let Some(given) = here.req.header("authorization") {
-        let token = given.split_once(' ').filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer"))?.1.trim();
-        let found = devices::token(&here.db, token, here.now)?;
-        return Some(Who::Token { id: found.id, name: found.name });
+        let Some((_, token)) = given.split_once(' ').filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer")) else {
+            return Ok(None);
+        };
+        let found = devices::token(&here.db, token.trim(), here.now).map_err(cannot)?;
+        return Ok(found.map(|t| Who::Token { id: t.id, name: t.name }));
     }
-    let cookie = here.req.cookie(COOKIE)?;
-    devices::session(&here.db, cookie, here.loaded.config.app.signed_in, here.now).map(Who::Browser)
+    let Some(cookie) = here.req.cookie(COOKIE) else { return Ok(None) };
+    let days = here.loaded.config.app.signed_in;
+    Ok(devices::session(&here.db, cookie, days, here.now).map_err(cannot)?.map(Who::Browser))
 }
 
 /// What there is at this address, for whoever has no token yet: nothing of the user's.
@@ -185,11 +192,11 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         "grant" => return auth::grant(here),
         _ => {}
     }
-    let Some(who) = who(here) else {
-        return match here.req.header("authorization") {
-            Some(_) => auth::stopped(),
-            None => refuse(401, "sign in first"),
-        };
+    let who = match who(here) {
+        Ok(Some(who)) => who,
+        Ok(None) if here.req.header("authorization").is_some() => return auth::stopped(),
+        Ok(None) => return refuse(401, "sign in first"),
+        Err(e) => return auth::untold(&e),
     };
     if may == May::Browser && who.session().is_none() {
         return Response::refused(
@@ -237,15 +244,16 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
 /// Sign this browser out, or every one that is signed in. Tokens go on working. For an app its token is
 /// the sign-in: signing out stops it.
 fn signout(here: &Here<'_>, who: &Who) -> Response {
-    if here.req.json()["everywhere"] == true {
-        devices::sign_out_all(&here.db);
+    let out = if here.req.json()["everywhere"] == true {
+        devices::sign_out_all(&here.db)
     } else {
         match who {
             Who::Browser(s) => devices::sign_out(&here.db, &s.hash),
-            Who::Token { id, .. } => {
-                devices::remove_token(&here.db, id);
-            }
+            Who::Token { id, .. } => devices::remove_token(&here.db, id).map(|_| ()),
         }
+    };
+    if let Err(e) = out {
+        return refuse(503, &e);
     }
     super::terminal::close_all(here);
     here.cx.live.stir();

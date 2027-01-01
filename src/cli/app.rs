@@ -535,11 +535,11 @@ pub(super) fn app(cli: &Cli, action: &AppCommand, host: &Arc<dyn Host>, out: &mu
             let session =
                 devices::sessions(&w.db).into_iter().find(|s| s.hash.starts_with(id.as_str()) && id.len() >= 12);
             let what = if let Some(s) = session {
-                devices::sign_out(&w.db, &s.hash);
+                devices::sign_out(&w.db, &s.hash).map_err(Error::Usage)?;
                 s.name()
             } else {
                 let name = devices::tokens(&w.db).into_iter().find(|t| t.id == *id).map(|t| t.name);
-                let gone = devices::remove_token(&w.db, id);
+                let gone = devices::remove_token(&w.db, id).map_err(Error::Usage)?;
                 name.filter(|_| gone)
                     .ok_or_else(|| Error::Usage(format!("nobody has the id {id}: `moi app devices` lists them")))?
             };

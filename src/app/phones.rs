@@ -8,11 +8,10 @@
 //! An app is known by its API token: what it registered goes with that. A push goes out behind whoever
 //! caused it: a phone or a relay that does not answer holds up nobody.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -37,8 +36,14 @@ const TRIES: u32 = 4;
 const PAUSE: Duration = Duration::from_secs(2);
 /// The most that is sealed: Apple takes 4096 bytes, in which it stands as base64.
 const MOST: usize = 2600;
-/// Pushes on their way at once. More than that is an address that hangs, asked again and again.
+/// Requests to relays on their way at once, how many of them to one address, and how many pushes wait for
+/// that.
 const AT_ONCE: usize = 32;
+const OF_ONE_ADDRESS: usize = 4;
+const WAITS: usize = 50;
+/// What every answer of a relay has. One without it is of something in between, a proxy while the
+/// dashboard starts anew, and says nothing of the phone.
+const ITS_OWN: &str = "x-push-relay";
 /// What one API token may register of a kind, the oldest going first; and all of them together.
 const OF_ONE: [(&str, i64); 3] = [("device", 4), ("activity_start", 4), ("activity", 16)];
 const OF_ALL: i64 = 200;
@@ -231,10 +236,10 @@ pub fn test(here: &Here<'_>, who: &Who) -> Response {
     for to in targets(&here.db, "device").into_iter().filter(|t| t.app == app) {
         let left = until.saturating_duration_since(Instant::now()).min(PATIENCE);
         let done = signature(&here.db, &here.party.origin, &to.endpoint, here.now)
-            .and_then(|by| deliver(&here.cx.host, &here.party.origin, &by, &to, &delivery, 1, left));
+            .and_then(|by| deliver(&here.cx.host, &here.party.origin, &by, &to, &delivery, 1, left, &|| true));
         match done {
             Ok(()) => sent += 1,
-            Err(Failed::Gone) => {
+            Err(Failed::Gone | Failed::Out) => {
                 forget(&here.db, &to.endpoint);
                 removed += 1;
             }
@@ -336,6 +341,8 @@ pub fn activity(event: Event, is: &Content, now: i64) -> Delivery {
 pub enum Failed {
     /// The relay does not know that address any more.
     Gone,
+    /// The app does not want it any more, or its token was stopped.
+    Out,
     Why(String),
 }
 
@@ -347,16 +354,14 @@ fn signature(db: &Db, origin: &str, endpoint: &str, now: i64) -> Result<String, 
 /// Where a relay is asked at: an address moi may call. The name comes from whoever holds an API token, so
 /// it leads to nothing on this machine; and into this network only where it is of the server's own family
 /// (`ci.example.com` for `moi.example.com`), as names at home are.
-fn place(host: &dyn Host, origin: &str, name: &str, patience: Duration) -> Result<IpAddr, String> {
+fn places(host: &dyn Host, origin: &str, name: &str, patience: Duration) -> Result<Vec<IpAddr>, String> {
     let own = origin.strip_prefix("https://").and_then(|o| o.split([':', '/']).next()).unwrap_or_default();
     let parent = |n: &str| n.split_once('.').map(|(_, p)| p.to_ascii_lowercase()).filter(|p| p.contains('.'));
     let family = parent(own).is_some() && parent(own) == parent(name);
     let found = host.resolve(name, patience).map_err(|e| format!("the relay of the app was not found: {e}"))?;
-    found
-        .into_iter()
-        .map(|ip| ip.to_canonical())
-        .find(|ip| if family { !never(ip) } else { !never(ip) && !private(ip) })
-        .ok_or_else(|| "the relay of the app is at an address moi doesn't call".to_string())
+    let may = |ip: &IpAddr| !never(ip) && (family || !private(ip));
+    let all: Vec<IpAddr> = found.into_iter().map(|ip| ip.to_canonical()).filter(may).collect();
+    if all.is_empty() { Err("the relay of the app is at an address moi doesn't call".to_string()) } else { Ok(all) }
 }
 
 fn never(ip: &IpAddr) -> bool {
@@ -378,10 +383,11 @@ fn private(ip: &IpAddr) -> bool {
 }
 
 /// Hand one push to the relay, tried up to `tries` times where it stumbles or says nothing, and never
-/// after it is worth nothing. Each try has `patience` for all of it.
+/// after it is worth nothing or nobody `wanted` it any more. Each try has `patience` for all of it.
 ///
 /// # Errors
 /// What became of it.
+#[expect(clippy::too_many_arguments, reason = "what it takes to send one")]
 pub fn deliver(
     host: &Arc<dyn Host>,
     origin: &str,
@@ -390,6 +396,7 @@ pub fn deliver(
     push: &Delivery,
     tries: u32,
     patience: Duration,
+    wanted: &dyn Fn() -> bool,
 ) -> Result<(), Failed> {
     let name = relay(&to.endpoint).ok_or(Failed::Gone)?;
     let text = push.payload.to_string();
@@ -417,16 +424,37 @@ pub fn deliver(
         if tried > 0 && left <= 0 {
             break;
         }
+        let Some(slot) = Slot::take() else {
+            why = "too many others are still on their way".into();
+            break;
+        };
+        if !wanted() {
+            return Err(Failed::Out);
+        }
         let mut pause = PAUSE * 4_u32.pow(tried);
         let headers = [headers.as_slice(), &[("TTL".to_string(), left.max(0).to_string())]].concat();
-        let answer = place(host.as_ref(), origin, name, patience.min(Duration::from_secs(5))).and_then(|at| {
-            client
-                .post_at(at, &to.endpoint, &headers, &body)
-                .map_err(|e| format!("the relay of the app could not be reached: {e}"))
+        let answer = places(host.as_ref(), origin, name, patience.min(Duration::from_secs(5))).and_then(|all| {
+            let asked = Instant::now();
+            let mut no = String::new();
+            for at in all {
+                match client.post_at(at, &to.endpoint, &headers, &body) {
+                    Ok(a) => return Ok(a),
+                    Err(e) => no = format!("the relay of the app could not be reached: {e}"),
+                }
+                // a name may have several addresses, and one of them be dead
+                if asked.elapsed() >= patience / 2 {
+                    break;
+                }
+            }
+            Err(no)
         });
+        drop(slot);
         match answer {
+            Ok(a) if a.header(ITS_OWN).is_none() => {
+                why = format!("something before the relay of the app answered {}", a.status);
+            }
             Ok(a) if a.is_success() => return Ok(()),
-            Ok(a) if matches!(a.status, 404 | 410) => return Err(Failed::Gone),
+            Ok(a) if a.status == 410 => return Err(Failed::Gone),
             Ok(a) => {
                 why = format!("the relay of the app answered {}", a.status);
                 if a.status != 429 && a.status != 500 && a.status != 503 && a.status != 504 {
@@ -444,55 +472,196 @@ pub fn deliver(
     Err(Failed::Why(why))
 }
 
-/// The pushes that are on their way.
-static ON_THEIR_WAY: AtomicUsize = AtomicUsize::new(0);
+/// The requests that are on their way: a push has one of these only while it is asked, never while it
+/// waits to be tried again.
+static SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
-struct OnItsWay;
+struct Slot;
 
-impl OnItsWay {
-    fn begin() -> Option<Self> {
-        let this = Self;
-        // (counted first: dropped again where there is no room)
-        (ON_THEIR_WAY.fetch_add(1, Ordering::SeqCst) < AT_ONCE).then_some(this)
+impl Slot {
+    fn take() -> Option<Self> {
+        let busy = SLOTS.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let full = |n: &mut usize| *n >= AT_ONCE;
+        let (mut busy, late) =
+            SLOTS.1.wait_timeout_while(busy, PATIENCE * 4, full).unwrap_or_else(PoisonError::into_inner);
+        if late.timed_out() && *busy >= AT_ONCE {
+            return None;
+        }
+        *busy += 1;
+        Some(Self)
     }
 }
 
-impl Drop for OnItsWay {
+impl Drop for Slot {
     fn drop(&mut self) {
-        ON_THEIR_WAY.fetch_sub(1, Ordering::SeqCst);
+        *SLOTS.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        SLOTS.1.notify_one();
     }
+}
+
+/// What is to be done once it is known whether a push arrived.
+pub type Done = Box<dyn FnOnce(Option<&Db>, &str, bool) + Send>;
+
+/// A push that waits for those before it to the same address.
+struct Waits {
+    host: Arc<dyn Host>,
+    state: PathBuf,
+    origin: String,
+    by: String,
+    to: Target,
+    push: Delivery,
+    /// A newer one of the same takes its place while it waits.
+    about: String,
+    done: Option<Done>,
+}
+
+/// What goes to one address: what waits there takes nothing from another.
+#[derive(Default)]
+struct Lane {
+    waiting: VecDeque<Waits>,
+    running: usize,
+}
+
+static LANES: Mutex<BTreeMap<String, Lane>> = Mutex::new(BTreeMap::new());
+
+fn lanes() -> MutexGuard<'static, BTreeMap<String, Lane>> {
+    LANES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Send a push to a phone behind whoever caused it. An address the relay does not know is forgotten; what
 /// else goes wrong is in the log, without the address.
 pub fn behind(host: &Arc<dyn Host>, config: &Config, db: &Db, origin: &str, to: Target, push: Delivery) {
-    let failed = |host: &Arc<dyn Host>, name: &str, why: &str| {
-        crate::log::Logger::new(Arc::clone(host), "moi")
-            .warn(&format!("a push did not reach the iPhone of {name}: {why}"), &[]);
-    };
+    let about = push.payload["about"].as_str().unwrap_or_default().to_string();
+    line_up(host, config, db, origin, to, push, &about, None, OF_ONE_ADDRESS);
+}
+
+/// The same for what is one story: each waits until the one before it is through.
+#[expect(clippy::too_many_arguments, reason = "what it takes to send one")]
+pub fn in_order(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    db: &Db,
+    origin: &str,
+    to: Target,
+    push: Delivery,
+    about: &str,
+    done: Done,
+) {
+    line_up(host, config, db, origin, to, push, about, Some(done), 1);
+}
+
+#[expect(clippy::too_many_arguments, reason = "what it takes to send one")]
+fn line_up(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    db: &Db,
+    origin: &str,
+    to: Target,
+    push: Delivery,
+    about: &str,
+    done: Option<Done>,
+    most: usize,
+) {
     let by = match signature(db, origin, &to.endpoint, crate::host::unix_seconds(host.now())) {
         Ok(by) => by,
-        Err(Failed::Why(why)) => return failed(host, &to.name, &why),
-        Err(Failed::Gone) => return,
+        Err(no) => {
+            if let Failed::Why(why) = no {
+                failed(host, &to.name, &why);
+            }
+            if let Some(done) = done {
+                done(Some(db), &to.endpoint, false);
+            }
+            return;
+        }
     };
-    let Some(on_its_way) = OnItsWay::begin() else {
-        return failed(host, &to.name, "too many others are still on their way");
+    // (an address is one server's: in a test there are several)
+    let key = format!("{:p} {}", Arc::as_ptr(host).cast::<()>(), to.endpoint);
+    let new = Waits {
+        host: Arc::clone(host),
+        state: PathBuf::from(&config.state.dir),
+        origin: origin.to_string(),
+        by,
+        to,
+        push,
+        about: about.to_string(),
+        done,
     };
-    let (host, origin) = (Arc::clone(host), origin.to_string());
-    let state = StateDir::new(PathBuf::from(&config.state.dir));
-    // where no thread can be had, a push less is no harm to anybody else
-    let _ = std::thread::Builder::new().name("app-push".into()).spawn(move || {
-        let _on_its_way = on_its_way;
-        match deliver(&host, &origin, &by, &to, &push, TRIES, PATIENCE) {
-            Ok(()) => {}
-            Err(Failed::Gone) => {
-                if let Ok(db) = state.open_db(host.as_ref()) {
-                    forget(&db, &to.endpoint);
+    let (mut left, mut begins) = (Vec::new(), false);
+    {
+        let mut all = lanes();
+        let lane = all.entry(key.clone()).or_default();
+        while let Some(at) = lane.waiting.iter().position(|w| w.about == new.about) {
+            left.extend(lane.waiting.remove(at));
+        }
+        if lane.waiting.len() >= WAITS {
+            left.extend(lane.waiting.pop_front());
+        }
+        lane.waiting.push_back(new);
+        if lane.running < most {
+            lane.running += 1;
+            begins = true;
+        }
+    }
+    for old in left {
+        if let Some(done) = old.done {
+            done(None, &old.to.endpoint, false);
+        }
+    }
+    if begins {
+        let of = key.clone();
+        // where no thread can be had it waits for the next push there
+        if std::thread::Builder::new().name("app-push".into()).spawn(move || run(&of)).is_err()
+            && let Some(lane) = lanes().get_mut(&key)
+        {
+            lane.running -= 1;
+        }
+    }
+}
+
+fn failed(host: &Arc<dyn Host>, name: &str, why: &str) {
+    crate::log::Logger::new(Arc::clone(host), "moi")
+        .warn(&format!("a push did not reach the iPhone of {name}: {why}"), &[]);
+}
+
+/// Send what waits for an address, one after another, until nothing does.
+fn run(key: &str) {
+    loop {
+        let next = {
+            let mut all = lanes();
+            let Some(lane) = all.get_mut(key) else { return };
+            let next = lane.waiting.pop_front();
+            if next.is_none() {
+                lane.running -= 1;
+                if lane.running == 0 {
+                    all.remove(key);
                 }
             }
-            Err(Failed::Why(why)) => failed(&host, &to.name, &why),
+            next
+        };
+        let Some(w) = next else { return };
+        let db = StateDir::new(w.state).open_db(w.host.as_ref()).ok();
+        let wanted = || db.as_ref().is_none_or(|db| registered_still(db, &w.to));
+        let sent = deliver(&w.host, &w.origin, &w.by, &w.to, &w.push, TRIES, PATIENCE, &wanted);
+        match &sent {
+            Ok(()) | Err(Failed::Out) => {}
+            Err(Failed::Gone) => {
+                if let Some(db) = &db {
+                    forget(db, &w.to.endpoint);
+                }
+            }
+            Err(Failed::Why(why)) => failed(&w.host, &w.to.name, why),
         }
-    });
+        if let Some(done) = w.done {
+            done(db.as_ref(), &w.to.endpoint, sent.is_ok());
+        }
+    }
+}
+
+/// Whether an app still takes what goes to its address: its token may have been stopped since, or it
+/// wants none any more. What cannot be looked up is not said to be over.
+fn registered_still(db: &Db, to: &Target) -> bool {
+    let of = "SELECT COUNT(*) FROM app_phones p JOIN app_tokens t ON t.id = p.app WHERE p.endpoint = ?1 AND p.app = ?2";
+    db.conn().query_row(of, (&to.endpoint, &to.app), |r| r.get::<_, i64>(0)).map_or(true, |n| n > 0)
 }
 
 /// What rings the browsers rings the iPhones: the names of those it is on its way to.

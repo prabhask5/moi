@@ -30,7 +30,7 @@ fn allowed(here: &Here<'_>, purpose: &str) -> Result<(), String> {
     if matches!(kind, "signin" | "grant") {
         return Ok(());
     }
-    if who(here).is_none() {
+    if who(here)?.is_none() {
         return Err("sign in first".into());
     }
     if kind == "approve" {
@@ -136,7 +136,7 @@ pub fn grant(here: &Here<'_>) -> Response {
         Err(refused) => return refused,
     };
     match super::oauth::allow(here, &form) {
-        Ok(value) if who(here).is_some() => Response::json(200, &value),
+        Ok(value) if matches!(who(here), Ok(Some(_))) => Response::json(200, &value),
         Ok(value) => signed_in(here, key.as_deref(), &value),
         Err(e) => refuse(409, &e),
     }
@@ -145,9 +145,17 @@ pub fn grant(here: &Here<'_>) -> Response {
 /// The passcode as it was typed: whether it is the one. Everybody's wrong tries count together, and
 /// after too many none is taken for a while.
 fn typed(here: &Here<'_>, passcode: &Value) -> Result<(), Response> {
-    match passcode::check(&here.db, passcode.as_str().unwrap_or_default(), here.now, &|| still(here)) {
+    let given = passcode.as_str().unwrap_or_default();
+    answered(here, passcode::check(&here.db, given, here.now, &|| still(here)))
+}
+
+/// What became of a try, as its answer.
+fn answered(here: &Here<'_>, tried: Result<(), passcode::No>) -> Result<(), Response> {
+    match tried {
         Ok(()) => Ok(()),
         Err(passcode::No::Stopped) => Err(stopped()),
+        Err(passcode::No::Failed(why)) => Err(untold(&why)),
+        Err(passcode::No::Misfit(why)) => Err(refuse(400, &why)),
         Err(passcode::No::Wrong) => Err(Response::refused(403, "wrong_passcode", "not that one")),
         Err(passcode::No::None) => Err(Response::refused(
             409,
@@ -177,8 +185,18 @@ fn typed(here: &Here<'_>, passcode: &Value) -> Result<(), Response> {
 
 /// Whether a token that came with this request is still one. (Whoever comes without one is looked at by
 /// the page that asks.)
-pub fn still(here: &Here<'_>) -> bool {
-    here.req.header("authorization").is_none() || who(here).is_some()
+///
+/// # Errors
+/// When moi.db cannot say it.
+pub fn still(here: &Here<'_>) -> Result<bool, String> {
+    Ok(here.req.header("authorization").is_none() || who(here)?.is_some())
+}
+
+/// The answer while nobody can say who asks, or what came of it. It is no 401: an app forgets its token
+/// for that.
+#[must_use]
+pub fn untold(why: &str) -> Response {
+    refuse(503, &format!("moi can't look that up right now, try again in a moment: {why}")).header("retry-after", "5")
 }
 
 /// The answer to a token that is none any more.
@@ -214,7 +232,11 @@ fn proof(here: &Here<'_>, purpose: &str, proof: &Value) -> Result<Option<String>
         return Err(Response::refused(403, "needs_proof", "this needs your passcode, or a passkey"));
     }
     let key = signature(here, purpose, proof)?;
-    if still(here) { Ok(Some(key)) } else { Err(stopped()) }
+    match still(here) {
+        Ok(true) => Ok(Some(key)),
+        Ok(false) => Err(stopped()),
+        Err(why) => Err(untold(&why)),
+    }
 }
 
 /// Whether whoever asks proved who they are for `purpose`: with the passcode, sent with this very
@@ -245,7 +267,7 @@ pub fn setup(here: &Here<'_>) -> Response {
     if setup_until(here, code).is_none() {
         return refuse(410, "this link was used or ran out: `moi app passcode` on the server prints another");
     }
-    match chosen(here, &body["new"]) {
+    match chosen(here, &body["new"], None) {
         Ok(()) => {
             let _ = here.store().remove_secret("setup");
             signed_in(here, None, &json!({ "ok": true }))
@@ -261,14 +283,17 @@ pub fn change(here: &Here<'_>, proven_already: bool) -> Response {
     if !proven_already && let Err(refused) = proven(here, "passcode", &body["proof"]) {
         return refused;
     }
-    match chosen(here, &body["new"]) {
+    // what it was proven with is held to the one there is once more, in the very turn that replaces it: of two
+    // changes at once the second has the wrong one by then
+    match chosen(here, &body["new"], body["proof"]["passcode"].as_str()) {
         Ok(()) => Response::json(200, &json!({ "ok": true })),
         Err(refused) => refused,
     }
 }
 
-fn chosen(here: &Here<'_>, new: &Value) -> Result<(), Response> {
-    passcode::set(here.host(), &here.db, new.as_str().unwrap_or_default()).map_err(|e| refuse(400, &e))?;
+fn chosen(here: &Here<'_>, new: &Value, now: Option<&str>) -> Result<(), Response> {
+    let new = new.as_str().unwrap_or_default();
+    answered(here, passcode::change(here.host(), &here.db, now, new, here.now, &|| still(here)))?;
     let _ = here.store().call(here.now, "", "passkey", None, "you chose a passcode", None);
     here.cx.live.stir();
     Ok(())
@@ -303,7 +328,7 @@ pub fn passkey(here: &Here<'_>) -> Response {
 /// A success that signs the browser in.
 fn signed_in(here: &Here<'_>, passkey: Option<&str>, value: &Value) -> Response {
     // the browser's old cookie is worth nothing from here on, and what rang on it rings on
-    let old = who(here).and_then(|w| w.session().map(str::to_string));
+    let old = who(here).ok().flatten().and_then(|w| w.session().map(str::to_string));
     let agent = here.req.header("user-agent").unwrap_or_default();
     match devices::sign_in(here.host(), &here.db, agent, passkey, here.now) {
         Ok((cookie, new)) => {

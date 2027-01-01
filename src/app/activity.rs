@@ -7,6 +7,7 @@
 //! sent for time that passes: the phone counts by itself.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -17,9 +18,14 @@ use super::state::QUIET;
 use crate::mcp::app::{Cx, Here, within};
 use crate::mcp::http::{Request, Response};
 use crate::mcp::words;
+use crate::state::db::Db;
 
 /// What is only further on is sent this often at the most: iOS gives an app a share of pushes.
 const CALM: Duration = Duration::from_secs(15);
+
+/// What did not arrive is sent again after so many seconds; a start only while it is still news.
+const AGAIN: i64 = 30;
+const NEWS: i64 = 600;
 
 /// Something that goes on, as a lock screen shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -224,12 +230,52 @@ fn ended(here: &Here<'_>, about: &str, was: Option<&Content>, boot: Option<&Cont
     is
 }
 
+/// What became of something that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Came {
+    OnItsWay,
+    There,
+    Not,
+}
+
+/// What was sent last to an activity.
+#[derive(Debug)]
+struct Sent {
+    is: Content,
+    end: bool,
+    at: Instant,
+    /// The same by the host's clock, in seconds.
+    when: i64,
+    came: Arc<Mutex<Came>>,
+}
+
+impl Sent {
+    fn came(&self) -> Came {
+        *self.came.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// It did not arrive, and it is too early to send anything again.
+    fn rests(&self, now: i64) -> bool {
+        self.came() == Came::Not && (0..AGAIN).contains(&(now - self.when))
+    }
+}
+
+/// A start that is owed to a phone until it arrived, or is no news any more.
+#[derive(Debug)]
+struct Owed {
+    endpoint: String,
+    about: String,
+    since: i64,
+    sent: Option<Sent>,
+}
+
 /// What was sent last to each activity, and what went on at the last look.
 #[derive(Debug, Default)]
 pub struct Activities {
     /// How the server's start stood at the last look.
     boot: Option<Content>,
-    sent: BTreeMap<String, (Content, Instant)>,
+    sent: BTreeMap<String, Sent>,
+    owed: Vec<Owed>,
     /// None before the first look: what goes on by then began before, and is not news.
     known: Option<BTreeSet<String>>,
 }
@@ -253,9 +299,19 @@ impl Activities {
         let version = here.host().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
         let version = i64::try_from(version).unwrap_or(0);
         let send = |to: &Target, event: Event, is: &Content| {
-            let is = Content { version, ..is.clone() };
-            let push = phones::activity(event, &is, here.now);
-            phones::behind(&here.cx.host, &here.loaded.config, &here.db, &here.party.origin, to.clone(), push);
+            let push = phones::activity(event, &Content { version, ..is.clone() }, here.now);
+            let came = Arc::new(Mutex::new(Came::OnItsWay));
+            let (told, over) = (Arc::clone(&came), event == Event::End);
+            let done = move |db: Option<&Db>, endpoint: &str, arrived: bool| {
+                // until its end arrived an activity is registered: it would say for hours that it goes on
+                if let Some(db) = db.filter(|_| arrived && over) {
+                    phones::forget(db, endpoint);
+                }
+                *told.lock().unwrap_or_else(PoisonError::into_inner) = if arrived { Came::There } else { Came::Not };
+            };
+            let (host, config, origin) = (&here.cx.host, &here.loaded.config, &here.party.origin);
+            phones::in_order(host, config, &here.db, origin, to.clone(), push, &is.about, Box::new(done));
+            Sent { is: is.clone(), end: over, at: Instant::now(), when: here.now, came }
         };
         let Now { on, unknown } = all(here, &mut self.boot);
         let is_unknown = |about: &str| unknown.iter().any(|what| about.split(':').next() == Some(what));
@@ -265,16 +321,20 @@ impl Activities {
                 if is_unknown(&to.about) {
                     continue;
                 }
-                send(to, Event::End, &ended(here, &to.about, before.map(|(c, _)| c), self.boot.as_ref()));
-                phones::forget(&here.db, &to.endpoint);
+                if before.is_some_and(|s| s.end && s.came() != Came::Not || s.rests(here.now)) {
+                    continue;
+                }
+                let sent = send(to, Event::End, &ended(here, &to.about, before.map(|s| &s.is), self.boot.as_ref()));
+                self.sent.insert(to.endpoint.clone(), sent);
                 continue;
             };
-            let further = before.is_some_and(|(c, _)| is.only_further(c));
-            if before.is_some_and(|(c, at)| c == is || further && at.elapsed() < CALM) {
+            let before = before.filter(|s| !s.end);
+            let further = before.is_some_and(|s| is.only_further(&s.is));
+            let same = |s: &Sent| s.is == *is && s.came() != Came::Not;
+            if before.is_some_and(|s| same(s) || s.rests(here.now) || further && s.is != *is && s.at.elapsed() < CALM) {
                 continue;
             }
-            send(to, Event::Update(further), is);
-            self.sent.insert(to.endpoint.clone(), (is.clone(), Instant::now()));
+            self.sent.insert(to.endpoint.clone(), send(to, Event::Update(further), is));
         }
         self.sent.retain(|endpoint, _| shown.iter().any(|t| t.endpoint == *endpoint));
         let known = self.known.take();
@@ -287,17 +347,30 @@ impl Activities {
         };
         for is in on.iter().filter(news) {
             for to in starters.iter().filter(|t| t.wants(is.what)) {
-                let there = |t: &Target| t.app == to.app && t.about == is.about;
-                if !shown.iter().any(there) {
-                    send(to, Event::Start, is);
-                }
+                let (endpoint, about) = (to.endpoint.clone(), is.about.clone());
+                self.owed.retain(|o| o.endpoint != endpoint || o.about != about);
+                self.owed.push(Owed { endpoint, about, since: here.now, sent: None });
             }
         }
+        self.owed.retain_mut(|o| {
+            let Some(to) = starters.iter().find(|t| t.endpoint == o.endpoint) else { return false };
+            let came = o.sent.as_ref().map(Sent::came);
+            let there = |t: &Target| t.app == to.app && t.about == o.about;
+            if came == Some(Came::There) || here.now - o.since > NEWS || shown.iter().any(there) {
+                return false;
+            }
+            let Some(is) = on.iter().find(|c| c.about == o.about) else { return is_unknown(&o.about) };
+            if came != Some(Came::OnItsWay) && !o.sent.as_ref().is_some_and(|s| s.rests(here.now)) {
+                o.sent = Some(send(to, Event::Start, is));
+            }
+            true
+        });
         self.known = Some(now);
     }
 
     fn nobody(&mut self) {
         self.sent.clear();
+        self.owed.clear();
         self.known = None;
     }
 }
