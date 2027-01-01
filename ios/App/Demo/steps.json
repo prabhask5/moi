@@ -98,5 +98,11 @@
   {"id": "settings-context-link-closed", "name": "Settings context link closed"},
   {"id": "settings-about", "name": "Settings about"},
   {"id": "says-no-such-page", "name": "Says no such page"},
-  {"id": "let-in", "name": "A chat asks to be let in"}
+  {"id": "let-in", "name": "A chat asks to be let in"},
+  {"id": "mcp-what-they-did", "name": "What they did"},
+  {"id": "mcp-no-call-yet", "name": "No call yet"},
+  {"id": "server-jobs", "name": "Jobs"},
+  {"id": "server-a-change-opened-one-undone", "name": "A change, opened; one undone"},
+  {"id": "server-shown-for-half-a-minute", "name": "A secret, shown"},
+  {"id": "questions-say-why-if-you-like", "name": "Say why, if you like"}
 ]

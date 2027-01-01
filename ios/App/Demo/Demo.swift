@@ -248,7 +248,11 @@
       ("settings/notifications", "/settings/notifications"),
       ("settings/context-link-open", "/settings/links"),
       ("settings/context-link-closed", "/settings/links"), ("settings/about", "/settings/about"),
-      ("says/no-such-page", "/none"),
+      ("says/no-such-page", "/none"), ("mcp/what-they-did", "/mcp-sessions"),
+      ("mcp/no-call-yet", "/mcp-sessions"), ("server/jobs", "/server/logs"),
+      ("server/a-change-opened-one-undone", "/server/logs"),
+      ("server/shown-for-half-a-minute", "/server/secrets"),
+      ("questions/say-why-if-you-like", "/approve/photos"),
     ]
   }
 #endif

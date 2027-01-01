@@ -140,7 +140,7 @@ nonisolated enum Scenes {
     "apps/one-app-only": "needs0 apps10 mcp0 metrics0",
     "apps/twenty-apps": "needs0 apps11 mcp0 metrics0",
     "apps/no-app-has-a-name":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "apps/an-app": "needs0 apps0 mcp0 metrics0",
     "apps/an-app-further-down": "needs0 apps0 mcp0 metrics0",
     "apps/a-new-version": "needs0 apps0 mcp0 metrics0",
@@ -165,9 +165,9 @@ nonisolated enum Scenes {
     "questions/no-such-question": "needs0 apps0 mcp0 metrics0",
     "mcp/one-is-being-ended": "doing1",
     "mcp/nobody-can-use-moi":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "mcp/no-call-yet":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "mcp/it-has-root": "needs0 apps0 mcp2 metrics0",
     "mcp/nothing-in-it-yet": "needs0 apps0 mcp3 metrics0",
     "mcp/reading-what-ran": "needs0 apps0 mcp2 metrics0",
@@ -175,20 +175,20 @@ nonisolated enum Scenes {
     "server/server": "needs0 apps0 mcp0 metrics0",
     "server/several-things-are-wrong": "needs0 apps0 mcp0 metrics0 backups1 secrets0",
     "server/it-has-less":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "server/metrics": "needs0 apps0 mcp0 metrics0",
     "server/a-finger-on-it": "needs0 apps0 mcp0 metrics0",
     "server/a-week-opened": "needs0 apps0 mcp0 metrics0",
     "server/disks-by-app-checks": "needs0 apps0 mcp0 metrics0",
     "server/a-check-fails": "needs0 apps0 mcp0 metrics2",
     "server/without-beszel":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "server/what-cant-be-read": "needs0 numbers0 apps0 mcp0 metrics0",
     "server/backed-up": "needs0 apps0 mcp0 metrics0",
     "server/backing-up": "needs0 apps0 mcp0 metrics0 backups2",
     "server/not-off-this-server": "needs0 apps0 mcp0 metrics0 backups3",
     "server/no-backup-yet":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "server/adguard": "needs0 apps0 mcp0 metrics0",
     "server/adguard-long-addresses": "needs0 apps0 mcp0 metrics0 adguard1",
     "server/set-up-wrong": "needs0 apps0 mcp0 metrics0 adguard2",
@@ -204,7 +204,7 @@ nonisolated enum Scenes {
     "server/jobs": "needs0 apps0 mcp0 metrics0",
     "server/earlier-ones": "needs0 apps0 mcp0 metrics0",
     "server/nothing-yet":
-      "needs0 needs0 needs0 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
+      "needs0 apps90 lately90 mcp1 metrics1 backups0 adguard0 logs0 adguard0 settings1",
     "server/devbox-is-asleep": "needs0 apps0 mcp0 metrics0",
     "server/waking-up": "needs0 apps0 mcp0 metrics0 devbox1",
     "server/awake": "needs0 apps0 mcp0 metrics0 devbox2",
@@ -260,6 +260,8 @@ nonisolated enum Scenes {
   ]
 
   static let values: [String: String] = [
+    "apps90": "[]",
+    "lately90": "[]",
     "needs0": #"""
     []
     """#,
