@@ -79,6 +79,8 @@ nonisolated struct PrintCue: Hashable, Sendable {
     case leaves(side: Double = 1)
     /// The plates look for each other and never quite meet, on and on.
     case seeks
+    /// A swell goes through its dots: Home and MCP have one every ten seconds while nothing else happens.
+    case swells
   }
   var move: Move
   var id: Int

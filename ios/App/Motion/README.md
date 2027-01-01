@@ -18,7 +18,7 @@ A print that gets another `Print` moves to it by itself: other inks are laid on 
 What happens once is a cue. A new `id` plays it:
 
 ```swift
-PrintView(print, height: 200, cue: PrintCue(.rings, id: rung))   // .lays() .rings .pressed .leaves(side: -1) .seeks (goes on)
+PrintView(print, height: 200, cue: PrintCue(.rings, id: rung))   // .lays() .rings .pressed .leaves(side: -1) .swells .seeks (goes on)
 ```
 
 A tap on a print presses it. `Picture.inks` are the inks a picture has where nothing else says so.

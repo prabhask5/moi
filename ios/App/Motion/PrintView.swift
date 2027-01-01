@@ -35,6 +35,8 @@ struct PrintView: View {
         if print.waits {
           WaitingPrint(print: print, height: height, rises: rises, done: done, still: still)
             .transition(.opacity.animation(.easeOut(duration: 0.25)))
+        } else if let cue, cue.move == .swells, !still, print.inks != .ghost {
+          Swell(print: print, height: height, rises: rises, delay: cue.delay).id(cue.id)
         }
       }
       .frame(height: height + rises)
@@ -178,6 +180,38 @@ private struct WaitingPrint: View {
       }
     }
     .allowsHitTesting(false)
+  }
+}
+
+/// The dots of a print once more over themselves, larger where a wave is that goes through them, for a second.
+private struct Swell: View {
+  let print: Print
+  let height: Double, rises: Double, delay: Double
+  @State private var from = Date.now
+  @State private var over = false
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.displayScale) private var scale
+
+  var body: some View {
+    GeometryReader { box in
+      let night = scheme == .dark
+      let f = Framing(width: box.size.width, height: height, rises: rises, scale: scale, night: night)
+      if !over, print.fell == false, let picture = Pictures.all.image[print.picture], f.width > 0 {
+        TimelineView(.animation) { time in
+          let t = time.date.timeIntervalSince(from) - delay
+          Rectangle().colorEffect(
+            ShaderLibrary.printDots(
+              .float2(f.width, f.full), .float2(f.middle.x, f.middle.y), .float(f.side(print)),
+              .float(f.pitch(print)), .float(0), .float(1), .float(max(0, t)), .float(scale),
+              .color(Riso.blue.color(night)), .image(Image(decorative: picture, scale: 1))))
+        }
+      }
+    }
+    .allowsHitTesting(false)
+    .task {
+      try? await Task.sleep(for: .seconds(1.1 + delay))
+      over = true
+    }
   }
 }
 
@@ -337,14 +371,17 @@ final class PlatesView: UIView {
     guard let cue, cue != cued else { return }
     cued = cue
     guard !still else { return stand(rest) }
-    let move: PrintMove =
+    let move: PrintMove? =
       switch cue.move {
       case .lays(let side): .lays(side: side)
       case .rings: .rings
       case .pressed: .pressed
       case .leaves(let side): .leaves(side: side)
       case .seeks: .seeks
+      // the graphics chip lays it over the print: nothing of the plates moves
+      case .swells: nil
       }
+    guard let move else { return }
     if print?.waits == true, move != .lays(side: 1) { return }
     plays(move, after: cue.delay)
   }
