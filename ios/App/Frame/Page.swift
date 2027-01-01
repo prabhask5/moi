@@ -1,56 +1,51 @@
 import SwiftUI
 
-/// What stands at the top of a page, edge to edge and up behind the clock.
+/// What stands at the top of a page, edge to edge and up behind the clock. The page lays it when it comes; a cue is for
+/// what happens later.
 enum Art: Equatable {
   case none
-  case one(Print, Double = 170)
-  case series([Print], height: Double = 130)
+  /// `done`: how far what it waits for is, where that is known.
+  case one(Print, height: Double = 170, cue: PrintCue? = nil, done: Double? = nil)
+  case row([Print], height: Double = 130, cue: PrintCue? = nil)
   /// As many as there are things, in as many lines as they need.
-  case crowd([Print])
+  case crowd([Print], cue: PrintCue? = nil)
 
   var isNone: Bool { self == .none }
 }
 
 /// A page. It scrolls, puts its prints behind the clock, and leaves room for what floats over it. `end` stands at the
-/// right of the title, `dock` on glass at the bottom; then the bar goes.
-struct Page<Content: View, End: View, Dock: View>: View {
+/// right of the title. With `.dock { … }` keys stand on glass at the bottom, and the bar goes.
+struct Page<Content: View, End: View>: View {
   let title: String?
   let sub: String?
   let art: Art
-  let cue: PrintCue?
   /// Nothing floats over it: no tools, no way back, no bar.
   let bare: Bool
   /// Goes back by itself, in place of the way one came.
   let back: (() -> Void)?
   let content: Content
   let end: End
-  let dock: Dock
 
   @Environment(Desk.self) private var desk
   @Environment(\.leaf) private var leaf
   @Environment(\.screen) private var screen
-  @State private var docked = 0.0
   @State private var at = ScrollPosition(edge: .top)
 
   init(
-    _ title: String?, sub: String? = nil, art: Art = .none, cue: PrintCue? = nil, bare: Bool = false,
-    back: (() -> Void)? = nil, @ViewBuilder content: () -> Content, @ViewBuilder end: () -> End,
-    @ViewBuilder dock: () -> Dock
+    _ title: String?, sub: String? = nil, art: Art = .none, bare: Bool = false,
+    back: (() -> Void)? = nil, @ViewBuilder end: () -> End, @ViewBuilder content: () -> Content
   ) {
     self.title = title
     self.sub = sub
     self.art = art
-    self.cue = cue
     self.bare = bare
     self.back = back
     self.content = content()
     self.end = end()
-    self.dock = dock()
   }
 
-  private var hasDock: Bool { Dock.self != EmptyView.self }
-
   var body: some View {
+    let dock = desk.dock(leaf)
     ScrollView {
       VStack(spacing: 0) {
         if !art.isNone {
@@ -69,7 +64,7 @@ struct Page<Content: View, End: View, Dock: View>: View {
         .foregroundStyle(Ink.text)
         .padding(.top, art.isNone ? screen.top + 63 : 18)
         .padding(.horizontal, 20)
-        .padding(.bottom, hasDock ? docked + 34 : bare ? 60 : 132)
+        .padding(.bottom, dock > 0 ? dock + 34 : bare ? 60 : 132)
         .frame(maxWidth: .infinity, minHeight: max(screen.height - 150, 0), alignment: .top)
         .background { Paper() }
         .zIndex(1)
@@ -87,22 +82,21 @@ struct Page<Content: View, End: View, Dock: View>: View {
     .onChange(of: desk.toTop) {
       if desk.top.id == leaf { withAnimation(.easeOut(duration: 0.35)) { at.scrollTo(edge: .top) } }
     }
-    .overlay(alignment: .bottom) { if hasDock { glass } }
     .background { Paper() }
-    .onAppear { desk.looks(leaf, Look(bare: bare, docked: hasDock), back: back) }
-    .onChange(of: Look(bare: bare, docked: hasDock, goesBack: back != nil)) {
-      desk.looks(leaf, $1, back: back)
-    }
+    .onAppear { desk.looks(leaf, Look(bare: bare, goesBack: back != nil), back: back) }
+    .onChange(of: Look(bare: bare, goesBack: back != nil)) { desk.looks(leaf, $1, back: back) }
   }
 
   @ViewBuilder private var prints: some View {
-    let cue = cue ?? PrintCue(.lays(side: desk.side), id: 0, delay: desk.firstDelay)
+    let first = PrintCue(.lays(side: desk.side), id: 0, delay: desk.firstDelay)
     let rises = screen.top + 39
     switch art {
     case .none: EmptyView()
-    case .one(let print, let height): PrintView(print, height: height, rises: rises, cue: cue)
-    case .series(let all, let height): PrintRow(all, height: height, rises: rises, cue: cue)
-    case .crowd(let all): PrintCrowd(all, rises: rises, cue: cue)
+    case .one(let print, let height, let cue, let done):
+      PrintView(print, height: height, rises: rises, cue: cue ?? first, done: done)
+    case .row(let all, let height, let cue):
+      PrintRow(all, height: height, rises: rises, cue: cue ?? first)
+    case .crowd(let all, let cue): PrintCrowd(all, rises: rises, cue: cue ?? first)
     }
   }
 
@@ -136,58 +130,54 @@ struct Page<Content: View, End: View, Dock: View>: View {
     }
     .fixedSize(horizontal: false, vertical: true)
   }
-
-  private var glass: some View {
-    VStack(spacing: 10) { dock }
-      .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
-      .foregroundStyle(Ink.text)
-      .glassEffect(.regular, in: .rect(cornerRadius: 40, style: .continuous))
-      .padding(.horizontal, 10).padding(.bottom, 14)
-      .onGeometryChange(for: Double.self) {
-        $0.size.height
-      } action: {
-        docked = $0
-      }
-      .ignoresSafeArea(.container)
-      .modifier(Rises(delay: 0.1))
-  }
 }
 
-extension Page where End == EmptyView, Dock == EmptyView {
+extension Page where End == EmptyView {
   init(
-    _ title: String?, sub: String? = nil, art: Art = .none, cue: PrintCue? = nil, bare: Bool = false,
+    _ title: String?, sub: String? = nil, art: Art = .none, bare: Bool = false,
     back: (() -> Void)? = nil, @ViewBuilder content: () -> Content
   ) {
     self.init(
-      title, sub: sub, art: art, cue: cue, bare: bare, back: back, content: content,
-      end: { EmptyView() }, dock: { EmptyView() })
+      title, sub: sub, art: art, bare: bare, back: back, end: { EmptyView() }, content: content)
   }
 }
-extension Page where Dock == EmptyView {
-  init(
-    _ title: String?, sub: String? = nil, art: Art = .none, cue: PrintCue? = nil, bare: Bool = false,
-    back: (() -> Void)? = nil, @ViewBuilder content: () -> Content, @ViewBuilder end: () -> End
-  ) {
-    self.init(
-      title, sub: sub, art: art, cue: cue, bare: bare, back: back, content: content, end: end,
-      dock: { EmptyView() })
+
+extension View {
+  /// Keys on glass at the bottom of a page. The bar goes while they are there.
+  func dock<Keys: View>(@ViewBuilder _ keys: () -> Keys) -> some View {
+    modifier(Docked(keys: keys()))
   }
 }
-extension Page where End == EmptyView {
-  init(
-    _ title: String?, sub: String? = nil, art: Art = .none, cue: PrintCue? = nil, bare: Bool = false,
-    back: (() -> Void)? = nil, @ViewBuilder content: () -> Content, @ViewBuilder dock: () -> Dock
-  ) {
-    self.init(
-      title, sub: sub, art: art, cue: cue, bare: bare, back: back, content: content,
-      end: { EmptyView() }, dock: dock)
+
+private struct Docked<Keys: View>: ViewModifier {
+  let keys: Keys
+  @Environment(Desk.self) private var desk
+  @Environment(\.leaf) private var leaf
+
+  func body(content: Content) -> some View {
+    content
+      .overlay(alignment: .bottom) {
+        VStack(spacing: 10) { keys }
+          .frame(maxWidth: .infinity)
+          .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
+          .foregroundStyle(Ink.text)
+          .glassEffect(.regular, in: .rect(cornerRadius: 40, style: .continuous))
+          .padding(.horizontal, 10).padding(.bottom, 14)
+          .onGeometryChange(for: Double.self) {
+            $0.size.height
+          } action: {
+            desk.docks[leaf] = $0
+          }
+          .modifier(Rises(delay: 0.1))
+          .ignoresSafeArea(.container)
+      }
+      .onDisappear { desk.docks[leaf] = nil }
   }
 }
 
 /// What a page asks of the frame.
 struct Look: Equatable {
   var bare = false
-  var docked = false
   var goesBack = false
 }
 
