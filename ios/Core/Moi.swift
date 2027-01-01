@@ -95,8 +95,8 @@ public final class Moi {
   /// All of it at once, for a widget or a title of several parts. No view is drawn again for it.
   @ObservationIgnored public private(set) var everything: Everything?
 
-  /// A state came: widgets are made of it.
-  @ObservationIgnored public var onState: (@MainActor (Everything) -> Void)?
+  /// What the widgets show is another: they are to be drawn again.
+  @ObservationIgnored public var onGlance: (@MainActor () -> Void)?
   @ObservationIgnored public var onNews: (@MainActor (News) -> Void)?
   /// Something this app asked for failed when nobody waited for it any more: what, and why.
   @ObservationIgnored public var onTrouble: (@MainActor (_ key: String, _ words: String) -> Void)?
@@ -141,6 +141,8 @@ public final class Moi {
   @ObservationIgnored private var count = 0
   /// What was sent and is not answered yet, and what was said of it meanwhile.
   @ObservationIgnored private var early: [Int: (key: String, words: String?)] = [:]
+  @ObservationIgnored private var glanced: Glance?
+  @ObservationIgnored private var readDays: Date?
   @ObservationIgnored private var followed: [Followed: Int] = [:]
   @ObservationIgnored private var reading: [Followed: Bool] = [:]
 
@@ -260,6 +262,9 @@ public final class Moi {
     turn = 0
     offset = 0
     heardAt = nil
+    glanced = nil
+    readDays = nil
+    vault.set(nil, for: Glance.key)
   }
 
   // MARK: What iOS says
@@ -433,7 +438,33 @@ public final class Moi {
     let at = Date(timeIntervalSince1970: Double(heardAt ?? 0))
     Task { [last, life] in if life == self.life { await last.keep(body, for: "state", at: at) } }
     if let before { tell(before, all) }
-    onState?(all)
+    glance(all)
+  }
+
+  /// For the widgets: at once where something else is to be seen, else each minute, and its graphs each quarter.
+  private func glance(_ all: Everything) {
+    let date = Date()
+    let new = Glance(all, at: date, days: glanced?.days ?? [:])
+    if let glanced, new.looksLike(glanced), date.timeIntervalSince(glanced.at) < 60 { return }
+    let isAnother = glanced.map { !new.looksLike($0) } ?? true
+    glanced = new
+    new.keep(in: vault)
+    if isAnother { onGlance?() }
+    guard readDays.map({ date.timeIntervalSince($0) > 900 }) ?? true, !all.isForSessionsOnly else {
+      return
+    }
+    readDays = date
+    Task {
+      var days: [String: [Double?]] = [:]
+      for metric in Glance.metrics {
+        if case .graph(let it) = await graph(metric, .day) { days[metric.rawValue] = Glance.share(it) }
+      }
+      guard var it = glanced, !days.isEmpty, connection != nil else { return }
+      it.days.merge(days) { $1 }
+      glanced = it
+      it.keep(in: vault)
+      onGlance?()
+    }
   }
 
   private func show(_ all: Everything) {
@@ -811,6 +842,11 @@ public final class Moi {
     case .acpu: one?.cpu
     case .ping: nil
     }
+  }
+
+  /// What goes on and can stand on the Lock Screen.
+  public var goings: [Going] {
+    everything.map { Going.all($0, now: now, approvals: approvals, ran: ran) } ?? []
   }
 
   private enum Followed: Hashable {
