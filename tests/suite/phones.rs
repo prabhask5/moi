@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::net::{IpAddr, TcpListener};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,8 @@ enum Answer {
     Hangs,
     /// After a second.
     Late(&'static str),
+    /// Once the test lets go of it.
+    Held(&'static str),
 }
 
 /// The relay of a test, and what it answers next to each address; after that it takes everything.
@@ -61,6 +64,7 @@ enum Answer {
 struct Relay {
     got: Mutex<Vec<Got>>,
     next: Mutex<BTreeMap<String, VecDeque<Answer>>>,
+    let_go: AtomicBool,
 }
 
 impl Relay {
@@ -88,6 +92,10 @@ impl Relay {
                     Answer::Proxy(said) => format!("HTTP/1.1 {said}\r\nContent-Length: 0\r\n\r\n").into_bytes(),
                     Answer::Late(said) => {
                         std::thread::sleep(Duration::from_secs(1));
+                        format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
+                    }
+                    Answer::Held(said) => {
+                        soon("it is let go", || relay.let_go.load(Ordering::SeqCst));
                         format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
                     }
                     Answer::Hangs => {
@@ -689,6 +697,53 @@ fn what_is_late_does_not_stand_over_what_is_newer() {
     assert_eq!((&got[2], &got[3]), (&got[0], &got[1]), "the newer one, and the other one again");
 }
 
+/// Where too many wait, none goes that another gave way to: neither would arrive.
+#[test]
+fn what_took_another_s_place_is_not_dropped() {
+    let (s, _, relay) = moi("phones-full");
+    let (_, word) = token(&s, "iPhone app");
+    let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
+    for n in 1..=2 {
+        register(&s, &word, &device(n, &[]));
+        relay.answers(n, &[Answer::Held("503 Not Now"); 4]);
+    }
+    let db = db(&s);
+    let all = phones::targets(&db, "device");
+    let send = |n: u8, about: &str| {
+        let push = phones::alert(&push::Push { about: about.into(), ..push::the_test() }, 0);
+        let topic = push.topic.clone().unwrap();
+        let to = all.iter().find(|t| t.endpoint == address(n)).unwrap().clone();
+        phones::behind(&s.cx.host, &config, &db, OWN, to, push);
+        topic
+    };
+    // each of the others comes once to the first iPhone, and twice to the second
+    let sent = [1, 2].map(|n| {
+        for late in 0..4 {
+            send(n, &format!("late {late}"));
+        }
+        relay.wait(n, 4);
+        let newer = send(n, "late 0");
+        let twice = |about: String| {
+            if n == 2 {
+                send(n, &about);
+            }
+            send(n, &about)
+        };
+        let others: Vec<String> = (0..50).map(|other| twice(format!("other {other}"))).collect();
+        (n, newer, others)
+    });
+    relay.let_go.store(true, Ordering::SeqCst);
+    for (n, newer, others) in sent {
+        // four that stumbled, three of them again, the newer one, and the others but one
+        relay.wait(n, 4 + 3 + 1 + 49);
+        let got: Vec<String> = relay.got(n).iter().map(|g| g.head["topic"].clone()).collect();
+        let came = |topic: &String| got.iter().filter(|t| *t == topic).count();
+        assert_eq!(came(&newer), 2, "the one that stumbled, and the newer one");
+        let missing: Vec<usize> = (0..50).filter(|i| came(&others[*i]) == 0).collect();
+        assert_eq!(missing, [if n == 1 { 0 } else { 49 }], "the oldest that no other gave way to");
+    }
+}
+
 /// What the database does not do is said: a switch that is off must not ring on.
 #[test]
 fn what_is_not_kept_is_said() {
@@ -699,8 +754,15 @@ fn what_is_not_kept_is_said() {
     let no =
         |on: &str| format!("CREATE TRIGGER no_{on} BEFORE {on} ON app_phones BEGIN SELECT RAISE(ABORT, 'full'); END");
     db.conn().execute_batch(&format!("{}; {}", no("DELETE"), no("INSERT"))).unwrap();
-    assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(1) })).0, 503);
-    assert_eq!(ask(&s, &word, "POST", "push/app", &device(2, &[])).0, 503);
+    let auth = format!("Bearer {word}");
+    let gone = json!({ "endpoint": address(1) });
+    for (method, body) in [("DELETE", gone), ("POST", device(2, &[]))] {
+        let r = s.send(method, "/api/v1/push/app", &[("authorization", &auth)], body.to_string().as_bytes());
+        let said: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!((r.status, &said["error"]["code"]), (503, &json!("not_ready")), "{method}");
+        let again: Vec<_> = r.headers.iter().filter(|(name, _)| name == "retry-after").collect();
+        assert_eq!(again.len(), 1, "{method}: {again:?}");
+    }
 }
 
 // ------------------------------------------------------------------------------- what goes on

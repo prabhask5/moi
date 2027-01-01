@@ -1012,6 +1012,9 @@
      },
      "409": {
       "$ref": "#/components/responses/NotDone"
+     },
+     "503": {
+      "$ref": "#/components/responses/NotReady"
      }
     },
     "requestBody": {
@@ -1100,6 +1103,9 @@
      },
      "403": {
       "$ref": "#/components/responses/NotAllowed"
+     },
+     "503": {
+      "$ref": "#/components/responses/NotReady"
      }
     },
     "requestBody": {
@@ -1374,6 +1380,24 @@
    },
    "Stopped": {
     "description": "moi has stopped or is starting. The server and its apps may run: ask again.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Refused"
+      }
+     }
+    },
+    "headers": {
+     "Retry-After": {
+      "description": "Seconds.",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    }
+   },
+   "NotReady": {
+    "description": "moi could not do it just now, and the sentence says why. Send the same again.",
     "content": {
      "application/json": {
       "schema": {

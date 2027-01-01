@@ -88,6 +88,7 @@ Every failure is `{"error": {"code": "…", "message": "…"}}`: a word to act o
 | `no_such_method` | 405 | The address takes another method |
 | `not_done` | 409 | It wasn't done and nothing was changed. The sentence says why |
 | `not_found` | 404 | There is no such address or button |
+| `not_ready` | 503 | moi could not do it just now, and the sentence says why. Send the same again after `Retry-After` |
 | `stopped` | 503 | moi has stopped or is starting; the server and its apps may run. Ask again after `Retry-After` |
 
 No answer at all, while the phone has signal: the server isn't reached. Nothing is lost, keep trying as in part 3.
@@ -103,7 +104,7 @@ POST /push/app
 {"endpoint": "https://ci.example.com/hooks/apps/push/…", "keys": {"p256dh": "…", "auth": "…"}, "wants": ["asks", "window", "who", "down"]}
 ```
 
-The answer is `{"ok": true}`. The last one counts, whole. It belongs to the API token it came with, and is gone with it. `DELETE /push/app` with `{"endpoint": "…"}` forgets it, and `POST /push/app/test` sends the test and says what became of it, once in five seconds. A token keeps the last 4 phones and 16 activities it registered.
+The answer is `{"ok": true}`. The last one counts, whole. It belongs to the API token it came with, and is gone with it. `DELETE /push/app` with `{"endpoint": "…"}` forgets it. Either can answer 503 `not_ready`: then send the same again until it is done, or a phone that was switched off rings on. `POST /push/app/test` sends the test and says what became of it, once in five seconds. A token keeps the last 4 phones and 16 activities it registered.
 
 | `wants` | What rings |
 |---|---|

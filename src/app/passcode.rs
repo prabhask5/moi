@@ -102,9 +102,9 @@ pub enum Wrong {
 /// # Errors
 /// When it is not the one, or none is taken now.
 pub fn check(db: &Db, typed: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
-    let seen = kept(db)?;
+    let seen = kept(db)?.map(|(hash, _)| hash);
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    tried(db, typed, now, asks, seen.as_ref())
+    tried(db, typed, now, asks, seen.as_deref())
 }
 
 /// The one there is, as it is kept, with its wrong tries.
@@ -132,19 +132,19 @@ fn may(asks: Asks<'_>) -> Result<(), No> {
 /// # Errors
 /// As [`check`], and when it is none that can be.
 pub fn change(host: &dyn Host, db: &Db, typed: Option<&str>, new: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
-    let seen = kept(db)?;
+    let seen = kept(db)?.map(|(hash, _)| hash);
     let made = made(host, new).map_err(No::Misfit)?;
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(typed) = typed {
-        tried(db, typed, now, asks, seen.as_ref())?;
+        tried(db, typed, now, asks, seen.as_deref())?;
     }
     may(asks)?;
     keep(db, &made, new.len()).map_err(No::Failed)
 }
 
-/// `seen`: the one there was when it was sent. What was right then is no wrong try: another was chosen while it
-/// waited for its turn.
-fn tried(db: &Db, typed: &str, now: i64, asks: Asks<'_>, seen: Option<&(String, i64)>) -> Result<(), No> {
+/// `seen`: the hash of the one there was when it was sent. What was right then is no wrong try: another was
+/// chosen while it waited for its turn.
+fn tried(db: &Db, typed: &str, now: i64, asks: Asks<'_>, seen: Option<&str>) -> Result<(), No> {
     // whoever waited for their turn here may have been shut out meanwhile
     may(asks)?;
     let c = db.conn();
@@ -152,7 +152,7 @@ fn tried(db: &Db, typed: &str, now: i64, asks: Asks<'_>, seen: Option<&(String, 
     if let Some(until) = shape(db, now).and_then(|s| s.wait) {
         return Err(No::Wait { until, wrong: Wrong::Early });
     }
-    if seen.is_some_and(|(was, _)| *was != kept && !verify(&kept, typed) && verify(was, typed)) {
+    if seen.is_some_and(|was| was != kept && !verify(&kept, typed) && verify(was, typed)) {
         may(asks)?;
         return Err(No::Wrong);
     }
