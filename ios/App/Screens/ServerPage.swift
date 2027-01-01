@@ -308,25 +308,3 @@ struct NoSuchPage: View {
     }
   }
 }
-
-/// moi itself has stopped: the server runs, and Terminal still works.
-struct StoppedPage: View {
-  @Environment(Desk.self) private var desk
-  var body: some View {
-    Page(
-      "moi has stopped",
-      sub:
-        "The server runs, and so do your apps. moi itself doesn't: nothing is watched, backed up "
-        + "or approved.", art: .one(Print(.computer, .ghost, cell: 4.6, fit: 1.02), height: 200),
-      bare: true
-    ) {
-      Says("Terminal still works", "On the server, this starts it again:") {
-        if desk.moi.settings.digits != nil {
-          InTerminal("sudo systemctl restart moi")
-        } else {
-          Held("sudo systemctl restart moi") { desk.copy("sudo systemctl restart moi") }
-        }
-      }
-    }
-  }
-}
