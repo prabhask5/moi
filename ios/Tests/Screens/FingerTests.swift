@@ -83,6 +83,10 @@ final class FingerTests: XCTestCase {
     XCTAssertTrue(app.buttons["Escape"].waitForExistence(timeout: 10))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
     app.typeText("ls\n")
+    let answers = app.descendants(matching: .any).matching(
+      NSPredicate(format: "value CONTAINS %@", "notes.txt")
+    ).firstMatch
+    XCTAssertTrue(answers.waitForExistence(timeout: 10), "the shell did not answer")
     app.swipeDown()
   }
 }
