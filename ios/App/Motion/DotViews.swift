@@ -27,9 +27,12 @@ struct DotGraph: View {
   var body: some View {
     GeometryReader { box in
       TimelineView(.animation(paused: !course.moves || still)) { time in
-        let m = course.at(still ? .distantFuture : time.date), night = scheme == .dark
+        let m = course.at(still ? .distantFuture : time.date)
+        let night = scheme == .dark
         let under =
-          kind == .warm ? Riso.rose.color(night) : night ? Riso.soft.color(night) : Color(cgColor: UIColor.of(0xC5CEF6).cgColor)
+          kind == .warm
+          ? Riso.rose.color(night)
+          : night ? Riso.soft.color(night) : Color(cgColor: UIColor.of(0xC5CEF6).cgColor)
         Rectangle().colorEffect(
           ShaderLibrary.graphDots(
             .float2(box.size), .float(m.ms), .float(m.dev), .float(m.puff), .float(finger ?? -1),
@@ -162,8 +165,12 @@ private struct Dots: View, Animatable {
     Canvas { c, size in
       let unit = size.width / (Double(count) * pitch)
       for i in 0..<count {
-        let (r, color) = dot(i, value), x = (Double(i) + 0.5) * pitch * unit, k = r * unit
-        c.fill(Path(ellipseIn: CGRect(x: x - k, y: size.height / 2 - k, width: 2 * k, height: 2 * k)), with: .color(color))
+        let (r, color) = dot(i, value)
+        let x = (Double(i) + 0.5) * pitch * unit
+        let k = r * unit
+        c.fill(
+          Path(ellipseIn: CGRect(x: x - k, y: size.height / 2 - k, width: 2 * k, height: 2 * k)),
+          with: .color(color))
       }
     }
     .aspectRatio(Double(count) * pitch / 9, contentMode: .fit)
@@ -191,7 +198,8 @@ struct TimeLeftDots: View {
   init(_ value: Double, count: Int = 40) { (self.value, self.count) = (value, count) }
   var body: some View {
     Dots(value: value, count: count) { i, v in
-      let k = Curve.clamp(v) * Double(count) - Double(i), q = Curve.clamp(k)
+      let k = Curve.clamp(v) * Double(count) - Double(i)
+      let q = Curve.clamp(k)
       return (0.9 + 3.1 * q, q > 0 && k <= 1 ? Ink.pink : Ink.text)
     }
     .animation(.linear(duration: 0.4), value: value)
@@ -229,7 +237,8 @@ struct WaitingDots: View {
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 60)) { time in
       let t = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
-      let k = Int(t * 3) % 3, part = t * 3 - Double(Int(t * 3))
+      let k = Int(t * 3) % 3
+      let part = t * 3 - Double(Int(t * 3))
       HStack(spacing: 5) {
         ForEach(0..<3, id: \.self) { i in
           let size = still ? 7 : Curve.mix(Self.sizes[k][i], Self.sizes[(k + 1) % 3][i], part)
@@ -251,7 +260,8 @@ struct DotField: View {
   var body: some View {
     GeometryReader { box in
       TimelineView(.animation(minimumInterval: 1 / 60, paused: still)) { time in
-        let ms = (time.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(dividingBy: 1_800_000)
+        let ms = (time.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(
+          dividingBy: 1_800_000)
         Rectangle().colorEffect(
           ShaderLibrary.evenDots(
             .float2(box.size), .float(still ? 0 : ms), .float(scale),
@@ -271,7 +281,8 @@ struct DayDots: View {
     Canvas { c, size in
       let unit = size.width / (Double(max(1, hours.count)) * 13)
       for (i, hour) in hours.enumerated() {
-        let x = (Double(i) + 0.5) * 13 * unit, y = size.height / 2
+        let x = (Double(i) + 0.5) * 13 * unit
+        let y = size.height / 2
         if hour == 0 {
           let k = 4 * unit
           var cross = Path()
@@ -279,7 +290,8 @@ struct DayDots: View {
           cross.addLine(to: CGPoint(x: x + k, y: y + k))
           cross.move(to: CGPoint(x: x + k, y: y - k))
           cross.addLine(to: CGPoint(x: x - k, y: y + k))
-          c.stroke(cross, with: .color(Ink.bad), style: .init(lineWidth: 3.2 * unit, lineCap: .round))
+          c.stroke(
+            cross, with: .color(Ink.bad), style: .init(lineWidth: 3.2 * unit, lineCap: .round))
         } else {
           let k = (hour == nil ? 1.3 : 4.9) * unit
           c.fill(
@@ -295,7 +307,8 @@ struct DayDots: View {
   private var words: String {
     let bad = hours.count { $0 == 0 }
     return bad == 0
-      ? "Up in every hour it was watched" : "Down in \(bad) \(bad == 1 ? "hour" : "hours") of the last 24"
+      ? "Up in every hour it was watched"
+      : "Down in \(bad) \(bad == 1 ? "hour" : "hours") of the last 24"
   }
 }
 
@@ -318,13 +331,15 @@ struct PrintDrum: View {
   @State private var heard = 0
   @Environment(\.accessibilityReduceMotion) private var still
   private static let prints: [Print] = [
-    .init(.phone, .a), .init(.envelope, .b), .init(.bulb, .c), .init(.key, .d), .init(.computer, .h),
+    .init(.phone, .a), .init(.envelope, .b), .init(.bulb, .c), .init(.key, .d),
+    .init(.computer, .h),
     .init(.bell, .b), .init(.tag, .a), .init(.loupe, .g), .init(.ticket, .d), .init(.door, .c),
   ]
   init() {}
   var body: some View {
     TimelineView(.animation(paused: still)) { time in
-      let s = still ? 0 : max(0, time.date.timeIntervalSince(began)), n = (s / 1.02).rounded(.down)
+      let s = still ? 0 : max(0, time.date.timeIntervalSince(began))
+      let n = (s / 1.02).rounded(.down)
       let turned = n + Curve.spring(Curve.clamp((s - n * 1.02) / 0.76), 1.5)
       ZStack {
         ForEach(0..<10, id: \.self) { i in

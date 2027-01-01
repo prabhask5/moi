@@ -11,12 +11,14 @@ nonisolated struct Solid: Sendable {
 
   private mutating func corner(_ p: P3, _ n: P3, _ u: P2 = .zero) {
     numbers.append(contentsOf: [
-      Float(p.x), Float(p.y), Float(p.z), Float(n.x), Float(n.y), Float(n.z), Float(u.x), Float(u.y),
+      Float(p.x), Float(p.y), Float(p.z), Float(n.x), Float(n.y), Float(n.z), Float(u.x),
+      Float(u.y),
     ])
   }
   /// A triangle that is flat.
   private mutating func flat(_ a: P3, _ b: P3, _ c: P3) {
-    let n = cross(b - a, c - a), l = length(n)
+    let n = cross(b - a, c - a)
+    let l = length(n)
     guard l > 1e-12 else { return }
     for p in [a, b, c] { corner(p, n / l) }
   }
@@ -28,17 +30,20 @@ nonisolated struct Solid: Sendable {
   // MARK: cut from a sheet
 
   /// A rectangle with round corners, counter-clockwise. Two of them have the same number of points.
-  static func rounded(_ w: Double, _ h: Double, _ r: Double, x: Double = 0, steps: Int = 10) -> [P2] {
+  static func rounded(_ w: Double, _ h: Double, _ r: Double, x: Double = 0, steps: Int = 10) -> [P2]
+  {
     var all: [P2] = []
     let r = max(0.0001, r)
     let middles = [(1.0, -1.0), (1, 1), (-1, 1), (-1, -1)]
     for (sx, sy) in middles {
       let corner = P2(sx * w / 2 + x, sy * h / 2)
       // where the round begins and ends, with the corner itself as what it bends to
-      let along = sx * sy < 0, a = along ? P2(0, -sy * r) : P2(-sx * r, 0)
+      let along = sx * sy < 0
+      let a = along ? P2(0, -sy * r) : P2(-sx * r, 0)
       let b = along ? P2(-sx * r, 0) : P2(0, -sy * r)
       for i in 0...steps {
-        let t = Double(i) / Double(steps), u = 1 - t
+        let t = Double(i) / Double(steps)
+        let u = 1 - t
         all.append(corner + b * (u * u) + a * (t * t))
       }
     }
@@ -72,7 +77,8 @@ nonisolated struct Solid: Sendable {
       }
     }
     for z in [rings.first?.1 ?? 0, rings.last?.1 ?? 0] {
-      let a = outer(0), b = inner(0)
+      let a = outer(0)
+      let b = inner(0)
       for i in a.indices {
         let j = (i + 1) % a.count
         if b.isEmpty {
@@ -86,7 +92,8 @@ nonisolated struct Solid: Sendable {
   }
 
   /// A slab of this size in all, its edges rounded by `edge`.
-  static func slab(_ w: Double, _ h: Double, _ d: Double, _ r: Double, edge: Double = 0.08) -> Solid {
+  static func slab(_ w: Double, _ h: Double, _ d: Double, _ r: Double, edge: Double = 0.08) -> Solid
+  {
     board(w - 2 * edge, h - 2 * edge, r, depth: d - 2 * edge, edge: edge)
   }
 
@@ -108,19 +115,24 @@ nonisolated struct Solid: Sendable {
   static func turned(_ line: [P2], around: Int, smooth: Bool) -> Solid {
     var s = Solid()
     let faces = zip(line, line.dropFirst()).map { a, b -> P2 in
-      let d = b - a, n = P2(d.y, -d.x), l = length(n)
+      let d = b - a
+      let n = P2(d.y, -d.x)
+      let l = length(n)
       return l > 0 ? n / l : P2(0, 1)
     }
     guard let first = faces.first, let last = faces.last else { return s }
     for (i, face) in faces.enumerated() {
-      let a = line[i], b = line[i + 1]
-      var na = face, nb = face
+      let a = line[i]
+      let b = line[i + 1]
+      var na = face
+      var nb = face
       if smooth {
         na = i == 0 ? first : normalize(faces[i - 1] + face)
         nb = i == faces.count - 1 ? last : normalize(face + faces[i + 1])
       }
       for k in 0..<around {
-        let one = Double(k) / Double(around) * 2 * .pi, two = Double(k + 1) / Double(around) * 2 * .pi
+        let one = Double(k) / Double(around) * 2 * .pi
+        let two = Double(k + 1) / Double(around) * 2 * .pi
         func at(_ p: P2, _ t: Double) -> P3 { P3(p.x * cos(t), p.y, p.x * sin(t)) }
         s.corner(at(a, one), at(na, one))
         s.corner(at(b, one), at(nb, one))
@@ -147,7 +159,8 @@ nonisolated struct Solid: Sendable {
   static func ring(_ inner: Double, _ outer: Double, around: Int) -> Solid {
     var s = Solid()
     for k in 0..<around {
-      let a = Double(k) / Double(around) * 2 * .pi, b = Double(k + 1) / Double(around) * 2 * .pi
+      let a = Double(k) / Double(around) * 2 * .pi
+      let b = Double(k + 1) / Double(around) * 2 * .pi
       func at(_ r: Double, _ t: Double) -> P3 { P3(r * cos(t), r * sin(t), 0) }
       s.quad(at(inner, a), at(outer, a), at(outer, b), at(inner, b))
     }
@@ -157,7 +170,8 @@ nonisolated struct Solid: Sendable {
   static func disc(around: Int) -> Solid {
     var s = Solid()
     for k in 0..<around {
-      let a = Double(k) / Double(around) * 2 * .pi, b = Double(k + 1) / Double(around) * 2 * .pi
+      let a = Double(k) / Double(around) * 2 * .pi
+      let b = Double(k + 1) / Double(around) * 2 * .pi
       s.flat(.zero, P3(cos(a), sin(a), 0), P3(cos(b), sin(b), 0))
     }
     return s

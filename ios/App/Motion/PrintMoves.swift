@@ -56,7 +56,10 @@ nonisolated struct Poses: Sendable {
 
 /// Every movement of a print, as a function of the time alone.
 nonisolated enum PrintMove: Equatable, Sendable {
-  case lays(side: Double), rings, pressed, leaves(side: Double), seeks
+  case lays(side: Double)
+  case rings, pressed
+  case leaves(side: Double)
+  case seeks
   /// It falls over, and the colour runs off. `height` of the print.
   case drops(height: Double)
   /// The colour plate lifts off.
@@ -80,10 +83,12 @@ nonisolated enum PrintMove: Equatable, Sendable {
   /// At `t`, 0 to 1 of its length.
   func poses(_ t: Double) -> Poses {
     var p = Poses()
-    let part = Curve.part, settle = Curve.settle
+    let part = Curve.part
+    let settle = Curve.settle
     switch self {
     case .lays(let side):
-      let g = Curve.out(part(t, 0, 0.55)), c = Curve.spring(part(t, 0.12, 0.82), 1.5)
+      let g = Curve.out(part(t, 0, 0.55))
+      let c = Curve.spring(part(t, 0.12, 0.82), 1.5)
       let d = Curve.spring(part(t, 0.26, 1), 2.1)
       p.ground = Pose(y: (1 - g) * -30, rx: (1 - g) * 70, opacity: part(t, 0, 0.25))
       p.colours = Pose(
@@ -119,9 +124,12 @@ nonisolated enum PrintMove: Equatable, Sendable {
       p.colours = Pose(x: 46 * far, y: 16 * far, rz: 5 * far)
       p.dots = Pose(x: -30 * far, y: -8 * far, rz: -3 * far)
     case .drops(let height):
-      let up = part(t, 0, 0.2), fall = part(t, 0.2, 0.42), after = part(t, 0.42, 1)
+      let up = part(t, 0, 0.2)
+      let fall = part(t, 0.2, 0.42)
+      let after = part(t, 0.42, 1)
       let lands = after > 0 && after < 1 ? 9 * settle(after, 1.6, 6) : 0
-      p.all.y = -20 * sin(up * .pi / 2) * (1 - fall * fall) + lands + (fall >= 1 ? height * 0.03 : 0)
+      p.all.y =
+        -20 * sin(up * .pi / 2) * (1 - fall * fall) + lands + (fall >= 1 ? height * 0.03 : 0)
       p.all.rz = fall >= 1 ? -13 * Curve.spring(after, 2.4) : 0
       // what hops leans the way it will fall
       if fall < 1 { p.all.rz = -5 * up * (1 - fall) }
@@ -130,12 +138,15 @@ nonisolated enum PrintMove: Equatable, Sendable {
       p.oldColours = Pose(y: 60 * c * c, rx: -40 * c, opacity: 1 - c)
       p.oldGround = Pose(opacity: 1 - c)
     case .lifts:
-      let e = Curve.both(t), gone = part(t, 0.45, 1)
+      let e = Curve.both(t)
+      let gone = part(t, 0.45, 1)
       p.oldColours = Pose(y: -70 * e, z: 160 * e, rx: 50 * e, opacity: 1 - gone)
       p.oldGround = Pose(opacity: 1 - part(t, 0.3, 0.9))
       (p.ground.opacity, p.colours.opacity) = (gone, gone)
     case .inks(let same):
-      let g = Curve.out(part(t, 0, 0.5)), c = part(t, 0.15, 0.62), e = c * c
+      let g = Curve.out(part(t, 0, 0.5))
+      let c = part(t, 0.15, 0.62)
+      let e = c * c
       p.ground = Pose(rx: (1 - g) * 60, opacity: g)
       p.colours = Pose(
         x: (1 - e) * 26, z: (1 - e) * 300, rz: (1 - e) * 6, opacity: part(t, 0.15, 0.3))

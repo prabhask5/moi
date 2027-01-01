@@ -117,8 +117,7 @@ extension Desk {
           let how = await lock.enter(code)
           if how == .right { lock.switchOff() }
           return how
-        }, new: new, isOnlyNow: true
-      ) { _, _ in nil }
+        }, new: new, isOnlyNow: true, done: { _, _ in nil })
     case .lockAgain:
       return .init(now: now, nowDigits: lock.digits, knows: knows, new: ("The new one", new.1)) {
         _, code in

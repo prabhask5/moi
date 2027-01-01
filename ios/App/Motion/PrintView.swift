@@ -41,7 +41,12 @@ struct PrintView: View {
       }
       .frame(height: height + rises)
       .contentShape(Rectangle())
-      .modifier(Touched(on: touch) { pressed += 1; Feel.play(.tap, .paper) })
+      .modifier(
+        Touched(on: touch) {
+          pressed += 1
+          Feel.play(.tap, .paper)
+        }
+      )
       .accessibilityHidden(true)
   }
 }
@@ -104,7 +109,8 @@ struct PrintRow: View {
   /// By day the clock has the ink of the darkest ground: such a print never stands under it.
   private func shown(_ print: Print, _ i: Int) -> Print {
     guard rises > 0, scheme == .light, print.inks == .g, prints.count > 1 else { return print }
-    let left = Double(i) / Double(prints.count), right = Double(i + 1) / Double(prints.count)
+    let left = Double(i) / Double(prints.count)
+    let right = Double(i + 1) / Double(prints.count)
     guard left < 0.25 || right > 0.79 else { return print }
     var other = print
     other.inks = .e
@@ -121,9 +127,11 @@ struct PrintCrowd: View {
     (self.prints, self.rises, self.cue) = (prints, rises, cue)
   }
   var body: some View {
-    let n = prints.count, lines = n <= 6 ? 1 : n <= 14 ? 2 : 3
+    let n = prints.count
+    let lines = n <= 6 ? 1 : n <= 14 ? 2 : 3
     let across = max(1, (n + lines - 1) / lines)
-    let height = lines == 1 ? 104.0 : lines == 2 ? 62 : 46, cell = lines == 1 ? 2.3 : lines == 2 ? 2 : 1.6
+    let height = lines == 1 ? 104.0 : lines == 2 ? 62 : 46
+    let cell = lines == 1 ? 2.3 : lines == 2 ? 2 : 1.6
     VStack(spacing: 0) {
       ForEach(0..<lines, id: \.self) { line in
         HStack(spacing: 0) {
@@ -167,15 +175,22 @@ private struct WaitingPrint: View {
   var body: some View {
     GeometryReader { box in
       let night = scheme == .dark
-      let f = Framing(width: box.size.width, height: height, rises: rises, scale: scale, night: night)
+      let f = Framing(
+        width: box.size.width, height: height, rises: rises, scale: scale, night: night)
       if let picture = Pictures.all.image[print.picture], f.width > 0 {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: still)) { time in
-          let ms = still ? 900 : (time.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(dividingBy: 1_633_628)
+          let ms =
+            still
+            ? 900
+            : (time.date.timeIntervalSinceReferenceDate * 1000).truncatingRemainder(
+              dividingBy: 1_633_628)
           Rectangle().colorEffect(
             ShaderLibrary.printDots(
               .float2(f.width, f.full), .float2(f.middle.x, f.middle.y), .float(f.side(print)),
-              .float(f.pitch(print)), .float(ms), .float(done.map { 0.15 + 0.85 * $0 } ?? 0), .float(-1),
-              .float(scale), .color(Riso.soft.color(night)), .image(Image(decorative: picture, scale: 1))))
+              .float(f.pitch(print)), .float(ms), .float(done.map { 0.15 + 0.85 * $0 } ?? 0),
+              .float(-1),
+              .float(scale), .color(Riso.soft.color(night)),
+              .image(Image(decorative: picture, scale: 1))))
         }
       }
     }
@@ -195,7 +210,8 @@ private struct Swell: View {
   var body: some View {
     GeometryReader { box in
       let night = scheme == .dark
-      let f = Framing(width: box.size.width, height: height, rises: rises, scale: scale, night: night)
+      let f = Framing(
+        width: box.size.width, height: height, rises: rises, scale: scale, night: night)
       if !over, print.fell == false, let picture = Pictures.all.image[print.picture], f.width > 0 {
         TimelineView(.animation) { time in
           let t = time.date.timeIntervalSince(from) - delay
@@ -250,7 +266,10 @@ final class PlatesView: UIView {
       plate.contentsGravity = .resize
       plate.allowsEdgeAntialiasing = true
       for l in [pane, plate] {
-        l.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "transform": NSNull(), "opacity": NSNull(), "hidden": NSNull(), "mask": NSNull()]
+        l.actions = [
+          "position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "transform": NSNull(),
+          "opacity": NSNull(), "hidden": NSNull(), "mask": NSNull(),
+        ]
       }
     }
   }
@@ -262,7 +281,9 @@ final class PlatesView: UIView {
   private lazy var oldDots = Pane(in: layer)
   private lazy var dots = Pane(in: layer)
   private lazy var handDots = Pane(in: layer)
-  private var panes: [Pane] { [oldGround, ground, oldColours, colours, handColours, oldDots, dots, handDots] }
+  private var panes: [Pane] {
+    [oldGround, ground, oldColours, colours, handColours, oldDots, dots, handDots]
+  }
 
   /// What goes on: from when, and what was not over yet when it began.
   private struct Going {
@@ -271,7 +292,8 @@ final class PlatesView: UIView {
     var stood: Poses?
     func at(_ now: CFTimeInterval) -> Poses {
       let t = (now - from) / move.length
-      var p = move.poses(t < 0 ? 0 : move == .seeks ? t.truncatingRemainder(dividingBy: 1) : min(1, t))
+      var p = move.poses(
+        t < 0 ? 0 : move == .seeks ? t.truncatingRemainder(dividingBy: 1) : min(1, t))
       if let stood { p = p.off(stood, move.poses(0), 1 - Curve.out(max(0, now - from) / 0.2)) }
       return p
     }
@@ -294,20 +316,25 @@ final class PlatesView: UIView {
     return p
   }
   private var now: CFTimeInterval { CACurrentMediaTime() }
-  private var stands: Poses { going.map { $0.ends > now || $0.move == .seeks ? $0.at(now) : rest } ?? rest }
+  private var stands: Poses {
+    going.map { $0.ends > now || $0.move == .seeks ? $0.at(now) : rest } ?? rest
+  }
 
   // MARK: what it shows
 
   func shows(_ next: Print, height: Double, rises: Double, night: Bool) {
     let was = print
-    guard next != was || height != self.height || rises != self.rises || night != self.night else { return }
+    guard next != was || height != self.height || rises != self.rises || night != self.night else {
+      return
+    }
     let moves = was != nil && window != nil && !still && bounds.width > 0 && night == self.night
     (print, self.height, self.rises, self.night) = (next, height, rises, night)
     guard let was, moves else {
       going = nil
       return lays(out: true)
     }
-    let bare = next.inks == .ghost || next.waits, wasBare = was.inks == .ghost || was.waits
+    let bare = next.inks == .ghost || next.waits
+    let wasBare = was.inks == .ghost || was.waits
     let same = was.picture == next.picture && was.inks == next.inks && was.waits == next.waits
     if next.fell && !was.fell && !wasBare {
       turns(into: next, by: .drops(height: height))
@@ -328,7 +355,8 @@ final class PlatesView: UIView {
   private func lays(out again: Bool) {
     guard let print, bounds.width > 0 else { return }
     let scale = min(3, window?.screen.scale ?? traitCollection.displayScale)
-    let f = Framing(width: bounds.width, height: height, rises: rises, scale: max(1, scale), night: night)
+    let f = Framing(
+      width: bounds.width, height: height, rises: rises, scale: max(1, scale), night: night)
     guard again || f != framing else { return }
     framing = f
     for p in panes {
@@ -392,15 +420,19 @@ final class PlatesView: UIView {
   }
 
   private func plays(_ move: PrintMove, after delay: Double = 0) {
-    let now = self.now, standing = going != nil && (going?.ends ?? 0) > now
+    let now = self.now
+    let standing = going != nil && (going?.ends ?? 0) > now
     var next = Going(move: move, from: now + delay, stood: nil)
     if standing { next.stood = stands }
     // what has fallen lies crooked whatever else it does
     going = next
     turn += 1
-    let mine = turn, tail = next.stood == nil ? 0 : 0.2
-    let length = max(move.length, tail), frames = Int((length * 60).rounded(.up))
-    let fallen = rest.all, falls = if case .drops = move { true } else { false }
+    let mine = turn
+    let tail = next.stood == nil ? 0 : 0.2
+    let length = max(move.length, tail)
+    let frames = Int((length * 60).rounded(.up))
+    let fallen = rest.all
+    let falls = if case .drops = move { true } else { false }
     let all = (0...frames).map { i -> Poses in
       var p = next.at(next.from + Double(i) / Double(frames) * length)
       if !falls { p.all = p.all.with(fallen) }
@@ -411,7 +443,8 @@ final class PlatesView: UIView {
     let apart = move == .rings && print?.picture.hand != nil
     splits(apart)
     for (pane, pose) in parts {
-      let t = CAKeyframeAnimation(keyPath: "transform"), o = CAKeyframeAnimation(keyPath: "opacity")
+      let t = CAKeyframeAnimation(keyPath: "transform")
+      let o = CAKeyframeAnimation(keyPath: "opacity")
       t.values = all.map { NSValue(caTransform3D: pose($0).transform) }
       o.values = all.map { pose($0).opacity }
       let both = CAAnimationGroup()
@@ -481,14 +514,16 @@ final class PlatesView: UIView {
       for p in [colours, dots, handColours, handDots] { p.plate.mask = nil }
       return
     }
-    let side = f.side(print), y = f.middle.y - side / 2 + hand * side
+    let side = f.side(print)
+    let y = f.middle.y - side / 2 + hand * side
     for (p, upper) in [(colours, false), (dots, false), (handColours, true), (handDots, true)] {
       let mask = CALayer()
       mask.backgroundColor = UIColor.black.cgColor
       mask.frame =
         upper
         ? CGRect(x: -40, y: -40, width: f.width + 80, height: y + 40)
-        : CGRect(x: -40, y: y - 0.06 * side, width: f.width + 80, height: f.full - y + 40 + 0.06 * side)
+        : CGRect(
+          x: -40, y: y - 0.06 * side, width: f.width + 80, height: f.full - y + 40 + 0.06 * side)
       p.plate.mask = mask
     }
   }

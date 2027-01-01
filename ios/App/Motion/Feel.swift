@@ -109,27 +109,36 @@ nonisolated extension Sound {
     for piece in pieces {
       switch piece {
       case .noise(let at, let ms, let from, let to, let q, let loud):
-        let n = Int(ms / 1000 * rate), start = Int(at * rate)
+        let n = Int(ms / 1000 * rate)
+        let start = Int(at * rate)
         let rises = max(1, Int(min(0.02, ms / 4000) * rate))
-        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
         for i in 0..<n where start + i < all.count {
           seed ^= seed << 13
           seed ^= seed >> 7
           seed ^= seed << 17
           let x = Double(seed >> 11) / Double(UInt64(1) << 52) - 1
           let w = 2 * .pi * from * pow(to / from, Double(i) / Double(n)) / rate
-          let alpha = sin(w) / (2 * q), a0 = 1 + alpha
+          let alpha = sin(w) / (2 * q)
+          let a0 = 1 + alpha
           let y = (alpha * x - alpha * x2 + 2 * cos(w) * y1 - (1 - alpha) * y2) / a0
           (x2, x1, y2, y1) = (x1, x, y1, y)
           all[start + i] += Float(y * Self.loudness(i, of: n, rises: rises, to: loud))
         }
       case .tone(let at, let ms, let from, let to, let loud, let triangle):
-        let n = Int(ms / 1000 * rate), start = Int(at * rate), rises = max(1, Int(0.004 * rate))
+        let n = Int(ms / 1000 * rate)
+        let start = Int(at * rate)
+        let rises = max(1, Int(0.004 * rate))
         var phase = 0.0
         for i in 0..<n where start + i < all.count {
           phase += from * pow(to / from, Double(i) / Double(n)) / rate
           let p = phase - phase.rounded(.down)
-          let wave = triangle ? 1 - 4 * abs((p + 0.25).truncatingRemainder(dividingBy: 1) - 0.5) : sin(2 * .pi * p)
+          let wave =
+            triangle
+            ? 1 - 4 * abs((p + 0.25).truncatingRemainder(dividingBy: 1) - 0.5) : sin(2 * .pi * p)
           all[start + i] += Float(wave * Self.loudness(i, of: n, rises: rises, to: loud))
         }
       }
@@ -198,7 +207,9 @@ private final class Shop {
     guard last.sound != sound || now - last.at > 0.04 else { return }
     last = (sound, now)
     make()
-    guard UIApplication.shared.applicationState == .active, let buffer = buffers[sound] else { return }
+    guard UIApplication.shared.applicationState == .active, let buffer = buffers[sound] else {
+      return
+    }
     // a call or another app may have stopped it
     start()
     guard engine.isRunning else { return }

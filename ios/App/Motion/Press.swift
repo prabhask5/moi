@@ -44,7 +44,9 @@ final class Thing {
     (self.solid, self.plate, self.bias, self.k) = (solid, plate, bias, k)
     (self.star, self.behind, self.kind, self.children) = (star, behind, kind, children)
   }
-  func placed(_ x: Double, _ y: Double, _ z: Double, _ rx: Double = 0, _ ry: Double = 0, _ rz: Double = 0) -> Thing {
+  func placed(
+    _ x: Double, _ y: Double, _ z: Double, _ rx: Double = 0, _ ry: Double = 0, _ rz: Double = 0
+  ) -> Thing {
     (at, turned) = ([x, y, z], [rx, ry, rz])
     return self
   }
@@ -58,22 +60,33 @@ nonisolated extension simd_double4x4 {
   static func sized(_ s: SIMD3<Double>) -> Self { Self(diagonal: [s.x, s.y, s.z, 1]) }
   static func turned(_ r: SIMD3<Double>) -> Self {
     let (a, b, c) = (r.x, r.y, r.z)
-    let x = Self(columns: ([1, 0, 0, 0], [0, cos(a), sin(a), 0], [0, -sin(a), cos(a), 0], [0, 0, 0, 1]))
-    let y = Self(columns: ([cos(b), 0, -sin(b), 0], [0, 1, 0, 0], [sin(b), 0, cos(b), 0], [0, 0, 0, 1]))
-    let z = Self(columns: ([cos(c), sin(c), 0, 0], [-sin(c), cos(c), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]))
+    let x = Self(
+      columns: ([1, 0, 0, 0], [0, cos(a), sin(a), 0], [0, -sin(a), cos(a), 0], [0, 0, 0, 1]))
+    let y = Self(
+      columns: ([cos(b), 0, -sin(b), 0], [0, 1, 0, 0], [sin(b), 0, cos(b), 0], [0, 0, 0, 1]))
+    let z = Self(
+      columns: ([cos(c), sin(c), 0, 0], [-sin(c), cos(c), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]))
     return x * y * z
   }
   /// As an eye sees that is so many degrees high.
-  static func seen(_ degrees: Double, _ aspect: Double, near: Double = 0.05, far: Double = 300) -> Self {
+  static func seen(_ degrees: Double, _ aspect: Double, near: Double = 0.05, far: Double = 300)
+    -> Self
+  {
     let f = 1 / tan(degrees * .pi / 360)
-    return Self(columns: (
-      [f / aspect, 0, 0, 0], [0, f, 0, 0], [0, 0, far / (near - far), -1], [0, 0, near * far / (near - far), 0]
-    ))
+    return Self(
+      columns: (
+        [f / aspect, 0, 0, 0], [0, f, 0, 0], [0, 0, far / (near - far), -1],
+        [0, 0, near * far / (near - far), 0]
+      ))
   }
   static func looks(from eye: SIMD3<Double>, to: SIMD3<Double>) -> Self {
-    let z = simd_normalize(eye - to), x = simd_normalize(simd_cross([0, 1, 0], z)), y = simd_cross(z, x)
-    return Self(columns: (
-      [x.x, x.y, x.z, 0], [y.x, y.y, y.z, 0], [z.x, z.y, z.z, 0], [eye.x, eye.y, eye.z, 1]))
+    let z = simd_normalize(eye - to)
+    let x = simd_normalize(simd_cross([0, 1, 0], z))
+    let y = simd_cross(z, x)
+    return Self(
+      columns: (
+        [x.x, x.y, x.z, 0], [y.x, y.y, y.z, 0], [z.x, z.y, z.z, 0], [eye.x, eye.y, eye.z, 1]
+      ))
   }
 }
 
@@ -167,7 +180,8 @@ final class Press {
       return try? device.makeRenderPipelineState(descriptor: d)
     }
     func depth(
-      _ compare: MTLCompareFunction, writes: Bool, stencil: MTLCompareFunction = .always, marks: Bool = false
+      _ compare: MTLCompareFunction, writes: Bool, stencil: MTLCompareFunction = .always,
+      marks: Bool = false
     ) -> (any MTLDepthStencilState)? {
       let d = MTLDepthStencilDescriptor()
       d.depthCompareFunction = compare
@@ -181,15 +195,22 @@ final class Press {
     var spot = Spot(at: .zero, size: [1, 1, 1, 1])
     guard let plain = pipeline("pressVertex", "pressFragment"),
       let clear = pipeline("pressVertex", "pressFragment", plates: false),
-      let portal = pipeline("pressVertex", "pressPortal"), let sheet = pipeline("sheetVertex", "sheetFragment"),
-      let solid = depth(.lessEqual, writes: true), let cut = depth(.lessEqual, writes: false, marks: true),
+      let portal = pipeline("pressVertex", "pressPortal"),
+      let sheet = pipeline("sheetVertex", "sheetFragment"),
+      let solid = depth(.lessEqual, writes: true),
+      let cut = depth(.lessEqual, writes: false, marks: true),
       let far = depth(.always, writes: true, stencil: .equal),
       let inside = depth(.lessEqual, writes: true, stencil: .equal),
-      let sky = depth(.lessEqual, writes: false, stencil: .equal), let whole = depth(.lessEqual, writes: false),
+      let sky = depth(.lessEqual, writes: false, stencil: .equal),
+      let whole = depth(.lessEqual, writes: false),
       let one = device.makeBuffer(bytes: &spot, length: MemoryLayout<Spot>.stride)
     else { return nil }
-    (self.device, self.queue, self.plain, self.clear, self.portal, self.sheet) = (device, queue, plain, clear, portal, sheet)
-    (self.solid, self.cut, self.far, self.inside, self.sky, self.whole, self.one) = (solid, cut, far, inside, sky, whole, one)
+    (self.device, self.queue, self.plain, self.clear, self.portal, self.sheet) = (
+      device, queue, plain, clear, portal, sheet
+    )
+    (self.solid, self.cut, self.far, self.inside, self.sky, self.whole, self.one) = (
+      solid, cut, far, inside, sky, whole, one
+    )
   }
 
   /// What the first pass draws into; each view has its own.
@@ -199,7 +220,8 @@ final class Press {
     fileprivate let plates: any MTLTexture, shade: any MTLTexture
     init?(_ device: any MTLDevice, _ width: Int, _ height: Int) {
       func texture(_ format: MTLPixelFormat, samples: Int) -> (any MTLTexture)? {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+          pixelFormat: format, width: width, height: height, mipmapped: false)
         d.usage = samples > 1 ? .renderTarget : [.renderTarget, .shaderRead]
         d.textureType = samples > 1 ? .type2DMultisample : .type2D
         d.sampleCount = samples
@@ -211,20 +233,25 @@ final class Press {
         return device.makeTexture(descriptor: d)
       }
       guard let a = texture(.rgba8Unorm, samples: 4), let b = texture(.rgba8Unorm, samples: 4),
-        let depth = texture(.depth32Float_stencil8, samples: 4), let plates = texture(.rgba8Unorm, samples: 1),
+        let depth = texture(.depth32Float_stencil8, samples: 4),
+        let plates = texture(.rgba8Unorm, samples: 1),
         let shade = texture(.rgba8Unorm, samples: 1)
       else { return nil }
-      (self.width, self.height, many, self.depth, self.plates, self.shade) = (width, height, [a, b], depth, plates, shade)
+      (self.width, self.height, many, self.depth, self.plates, self.shade) = (
+        width, height, [a, b], depth, plates, shade
+      )
     }
   }
 
   /// Draws one picture. `scale` is how many points of the chip make one of the screen; `fine` how much of that the
   /// first pass has.
   func draw(
-    _ p: Pressing, into texture: any MTLTexture, points: CGSize, targets: inout Targets?, fine: Double,
+    _ p: Pressing, into texture: any MTLTexture, points: CGSize, targets: inout Targets?,
+    fine: Double,
     then: (any MTLCommandBuffer) -> Void
   ) {
-    let w = max(1, Int(Double(texture.width) * fine)), h = max(1, Int(Double(texture.height) * fine))
+    let w = max(1, Int(Double(texture.width) * fine))
+    let h = max(1, Int(Double(texture.height) * fine))
     if targets?.width != w || targets?.height != h { targets = Targets(device, w, h) }
     guard let t = targets, let commands = queue.makeCommandBuffer() else { return }
     let first = MTLRenderPassDescriptor()
@@ -241,10 +268,13 @@ final class Press {
     first.stencilAttachment.texture = t.depth
     first.stencilAttachment.storeAction = .dontCare
     guard let e = commands.makeRenderCommandEncoder(descriptor: first) else { return }
-    let sees = simd_double4x4.seen(p.degrees, Double(points.width / points.height)), view = p.eye.inverse
+    let sees = simd_double4x4.seen(p.degrees, Double(points.width / points.height))
+    let view = p.eye.inverse
     // in front of the glass first, then the glass, then what is behind it, then its static
-    var front: [(Thing, simd_double4x4)] = [], behind: [(Thing, simd_double4x4)] = []
-    var glass: [(Thing, simd_double4x4)] = [], tube: [(Thing, simd_double4x4)] = []
+    var front: [(Thing, simd_double4x4)] = []
+    var behind: [(Thing, simd_double4x4)] = []
+    var glass: [(Thing, simd_double4x4)] = []
+    var tube: [(Thing, simd_double4x4)] = []
     func goes(_ thing: Thing, _ m: simd_double4x4) {
       guard !thing.hidden else { return }
       let m = m * thing.own
@@ -252,13 +282,21 @@ final class Press {
         switch thing.kind {
         case .portal: if !p.through { glass.append((thing, m)) }
         case .tube: if p.tube.shows, !p.through { tube.append((thing, m)) }
-        default: if thing.behind { behind.append((thing, m)) } else if !p.through { front.append((thing, m)) }
+        default:
+          if thing.behind {
+            behind.append((thing, m))
+          } else if !p.through {
+            front.append((thing, m))
+          }
         }
       }
       for c in thing.children { goes(c, m) }
     }
     goes(p.thing, matrix_identity_double4x4)
-    func draws(_ all: [(Thing, simd_double4x4)], _ state: any MTLRenderPipelineState, _ depth: (Thing) -> any MTLDepthStencilState) {
+    func draws(
+      _ all: [(Thing, simd_double4x4)], _ state: any MTLRenderPipelineState,
+      _ depth: (Thing) -> any MTLDepthStencilState
+    ) {
       for (thing, m) in all {
         guard let solid = thing.solid, solid.corners > 0 else { continue }
         if thing.buffer == nil {
@@ -286,14 +324,16 @@ final class Press {
           } else {
             if thing.spotBuffer == nil {
               let all = spots.map { Spot(at: SIMD4($0.at, 0), size: SIMD4($0.size, 0)) }
-              thing.spotBuffer = device.makeBuffer(bytes: all, length: all.count * MemoryLayout<Spot>.stride)
+              thing.spotBuffer = device.makeBuffer(
+                bytes: all, length: all.count * MemoryLayout<Spot>.stride)
             }
             e.setVertexBuffer(thing.spotBuffer, offset: 0, index: 2)
           }
         } else {
           e.setVertexBuffer(one, offset: 0, index: 2)
         }
-        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: solid.corners, instanceCount: count)
+        e.drawPrimitives(
+          type: .triangle, vertexStart: 0, vertexCount: solid.corners, instanceCount: count)
       }
     }
     draws(front, plain) { _ in solid }
@@ -317,10 +357,14 @@ final class Press {
     }
     let size = SIMD2<Float>(Float(texture.width), Float(texture.height))
     var u = Sheet(
-      sa: SIMD4(lowHalf: slip(p.slipA), highHalf: slip(p.slipL)), sb: SIMD4(lowHalf: slip(p.slipB), highHalf: .zero),
-      sd: SIMD4(lowHalf: slip(p.slipDots), highHalf: .zero), a: ink(p.inks.a), b: ink(p.inks.b), l: ink(p.inks.l),
-      k: ink(p.inks.k), d: ink(p.inks.dots), s: ink(p.inks.stars), veil: ink(p.paper ?? 0, p.paper == nil ? 0 : 1),
-      show: [1, 1, 1, 1], size: size, at: size / 2, pitch: Float(p.pitch * q), grow: 1, open: Float(p.open), none: 0)
+      sa: SIMD4(lowHalf: slip(p.slipA), highHalf: slip(p.slipL)),
+      sb: SIMD4(lowHalf: slip(p.slipB), highHalf: .zero),
+      sd: SIMD4(lowHalf: slip(p.slipDots), highHalf: .zero), a: ink(p.inks.a), b: ink(p.inks.b),
+      l: ink(p.inks.l),
+      k: ink(p.inks.k), d: ink(p.inks.dots), s: ink(p.inks.stars),
+      veil: ink(p.paper ?? 0, p.paper == nil ? 0 : 1),
+      show: [1, 1, 1, 1], size: size, at: size / 2, pitch: Float(p.pitch * q), grow: 1,
+      open: Float(p.open), none: 0)
     e.setRenderPipelineState(sheet)
     e.setFragmentBytes(&u, length: MemoryLayout<Sheet>.stride, index: 0)
     e.setFragmentTexture(t.plates, index: 0)
@@ -338,7 +382,9 @@ final class Press {
 struct PressView: UIViewRepresentable {
   var runs: Bool
   let picture: (Double) -> Pressing?
-  init(runs: Bool = true, _ picture: @escaping (Double) -> Pressing?) { (self.runs, self.picture) = (runs, picture) }
+  init(runs: Bool = true, _ picture: @escaping (Double) -> Pressing?) {
+    (self.runs, self.picture) = (runs, picture)
+  }
 
   func makeUIView(context: Context) -> Pane { Pane() }
   func updateUIView(_ view: Pane, context: Context) {
@@ -417,7 +463,8 @@ struct PressView: UIViewRepresentable {
         UIApplication.shared.applicationState != .background, let p = picture?(now - began),
         let drawable = metal.nextDrawable()
       else { return }
-      press.draw(p, into: drawable.texture, points: bounds.size, targets: &targets, fine: Self.fine) {
+      press.draw(p, into: drawable.texture, points: bounds.size, targets: &targets, fine: Self.fine)
+      {
         $0.present(drawable)
       }
     }

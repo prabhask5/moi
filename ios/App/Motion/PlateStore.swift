@@ -10,7 +10,12 @@ final class PlateStore {
   private final class Key: NSObject {
     let print: Print, framing: Framing
     init(_ print: Print, _ framing: Framing) { (self.print, self.framing) = (print, framing) }
-    override var hash: Int { var h = Hasher(); h.combine(print); h.combine(framing); return h.finalize() }
+    override var hash: Int {
+      var h = Hasher()
+      h.combine(print)
+      h.combine(framing)
+      return h.finalize()
+    }
     override func isEqual(_ other: Any?) -> Bool {
       (other as? Key).map { $0.print == print && $0.framing == framing } ?? false
     }
@@ -31,7 +36,9 @@ final class PlateStore {
       return made
     }
     Task {
-      let made = await Task.detached(priority: .userInitiated) { [print] in PlateImages.draw(print, f) }.value
+      let made = await Task.detached(priority: .userInitiated) { [print] in
+        PlateImages.draw(print, f)
+      }.value
       kept.setObject(Kept(made), forKey: key, cost: cost)
       then(made)
     }

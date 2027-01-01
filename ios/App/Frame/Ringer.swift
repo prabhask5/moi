@@ -88,7 +88,7 @@ final class Ringer {
     let old = Kept.all.map { Array($0.endpoints.values) } ?? []
     Kept.forgets()
     stand = .off
-    following.values.forEach { $0.cancel() }
+    for task in following.values { task.cancel() }
     following = [:]
     Task { for one in old { await Relay.forgets(one) } }
   }
@@ -213,7 +213,7 @@ final class Ringer {
       Task { await wantsChanged() }
       return
     }
-    following.values.forEach { $0.cancel() }
+    for task in following.values { task.cancel() }
     following = [:]
     Task {
       for one in Activity<MoiActivityAttributes>.activities {

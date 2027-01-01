@@ -11,7 +11,9 @@ struct Opening: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var still
 
-  init(home: @escaping () -> Void, end: @escaping () -> Void) { (self.home, self.end) = (home, end) }
+  init(home: @escaping () -> Void, end: @escaping () -> Void) {
+    (self.home, self.end) = (home, end)
+  }
 
   var body: some View {
     let night = scheme == .dark
@@ -48,7 +50,8 @@ private final class Film {
   @ObservationIgnored var end: (() -> Void)?
   @ObservationIgnored private let model = TelevisionModel()
   @ObservationIgnored private var cues: [(Double, () -> Void)] = [
-    (335, { Feel.play(.thud, .stamp) }), (500, { Feel.play(.tap, .tube) }), (1250, { Feel.play(.rise, .dive) }),
+    (335, { Feel.play(.thud, .stamp) }), (500, { Feel.play(.tap, .tube) }),
+    (1250, { Feel.play(.rise, .dive) }),
   ]
   static let length = 2600.0
 

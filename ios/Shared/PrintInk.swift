@@ -74,13 +74,15 @@ nonisolated struct Pictures: @unchecked Sendable {
       return
     }
     side = head.side
-    var gray: [Picture: [Float]] = [:], cut: [Picture: [CGPath?]] = [:]
+    var gray: [Picture: [Float]] = [:]
+    var cut: [Picture: [CGPath?]] = [:]
     var image: [Picture: CGImage] = [:]
     let size = head.side * head.side / 2
     for (i, name) in head.names.enumerated() {
       let from = end + 1 + i * size
       guard let picture = Picture(rawValue: name), from + size <= data.endIndex else { continue }
-      var points = [Float](), bytes = [UInt8]()
+      var points = [Float]()
+      var bytes = [UInt8]()
       for two in data[from..<from + size] {
         points += [Float(two >> 4) / 15, Float(two & 15) / 15]
         bytes += [(two >> 4) * 17, (two & 15) * 17]
@@ -104,7 +106,8 @@ nonisolated struct Pictures: @unchecked Sendable {
 
   /// M, L and Z with absolute numbers, in a square of 100.
   private static func path(_ d: String) -> CGPath {
-    let path = CGMutablePath(), scan = Scanner(string: d)
+    let path = CGMutablePath()
+    let scan = Scanner(string: d)
     while !scan.isAtEnd {
       guard let c = scan.scanCharacter() else { break }
       if c == "Z" {
@@ -120,8 +123,13 @@ nonisolated struct Pictures: @unchecked Sendable {
   func dark(_ grays: [Float], _ x: Double, _ y: Double) -> Double {
     guard x >= 0, y >= 0, x <= 1, y <= 1, side > 1 else { return 0 }
     let most = Double(side) - 1.001
-    let u = min(most, max(0, x * Double(side) - 0.5)), v = min(most, max(0, y * Double(side) - 0.5))
-    let a = Int(u), b = Int(v), p = u - Double(a), q = v - Double(b), o = b * side + a
+    let u = min(most, max(0, x * Double(side) - 0.5))
+    let v = min(most, max(0, y * Double(side) - 0.5))
+    let a = Int(u)
+    let b = Int(v)
+    let p = u - Double(a)
+    let q = v - Double(b)
+    let o = b * side + a
     let one = Double(grays[o]) * (1 - p) + Double(grays[o + 1]) * p
     let two = Double(grays[o + side]) * (1 - p) + Double(grays[o + side + 1]) * p
     return one * (1 - q) + two * q
@@ -143,7 +151,9 @@ nonisolated struct Framing: Hashable, Sendable {
     let least = min(width, full)
     return print.cell ?? (least < 100 ? 2.6 : least < 150 ? 3.1 : 4)
   }
-  var register: CGSize { min(width, full) < 60 ? .init(width: 1, height: 0.8) : .init(width: 1.6, height: 1.2) }
+  var register: CGSize {
+    min(width, full) < 60 ? .init(width: 1, height: 0.8) : .init(width: 1.6, height: 1.2)
+  }
 }
 
 /// The three plates of a print, each drawn once.
@@ -153,8 +163,10 @@ nonisolated struct PlateImages: @unchecked Sendable {
   var dots: CGImage?
 
   static func draw(_ print: Print, _ f: Framing) -> PlateImages {
-    let all = Pictures.all, set = print.inks.set(f.night)
-    let side = f.side(print), pitch = f.pitch(print)
+    let all = Pictures.all
+    let set = print.inks.set(f.night)
+    let side = f.side(print)
+    let pitch = f.pitch(print)
     let corner = CGPoint(x: f.middle.x - side / 2, y: f.middle.y - side / 2)
     var made = PlateImages()
     if let ground = set.ground {
@@ -184,7 +196,9 @@ nonisolated struct PlateImages: @unchecked Sendable {
         // a dark ground by night, or none: the dots are then what is light
         c.setFillColor(Riso.blue.cg(f.night))
         grid(f, pitch) { x, y in
-          let r = radius(all.dark(grays, (x - corner.x) / side, (y - corner.y) / side), pitch) * (1 - print.thin)
+          let r =
+            radius(all.dark(grays, (x - corner.x) / side, (y - corner.y) / side), pitch)
+            * (1 - print.thin)
           if r > 0.18 { circle(c, x, y, r) }
         }
         c.fillPath()
@@ -215,9 +229,11 @@ nonisolated struct PlateImages: @unchecked Sendable {
   private static func sheet(_ f: Framing, _ paint: (CGContext) -> Void) -> CGImage? {
     guard let space = CGColorSpace(name: CGColorSpace.sRGB),
       let c = CGContext(
-        data: nil, width: Int((f.width * f.scale).rounded()), height: Int((f.full * f.scale).rounded()),
+        data: nil, width: Int((f.width * f.scale).rounded()),
+        height: Int((f.full * f.scale).rounded()),
         bitsPerComponent: 8, bytesPerRow: 0, space: space,
-        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+          | CGBitmapInfo.byteOrder32Little.rawValue)
     else { return nil }
     c.translateBy(x: 0, y: Double(c.height))
     c.scaleBy(x: f.scale, y: -f.scale)

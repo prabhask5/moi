@@ -20,7 +20,8 @@ struct PrintPicture: View {
   var body: some View {
     let full = mode == .fullColor
     if let image = Self.draw(
-      print, width: width, height: height, scale: min(3, max(1, scale)), night: scheme == .dark || !full, ground: full)
+      print, width: width, height: height, scale: min(3, max(1, scale)),
+      night: scheme == .dark || !full, ground: full)
     {
       Image(uiImage: image)
         .resizable()
@@ -36,7 +37,8 @@ struct PrintPicture: View {
   ) -> UIImage? {
     guard width > 0, height > 0 else { return nil }
     let f = Framing(width: width, height: height, rises: 0, scale: scale, night: night)
-    let plates = PlateImages.draw(print, f), all = CGRect(x: 0, y: 0, width: width, height: height)
+    let plates = PlateImages.draw(print, f)
+    let all = CGRect(x: 0, y: 0, width: width, height: height)
     let how = UIGraphicsImageRendererFormat()
     (how.scale, how.opaque, how.preferredRange) = (scale, false, .standard)
     return UIGraphicsImageRenderer(size: all.size, format: how).image { c in
@@ -66,11 +68,17 @@ struct DotLine: View {
   }
   var body: some View {
     Canvas { c, size in
-      let pitch = size.width / Double(count), unit = pitch / 9
+      let pitch = size.width / Double(count)
+      let unit = pitch / 9
       for i in 0..<count {
-        let k = Curve.clamp(value) * Double(count) - Double(i), q = Curve.clamp(k), r = (0.9 + 3.1 * q) * unit
+        let k = Curve.clamp(value) * Double(count) - Double(i)
+        let q = Curve.clamp(k)
+        let r = (0.9 + 3.1 * q) * unit
         c.fill(
-          Path(ellipseIn: CGRect(x: (Double(i) + 0.5) * pitch - r, y: size.height / 2 - r, width: 2 * r, height: 2 * r)),
+          Path(
+            ellipseIn: CGRect(
+              x: (Double(i) + 0.5) * pitch - r, y: size.height / 2 - r, width: 2 * r, height: 2 * r)
+          ),
           with: .color(left && q > 0 && k <= 1 ? Ink.pink : Ink.text))
       }
     }
@@ -93,8 +101,11 @@ struct DotRing: View {
       for i in 0..<count {
         let a = Double(i) / Double(count) * 2 * .pi - .pi / 2
         let r = (Double(i) / Double(count) < value ? 3.6 : 1.3) * unit
-        let x = size.width / 2 + 29 * unit * cos(a), y = size.height / 2 + 29 * unit * sin(a)
-        c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(color))
+        let x = size.width / 2 + 29 * unit * cos(a)
+        let y = size.height / 2 + 29 * unit * sin(a)
+        c.fill(
+          Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)),
+          with: .color(color))
       }
     }
     .aspectRatio(1, contentMode: .fit)

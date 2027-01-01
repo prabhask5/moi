@@ -74,7 +74,9 @@ final class LockMotion {
     s.shake += 0.34 * Curve.settle(Curve.part(now - refusedAt, 0, 0.46), turns: 3, damp: 4)
     s.slip = still ? 0 : 1 - Curve.spring(Curve.part(now - came, 0, 0.62), 1.4)
     if let opened {
-      let t = now - opened, u = Curve.part(t, 0.16, 0.58), from = s.turn
+      let t = now - opened
+      let u = Curve.part(t, 0.16, 0.58)
+      let from = s.turn
       s.turn = Curve.mix(from, -2 * .pi, Curve.out(t / 0.3))
       s.dip = u < 0.2 ? u * 5 : max(0, 1 - (u - 0.2) * 5)
       s.up = Curve.spring(max(0, (u - 0.2) / 0.8), 2.4)
@@ -92,7 +94,8 @@ struct Padlock3D: View {
   @Environment(\.accessibilityReduceMotion) private var still
   init(_ lock: LockMotion) { self.lock = lock }
   var body: some View {
-    let night = scheme == .dark, still = self.still
+    let night = scheme == .dark
+    let still = self.still
     PressView { _ in lock.picture(still: still, night: night) }
       .frame(height: 336)
       .scaleEffect(lock.through && !still ? 3.4 : 1)
@@ -133,20 +136,27 @@ final class TelevisionMotion {
     try? await Task.sleep(for: .milliseconds(770))
   }
   private func noise(_ now: Double) -> Double {
-    let to = 1 - signal, n = to + (was - to) * exp(-3.08 * (now - turned))
+    let to = 1 - signal
+    let n = to + (was - to) * exp(-3.08 * (now - turned))
     return n < 0.02 ? 0 : n
   }
 
   fileprivate func picture(still: Bool, night: Bool) -> Pressing {
     let now = CACurrentMediaTime()
-    var z = 0.0, yaw = 0.46, open = 0.0, through = false, noise = self.noise(now)
+    var z = 0.0
+    var yaw = 0.46
+    var open = 0.0
+    var through = false
+    var noise = self.noise(now)
     if let dived {
-      let t = Curve.clamp((now - dived) / 1.4), k = Curve.both(Curve.part(t, 0.1, 0.6))
+      let t = Curve.clamp((now - dived) / 1.4)
+      let k = Curve.both(Curve.part(t, 0.1, 0.6))
       z = k - (t < 0.14 ? sin(t / 0.14 * .pi) * 0.03 : 0)
       yaw *= 1 - min(1, t * 3)
       (noise, through, open) = (0, k > 0.89, max(0, (t - 0.55) / 0.45))
     }
-    let q = Curve.part(now - hopped, 0, 0.38), hop = 0.25 * sin(q * .pi) * (1 - q)
+    let q = Curve.part(now - hopped, 0, 0.38)
+    let hop = 0.25 * sin(q * .pi) * (1 - q)
     model.turns(yaw, tilt: 0.05, y: 1.9 * (1 - z) + hop)
     let moving = still ? 0 : now
     model.planet.turned = [0.12, moving / 4, 0.3]
@@ -172,7 +182,8 @@ struct Television3D: View {
   @Environment(\.accessibilityReduceMotion) private var still
   init(_ set: TelevisionMotion) { self.set = set }
   var body: some View {
-    let night = scheme == .dark, still = self.still
+    let night = scheme == .dark
+    let still = self.still
     PressView { _ in set.picture(still: still, night: night) }
       .ignoresSafeArea()
       .accessibilityHidden(true)
@@ -208,14 +219,22 @@ struct Pins3D: View {
 
   var body: some View {
     GeometryReader { box in
-      let night = scheme == .dark, pin = picked, rows = self.rows, cool = self.cool, still = self.still
+      let night = scheme == .dark
+      let pin = picked
+      let rows = self.rows
+      let cool = self.cool
+      let still = self.still
       PressView { s in
         guard let field else { return nil }
-        let now = CACurrentMediaTime(), rests = still || now - turn.touched > 60
+        let now = CACurrentMediaTime()
+        let rests = still || now - turn.touched > 60
         return field.print(turn: still ? turn.to : turn.at(now), cool: cool, night: night) { i, j in
           let v = rows.indices.contains(j) && rows[j].indices.contains(i) ? rows[j][i] ?? 0 : 0
-          let grown = still ? 1 : Curve.spring(Curve.clamp(s * 1.5 - Double(i) * 0.035 - Double(j) * 0.07), 1.6)
-          let x = Double(i - pin.reading), y = Double(j - pin.day) * 1.2
+          let grown =
+            still
+            ? 1 : Curve.spring(Curve.clamp(s * 1.5 - Double(i) * 0.035 - Double(j) * 0.07), 1.6)
+          let x = Double(i - pin.reading)
+          let y = Double(j - pin.day) * 1.2
           let wave = rests ? 0 : 0.12 * sin(s * 2.4 - Double(13 - i) * 0.6 + Double(j))
           return (0.2 + 9 * max(0, v - 0.22)) * grown + 1.5 * exp(-0.7 * (x * x + y * y)) + wave
         }
@@ -223,7 +242,8 @@ struct Pins3D: View {
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0).onChanged { g in
-          let x = g.location.x / max(1, box.size.width), y = g.location.y / max(1, box.size.height)
+          let x = g.location.x / max(1, box.size.width)
+          let y = g.location.y / max(1, box.size.height)
           turn.goes(0.24 + (x - 0.5) * 0.5)
           let next = Pin(
             day: max(0, min(rows.count - 1, Int(((y - 0.24) * 11).rounded()))),

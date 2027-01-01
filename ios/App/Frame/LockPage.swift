@@ -4,6 +4,8 @@ import SwiftUI
 /// the keys come up only when it does not know the face.
 struct LockPage: View {
   let lock: Lock
+  /// The opening still plays over it: Face ID looks once it is over.
+  let waits: Bool
   /// The page behind may come.
   let opens: () -> Void
   @Environment(Desk.self) private var desk
@@ -38,6 +40,7 @@ struct LockPage: View {
       typing.rests = lock.rests
       await look()
     }
+    .onChange(of: waits) { Task { await look() } }
     .onChange(of: phase) {
       if phase == .active, lock.face == .no { Task { await look() } }
     }
@@ -114,7 +117,7 @@ struct LockPage: View {
   }
 
   private func look() async {
-    guard lock.usesFace, phase == .active, !isOpening else { return }
+    guard lock.usesFace, phase == .active, !isOpening, !waits else { return }
     typing.clear()
     await lock.look("It opens moi.")
   }

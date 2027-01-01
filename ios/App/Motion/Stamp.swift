@@ -7,7 +7,9 @@ import UIKit
 @Observable
 final class StampTool {
   fileprivate enum Does {
-    case hangs, leaves(from: Double), falls(at: CGRect, dry: Bool)
+    case hangs
+    case leaves(from: Double)
+    case falls(at: CGRect, dry: Bool)
   }
   fileprivate struct Act {
     var does: Does
@@ -70,7 +72,10 @@ final class StampTool {
     act = Act(does: .falls(at: place, dry: dry), from: CACurrentMediaTime())
     try? await Task.sleep(for: .milliseconds(330))
     // somebody went on meanwhile: it is not for the page that is there now
-    guard self.place != nil, act != nil else { return act = nil }
+    guard self.place != nil, act != nil else {
+      act = nil
+      return
+    }
     lands(dry)
     ends(after: 0.87)
   }
@@ -95,29 +100,38 @@ final class StampTool {
     (now.was, now.turned, now.to) = (height(now, t), t, to)
     act = now
   }
-  private func height(_ a: Act, _ now: Double) -> Double { a.to + (a.was - a.to) * exp(-10.46 * (now - a.turned)) }
+  private func height(_ a: Act, _ now: Double) -> Double {
+    a.to + (a.was - a.to) * exp(-10.46 * (now - a.turned))
+  }
 
   fileprivate func picture(_ screen: CGSize, night: Bool) -> Pressing? {
     guard let act else { return nil }
-    let now = CACurrentMediaTime(), ms = (now - act.from) * 1000
+    let now = CACurrentMediaTime()
+    let ms = (now - act.from) * 1000
     switch act.does {
     case .hangs:
       let shaken = now - act.wrong
       return model.print(
-        height: height(act, now), x: screen.width / 2, y: screen.height * 0.286, width: 200, screen: screen,
+        height: height(act, now), x: screen.width / 2, y: screen.height * 0.286, width: 200,
+        screen: screen,
         turned: [
-          0.03 * sin(now / 0.9), 0, act.wrong > 0 ? 0.5 * sin(shaken / 0.06) * exp(-6.3 * shaken) : 0,
+          0.03 * sin(now / 0.9), 0,
+          act.wrong > 0 ? 0.5 * sin(shaken / 0.06) * exp(-6.3 * shaken) : 0,
         ], night: night)
     case .leaves(let from):
       let t = ms / 260
       return model.print(
-        height: from + 2.4 * t, x: screen.width / 2, y: screen.height * 0.286 - 300 * t, width: 200, screen: screen,
+        height: from + 2.4 * t, x: screen.width / 2, y: screen.height * 0.286 - 300 * t, width: 200,
+        screen: screen,
         night: night)
     case .falls(let place, let dry):
       let (x, y, width) = (place.midX, place.midY, dry ? 238.0 : 292)
-      func at(_ h: Double, _ x: Double, _ y: Double, roll: Double = 0, squash: Double = 1) -> Pressing {
+      func at(_ h: Double, _ x: Double, _ y: Double, roll: Double = 0, squash: Double = 1)
+        -> Pressing
+      {
         model.print(
-          height: h, x: x, y: y, width: width, screen: screen, turned: [0, 0, roll], squash: squash, dry: dry, night: night)
+          height: h, x: x, y: y, width: width, screen: screen, turned: [0, 0, roll], squash: squash,
+          dry: dry, night: night)
       }
       if ms < 170 { return at(0.5 + 0.16 * sin(ms / 170 * .pi / 2), x, y) }
       if ms < 330 { return at(0.66 * (1 - pow((ms - 170) / 160, 2.4)), x, y) }
@@ -141,7 +155,8 @@ private struct StampStage: View {
   var body: some View {
     GeometryReader { box in
       if stamp.act != nil {
-        let night = scheme == .dark, size = box.size
+        let night = scheme == .dark
+        let size = box.size
         PressView { _ in stamp.picture(size, night: night) }
       }
     }
@@ -171,10 +186,13 @@ private struct GivesWay: ViewModifier {
       set { t = newValue }
     }
     nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
-      let z = Curve.settle(t, turns: 2.6, damp: 6.5), k = 1 - 0.012 * z
+      let z = Curve.settle(t, turns: 2.6, damp: 6.5)
+      let k = 1 - 0.012 * z
       return ProjectionTransform(
-        CGAffineTransform(translationX: size.width / 2, y: size.height / 2 + 9 * z).scaledBy(x: k, y: k)
-          .translatedBy(x: -size.width / 2, y: -size.height / 2))
+        CGAffineTransform(translationX: size.width / 2, y: size.height / 2 + 9 * z).scaledBy(
+          x: k, y: k
+        )
+        .translatedBy(x: -size.width / 2, y: -size.height / 2))
     }
   }
 }
@@ -182,7 +200,10 @@ private struct GivesWay: ViewModifier {
 /// The mark the stamp leaves. With a `StampTool` it is where that one falls, and is not there before.
 struct StampMark: View {
   typealias Kind = Word
-  enum Word: String { case approved = "APPROVED", denied = "DENIED" }
+  enum Word: String {
+    case approved = "APPROVED"
+    case denied = "DENIED"
+  }
   let word: Word
   let line: String
   var stamp: StampTool?
@@ -190,7 +211,9 @@ struct StampMark: View {
   @Environment(\.displayScale) private var scale
   @State private var drying = false
 
-  init(_ word: Word, line: String, stamp: StampTool? = nil) { (self.word, self.line, self.stamp) = (word, line, stamp) }
+  init(_ word: Word, line: String, stamp: StampTool? = nil) {
+    (self.word, self.line, self.stamp) = (word, line, stamp)
+  }
 
   private var size: CGSize { CGSize(width: word == .approved ? 292 : 238, height: 106) }
 
@@ -206,12 +229,18 @@ struct StampMark: View {
     }
     .frame(width: size.width, height: size.height)
     .overlay(alignment: .top) {
-      Text(line).font(.system(size: 12, weight: .bold)).tracking(1.7).foregroundStyle((night ? Riso.white : .blue).color(night))
-        .fixedSize().padding(.top, 73)
+      Text(line).font(.system(size: 12, weight: .bold)).tracking(1.7).foregroundStyle(
+        (night ? Riso.white : .blue).color(night)
+      )
+      .fixedSize().padding(.top, 73)
     }
     .rotationEffect(.degrees(-7))
     .opacity(stamp?.waits == true && stamp?.hit == nil ? 0 : 1)
-    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stamp?.place = $0 }
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      stamp?.place = $0
+    }
     .onChange(of: stamp?.landed) { _, _ in
       drying = true
       Task {
@@ -234,14 +263,20 @@ struct StampMark: View {
       UIColor.black.setFill()
       c.fill(CGRect(origin: .zero, size: size))
       UIColor.white.setStroke()
-      let frame = UIBezierPath(roundedRect: CGRect(x: 7, y: 7, width: size.width - 14, height: size.height - 14), cornerRadius: 9)
+      let frame = UIBezierPath(
+        roundedRect: CGRect(x: 7, y: 7, width: size.width - 14, height: size.height - 14),
+        cornerRadius: 9)
       frame.lineWidth = 6.5
       frame.stroke()
       let base = UIFont.systemFont(ofSize: 37, weight: .heavy)
-      let font = base.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: 37) } ?? base
+      let font =
+        base.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: 37) } ?? base
       let text = NSAttributedString(
         string: word.rawValue,
-        attributes: [.font: font, .kern: 3.4, .foregroundColor: UIColor.white, .strokeColor: UIColor.white, .strokeWidth: -2.7])
+        attributes: [
+          .font: font, .kern: 3.4, .foregroundColor: UIColor.white, .strokeColor: UIColor.white,
+          .strokeWidth: -2.7,
+        ])
       let wide = text.size().width - 3.4
       text.draw(at: CGPoint(x: (size.width - wide) / 2, y: size.height * 0.585 - font.ascender))
     }

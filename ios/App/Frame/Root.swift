@@ -91,7 +91,7 @@ struct Root: View {
         }
       }
       if locked {
-        LockPage(lock: desk.lock) { desk.arrives() }
+        LockPage(lock: desk.lock, waits: films) { desk.arrives() }
       }
       if films {
         Opening {
