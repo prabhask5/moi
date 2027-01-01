@@ -203,6 +203,19 @@ final class TerminalScreen: TerminalView {
       col: max(0, min(t.cols - 1, Int(at.x / c.width))), row: max(0, Int(at.y / c.height)))
   }
 
+  /// What stands on the screen, for VoiceOver and for a test.
+  override var accessibilityValue: String? {
+    get {
+      guard cell.height > 0, contentSize.height > 0 else { return nil }
+      let last = max(0, Int(contentSize.height / cell.height) - 1)
+      let first = min(last, max(0, Int(contentOffset.y / cell.height)))
+      let end = min(last, first + getTerminal().rows - 1)
+      return getTerminal().getText(
+        start: Position(col: 0, row: first), end: Position(col: getTerminal().cols, row: end))
+    }
+    set {}
+  }
+
   // MARK: the keys
 
   enum Key: String, CaseIterable {
