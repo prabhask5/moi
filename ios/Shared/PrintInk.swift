@@ -90,7 +90,7 @@ nonisolated struct Pictures: @unchecked Sendable {
       gray[picture] = points
       cut[picture] = ["a", "b", "l"].map { head.cut[i][$0].map(Self.path) }
       // as colour, not as gray: a shader then reads the numbers as they are
-      let four = bytes.flatMap { [$0, $0, $0, 255] }
+      let four: [UInt8] = bytes.flatMap { (gray: UInt8) -> [UInt8] in [gray, gray, gray, 255] }
       if let space = CGColorSpace(name: CGColorSpace.sRGB),
         let from = CGDataProvider(data: Data(four) as CFData)
       {

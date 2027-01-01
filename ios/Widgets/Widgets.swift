@@ -131,7 +131,7 @@ nonisolated enum Reading: String, AppEnum {
     .memory: "Memory", .processor: "Processor", .heat: "Heat",
   ]
 }
-nonisolated struct Which: WidgetConfigurationIntent {
+struct Which: WidgetConfigurationIntent {
   static let title: LocalizedStringResource = "Which reading"
   @Parameter(title: "Reading", default: .memory) var reading: Reading
 }
