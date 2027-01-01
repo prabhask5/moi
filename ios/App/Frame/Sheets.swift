@@ -5,6 +5,7 @@ import SwiftUI
 struct Sheets: View {
   @Environment(Desk.self) private var desk
   @Environment(\.accessibilityReduceMotion) private var calm
+  @Environment(\.accessibilityReduceTransparency) private var solid
   @State private var pulled = 0.0
 
   var body: some View {
@@ -25,9 +26,10 @@ struct Sheets: View {
         .foregroundStyle(Ink.text)
         .clipShape(.rect(cornerRadius: 48, style: .continuous))
         .contentShape(.rect)
-        .glassEffect(
-          .regular.tint(Ink.paper.opacity(0.66)), in: .rect(cornerRadius: 48, style: .continuous)
+        .background(
+          Ink.paper.opacity(solid ? 0.98 : 0.7), in: .rect(cornerRadius: 48, style: .continuous)
         )
+        .glassEffect(.regular, in: .rect(cornerRadius: 48, style: .continuous))
         .padding(8)
         .offset(y: pulled > 0 ? pulled : pulled * 0.12)
         .gesture(pull)
