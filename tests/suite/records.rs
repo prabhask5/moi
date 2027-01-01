@@ -162,6 +162,7 @@ const NO_VERDICT: &[(&str, &str)] = &[
     ("src/beszel.rs::look", "when the hub was last asked"),
     ("src/monitors/apply.rs::export_once", "whether Kuma's monitors were exported once"),
     ("src/app/push.rs::sent", "the last pushes, for Settings"),
+    ("src/app/activity.rs::booted", "the boot that was shown on lock screens last: without it, this one is"),
     ("src/app/push.rs::key_pair", "moi's own key for pushes: without it, a new one is made"),
     ("src/app/apps.rs::ink", "the inks each app has: without them, it is given some"),
     ("src/app/apps.rs::stopped", "the apps the user stopped: without it, none is"),
