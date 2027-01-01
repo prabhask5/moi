@@ -33,6 +33,7 @@ struct Page<Content: View, End: View>: View {
   @State private var low = false
   /// Its rows are still on their way.
   @State private var coming = Coming(side: 1)
+  @State private var scrolls = false
   @Environment(\.accessibilityReduceMotion) private var calm
   @Environment(\.seen) private var seen
   @Environment(\.keyboard) private var keyboard
@@ -88,6 +89,10 @@ struct Page<Content: View, End: View>: View {
       }
     }
     .scrollPosition($at)
+    .onScrollPhaseChange { _, now in
+      if scrolls != now.isScrolling { scrolls = now.isScrolling }
+    }
+    .environment(\.scrolls, scrolls)
     .scrollIndicators(.hidden)
     .scrollEdgeEffectHidden(true, for: .all)
     .scrollDismissesKeyboard(.interactively)
@@ -266,16 +271,16 @@ private struct Docked<Keys: View>: ViewModifier {
 /// The page goes into its paper before what floats over its end, so that no words are read through the glass.
 struct Dissolves: View {
   var body: some View {
-    Paper()
-      .mask {
-        LinearGradient(
-          stops: [
-            .init(color: .clear, location: 0), .init(color: .black.opacity(0.85), location: 0.38),
-            .init(color: .black, location: 0.8),
-          ], startPoint: .top, endPoint: .bottom)
-      }
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
+    // (a colour alone: the paper under a mask would be put together anew for each frame of a scroll)
+    LinearGradient(
+      stops: [
+        .init(color: Ink.paper.opacity(0), location: 0),
+        .init(color: Ink.paper.opacity(0.85), location: 0.38),
+        .init(color: Ink.paper, location: 0.8),
+      ], startPoint: .top, endPoint: .bottom
+    )
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
 
@@ -294,6 +299,8 @@ struct ScreenSize: Equatable {
 }
 extension EnvironmentValues {
   @Entry var screen = ScreenSize()
+  /// The page is moved by a finger, or still runs after it.
+  @Entry var scrolls = false
   /// How much of the screen the keyboard takes, from below.
   @Entry var keyboard = 0.0
   /// Which page of the stack this is.

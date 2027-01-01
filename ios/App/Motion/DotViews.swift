@@ -15,6 +15,8 @@ struct DotGraph: View {
   @Environment(\.colorScheme) private var scheme
   @Environment(\.displayScale) private var scale
   @Environment(\.accessibilityReduceMotion) private var still
+  /// The page goes under a finger: then it has every frame, and the curve waits where it is.
+  @Environment(\.scrolls) private var scrolls
 
   init(
     _ values: [Double?]?, kind: Kind = .warm, finger: Binding<Double?> = .constant(nil),
@@ -26,7 +28,7 @@ struct DotGraph: View {
 
   var body: some View {
     GeometryReader { box in
-      TimelineView(.animation(paused: !course.moves || still)) { time in
+      TimelineView(.animation(paused: !course.moves || still || scrolls)) { time in
         let m = course.at(still ? .distantFuture : time.date)
         let night = scheme == .dark
         let under =
