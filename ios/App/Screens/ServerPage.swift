@@ -9,8 +9,8 @@ extension Moi {
     let bad = (secrets ?? []).filter(\.isRefused)
     let never = bad.filter(\.isMissing).count
     return [
-      bad.count > never ? "\(bad.count - never) refused" : nil,
-      never > 0 ? "\(never) not set" : nil,
+      bad.count > never ? "\(bad.count - never)\u{00A0}refused" : nil,
+      never > 0 ? "\(never)\u{00A0}not\u{00A0}set" : nil,
     ].compactMap(\.self).joined(separator: ", ")
   }
 }

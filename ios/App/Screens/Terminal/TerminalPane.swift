@@ -7,6 +7,10 @@ struct TerminalPane: View {
   let look: TerminalLook
   /// Free room under the keys while there is no keyboard: an app's own bar stands there.
   var under = 0.0
+  /// Asks about a link in what a program wrote, with its whole address, and opens it after a yes.
+  let links: (URL) -> Void
+  /// Asks whether what a program wants there goes on the clipboard.
+  let puts: (String) -> Void
   var copied: () -> Void = {}
   var ticks: () -> Void = {}
   /// The keyboard is up, or gone.
@@ -113,7 +117,8 @@ struct TerminalPane: View {
   private var tells: Tells {
     Tells(
       missed: { missed = $0 }, copied: copied, ticks: ticks, size: { size = $0 },
-      released: { ctrl = false }, opens: { openURL($0) })
+      released: { ctrl = false }, opens: { openURL($0) },
+      links: links, puts: puts)
   }
 
   struct Tells {
@@ -123,6 +128,8 @@ struct TerminalPane: View {
     var size: (Double) -> Void
     var released: () -> Void
     var opens: (URL) -> Void
+    var links: (URL) -> Void
+    var puts: (String) -> Void
   }
 
   /// Who holds the screen for the row of keys.
@@ -144,6 +151,8 @@ struct TerminalPane: View {
       screen.zoomed = tells.size
       screen.released = tells.released
       screen.opens = tells.opens
+      screen.links = tells.links
+      screen.puts = tells.puts
       screen.types = { [line] in line.type($0) }
       screen.sized = { [line] in line.resize($0) }
       line.prints = { [weak screen] bytes, anew in screen?.takes(bytes, whole: anew) }

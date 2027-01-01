@@ -98,6 +98,7 @@ struct NeedRow: View {
       } end: {
         Key("See", .main) { desk.go(.approval(need.id)) }
       }
+      .opens { desk.go(.approval(need.id)) }
     case .down(let id, let since, let why):
       let app = desk.all.apps.first { $0.id == id }
       Row(
@@ -109,6 +110,7 @@ struct NeedRow: View {
       } end: {
         Key("See", .main) { desk.go(.app(id)) }
       }
+      .opens { desk.go(.app(id)) }
     case .wrong(let note, let command, let page):
       Row(need.title, note) {
         SmallPrint(Print(need.icon ?? "loupe", "a"))
@@ -119,6 +121,7 @@ struct NeedRow: View {
           Key("See", .main) { desk.go(Place(path: page)) }
         }
       }
+      .opens(page.map { page in { desk.go(Place(path: page)) } })
     case .asks(let note, let yes, let no):
       Card {
         HStack(spacing: 12) {
@@ -138,38 +141,71 @@ struct NeedRow: View {
   }
 }
 
+extension View {
+  /// All of a row leads to where its button does.
+  fileprivate func opens(_ act: (() -> Void)?) -> some View {
+    contentShape(.rect).onTapGesture { act?() }
+  }
+}
+
 /// After a reboot, until every app answers.
-private struct StartingPage: View {
+struct StartingPage: View {
   let boot: Boot
   @Environment(Desk.self) private var desk
 
   var body: some View {
     let apps = desk.all.apps
-    let back = apps.allSatisfy { $0.state == .up || $0.state == .stopped }
+    let back = Self.away(apps).isEmpty
+    let late = desk.now >= boot.quietUntil
     Page(
-      back ? "Everything is up" : "The server is starting",
+      Self.title(Self.away(apps), late: late),
       sub: back
         ? "The server took \(Say.span((boot.done ?? desk.now) - boot.at))."
-        : "It came back \(Say.roughly(desk.now - boot.at)) ago. "
-          + (desk.now < boot.quietUntil
-            ? "Nothing rings before \(Say.clock(boot.quietUntil))." : "It should be back by now."),
-      art: .crowd(apps.map { Print("box", $0.state == .up ? $0.inks : "ghost") })
+        : late
+          ? "The server started \(Say.roughly(desk.now - boot.at)) ago."
+          : "It came back \(Say.roughly(desk.now - boot.at)) ago. "
+            + "Nothing rings before \(Say.clock(boot.quietUntil)).",
+      art: .crowd(apps.map { Self.box($0) })
     ) {
-      ForEach(apps) { a in
-        Row(a.name, Self.line(a)) {
-          SmallPrint(Print("box", a.state == .up ? a.inks : "ghost"))
-        } end: {
-          Lamp(
-            a.state == .up
-              ? .up : a.state == .starting ? .wait : a.state == .stopped ? .off : .down)
+      ForEach(desk.all.needs) { NeedRow(need: $0) }
+      if !desk.all.needs.isEmpty { Heading("After the start") }
+      // what is down stands first
+      ForEach(apps.filter { $0.state == .down } + apps.filter { $0.state != .down }) { a in
+        Button {
+          desk.go(.app(a.id))
+        } label: {
+          Row(a.name, Self.line(a)) {
+            SmallPrint(Self.box(a))
+          } end: {
+            Lamp(
+              a.state == .up
+                ? .up : a.state == .starting ? .wait : a.state == .stopped ? .off : .down)
+          }
         }
+        .buttonStyle(Gives())
       }
     }
+  }
+  private static func box(_ a: ServerApp) -> Print {
+    Print("box", a.state == .up ? a.inks : "ghost", fell: a.state == .down)
+  }
+  /// What should be up, and isn't.
+  private static func away(_ apps: [ServerApp]) -> [String] {
+    apps.filter { [.down, .starting, .updating].contains($0.state) }.map(\.name)
+  }
+  /// `late`: the time in which nothing rings is over. From then on it says what is down, and not that all is well on
+  /// its way.
+  static func title(_ away: [String], late: Bool) -> String {
+    if away.isEmpty { return "Everything is up" }
+    guard late else { return "The server is starting" }
+    return away.count == 1
+      ? "\(away[0]) did not come back" : "\(away.count) apps did not come back"
   }
   private static func line(_ a: ServerApp) -> String {
     switch a.state {
     case .up: "answers"
     case .stopped: "you stopped it"
+    case .unwatched: "nobody watches it"
     case .down: Say.inside(a.why ?? "it does not answer")
     default: "still starting"
     }

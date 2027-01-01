@@ -5,6 +5,7 @@ import SwiftUI
 struct TerminalPage: View {
   @Environment(Desk.self) private var desk
   @Environment(\.screen) private var screen
+  @Environment(\.openURL) private var openURL
 
   /// By day its ground is blue. The frame is dark over it all the same, for the clock: what iOS itself has counts.
   private var isNight: Bool {
@@ -25,6 +26,7 @@ struct TerminalPage: View {
         default:
           TerminalPane(
             line: line, look: look, under: desk.hasBar ? 92 : 24,
+            links: { opens($0) }, puts: { copies($0) },
             copied: { desk.done("Copied.") }, ticks: { Feel.play(.tick) },
             typing: { desk.types = $0 }
           )
@@ -54,6 +56,23 @@ struct TerminalPage: View {
       desk.isle.take(back: "line")
       desk.types = false
     }
+  }
+
+  private func opens(_ url: URL) {
+    asksFor("Open this address?", url.absoluteString, "Open it") { openURL(url) }
+  }
+  private func copies(_ words: String) {
+    let all = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    let some = all.count > 160 ? "\(all.prefix(160))…" : all
+    asksFor("Let a program copy this?", "It goes on your clipboard: \(some)", "Copy it") {
+      desk.copy(words)
+    }
+  }
+  /// One question at a time: what a program asks for never takes the place of another.
+  private func asksFor(_ title: String, _ line: String, _ verb: String, yes: @escaping () -> Void) {
+    guard desk.over == nil, desk.top.place == .terminal else { return }
+    Feel.play(.tap, .paper)
+    desk.asks(.sure(Desk.Question(title: title, line: line, verb: verb, yes: yes)))
   }
 
   private var asks: some View {

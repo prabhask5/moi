@@ -200,8 +200,8 @@ extension Page where End == EmptyView {
 
 extension View {
   /// Keys on glass at the bottom of a page. The bar goes while they are there.
-  func dock<Keys: View>(@ViewBuilder _ keys: () -> Keys) -> some View {
-    modifier(Docked(keys: keys()))
+  func dock<Keys: View>(_ there: Bool = true, @ViewBuilder _ keys: () -> Keys) -> some View {
+    modifier(Docked(there: there, keys: keys()))
   }
 }
 
@@ -209,6 +209,7 @@ extension View {
 private final class Place2 { var y = 0.0 }
 
 private struct Docked<Keys: View>: ViewModifier {
+  let there: Bool
   let keys: Keys
   @Environment(Desk.self) private var desk
   @Environment(\.leaf) private var leaf
@@ -218,20 +219,26 @@ private struct Docked<Keys: View>: ViewModifier {
   func body(content: Content) -> some View {
     content
       .overlay(alignment: .bottom) {
-        VStack(spacing: 10) { keys }
-          .frame(maxWidth: .infinity)
-          .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
-          .foregroundStyle(Ink.text)
-          .glassEffect(.regular, in: .rect(cornerRadius: 40, style: .continuous))
-          .padding(.horizontal, 10).padding(.bottom, seen && keyboard > 0 ? keyboard + 8 : 14)
-          .onGeometryChange(for: Double.self) {
-            $0.size.height
-          } action: {
-            desk.docks[leaf] = $0
+        ZStack {
+          if there {
+            VStack(spacing: 10) { keys }
+              .frame(maxWidth: .infinity)
+              .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
+              .foregroundStyle(Ink.text)
+              .glassEffect(.regular, in: .rect(cornerRadius: 40, style: .continuous))
+              .padding(.horizontal, 10).padding(.bottom, seen && keyboard > 0 ? keyboard + 8 : 14)
+              .onGeometryChange(for: Double.self) {
+                $0.size.height
+              } action: {
+                desk.docks[leaf] = $0
+              }
+              .modifier(Rises(delay: 0.1))
+              .transition(.move(edge: .bottom).combined(with: .opacity))
           }
-          .modifier(Rises(delay: 0.1))
-          .ignoresSafeArea(.container)
+        }
+        .ignoresSafeArea(.container)
       }
+      .onChange(of: there) { if !there { desk.docks[leaf] = nil } }
       .onDisappear { desk.docks[leaf] = nil }
   }
 }

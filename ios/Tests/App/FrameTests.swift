@@ -1,4 +1,3 @@
-import Core
 import Foundation
 import Standards
 import SwiftUI
@@ -6,6 +5,7 @@ import Testing
 import Wire
 
 @testable import App
+@testable import Core
 
 @MainActor @Suite struct FrameTests {
   @Test(arguments: [
@@ -83,6 +83,33 @@ import Wire
     #expect(under(40) == -80)
     // one that is higher than the room begins at its top
     #expect(under(200, 600) == 80)
+  }
+
+  /// Hours that were chosen and can't be seen any more were given all the same.
+  @Test func onlyHoursThatAreSeenAreGiven() {
+    var it = Approval(id: "FAKEid", state: .waits)
+    it.who = "Claude, laptop"
+    it.canWrite = true
+    #expect(ApprovalPage.hours(4, for: it, writes: []) == 4)
+    #expect(ApprovalPage.hours(4, for: it, writes: ["Claude, laptop"]) == 0)
+    it.moved = "An app was added."
+    #expect(ApprovalPage.hours(4, for: it, writes: []) == 0)
+  }
+
+  /// Twelve minutes after a start it still said that the server is starting, and nothing of what was down.
+  @Test func afterTheQuietTimeItSaysWhatIsDown() {
+    #expect(StartingPage.title(["Media"], late: false) == "The server is starting")
+    #expect(StartingPage.title(["Media"], late: true) == "Media did not come back")
+    #expect(StartingPage.title(["Media", "Code"], late: true) == "2 apps did not come back")
+    #expect(StartingPage.title([], late: true) == "Everything is up")
+  }
+
+  /// A day's name stands at the end of its row, on the screen.
+  @Test(arguments: [0.0, 0.24, 0.49]) func aDayStandsAtItsRow(turned: Double) {
+    let size = CGSize(width: 376, height: 450)
+    let ends = (0..<7).map { Pins3D.end(of: $0, of: 7, turned: turned, in: size) }
+    for (a, b) in zip(ends, ends.dropFirst()) { #expect(b.y > a.y + 9) }
+    for end in ends { #expect(end.x > 188 && end.x < 370 && end.y > 0 && end.y < 450) }
   }
 
   @Test func whatArrivesIsLaidAnew() {

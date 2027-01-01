@@ -14,6 +14,8 @@ struct ApprovalPage: View {
   @State private var given: Approval.State?
   /// The mark is not there before the stamp is on its way to it.
   @State private var bare = false
+  /// How often the stamp had landed before this was answered: only what came since presses the prints.
+  @State private var before = 0
 
   var body: some View {
     Group {
@@ -37,53 +39,106 @@ struct ApprovalPage: View {
     return it
   }
 
-  @ViewBuilder private func page(_ it: Approval) -> some View {
+  /// What of it stands there. What changes within one of them moves by itself.
+  private enum Part {
+    case plan, denying, wanting, applied, denied, failed, expired, ended, missing
+  }
+  private func part(_ it: Approval) -> Part {
     switch it.state {
-    case .waits:
-      if denies {
-        denying(it)
-      } else if !it.secrets.isEmpty {
-        wanting(it)
-      } else {
-        asking(it)
-      }
-    case .applying, .done: applied(it)
+    case .waits: denies ? .denying : it.secrets.isEmpty ? .plan : .wanting
+    case .applying, .done: .applied
+    case .denied: .denied
+    case .failed: .failed
+    case .expired: .expired
+    case .ended: .ended
+    case .missing: .missing
+    }
+  }
+
+  /// One page for all of it: the prints stay where they are, and what is under them gives way to what comes.
+  private func page(_ it: Approval) -> some View {
+    let part = part(it)
+    return Page(
+      title(it, part), sub: sub(it, part), art: art(it, part),
+      back: part == .denying ? { turns(denies: false) } : nil
+    ) {
+      VStack(alignment: .leading, spacing: 12) { under(it, part) }
+        .id(part)
+        .transition(.opacity)
+    }
+    .dock(it.state == .waits) { keys(it, part) }
+    .animation(Move.spring, value: part)
+    .onChange(of: it.state) {
+      if it.state == .done { Feel.play(.success, .up) }
+    }
+  }
+
+  private func title(_ it: Approval, _ part: Part) -> String? {
+    switch part {
+    case .plan: it.moved == nil ? it.asks : "The server changed, so here is the new plan"
+    case .denying: it.asks
+    case .wanting: it.secrets[0].title
+    case .applied, .denied: nil  // the mark stands there
+    case .failed: "It stopped half way"
+    case .expired: "This one ran out"
+    case .ended: "This session has ended"
+    case .missing: "moi has no such question"
+    }
+  }
+  private func sub(_ it: Approval, _ part: Part) -> String? {
+    switch part {
+    case .plan: return it.moved ?? about(it)
+    case .denying: return about(it)
+    case .wanting:
+      return "\(it.who) is running moi \(it.command), which needs one. "
+        + "\(Say.whom(it.who)) never sees it."
+    case .applied, .denied: return nil
+    case .failed: return it.whyFailed
+    case .expired:
+      let lasts = it.lasts.map { $0 == 3600 ? "an hour" : Say.span($0) } ?? "its time"
+      return "Nobody answered within \(lasts), so nothing changed. "
+        + "\(it.who) was told, and can ask again."
+    case .ended: return "\(it.who) can no longer use moi, so there is nothing to answer."
+    case .missing: return "It may be older than what moi keeps."
+    }
+  }
+  private func art(_ it: Approval, _ part: Part) -> Art {
+    switch part {
+    case .wanting: .one(Print(.envelope, .h, cell: 4.8, fit: 1.05), height: 190)
+    case .denied: art(it, ghost: 0.35)
+    case .expired, .ended: art(it, ghost: 0.5)
+    case .missing: .row((0..<3).map { _ in Print(.sign, .ghost, thin: 0.5) })
+    case .plan, .denying, .applied, .failed: art(it)
+    }
+  }
+  @ViewBuilder private func under(_ it: Approval, _ part: Part) -> some View {
+    switch part {
+    case .plan: plan(it)
+    case .denying:
+      Heading("Say why, if you like")
+      Field("", text: $reason, lines: 3, name: "Your reason")
+      Foot("\(Say.whom(it.who)) is told, word for word.")
+    case .wanting: wanted(it)
+    case .applied: applied(it)
     case .denied: denied(it)
     case .failed: failed(it)
     case .expired: expired(it)
-    case .ended:
-      Page(
-        "This session has ended",
-        sub: "\(it.who) can no longer use moi, so there is nothing to answer.",
-        art: art(it, ghost: 0.5)
-      ) { EmptyView() }
-    case .missing:
-      Page(
-        "moi has no such question", sub: "It may be older than what moi keeps.",
-        art: .row((0..<3).map { _ in Print(.sign, .ghost, thin: 0.5) })
-      ) { EmptyView() }
+    case .ended, .missing: EmptyView()
     }
   }
-
-  private var reading: some View {
-    Page("", art: .row((0..<3).map { _ in Print(.sign, .ghost, waits: true) })) {
-      Shape2([32, 16, 62, 62, 62])
-    }
-  }
-
-  // MARK: it waits
-
-  private func asking(_ it: Approval) -> some View {
-    Page(
-      it.moved == nil ? it.asks : "The server changed, so here is the new plan",
-      sub: it.moved ?? about(it), art: art(it)
-    ) {
-      left(it)
-      wants(it)
-      answered(it)
-      if it.moved == nil { Foot(waits(it)) }
-    }
-    .dock {
+  @ViewBuilder private func keys(_ it: Approval, _ part: Part) -> some View {
+    switch part {
+    case .denying:
+      HStack(spacing: 10) {
+        Key("Back", .plain, .wide) { turns(denies: false) }.frame(maxWidth: 124)
+        Key("Deny it", .main, .wide, of: .deny(id)) { Task { await deny(it) } }
+      }
+    case .wanting:
+      HStack(spacing: 10) {
+        Key("Not now", .plain, .wide) { turns(denies: true) }.frame(maxWidth: 124)
+        Key("Save and approve", .main, .wide, of: .approve(it)) { Task { await approve(it) } }
+      }
+    default:
       if canWrite(it) {
         VStack(alignment: .leading, spacing: 9) {
           Text("And then let it write without asking?").face(13.5, .semibold).padding(.leading, 6)
@@ -99,6 +154,21 @@ struct ApprovalPage: View {
     }
   }
 
+  private var reading: some View {
+    Page("", art: .row((0..<3).map { _ in Print(.sign, .ghost, waits: true) })) {
+      Shape2([32, 16, 62, 62, 62])
+    }
+  }
+
+  // MARK: it waits
+
+  @ViewBuilder private func plan(_ it: Approval) -> some View {
+    left(it)
+    wants(it)
+    answered(it)
+    if it.moved == nil { Foot(waits(it)) }
+  }
+
   private func waits(_ it: Approval) -> String {
     (it.isRoot ? it.limit.map { "It is stopped after \($0). " } ?? "" : "")
       + (it.why.map { "It waits because \(Say.inside($0)). " } ?? "")
@@ -107,43 +177,16 @@ struct ApprovalPage: View {
 
   private func turns(denies now: Bool) { withAnimation(Move.spring) { denies = now } }
 
-  private func denying(_ it: Approval) -> some View {
-    Page(it.asks, sub: about(it), art: art(it), back: { turns(denies: false) }) {
-      Heading("Say why, if you like")
-      Field("", text: $reason, lines: 3, name: "Your reason")
-      Foot("\(Say.whom(it.who)) is told, word for word.")
+  @ViewBuilder private func wanted(_ it: Approval) -> some View {
+    ForEach(it.secrets) { s in
+      Typed(
+        label: s.label, permissions: s.permissions, link: s.link,
+        text: Binding(get: { typed[s.name] ?? "" }, set: { typed[s.name] = $0 }),
+        says: misses && isBare(s.name) ? "Type or paste it first." : nil)
     }
-    .dock {
-      HStack(spacing: 10) {
-        Key("Back", .plain, .wide) { turns(denies: false) }.frame(maxWidth: 124)
-        Key("Deny it", .main, .wide, of: .deny(id)) { Task { await deny(it) } }
-      }
-    }
-  }
-
-  private func wanting(_ it: Approval) -> some View {
-    Page(
-      it.secrets[0].title,
-      sub: "\(it.who) is running moi \(it.command), which needs one. "
-        + "\(Say.whom(it.who)) never sees it.",
-      art: .one(Print(.envelope, .h, cell: 4.8, fit: 1.05), height: 190)
-    ) {
-      ForEach(it.secrets) { s in
-        Typed(
-          label: s.label, permissions: s.permissions, link: s.link,
-          text: Binding(get: { typed[s.name] ?? "" }, set: { typed[s.name] = $0 }),
-          says: misses && isBare(s.name) ? "Type or paste it first." : nil)
-      }
-      Foot(
-        "It goes straight into moi's secrets. moi tries it, then carries on: "
-          + Say.plural(planned(it), "change", "changes") + (it.place.map { ", \($0)" } ?? "") + ".")
-    }
-    .dock {
-      HStack(spacing: 10) {
-        Key("Not now", .plain, .wide) { turns(denies: true) }.frame(maxWidth: 124)
-        Key("Save and approve", .main, .wide, of: .approve(it)) { Task { await approve(it) } }
-      }
-    }
+    Foot(
+      "It goes straight into moi's secrets. moi tries it, then carries on: "
+        + Say.plural(planned(it), "change", "changes") + (it.place.map { ", \($0)" } ?? "") + ".")
   }
 
   private func isBare(_ name: String) -> Bool {
@@ -153,74 +196,56 @@ struct ApprovalPage: View {
 
   // MARK: it is answered
 
-  private func applied(_ it: Approval) -> some View {
+  @ViewBuilder private func applied(_ it: Approval) -> some View {
     let n = it.changes.count
     let made = it.changes.filter(\.isMade).count
     let done = it.state == .done
-    return Page(nil, art: art(it)) {
-      theMark(.approved, "\(Say.stamped(it.answeredAt ?? desk.now)) · MOI")
-      Headline(
-        done ? "Done" : made < n ? "Applying \(made + 1) of \(n)" : "Applied",
-        done
-          ? (it.did ?? "It is made") + (n > 0 ? ": \(Say.plural(n, "change", "changes"))" : "")
-            + (it.took.map { ", in \($0) s" } ?? "") + ". \(it.who) was told."
-          : "You can close this. The chat is told when it ends.")
-      ForEach(Array(it.changes.enumerated()), id: \.element.id) { i, c in
-        Row(c.what, c.note) {
-          Step(c.isMade || done ? .done : i == made ? .runs : .not)
-        } end: {
-          if done, let code = c.undo { Mono(code).foregroundStyle(Ink.quiet) }
-        }
-      }
-      if done, it.changes.contains(where: { $0.undo != nil }) {
-        Foot("Undo any of them in Logs.")
+    theMark(.approved, "\(Say.stamped(it.answeredAt ?? desk.now)) · MOI")
+    Headline(
+      done ? "Done" : made < n ? "Applying \(made + 1) of \(n)" : "Applied",
+      done
+        ? (it.did ?? "It is made") + (n > 0 ? ": \(Say.plural(n, "change", "changes"))" : "")
+          + (it.took.map { ", in \($0) s" } ?? "") + ". \(it.who) was told."
+        : "You can close this. The chat is told when it ends.")
+    ForEach(Array(it.changes.enumerated()), id: \.element.id) { i, c in
+      Row(c.what, c.note) {
+        Step(c.isMade || done ? .done : i == made ? .runs : .not)
+      } end: {
+        if done, let code = c.undo { Mono(code).foregroundStyle(Ink.quiet) }
       }
     }
-    .onChange(of: it.state) {
-      if it.state == .done { Feel.play(.success, .up) }
+    if done, it.changes.contains(where: { $0.undo != nil }) {
+      Foot("Undo any of them in Logs.")
     }
   }
 
-  private func denied(_ it: Approval) -> some View {
-    Page(nil, art: art(it, ghost: 0.35)) {
-      theMark(.denied, Say.stamped(it.answeredAt ?? desk.now))
-      Headline(
-        "Nothing changed",
-        "\(it.who) was told\(it.reason == nil ? "." : ", with your reason:")")
-      if let reason = it.reason {
-        Card(inside: 17) { Text(reason).face(19, .medium, .serif).italic() }
-      }
+  @ViewBuilder private func denied(_ it: Approval) -> some View {
+    theMark(.denied, Say.stamped(it.answeredAt ?? desk.now))
+    Headline(
+      "Nothing changed", "\(it.who) was told\(it.reason == nil ? "." : ", with your reason:")")
+    if let reason = it.reason {
+      Card(inside: 17) { Text(reason).face(19, .medium, .serif).italic() }
     }
   }
 
-  private func failed(_ it: Approval) -> some View {
-    Page("It stopped half way", sub: it.whyFailed, art: art(it)) {
-      ForEach(it.changes) { c in
-        Row(c.what, c.note) {
-          Step(c.isMade ? .done : c.hasFailed ? .failed : .not)
-        } end: {
-          if c.isMade, let code = c.undo { Mono(code).foregroundStyle(Ink.quiet) }
-        }
+  @ViewBuilder private func failed(_ it: Approval) -> some View {
+    ForEach(it.changes) { c in
+      Row(c.what, c.note) {
+        Step(c.isMade ? .done : c.hasFailed ? .failed : .not)
+      } end: {
+        if c.isMade, let code = c.undo { Mono(code).foregroundStyle(Ink.quiet) }
       }
-      Foot("\(it.who) was told. What was made can be undone in Logs.")
     }
+    Foot("\(it.who) was told. What was made can be undone in Logs.")
   }
 
-  private func expired(_ it: Approval) -> some View {
-    let lasts = it.lasts.map { $0 == 3600 ? "an hour" : Say.span($0) } ?? "its time"
-    return Page(
-      "This one ran out",
-      sub: "Nobody answered within \(lasts), so nothing changed. "
-        + "\(it.who) was told, and can ask again.",
-      art: art(it, ghost: 0.5)
-    ) {
-      TimeLeftLine(share: 0, "0 min left", it.until.map { "ended at \(Say.clock($0))" } ?? "")
-      Heading("What it wanted")
-      VStack(spacing: 12) {
-        ForEach(it.changes) { c in Row(c.what, c.note, lead: { Step(.not) }) }
-      }
-      .opacity(0.6)
+  @ViewBuilder private func expired(_ it: Approval) -> some View {
+    TimeLeftLine(share: 0, "0 min left", it.until.map { "ended at \(Say.clock($0))" } ?? "")
+    Heading("What it wanted")
+    VStack(spacing: 12) {
+      ForEach(it.changes) { c in Row(c.what, c.note, lead: { Step(.not) }) }
     }
+    .opacity(0.6)
   }
 
   // MARK: parts
@@ -245,7 +270,7 @@ struct ApprovalPage: View {
       return print
     }
     let landed = desk.stamp.landed
-    let cue = given != nil && landed > 0 ? PrintCue(.pressed, id: landed) : nil
+    let cue = given != nil && landed > before ? PrintCue(.pressed, id: landed) : nil
     let tall = [.applying, .done, .failed, .denied].contains(it.state)
     return many ? .crowd(prints, cue: cue) : .row(prints, height: tall ? 170 : 130, cue: cue)
   }
@@ -290,9 +315,15 @@ struct ApprovalPage: View {
   }
 
   private func canWrite(_ it: Approval) -> Bool {
-    // it writes without asking already: there is nothing to give
-    it.canWrite && it.moved == nil
-      && !desk.all.sessions.windows.contains { $0.kind == .write && $0.name == it.who }
+    Self.offers(it, writes: desk.all.sessions.windows.filter { $0.kind == .write }.map(\.name))
+  }
+  /// Whether hours can be given with the yes. `writes`: who writes without asking already, and needs none.
+  static func offers(_ it: Approval, writes: [String]) -> Bool {
+    it.canWrite && it.moved == nil && it.secrets.isEmpty && !writes.contains(it.who)
+  }
+  /// Only what can be seen is given: a choice that went away with its question counts for nothing.
+  static func hours(_ chosen: Int, for it: Approval, writes: [String]) -> Int {
+    offers(it, writes: writes) ? chosen : 0
   }
 
   private func theMark(_ kind: StampMark.Kind, _ line: String) -> some View {
@@ -308,20 +339,24 @@ struct ApprovalPage: View {
     misses = true
     guard it.secrets.allSatisfy({ !isBare($0.name) }) else { return Feel.play(.error, .no) }
     let n = planned(it)
+    let hours = Self.hours(
+      self.hours, for: it,
+      writes: desk.all.sessions.windows.filter { $0.kind == .write }.map(\.name))
     let line =
       "\(it.who) asked: \(n > 0 ? Say.plural(n, "change", "changes") : "one command, as root")"
       + (hours > 0
         ? ", then to write without asking for \(Say.plural(hours, "hour", "hours"))" : "")
       + "."
     let stamp = desk.stamp
+    before = stamp.landed
     stamp.hangs()
     guard
       let how = await desk.prove(
         "Approve it?", line, stay: "Not yet", digits: { stamp.digits = $0 },
         wrong: { stamp.wrong() },
         accepted: {
-          given = .applying
           bare = true
+          answers(.applying)
           typed = [:]
           Task {
             await falls(dry: false)
@@ -345,13 +380,22 @@ struct ApprovalPage: View {
 
   private func deny(_ it: Approval) async {
     bare = true
+    before = desk.stamp.landed
     guard await desk.deny(it, reason: reason) else {
       bare = false
       return
     }
-    given = .denied
-    denies = false
+    answers(.denied)
     await falls(dry: true)
+  }
+
+  /// The page is at its top, and has room for the mark.
+  private func answers(_ state: Approval.State) {
+    desk.toTop += 1
+    withAnimation(Move.spring) {
+      given = state
+      denies = false
+    }
   }
 
   private func falls(dry: Bool) async {

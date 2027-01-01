@@ -42,17 +42,14 @@ struct MetricOpened: View {
       }
       .padding(.horizontal, 20).padding(.top, screen.top + 7)
       Spacer(minLength: 0)
-      Pins3D(rows: heights(week), cool: metric.kind == .cool, picked: $picked)
-        .frame(height: min(520, screen.height * 0.6))
-      HStack {
-        ForEach(0..<7, id: \.self) { i in
-          if i > 0 { Spacer(minLength: 0) }
-          Text(name(i).prefix(3))
-        }
-      }
-      .face(13, .semibold, most: 1.1).foregroundStyle(Ink.quiet)
-      .padding(.horizontal, 24).padding(.bottom, 44)
-      .accessibilityHidden(true)
+      Pins3D(
+        rows: heights(week), names: (0..<7).map { String(name($0).prefix(3)) },
+        cool: metric.kind == .cool, picked: $picked
+      )
+      .face(13, .semibold, most: 1)
+      // as high as leaves room for a name at the end of each row
+      .frame(height: min(450, screen.height * 0.52, screen.width * 1.12))
+      .padding(.trailing, 26).padding(.bottom, 44)
     }
     .foregroundStyle(Ink.text)
     .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -20,6 +20,10 @@ final class TerminalScreen: TerminalView {
   var types: (Data) -> Void = { _ in }
   var sized: (Line.Size) -> Void = { _ in }
   var opens: (URL) -> Void = { _ in }
+  /// A link in what a program wrote. Its words may say another address than it has: the whole of it is asked about.
+  var links: (URL) -> Void = { _ in }
+  /// A program wants this on the clipboard. Whoever holds the phone decides.
+  var puts: (String) -> Void = { _ in }
   var copied: () -> Void = {}
   /// A small thing happened under the finger: a letter more, a size.
   var ticks: () -> Void = {}
@@ -29,6 +33,10 @@ final class TerminalScreen: TerminalView {
 
   private let hand = Hand()
   private var coming: [Data] = []
+  /// A long session is read in over some frames, under the picture of what stood there.
+  private var cover: UIView?
+  /// How far from the newest line somebody read before it.
+  private var wasFar: Double?
   private var frames: CADisplayLink?
   private var size = 14.0
   private var look: TerminalLook?
@@ -109,21 +117,42 @@ final class TerminalScreen: TerminalView {
   /// A whole session replaces what stands there in one frame: nothing flickers, and whoever read further up still does.
   func takes(_ bytes: Data, whole: Bool) {
     if whole {
-      let far = contentSize.height - contentOffset.y
-      let reading = !atEnd
+      wasFar = atEnd ? nil : contentSize.height - contentOffset.y
       coming = []
-      feed(byteArray: ArraySlice(Self.anew + bytes))
-      if reading, cell.height > 0 {
-        let row = Int((contentSize.height - far) / cell.height)
-        if row > 0 { scrollTo(row: row) }
+      guard bytes.count > Self.atOnce else {
+        feed(byteArray: ArraySlice(Self.anew + bytes))
+        return stands()
       }
-      return
+      if cover == nil, let it = snapshotView(afterScreenUpdates: false), let superview {
+        it.frame = frame
+        superview.insertSubview(it, aboveSubview: self)
+        cover = it
+      }
+      coming = [Self.anew + bytes]
+      return runs()
     }
     coming.append(bytes)
-    if !atEnd {
+    if !atEnd, cover == nil {
       missed += bytes.reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
       told(missed)
     }
+    runs()
+  }
+  /// So much is read in within a frame.
+  private static let atOnce = 65_536
+
+  /// The session is there: whoever read further up is where he was.
+  private func stands() {
+    cover?.removeFromSuperview()
+    cover = nil
+    if let far = wasFar, cell.height > 0 {
+      let row = Int((contentSize.height - far) / cell.height)
+      if row > 0 { scrollTo(row: row) }
+    }
+    wasFar = nil
+  }
+
+  private func runs() {
     if frames == nil {
       let link = CADisplayLink(target: Weak(self), selector: #selector(Weak.draws))
       link.add(to: .main, forMode: .common)
@@ -157,9 +186,12 @@ final class TerminalScreen: TerminalView {
       feed(byteArray: ArraySlice(piece))
     }
     coming.removeFirst(done)
+    if coming.isEmpty, cover != nil { stands() }
   }
 
   func closes() {
+    cover?.removeFromSuperview()
+    cover = nil
     frames?.invalidate()
     edge?.invalidate()
     frames = nil
@@ -299,7 +331,7 @@ final class TerminalScreen: TerminalView {
       let url = URL(string: words),
       ["http", "https"].contains(url.scheme?.lowercased())
     {
-      return opens(url)
+      return links(url)
     }
     if t.mouseMode != .off, isFirstResponder { return clicks(at, [0]) }
     if !isFirstResponder { _ = becomeFirstResponder() }
@@ -535,11 +567,10 @@ final class TerminalScreen: TerminalView {
     func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     func bell(source: TerminalView) { screen?.ticks() }
-    /// A program in the shell may put something on the clipboard, never read it.
+    /// A program in the shell may ask for the clipboard to be written, never read it.
     func clipboardCopy(source: TerminalView, content: Data) {
-      guard let words = String(data: content, encoding: .utf8) else { return }
-      UIPasteboard.general.string = words
-      screen?.copied()
+      guard let words = String(data: content, encoding: .utf8), !words.isEmpty else { return }
+      screen?.puts(words)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

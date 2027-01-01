@@ -156,13 +156,14 @@ private struct Dots: View, Animatable {
   var value: Double
   let count: Int
   var pitch = 9.0
-  let dot: (Int, Double) -> (radius: Double, color: Color)
+  let dot: @Sendable (Int, Double) -> (radius: Double, color: Color)
   var animatableData: Double {
     get { value }
     set { value = newValue }
   }
   var body: some View {
-    Canvas { c, size in
+    // (it may be drawn on any thread)
+    Canvas { @Sendable [value, count, pitch, dot] c, size in
       let unit = size.width / (Double(count) * pitch)
       for i in 0..<count {
         let (r, color) = dot(i, value)
@@ -184,7 +185,7 @@ struct DotMeter: View {
   var count = 38
   init(_ value: Double, count: Int = 38) { (self.value, self.count) = (value, count) }
   var body: some View {
-    Dots(value: value, count: count, pitch: 8) { i, v in
+    Dots(value: value, count: count, pitch: 8) { [count] i, v in
       (3.6 * (0.22 + 0.78 * Curve.clamp(v * Double(count) - Double(i))), Ink.text)
     }
     .animation(.timingCurve(0.2, 1.3, 0.3, 1, duration: 0.45), value: value)
@@ -197,7 +198,7 @@ struct TimeLeftDots: View {
   var count = 40
   init(_ value: Double, count: Int = 40) { (self.value, self.count) = (value, count) }
   var body: some View {
-    Dots(value: value, count: count) { i, v in
+    Dots(value: value, count: count) { [count] i, v in
       let k = Curve.clamp(v) * Double(count) - Double(i)
       let q = Curve.clamp(k)
       return (0.9 + 3.1 * q, q > 0 && k <= 1 ? Ink.pink : Ink.text)
@@ -215,7 +216,7 @@ struct ComingDots: View {
   var body: some View {
     TimelineView(.animation(minimumInterval: still ? 0.5 : 1 / 60)) { time in
       let gone = time.date.timeIntervalSince(since)
-      Dots(value: gone, count: 40) { i, gone in
+      Dots(value: gone, count: 40) { [seconds, still] i, gone in
         let own = gone - Double(i) * seconds / 40
         var k = 0.22 + 0.78 * Curve.spring(Curve.clamp(own / 0.5))
         if own <= 0 { k = 0.22 }
@@ -278,7 +279,7 @@ struct DayDots: View {
   let hours: [Int?]
   init(_ hours: [Int?]) { self.hours = hours }
   var body: some View {
-    Canvas { c, size in
+    Canvas { @Sendable [hours] c, size in
       let unit = size.width / (Double(max(1, hours.count)) * 13)
       for (i, hour) in hours.enumerated() {
         let x = (Double(i) + 0.5) * 13 * unit

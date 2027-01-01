@@ -9,7 +9,8 @@ final class StampTool {
   fileprivate enum Does {
     case hangs
     case leaves(from: Double)
-    case falls(at: CGRect, dry: Bool)
+    /// `from`: how high it hung, where it did.
+    case falls(at: CGRect, dry: Bool, from: Double?)
   }
   fileprivate struct Act {
     var does: Does
@@ -69,7 +70,10 @@ final class StampTool {
       act = nil
       return lands(dry)
     }
-    act = Act(does: .falls(at: place, dry: dry), from: CACurrentMediaTime())
+    let now = CACurrentMediaTime()
+    var hung: Double?
+    if let act, case .hangs = act.does { hung = height(act, now) }
+    act = Act(does: .falls(at: place, dry: dry, from: hung), from: now)
     try? await Task.sleep(for: .milliseconds(330))
     // somebody went on meanwhile: it is not for the page that is there now
     guard self.place != nil, act != nil else {
@@ -124,16 +128,28 @@ final class StampTool {
         height: from + 2.4 * t, x: screen.width / 2, y: screen.height * 0.286 - 300 * t, width: 200,
         screen: screen,
         night: night)
-    case .falls(let place, let dry):
-      let (x, y, width) = (place.midX, place.midY, dry ? 238.0 : 292)
-      func at(_ h: Double, _ x: Double, _ y: Double, roll: Double = 0, squash: Double = 1)
-        -> Pressing
-      {
-        model.print(
+    case .falls(let first, let dry, let hung):
+      // (the page may still be on its way to its top)
+      let place = self.place ?? first
+      let (x, y, wide) = (place.midX, place.midY, dry ? 238.0 : 292)
+      func at(
+        _ h: Double, _ x: Double, _ y: Double, width: Double? = nil, roll: Double = 0,
+        squash: Double = 1
+      ) -> Pressing {
+        let width = width ?? wide
+        return model.print(
           height: h, x: x, y: y, width: width, screen: screen, turned: [0, 0, roll], squash: squash,
           dry: dry, night: night)
       }
-      if ms < 170 { return at(0.5 + 0.16 * sin(ms / 170 * .pi / 2), x, y) }
+      if ms < 170 {
+        // from where it hung, as large as it was there, and never from one place to another at once
+        let h = 0.5 + 0.16 * sin(ms / 170 * .pi / 2)
+        let k = Curve.out(ms / 170)
+        guard let hung else { return at(Curve.mix(1.5, h, k), x, y) }
+        return at(
+          Curve.mix(hung, h, k), Curve.mix(screen.width / 2, x, k),
+          Curve.mix(screen.height * 0.286, y, k), width: Curve.mix(200, wide, k))
+      }
       if ms < 330 { return at(0.66 * (1 - pow((ms - 170) / 160, 2.4)), x, y) }
       if ms < 500 { return at(0, x, y, squash: 1 - 0.16 * sin((ms - 330) / 170 * .pi)) }
       let u = pow(min(1, (ms - 500) / 680), 1.7)

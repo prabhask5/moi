@@ -212,8 +212,30 @@ struct Pins3D: View {
     }
   }
 
-  init(rows: [[Double?]], cool: Bool = false, picked: Binding<Pin>) {
-    (self.rows, self.cool) = (rows, cool)
+  /// What stands at the end of each row.
+  var names: [String] = []
+  /// How far the finger has turned it.
+  @State private var swing = 0.24
+
+  /// Where a row ends on the screen, for a field of such a size that is turned so far.
+  nonisolated static func end(of row: Int, of rows: Int, turned: Double, in size: CGSize) -> CGPoint
+  {
+    let (x, z) = (7.3, (Double(row) - Double(rows - 1) / 2) * 1.25)
+    let at = (
+      x: x * cos(turned) + z * sin(turned), y: 0.0, z: -x * sin(turned) + z * cos(turned)
+    )
+    // the eye of `PinsModel`: from (0, 27, 35) to (0, 0.9, 0.4), 30 degrees high
+    let (up, back) = (27 - 0.9, 35 - 0.4)
+    let long = (up * up + back * back).squareRoot()
+    let (s, c) = (up / long, back / long)
+    let (dy, dz) = (at.y - 27, at.z - 35)
+    let (y, far) = (dy * c - dz * s, -(dy * s + dz * c))
+    let f = size.height / 2 / tan(15 * Double.pi / 180)
+    return CGPoint(x: size.width / 2 + at.x / far * f, y: size.height / 2 - y / far * f)
+  }
+
+  init(rows: [[Double?]], names: [String] = [], cool: Bool = false, picked: Binding<Pin>) {
+    (self.rows, self.names, self.cool) = (rows, names, cool)
     _picked = picked
   }
 
@@ -244,14 +266,28 @@ struct Pins3D: View {
         DragGesture(minimumDistance: 0).onChanged { g in
           let x = g.location.x / max(1, box.size.width)
           let y = g.location.y / max(1, box.size.height)
-          turn.goes(0.24 + (x - 0.5) * 0.5)
+          swing = 0.24 + (x - 0.5) * 0.5
+          turn.goes(swing)
           let next = Pin(
             day: max(0, min(rows.count - 1, Int(((y - 0.24) * 11).rounded()))),
             reading: max(0, min(13, Int(((x - 0.08) * 15.4).rounded()))))
           guard next != picked else { return }
           picked = next
           Feel.play(.tick)
-        })
+        }
+      )
+      .overlay(alignment: .topLeading) {
+        ForEach(Array(names.enumerated()), id: \.offset) { i, name in
+          let at = Self.end(of: i, of: names.count, turned: swing, in: box.size)
+          Text(name)
+            .foregroundStyle(i == picked.day ? Ink.text : Ink.quiet)
+            .fixedSize()
+            .alignmentGuide(.top) { $0.height / 2 }
+            .offset(x: at.x + 5, y: at.y)
+        }
+        .animation(.easeOut(duration: 0.4), value: swing)
+        .allowsHitTesting(false)
+      }
     }
     .task { if field == nil { field = PinsModel(days: max(1, rows.count)) } }
     .accessibilityHidden(true)
