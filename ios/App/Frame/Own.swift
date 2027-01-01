@@ -235,6 +235,16 @@ enum Screen {
   static var window: UIWindow? {
     UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
   }
+  /// Where the field is that is typed into.
+  static var field: CGRect? {
+    func found(_ view: UIView) -> UIView? {
+      if view.isFirstResponder { return view }
+      for v in view.subviews { if let it = found(v) { return it } }
+      return nil
+    }
+    guard let window, let it = found(window) else { return nil }
+    return it.convert(it.bounds, to: window)
+  }
   /// The screen as it is now.
   static func picture() -> UIImage? {
     guard let window, !UIAccessibility.isReduceMotionEnabled else { return nil }

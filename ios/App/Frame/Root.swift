@@ -37,6 +37,7 @@ struct Root: View {
       .frame(width: size.width, height: size.height)
       .offset(y: -edges.top)
       .environment(\.screen, size)
+      .environment(\.keyboard, keyboard)
     }
     .ignoresSafeArea(.keyboard)
     .environment(desk)
@@ -112,9 +113,10 @@ struct Root: View {
   }
 
   private var saidOver: Double {
-    if keyboard > 60 { return keyboard + 16 }
+    // (a page's keys stand on the keyboard: their height has it in it)
     let dock = desk.dock(desk.top.id)
-    return dock > 0 ? dock + 10 : desk.hasBar ? 96 : 34
+    if dock > 0 { return dock + 10 }
+    return keyboard > 60 ? keyboard + 16 : desk.hasBar ? 96 : 34
   }
 
   /// The pages with what floats over them. They recede together when something is asked.

@@ -6,6 +6,8 @@ struct PrintView: View {
   let print: Print
   let height: Double
   var rises = 0.0
+  /// How it is laid, as its page comes. `cue` is for what happens later, and waits until it lies.
+  var lays: PrintCue?
   var cue: PrintCue?
   /// How far what it waits for is, where that is known: the picture comes out of the dots.
   var done: Double?
@@ -19,16 +21,16 @@ struct PrintView: View {
   @Environment(\.accessibilityReduceMotion) private var still
 
   init(
-    _ print: Print, height: Double, rises: Double = 0, cue: PrintCue? = nil, done: Double? = nil,
-    touch: Bool = true, heard: Bool = true
+    _ print: Print, height: Double, rises: Double = 0, lays: PrintCue? = nil,
+    cue: PrintCue? = nil, done: Double? = nil, touch: Bool = true, heard: Bool = true
   ) {
-    (self.print, self.height, self.rises, self.cue) = (print, height, rises, cue)
+    (self.print, self.height, self.rises, self.lays, self.cue) = (print, height, rises, lays, cue)
     (self.done, self.touch, self.heard) = (done, touch, heard)
   }
 
   var body: some View {
     let plates = Plates(
-      print: print, height: height, rises: rises, cue: cue, pressed: pressed,
+      print: print, height: height, rises: rises, lays: lays, cue: cue, pressed: pressed,
       night: scheme == .dark, still: still, heard: heard)
     plates
       .overlay {
@@ -82,28 +84,29 @@ struct PrintRow: View {
   let prints: [Print]
   let height: Double
   var rises = 0.0
+  /// How it is laid, as its page comes. `cue` is for what happens later, and waits until it lies.
+  var lays: PrintCue?
   var cue: PrintCue?
   @Environment(\.colorScheme) private var scheme
 
-  init(_ prints: [Print], height: Double, rises: Double = 0, cue: PrintCue? = nil) {
-    (self.prints, self.height, self.rises, self.cue) = (prints, height, rises, cue)
+  init(
+    _ prints: [Print], height: Double, rises: Double = 0, lays: PrintCue? = nil,
+    cue: PrintCue? = nil
+  ) {
+    (self.prints, self.height, self.rises, self.lays, self.cue) = (prints, height, rises, lays, cue)
   }
 
   var body: some View {
     HStack(spacing: 0) {
       ForEach(Array(prints.enumerated()), id: \.offset) { i, print in
-        PrintView(shown(print, i), height: height, rises: rises, cue: later(i), heard: i == 0)
-          .frame(maxWidth: .infinity)
-          .zIndex(print.fell ? 1 : 0)
+        PrintView(
+          shown(print, i), height: height, rises: rises, lays: lays?.at(i, of: prints.count),
+          cue: cue?.at(i, of: prints.count), heard: i == 0
+        )
+        .frame(maxWidth: .infinity)
+        .zIndex(print.fell ? 1 : 0)
       }
     }
-  }
-
-  /// A crowd comes as one.
-  private func later(_ i: Int) -> PrintCue? {
-    guard var cue else { return nil }
-    if prints.count <= 12 { cue.delay += Double(min(i, 6)) * 0.06 }
-    return cue
   }
 
   /// By day the clock has the ink of the darkest ground: such a print never stands under it.
@@ -122,9 +125,11 @@ struct PrintRow: View {
 struct PrintCrowd: View {
   let prints: [Print]
   var rises = 0.0
+  /// How it is laid, as its page comes. `cue` is for what happens later, and waits until it lies.
+  var lays: PrintCue?
   var cue: PrintCue?
-  init(_ prints: [Print], rises: Double = 0, cue: PrintCue? = nil) {
-    (self.prints, self.rises, self.cue) = (prints, rises, cue)
+  init(_ prints: [Print], rises: Double = 0, lays: PrintCue? = nil, cue: PrintCue? = nil) {
+    (self.prints, self.rises, self.lays, self.cue) = (prints, rises, lays, cue)
   }
   var body: some View {
     let n = prints.count
@@ -140,7 +145,7 @@ struct PrintCrowd: View {
             if at < n {
               PrintView(
                 sized(prints[at], cell), height: height, rises: line == 0 ? rises : 0,
-                cue: later(at), heard: at == 0
+                lays: lays?.at(at, of: n), cue: cue?.at(at, of: n), heard: at == 0
               )
               .zIndex(prints[at].fell ? 1 : 0)
             } else {
@@ -155,11 +160,6 @@ struct PrintCrowd: View {
     var print = print
     (print.cell, print.fit) = (print.cell ?? cell, 1)
     return print
-  }
-  private func later(_ i: Int) -> PrintCue? {
-    guard var cue else { return nil }
-    if prints.count <= 12 { cue.delay += Double(min(i, 6)) * 0.06 }
-    return cue
   }
 }
 
@@ -236,7 +236,7 @@ private struct Swell: View {
 private struct Plates: UIViewRepresentable {
   let print: Print
   let height: Double, rises: Double
-  let cue: PrintCue?
+  let lays: PrintCue?, cue: PrintCue?
   let pressed: Int
   let night: Bool, still: Bool, heard: Bool
 
@@ -245,6 +245,7 @@ private struct Plates: UIViewRepresentable {
     view.heard = heard
     view.still = still
     view.shows(print, height: height, rises: rises, night: night)
+    view.comes(lays)
     view.cue(cue)
     view.pressed(pressed)
   }
@@ -255,7 +256,9 @@ final class PlatesView: UIView {
   private var print: Print?
   private var framing: Framing?
   private var height = 0.0, rises = 0.0, night = true
-  private var cued: PrintCue?, presses = 0
+  private var laid: PrintCue?, cued: PrintCue?, presses = 0
+  /// What it does as soon as it lies.
+  private var after: PrintMove?
 
   /// Each plate lies in a pane of its own, so that one that comes near never cuts through another.
   private final class Pane {
@@ -390,28 +393,43 @@ final class PlatesView: UIView {
       old.plate.contents = new.plate.contents
     }
     if let framing { draws(next, framing) }
-    plays(move)
+    plays(move, turned: true)
   }
 
   // MARK: what it does
 
+  /// How it is laid, or comes apart with its page.
+  func comes(_ cue: PrintCue?) {
+    guard let cue, cue != laid else { return }
+    laid = cue
+    does(cue)
+  }
   func cue(_ cue: PrintCue?) {
     guard let cue, cue != cued else { return }
     cued = cue
+    does(cue)
+  }
+  private func does(_ cue: PrintCue) {
     guard !still else { return stand(rest) }
-    let move: PrintMove? =
-      switch cue.move {
-      case .lays(let side): .lays(side: side)
-      case .rings: .rings
-      case .pressed: .pressed
-      case .leaves(let side): .leaves(side: side)
-      case .seeks: .seeks
-      // the graphics chip lays it over the print: nothing of the plates moves
-      case .swells: nil
-      }
-    guard let move else { return }
-    if print?.waits == true, move != .lays(side: 1) { return }
-    plays(move, after: cue.delay)
+    let move: PrintMove
+    switch cue.move {
+    case .lays(let side): move = .lays(side: side)
+    case .rings: move = .rings
+    case .pressed: move = .pressed
+    case .leaves(let side): move = .leaves(side: side)
+    case .seeks: move = .seeks
+    // the graphics chip lays it over the print: nothing of the plates moves
+    case .swells: return
+    }
+    if print?.waits == true {
+      guard case .lays = move else { return }
+    }
+    // nothing rings in the air: it lies first
+    if case .lays? = going?.move, (going?.ends ?? 0) > now, move.needsToLie {
+      after = move
+    } else {
+      plays(move, after: cue.delay)
+    }
   }
   func pressed(_ n: Int) {
     guard n != presses else { return }
@@ -419,14 +437,15 @@ final class PlatesView: UIView {
     if !still, print?.waits != true { plays(.pressed) }
   }
 
-  private func plays(_ move: PrintMove, after delay: Double = 0) {
+  private func plays(_ move: PrintMove, after delay: Double = 0, turned: Bool = false) {
     let now = self.now
     let standing = going != nil && (going?.ends ?? 0) > now
     var next = Going(move: move, from: now + delay, stood: nil)
-    if standing { next.stood = stands }
+    if standing { next.stood = turned ? stands.turned(onto: move.poses(0)) : stands }
     // what has fallen lies crooked whatever else it does
     going = next
     turn += 1
+    after = nil
     let mine = turn
     let tail = next.stood == nil ? 0 : 0.2
     let length = max(move.length, tail)
@@ -472,12 +491,14 @@ final class PlatesView: UIView {
       var end = self.rest
       if case .leaves = move { end = move.poses(1) }
       self.stand(end)
+      if let after = self.after { self.plays(after) }
     }
   }
 
   private var parts: [(Pane, (Poses) -> Pose)] {
     [
-      (oldGround, \.oldGround), (ground, \.ground), (oldColours, { $0.oldColours.with($0.all) }),
+      (oldGround, \.oldGround), (ground, \.ground),
+      (oldColours, { [self] in moved($0.oldColours.with($0.all)) }),
       (colours, { [self] in moved($0.colours.with($0.all)) }),
       (handColours, { [self] in moved($0.colours.with($0.all).with($0.hand)) }),
       (oldDots, { $0.oldDots.with($0.all) }), (dots, { $0.dots.with($0.all) }),

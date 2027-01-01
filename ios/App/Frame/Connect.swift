@@ -9,6 +9,7 @@ struct ConnectPage: View {
   let opens: (_ ends: @escaping () -> Void) -> Void
   @Environment(Desk.self) private var desk
   @Environment(\.accessibilityReduceMotion) private var calm
+  @Environment(\.keyboard) private var keyboard
   @State private var set = TelevisionMotion()
   @State private var address = ""
   @State private var token = ""
@@ -30,7 +31,8 @@ struct ConnectPage: View {
     ZStack(alignment: .bottom) {
       Television3D(set).ignoresSafeArea()
       card
-        .offset(y: away ? 520 : 0)
+        // it stands on the keyboard: what is typed and Connect are never under it
+        .offset(y: away ? 520 : -keyboard)
     }
     .background { Paper().opacity(away ? 0 : 1) }
     .onTapGesture { at = nil }

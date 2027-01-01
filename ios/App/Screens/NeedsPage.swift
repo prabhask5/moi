@@ -4,7 +4,9 @@ import SwiftUI
 /// Home: what needs the user, how the server is, and what was last.
 struct HomePage: View {
   @Environment(Desk.self) private var desk
-  @State private var rings = 0
+  @Environment(\.leaf) private var leaf
+  @State private var cue: PrintCue?
+  @State private var count = 0
 
   var body: some View {
     let all = desk.all
@@ -17,7 +19,7 @@ struct HomePage: View {
       Page(
         Say.needs(n),
         sub: Say.well(all.apps),
-        art: .row(Self.telephones(n), height: 130, cue: n > 0 ? PrintCue(.rings, id: rings) : nil)
+        art: .row(Self.telephones(n), height: 130, cue: cue)
       ) {
         ForEach(all.needs) { NeedRow(need: $0) }
         ServerNow(first: n == 0)
@@ -32,18 +34,24 @@ struct HomePage: View {
           }
         }
       }
-      .task {
-        // they ring when one comes here, once the prints lie
-        try? await Task.sleep(for: .milliseconds(900))
-        if !Task.isCancelled, !desk.all.needs.isEmpty { rings += 1 }
+      .task(id: desk.arrivals) {
+        // they ring when one comes here, once the last of them lies
+        let lie = desk.prints(leaf)?.lie(Self.telephones(desk.all.needs.count).count) ?? 0
+        try? await Task.sleep(for: .seconds(lie + 0.12))
+        if !Task.isCancelled, !desk.all.needs.isEmpty { does(.rings) }
       }
       .onChange(of: Set(all.needs.map(\.id))) { was, now in
         if !now.subtracting(was).isEmpty {
-          rings += 1
+          does(.rings)
           Feel.play(.warning, .bell)
         }
       }
     }
+  }
+
+  private func does(_ move: PrintCue.Move) {
+    count += 1
+    cue = PrintCue(move, id: count)
   }
 
   static func telephones(_ n: Int) -> [Print] {

@@ -91,4 +91,13 @@ nonisolated struct PrintCue: Hashable, Sendable {
     self.id = id
     self.delay = delay
   }
+
+  /// The same for one further on in a row: they go one after another, and a crowd as one.
+  func at(_ i: Int, of count: Int) -> PrintCue {
+    var cue = self
+    if count <= 12 { cue.delay += Double(min(i, 6)) * 0.06 }
+    return cue
+  }
+  /// When so many prints lie, in seconds after they began to be laid.
+  func lie(_ count: Int) -> Double { at(max(0, count - 1), of: count).delay + 0.78 }
 }

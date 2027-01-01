@@ -47,6 +47,8 @@ final class Desk {
   struct Leaf: Identifiable, Equatable {
     let id: Int
     let place: Place
+    /// How its prints are laid. It is its own: where another page comes from changes nothing of it.
+    var lays = PrintCue(.lays(), delay: 0.12)
   }
   private(set) var leaves: [Leaf] = [Leaf(id: 0, place: .home)]
   var top: Leaf { leaves[leaves.count - 1] }
@@ -81,7 +83,7 @@ final class Desk {
     side = 1
     firstDelay = 0.12
     if let tab = place.tab { self.tab = tab }
-    withAnimation(Move.page) { leaves.append(Leaf(id: number(), place: place)) }
+    withAnimation(Move.page) { leaves.append(made(place)) }
   }
 
   /// A place of the bar.
@@ -109,7 +111,7 @@ final class Desk {
     side = to >= from ? 1 : -1
     firstDelay = 0.06
     tab = place
-    withAnimation(Move.turn) { leaves = [Leaf(id: number(), place: place)] }
+    withAnimation(Move.turn) { leaves = [made(place)] }
     isSmall = false
   }
 
@@ -127,7 +129,7 @@ final class Desk {
       let parent = top.place.parent
       tab = parent.tab ?? .home
       side = -1
-      return withAnimation(Move.back) { leaves = [Leaf(id: number(), place: parent)] }
+      return withAnimation(Move.back) { leaves = [made(parent)] }
     }
     withAnimation(Move.back) { _ = leaves.removeLast() }
     if let tab = top.place.tab { self.tab = tab }
@@ -137,7 +139,7 @@ final class Desk {
 
   /// A page in the place of the one that is there, without a movement: the steps of setting up.
   func replaces(_ place: Place, all: Bool = true) {
-    let leaf = Leaf(id: number(), place: place)
+    let leaf = made(place)
     leaves = all ? [leaf] : leaves.dropLast() + [leaf]
     tab = place.tab ?? .home
   }
@@ -150,15 +152,22 @@ final class Desk {
     guard place != top.place else { return }
     let root = place.tab ?? .home
     if leaves.first?.place != root {
-      leaves = [Leaf(id: number(), place: root)]
+      leaves = [made(root)]
       tab = root
     }
     show(place)
   }
 
-  private func number() -> Int {
+  private func made(_ place: Place) -> Leaf {
     next += 1
-    return next
+    return Leaf(
+      id: next, place: place, lays: PrintCue(.lays(side: side), id: arrivals, delay: firstDelay))
+  }
+  /// What the prints of a page do by themselves: they are laid as it comes, and come apart where another place takes its
+  /// place.
+  func prints(_ leaf: Int) -> PrintCue? {
+    if let it = leaves.first(where: { $0.id == leaf }) { return it.lays }
+    return isTurn ? PrintCue(.leaves(side: -side), id: leaf) : nil
   }
 
   /// The second half of a double tap is for what was there, not for what came into its place.
@@ -176,6 +185,7 @@ final class Desk {
     firstDelay = 0.06
     side = 1
     arrivals += 1
+    leaves[leaves.count - 1].lays = PrintCue(.lays(), id: arrivals, delay: firstDelay)
   }
   /// The stamp of an approval hangs over everything, the keypad's sheet, too.
   let stamp = StampTool()

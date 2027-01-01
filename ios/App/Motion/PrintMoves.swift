@@ -49,7 +49,18 @@ nonisolated struct Poses: Sendable {
     p.dots = dots.off(a.dots, b.dots, part)
     p.hand = hand.off(a.hand, b.hand, part)
     p.all = all.off(a.all, b.all, part)
-    (p.oldGround, p.oldColours, p.oldDots) = (oldGround, oldColours, oldDots)
+    p.oldGround = oldGround.off(a.oldGround, b.oldGround, part)
+    p.oldColours = oldColours.off(a.oldColours, b.oldColours, part)
+    p.oldDots = oldDots.off(a.oldDots, b.oldDots, part)
+    return p
+  }
+  /// The same where other plates are laid on these: what lay there are the old ones now, and the new ones begin as
+  /// theirs do.
+  func turned(onto new: Poses) -> Poses {
+    var p = new
+    (p.oldGround, p.oldColours, p.all, p.hand) = (ground, colours, all, hand)
+    // dots that stay are the new ones from the first moment
+    if new.oldDots.opacity > 0 { p.oldDots = dots } else { p.dots = dots }
     return p
   }
 }
@@ -77,6 +88,14 @@ nonisolated enum PrintMove: Equatable, Sendable {
     case .seeks: 3.2
     case .drops: 0.98
     case .lifts: 0.56
+    }
+  }
+
+  /// What a print does only where it lies.
+  var needsToLie: Bool {
+    switch self {
+    case .rings, .pressed, .seeks: true
+    default: false
     }
   }
 

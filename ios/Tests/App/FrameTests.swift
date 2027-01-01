@@ -57,6 +57,66 @@ import Wire
     #expect(desk.side == -1)
   }
 
+  /// The prints of a page were laid once more as it was left, and were gone for that time.
+  @Test func aPageThatIsLeftLaysNothingAnew() throws {
+    let desk = Steps2.desk()
+    desk.turn(to: .server)
+    let server = desk.top.id
+    let laid = try #require(desk.prints(server))
+    desk.go(.backups)
+    #expect(desk.prints(server) == laid)
+    desk.back()
+    #expect(desk.prints(server) == laid)
+    desk.turn(to: .apps)
+    #expect(desk.prints(server)?.move == .leaves(side: 1))
+    #expect(desk.prints(desk.top.id)?.move == .lays(side: -1))
+  }
+
+  /// A field and the keys under it lay under the keyboard.
+  @Test func aFieldIsNeverUnderTheKeyboard() {
+    func under(_ y: Double, _ height: Double = 48) -> Double {
+      Page<EmptyView, EmptyView>.under(
+        field: CGRect(x: 20, y: y, width: 300, height: height), top: 120, bottom: 450)
+    }
+    #expect(under(300) == 0)
+    #expect(under(500) == 98)
+    #expect(under(40) == -80)
+    // one that is higher than the room begins at its top
+    #expect(under(200, 600) == 80)
+  }
+
+  @Test func whatArrivesIsLaidAnew() {
+    let desk = Steps2.desk()
+    let before = desk.prints(desk.top.id)
+    desk.arrives()
+    #expect(desk.prints(desk.top.id) != before)
+  }
+
+  /// The telephones of Home rang in the air.
+  @Test func aRowLiesWhenItsLastPrintDoes() {
+    let lays = PrintCue(.lays(), delay: 0.06)
+    #expect(abs(lays.lie(4) - (0.06 + 3 * 0.06 + PrintMove.lays(side: 1).length)) < 0.001)
+    #expect(abs(lays.lie(8) - (0.06 + 6 * 0.06 + PrintMove.lays(side: 1).length)) < 0.001)
+    #expect(PrintMove.rings.needsToLie)
+    #expect(!PrintMove.leaves(side: 1).needsToLie)
+  }
+
+  /// A movement that is broken off goes on from where the plates stand.
+  @Test(arguments: [
+    PrintMove.lays(side: 1), .rings, .leaves(side: 1), .drops(height: 130), .lifts,
+    .inks(same: true), .inks(same: false),
+  ])
+  func aBrokenOffMovementGoesOnFromThere(next: PrintMove) {
+    let stood = PrintMove.inks(same: false).poses(0.4)
+    let first = next.poses(0).off(stood, next.poses(0), 1)
+    #expect(abs(first.oldColours.opacity - stood.oldColours.opacity) < 0.001)
+    #expect(abs(first.ground.rx - stood.ground.rx) < 0.001)
+    // and where other plates come, those that lay there are the old ones
+    let turned = stood.turned(onto: next.poses(0))
+    #expect(turned.oldGround.opacity == stood.ground.opacity)
+    #expect(max(turned.dots.opacity, turned.oldDots.opacity) >= stood.dots.opacity)
+  }
+
   @Test func whatIsOpenedFromOutsideLeadsBackToWhereItBelongs() {
     let desk = Steps2.desk()
     desk.open(path: "/server/backups")

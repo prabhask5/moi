@@ -30,9 +30,10 @@ struct Page<Content: View, End: View>: View {
   @Environment(\.leaf) private var leaf
   @Environment(\.screen) private var screen
   @State private var at = ScrollPosition(edge: .top)
-  /// Which arrival it came with: one that is covered does not come again.
-  @State private var was = 0
   @State private var low = false
+  @Environment(\.seen) private var seen
+  @Environment(\.keyboard) private var keyboard
+  @State private var place = Place2()
   /// The signal was back so many times: what is printed is pressed.
   @State private var pressed = 0
 
@@ -71,7 +72,10 @@ struct Page<Content: View, End: View>: View {
         .opacity(low ? 0 : 1)
         .padding(.top, art.isNone ? screen.top + 63 : 18)
         .padding(.horizontal, 20)
-        .padding(.bottom, dock > 0 ? dock + 34 : bare ? 60 : 132)
+        .padding(
+          .bottom,
+          max(dock > 0 ? dock + 34 : bare ? 60 : 132, seen && keyboard > 0 ? keyboard + 34 : 0)
+        )
         .frame(maxWidth: .infinity, minHeight: max(screen.height - 150, 0), alignment: .topLeading)
         .background { Paper() }
         .zIndex(1)
@@ -84,7 +88,19 @@ struct Page<Content: View, End: View>: View {
     .onScrollGeometryChange(for: Double.self) {
       $0.contentOffset.y + $0.contentInsets.top
     } action: {
+      place.y = $1
       desk.scrolled(leaf, from: $0, to: $1)
+    }
+    .onChange(of: keyboard) { if keyboard > 0 { showsField() } }
+    .onReceive(
+      NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)
+    ) {
+      _ in showsField()
+    }
+    .onReceive(
+      NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)
+    ) {
+      _ in showsField()
     }
     .onChange(of: desk.toTop) {
       if desk.top.id == leaf { withAnimation(.easeOut(duration: 0.35)) { at.scrollTo(edge: .top) } }
@@ -93,33 +109,50 @@ struct Page<Content: View, End: View>: View {
     .onChange(of: desk.presses) { pressed = desk.presses }
     .onChange(of: desk.arrivals) {
       guard desk.top.id == leaf else { return }
-      was = desk.arrivals
       pressed = 0
       low = true
       withAnimation(Move.spring.delay(0.06)) { low = false }
     }
     .onAppear {
-      was = desk.arrivals
       desk.looks(leaf, Look(bare: bare, goesBack: back != nil), back: back)
     }
     .onChange(of: Look(bare: bare, goesBack: back != nil)) { desk.looks(leaf, $1, back: back) }
   }
 
+  /// What is typed into is never under the keyboard, nor under the keys that stand on it.
+  private func showsField() {
+    guard seen else { return }
+    Task {
+      // the room under the page has grown by then
+      try? await Task.sleep(for: .milliseconds(60))
+      guard keyboard > 0, let field = Screen.field else { return }
+      let under = Self.under(
+        field: field, top: screen.top + 60,
+        bottom: screen.height - max(keyboard, desk.dock(leaf)) - 16)
+      if under != 0 {
+        withAnimation(.smooth(duration: 0.25)) { at.scrollTo(y: max(0, place.y + under)) }
+      }
+    }
+  }
+  /// How far a page has to go up so that a field is seen between `top` and `bottom`; down where it is less than 0.
+  static func under(field: CGRect, top: Double, bottom: Double) -> Double {
+    if field.maxY > bottom { return min(field.maxY - bottom, field.minY - top) }
+    return field.minY < top ? field.minY - top : 0
+  }
+
   @ViewBuilder private var prints: some View {
-    let first =
-      pressed > 0
-      ? PrintCue(.pressed, id: 10_000 + pressed)
-      : PrintCue(
-        .lays(side: desk.side), id: desk.top.id == leaf ? desk.arrivals : was,
-        delay: desk.firstDelay)
+    let own = desk.prints(leaf)
+    let lays =
+      pressed > 0 && desk.leaves.contains { $0.id == leaf }
+      ? PrintCue(.pressed, id: pressed) : own
     let rises = screen.top + 39
     switch art {
     case .none: EmptyView()
     case .one(let print, let height, let cue, let done):
-      PrintView(print, height: height, rises: rises, cue: cue ?? first, done: done)
+      PrintView(print, height: height, rises: rises, lays: lays, cue: cue, done: done)
     case .row(let all, let height, let cue):
-      PrintRow(all, height: height, rises: rises, cue: cue ?? first)
-    case .crowd(let all, let cue): PrintCrowd(all, rises: rises, cue: cue ?? first)
+      PrintRow(all, height: height, rises: rises, lays: lays, cue: cue)
+    case .crowd(let all, let cue): PrintCrowd(all, rises: rises, lays: lays, cue: cue)
     }
   }
 
@@ -172,10 +205,15 @@ extension View {
   }
 }
 
+/// How far a page is scrolled. Nothing is drawn again for it.
+private final class Place2 { var y = 0.0 }
+
 private struct Docked<Keys: View>: ViewModifier {
   let keys: Keys
   @Environment(Desk.self) private var desk
   @Environment(\.leaf) private var leaf
+  @Environment(\.seen) private var seen
+  @Environment(\.keyboard) private var keyboard
 
   func body(content: Content) -> some View {
     content
@@ -185,7 +223,7 @@ private struct Docked<Keys: View>: ViewModifier {
           .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
           .foregroundStyle(Ink.text)
           .glassEffect(.regular, in: .rect(cornerRadius: 40, style: .continuous))
-          .padding(.horizontal, 10).padding(.bottom, 14)
+          .padding(.horizontal, 10).padding(.bottom, seen && keyboard > 0 ? keyboard + 8 : 14)
           .onGeometryChange(for: Double.self) {
             $0.size.height
           } action: {
@@ -213,6 +251,8 @@ struct ScreenSize: Equatable {
 }
 extension EnvironmentValues {
   @Entry var screen = ScreenSize()
+  /// How much of the screen the keyboard takes, from below.
+  @Entry var keyboard = 0.0
   /// Which page of the stack this is.
   @Entry var leaf = 0
   /// Whether the page is the one that is looked at. What moves on and on rests otherwise.
