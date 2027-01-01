@@ -1,0 +1,102 @@
+import Core
+import SwiftUI
+
+/// The server's own shell, from edge to edge.
+struct TerminalPage: View {
+  @Environment(Desk.self) private var desk
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.screen) private var screen
+
+  var body: some View {
+    let line = desk.shell.line
+    ZStack {
+      Ink.terminal.ignoresSafeArea()
+      if let line {
+        switch line.state {
+        case .failed(let why): Closed(why: why) { line.again() }
+        case .locked, .closed: asks
+        default:
+          TerminalPane(
+            line: line, look: Self.look(night: scheme == .dark), under: desk.hasBar ? 92 : 24,
+            copied: { desk.done("Copied.") }, ticks: { Feel.play(.tick) },
+            typing: { desk.types = $0 }
+          )
+          .id(ObjectIdentifier(line))
+          // the clock, the tools and what floats beside them stand over it
+          .padding(.top, screen.top + 47)
+          .ignoresSafeArea(.container)
+          if line.state == .opening { Opens().allowsHitTesting(false) }
+        }
+      } else {
+        asks
+      }
+    }
+    .foregroundStyle(Ink.onTerminal)
+    .onAppear { Feel.play(.tube) }
+    .onChange(of: line?.state) { was, now in
+      if now == .lost {
+        desk.isle.say(
+          Isle.News(
+            key: "line", mark: .lamp(false), title: "The connection was lost",
+            words: "What runs goes on. It comes back by itself."))
+      } else {
+        desk.isle.take(back: "line")
+      }
+    }
+    .onDisappear {
+      desk.isle.take(back: "line")
+      desk.types = false
+    }
+  }
+
+  private var asks: some View {
+    Closed(title: "Terminal is closed", why: "Your passcode opens it.", verb: "Open it") {
+      desk.terminal()
+    }
+  }
+
+  private static func look(night: Bool) -> TerminalLook {
+    TerminalLook(
+      ground: night ? 0x0F1016 : 0x2B3A8F, words: night ? 0xE6E3F4 : 0xF5F0E6, cursor: 0xFF7EB6,
+      colours: [
+        night ? 0x2C3052 : 0x1D2869, 0xFF9C8F, 0x9CE0BA, 0xFFD98A, 0xB9C4F6, 0xFF9DC8, 0xA5DFF0,
+        0xF5F0E6, 0x8F9BD8, 0xFFB8AE, 0xB9ECD0, 0xFFE6B0, 0xD5D8EC, 0xFF7EB6, 0xC6ECF7, 0xFFFFFF,
+      ])
+  }
+}
+
+/// Where the shell would be, and isn't.
+private struct Closed: View {
+  var title = "Terminal did not open"
+  let why: String?
+  var verb = "Try again"
+  let again: () -> Void
+  var body: some View {
+    VStack(spacing: 10) {
+      Text(title).face(15, .semibold)
+      Text(why ?? "Your server didn't answer. It is tried again by itself.").face(13.5)
+        .multilineTextAlignment(.center).opacity(0.8)
+      Key(verb, action: again).padding(.top, 6)
+    }
+    .frame(maxWidth: 320)
+    // its ground is dark by day, too
+    .environment(\.colorScheme, .dark)
+  }
+}
+
+/// Nothing for 320 ms, then what it waits for.
+private struct Opens: View {
+  @State private var seen = false
+  var body: some View {
+    HStack(spacing: 10) {
+      WaitingDots()
+      Text("Opening the shell").face(13.5)
+    }
+    .opacity(seen ? 0.8 : 0)
+    .environment(\.colorScheme, .dark)
+    .task {
+      try? await Task.sleep(for: .milliseconds(320))
+      withAnimation(.easeOut(duration: 0.2)) { seen = true }
+    }
+  }
+}

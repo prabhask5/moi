@@ -330,15 +330,6 @@ struct WindowPage: View {
   }
 }
 
-struct RootPage: View {
-  let grant: String
-  var body: some View { WindowPage(grant: grant, kind: .root) }
-}
-struct WritesPage: View {
-  let grant: String
-  var body: some View { WindowPage(grant: grant, kind: .write) }
-}
-
 /// Something is on its way, for about so many seconds.
 struct Coming: View {
   let words: String
@@ -360,99 +351,31 @@ struct Coming: View {
   }
 }
 
-/// A chat asks to be let in: what it may do, until when, and how it is called.
+/// A chat asks to be let in. What it may do is chosen where it began: no server takes that from an app yet.
 struct LetInPage: View {
   @Environment(Desk.self) private var desk
-  @State private var level = Level.write
-  @State private var days = 7
-  @State private var name = ""
-
-  private struct Kind {
-    let level: Level
-    let says: String, line: String
-    let picture: Picture
-    let inks: Inks
-  }
-  private static let kinds = [
-    Kind(
-      level: .read, says: "look",
-      line: "It sees everything moi shows, secrets masked. It changes nothing.", picture: .loupe,
-      inks: .h),
-    Kind(
-      level: .plan, says: "look and plan",
-      line: "It can also plan any change, without making it.", picture: .bulb, inks: .b),
-    Kind(
-      level: .write, says: "change things", line: "Sensitive writes still wait for you.",
-      picture: .pencil, inks: .g),
-    Kind(
-      level: .exec, says: "root",
-      line: "It can run anything as root. On this server each command waits for you.",
-      picture: .match, inks: .a),
-  ]
+  @Environment(\.openURL) private var openURL
 
   var body: some View {
     if let adding = desk.all.sessions.adding {
-      page(adding)
+      Page(
+        "\(adding.app) asks to be let in",
+        sub: [adding.name, adding.device].joined(),
+        art: .row([Print(.loupe, .h), Print(.bulb, .b), Print(.pencil, .g), Print(.match, .a)], height: 98)
+      ) {
+        Says(
+          "What it may do is chosen in the browser",
+          "There you say whether it may look, plan or change things, until when, and how it is called."
+        ) {
+          if let address = desk.moi.address {
+            Key("Open moi in Safari", .main, .wide) { openURL(address.origin) }
+          }
+        }
+      }
     } else {
       GonePage(
         .key, "Nobody asks to be let in", "It may have been answered already, or it ran out.",
         to: "To MCP", at: .sessions)
     }
-  }
-
-  private func page(_ it: Adding) -> some View {
-    Page(
-      "What may \(it.app) do?", sub: "You can change or end this any time, on MCP.",
-      art: .row(
-        Self.kinds.map { Print($0.picture, $0.level == level ? $0.inks : .pb) }, height: 98),
-      bare: true
-    ) {
-      LazyVGrid(columns: [GridItem(spacing: 12), GridItem()], spacing: 12) {
-        ForEach(Self.kinds, id: \.level) { tile($0) }
-      }
-      Foot(Self.kinds.first { $0.level == level }?.line ?? "")
-      Heading("Until")
-      Choice([(1, "1 d"), (7, "7 d"), (30, "30 d")], $days)
-      Heading("Its name")
-      Field(it.name, text: $name, name: "Its name")
-    }
-    .dock {
-      HStack(spacing: 10) {
-        Key("Cancel", .plain, .wide) { desk.back() }.frame(maxWidth: 124)
-        Key("Allow it", .main, .wide) {
-          let called = name.trimmingCharacters(in: .whitespaces)
-          desk.letIn(it, level: level, days: days, name: called.isEmpty ? it.name : called)
-        }
-      }
-    }
-    .onChange(of: level) { days = level < .write ? 30 : 7 }
-  }
-
-  private func tile(_ one: Kind) -> some View {
-    let on = one.level == level
-    return Button {
-      guard !on else { return }
-      Feel.play(.tick, .paper)
-      withAnimation(Move.spring) { level = one.level }
-    } label: {
-      VStack(spacing: 2) {
-        PrintView(
-          Print(one.picture, on ? .d : .pa, cell: 3, fit: 1.05), height: 84, touch: false,
-          heard: false)
-        Text(one.level.rawValue).face(15, .semibold).padding(.top, 6)
-        Text(one.says).face(12.5).foregroundStyle(Ink.quiet)
-      }
-      .padding(.bottom, 11)
-      .frame(maxWidth: .infinity)
-      .foregroundStyle(Ink.text)
-      .background(Ink.film)
-      .clipShape(.rect(cornerRadius: 22, style: .continuous))
-      .overlay {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-          .strokeBorder(on ? Ink.pink : Ink.line.opacity(0.5), lineWidth: on ? 2 : 0.8)
-      }
-    }
-    .buttonStyle(Gives())
-    .accessibilityAddTraits(on ? .isSelected : [])
   }
 }

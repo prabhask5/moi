@@ -1,3 +1,4 @@
+import Core
 import SwiftTerm
 import UIKit
 
@@ -17,7 +18,7 @@ final class TerminalScreen: TerminalView {
   /// Lines that came while somebody reads further up, or nil at the newest.
   var told: (Int?) -> Void = { _ in }
   var types: (Data) -> Void = { _ in }
-  var sized: (TerminalSize) -> Void = { _ in }
+  var sized: (Line.Size) -> Void = { _ in }
   var opens: (URL) -> Void = { _ in }
   var copied: () -> Void = {}
   /// A small thing happened under the finger: a letter more, a size.
@@ -499,7 +500,7 @@ final class TerminalScreen: TerminalView {
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) { screen?.types(Data(data)) }
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-      screen?.sized(TerminalSize(columns: newCols, rows: newRows))
+      screen?.sized(Line.Size(columns: newCols, rows: newRows))
     }
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}

@@ -1,8 +1,9 @@
+import Core
 import SwiftUI
 
 /// A shell with its row of keys: all that a page shows of it. It knows no server; what it is given is the line.
 struct TerminalPane: View {
-  let line: TerminalLine
+  let line: Line
   let look: TerminalLook
   /// Free room under the keys while there is no keyboard: an app's own bar stands there.
   var under = 0.0
@@ -41,7 +42,7 @@ struct TerminalPane: View {
       .disabled(line.state != .open)
     }
     .onAppear {
-      line.ended = leaves
+      line.ended = { leaves() }
       comes(after: 0.12)
     }
     .onChange(of: phase) { _, now in line.seen(now == .active) }
@@ -125,7 +126,7 @@ struct TerminalPane: View {
 
   private struct Holder: UIViewRepresentable {
     let box: Box
-    let line: TerminalLine
+    let line: Line
     let look: TerminalLook
     let size: Double
     let tells: Tells
@@ -139,9 +140,9 @@ struct TerminalPane: View {
       screen.zoomed = tells.size
       screen.released = tells.released
       screen.opens = tells.opens
-      screen.types = { [line] in line.send($0) }
+      screen.types = { [line] in line.type($0) }
       screen.sized = { [line] in line.resize($0) }
-      line.prints = { [weak screen] bytes, whole in screen?.takes(bytes, whole: whole) }
+      line.prints = { [weak screen] bytes, anew in screen?.takes(bytes, whole: anew) }
       return screen
     }
 
