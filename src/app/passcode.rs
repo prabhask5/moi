@@ -102,8 +102,17 @@ pub enum Wrong {
 /// # Errors
 /// When it is not the one, or none is taken now.
 pub fn check(db: &Db, typed: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
+    let seen = kept(db)?;
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    tried(db, typed, now, asks)
+    tried(db, typed, now, asks, seen.as_ref())
+}
+
+/// The one there is, as it is kept, with its wrong tries.
+fn kept(db: &Db) -> Result<Option<(String, i64)>, No> {
+    db.conn()
+        .query_row("SELECT value, tries FROM mcp_secrets WHERE name = 'passcode'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(|e| No::Failed(e.to_string()))
 }
 
 /// Whether whoever sent something may still ask; nobody can say it: why.
@@ -123,26 +132,29 @@ fn may(asks: Asks<'_>) -> Result<(), No> {
 /// # Errors
 /// As [`check`], and when it is none that can be.
 pub fn change(host: &dyn Host, db: &Db, typed: Option<&str>, new: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
+    let seen = kept(db)?;
     let made = made(host, new).map_err(No::Misfit)?;
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(typed) = typed {
-        tried(db, typed, now, asks)?;
+        tried(db, typed, now, asks, seen.as_ref())?;
     }
     may(asks)?;
     keep(db, &made, new.len()).map_err(No::Failed)
 }
 
-fn tried(db: &Db, typed: &str, now: i64, asks: Asks<'_>) -> Result<(), No> {
+/// `seen`: the one there was when it was sent. What was right then is no wrong try: another was chosen while it
+/// waited for its turn.
+fn tried(db: &Db, typed: &str, now: i64, asks: Asks<'_>, seen: Option<&(String, i64)>) -> Result<(), No> {
     // whoever waited for their turn here may have been shut out meanwhile
     may(asks)?;
     let c = db.conn();
-    let (kept, wrong): (String, i64) = c
-        .query_row("SELECT value, tries FROM mcp_secrets WHERE name = 'passcode'", [], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()
-        .map_err(|e| No::Failed(e.to_string()))?
-        .ok_or(No::None)?;
+    let (kept, wrong) = kept(db)?.ok_or(No::None)?;
     if let Some(until) = shape(db, now).and_then(|s| s.wait) {
         return Err(No::Wait { until, wrong: Wrong::Early });
+    }
+    if seen.is_some_and(|(was, _)| *was != kept && !verify(&kept, typed) && verify(was, typed)) {
+        may(asks)?;
+        return Err(No::Wrong);
     }
     // counted before it is looked at: one that ends moi in the middle was a try too
     let wrong = wrong + 1;

@@ -52,6 +52,8 @@ enum Answer {
     /// Not the relay's: of a proxy before it.
     Proxy(&'static str),
     Hangs,
+    /// After a second.
+    Late(&'static str),
 }
 
 /// The relay of a test, and what it answers next to each address; after that it takes everything.
@@ -84,6 +86,10 @@ impl Relay {
                         format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
                     }
                     Answer::Proxy(said) => format!("HTTP/1.1 {said}\r\nContent-Length: 0\r\n\r\n").into_bytes(),
+                    Answer::Late(said) => {
+                        std::thread::sleep(Duration::from_secs(1));
+                        format!("HTTP/1.1 {said}\r\nX-Push-Relay: 1\r\nContent-Length: 0\r\n\r\n").into_bytes()
+                    }
                     Answer::Hangs => {
                         std::thread::sleep(Duration::from_secs(20));
                         Vec::new()
@@ -636,21 +642,65 @@ fn nothing_is_tried_again_for_an_app_that_is_out() {
     let (s, _, relay) = moi("phones-out");
     let (host, db) = (&s.cx.host, db(&s));
     let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
-    for (n, stop) in [(1, true), (2, false)] {
+    for (n, stop) in [(1, Some(true)), (2, Some(false)), (3, None)] {
         let (id, word) = token(&s, "iPhone app");
         register(&s, &word, &device(n, &[]));
-        relay.answers(n, &[Answer::Hangs, Answer::Is("503 Not Now")]);
+        relay.answers(n, &[Answer::Late("503 Not Now")]);
         let to = phones::targets(&db, "device").remove(0);
         phones::behind(host, &config, &db, OWN, to, phones::alert(&push::the_test(), 0));
         relay.wait(n, 1);
-        if stop {
-            devices::remove_token(&db, &id).unwrap();
-        } else {
-            assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(n) })).0, 200);
+        match stop {
+            Some(true) => assert!(devices::remove_token(&db, &id).unwrap()),
+            Some(false) => {
+                assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(n) })).0, 200);
+            }
+            None => {}
         }
     }
-    std::thread::sleep(Duration::from_secs(18));
+    relay.wait(3, 2); // (the one that stays is tried again)
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!((relay.got(1).len(), relay.got(2).len()), (1, 1));
+}
+
+/// What is tried again gives way to a newer one about the same: it would stand over it.
+#[test]
+fn what_is_late_does_not_stand_over_what_is_newer() {
+    let (s, _, relay) = moi("phones-late");
+    let (_, word) = token(&s, "iPhone app");
+    let config = cestmoi::config::load(s.cx.host.as_ref(), &s.cx.paths).unwrap().config;
+    register(&s, &word, &device(1, &[]));
+    relay.answers(1, &[Answer::Late("503 Not Now"), Answer::Late("503 Not Now")]);
+    let db = db(&s);
+    let to = phones::targets(&db, "device").remove(0);
+    let send = |about: &str| {
+        let push = phones::alert(&push::Push { about: about.into(), ..push::the_test() }, 0);
+        phones::behind(&s.cx.host, &config, &db, OWN, to.clone(), push);
+    };
+    let topic = |got: &Got| got.head["topic"].clone();
+    send("monitor 1"); // it is down, and that stumbles
+    relay.wait(1, 1);
+    send("monitor 2"); // so does this, about something else
+    relay.wait(1, 2);
+    send("monitor 1"); // it is up again
+    relay.wait(1, 4);
+    std::thread::sleep(Duration::from_secs(1));
+    let got: Vec<String> = relay.got(1).iter().map(topic).collect();
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert_eq!((&got[2], &got[3]), (&got[0], &got[1]), "the newer one, and the other one again");
+}
+
+/// What the database does not do is said: a switch that is off must not ring on.
+#[test]
+fn what_is_not_kept_is_said() {
+    let (s, ..) = moi("phones-kept");
+    let (_, word) = token(&s, "iPhone app");
+    register(&s, &word, &device(1, &[]));
+    let db = db(&s);
+    let no =
+        |on: &str| format!("CREATE TRIGGER no_{on} BEFORE {on} ON app_phones BEGIN SELECT RAISE(ABORT, 'full'); END");
+    db.conn().execute_batch(&format!("{}; {}", no("DELETE"), no("INSERT"))).unwrap();
+    assert_eq!(ask(&s, &word, "DELETE", "push/app", &json!({ "endpoint": address(1) })).0, 503);
+    assert_eq!(ask(&s, &word, "POST", "push/app", &device(2, &[])).0, 503);
 }
 
 // ------------------------------------------------------------------------------- what goes on

@@ -1196,6 +1196,7 @@ fn a_passcode_is_changed_in_its_turn() {
     });
     let won = all.iter().position(|(status, _)| *status == 200).expect("one is changed");
     assert_eq!((all[1 - won].0, &all[1 - won].1["error"]["code"]), (403, &json!("wrong_passcode")), "{all:?}");
+    assert_eq!(tries(&s), 0, "it was the right one when it was sent");
     let now = ["777777", "888888"][won];
     passcode::check(&db(&s), now, 1_000_000, &|| Ok(true)).unwrap();
 
