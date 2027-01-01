@@ -181,6 +181,7 @@ public enum Say {
   }
   /// Under it: `Radio is stopped. 2 updates are ready`.
   public static func appsNote(_ apps: [ServerApp]) -> String {
+    if apps.isEmpty { return "Give one a name, and it is here." }
     var out = ""
     if !apps.contains(where: wasDown) {
       let off = apps.filter { isOff($0) }

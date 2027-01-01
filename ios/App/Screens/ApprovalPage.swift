@@ -157,15 +157,14 @@ struct ApprovalPage: View {
     let n = it.changes.count
     let made = it.changes.filter(\.isMade).count
     let done = it.state == .done
-    return Page(
-      done ? "Done" : made < n ? "Applying \(made + 1) of \(n)" : "Applied",
-      sub: done
-        ? (it.did ?? "It is made") + (n > 0 ? ": \(Say.plural(n, "change", "changes"))" : "")
-          + (it.took.map { ", in \($0) s" } ?? "") + ". \(it.who) was told."
-        : "You can close this. The chat is told when it ends.",
-      art: art(it)
-    ) {
+    return Page(nil, art: art(it)) {
       theMark(.approved, "\(Say.stamped(it.answeredAt ?? desk.now)) · MOI")
+      Headline(
+        done ? "Done" : made < n ? "Applying \(made + 1) of \(n)" : "Applied",
+        done
+          ? (it.did ?? "It is made") + (n > 0 ? ": \(Say.plural(n, "change", "changes"))" : "")
+            + (it.took.map { ", in \($0) s" } ?? "") + ". \(it.who) was told."
+          : "You can close this. The chat is told when it ends.")
       ForEach(Array(it.changes.enumerated()), id: \.element.id) { i, c in
         Row(c.what, c.note) {
           Step(c.isMade || done ? .done : i == made ? .runs : .not)
@@ -183,14 +182,14 @@ struct ApprovalPage: View {
   }
 
   private func denied(_ it: Approval) -> some View {
-    Page(
-      "Nothing changed", sub: "\(it.who) was told\(it.reason == nil ? "." : ", with your reason:")",
-      art: art(it, ghost: 0.35)
-    ) {
+    Page(nil, art: art(it, ghost: 0.35)) {
+      theMark(.denied, Say.stamped(it.answeredAt ?? desk.now))
+      Headline(
+        "Nothing changed",
+        "\(it.who) was told\(it.reason == nil ? "." : ", with your reason:")")
       if let reason = it.reason {
         Card(inside: 17) { Text(reason).face(19, .medium, .serif).italic() }
       }
-      theMark(.denied, Say.stamped(it.answeredAt ?? desk.now))
     }
   }
 
@@ -300,7 +299,7 @@ struct ApprovalPage: View {
     StampMark(kind, line: line, stamp: given == nil ? nil : desk.stamp)
       .opacity(bare ? 0 : 1)
       .frame(maxWidth: .infinity)
-      .padding(.top, 14).padding(.bottom, 20)
+      .padding(.top, 8).padding(.bottom, 14)
   }
 
   // MARK: what is answered
@@ -364,6 +363,22 @@ struct ApprovalPage: View {
   }
 }
 
+/// A page's title and its line, where something stands above them.
+private struct Headline: View {
+  let title: String, line: String
+  init(_ title: String, _ line: String) { (self.title, self.line) = (title, line) }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(Broken.at(title)).face(31, .semibold, .serif, most: 1.3).tracking(-0.2).slipped()
+        .contentTransition(.numericText())
+        .accessibilityAddTraits(.isHeader)
+      Text(Broken.at(line)).face(13.5).foregroundStyle(Ink.quiet)
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.bottom, 4)
+  }
+}
+
 /// Time left: two words over a line of dots, of which the one that goes is pink.
 struct TimeLeftLine: View {
   let share: Double
@@ -405,14 +420,7 @@ struct Typed: View {
       Field("", text: $text, secret: true, mono: true, says: says, name: label, done: done)
         .padding(.top, 12)
       if let link, let url = URL(string: link), url.scheme == "https" {
-        Button {
-          Feel.play(.tap, .paper)
-          openURL(url)
-        } label: {
-          Text("Make one with these filled in").face(13, .semibold).underline()
-            .frame(minHeight: 44).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
+        Key("Make one with these filled in", .plain, .wide) { openURL(url) }.padding(.top, 12)
       }
     }
   }

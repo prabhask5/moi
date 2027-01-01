@@ -97,6 +97,7 @@ import Wire
     let one = try await scene("apps/one-app-only")
     #expect(Say.appsTitle(one.apps) == "It is up")
     #expect(Say.appsTitle([]) == "No app has a name yet")
+    #expect(Say.appsNote([]) == "Give one a name, and it is here.")
     let wrong = try await scene("server/several-things-are-wrong")
     #expect(Say.wrongs(wrong).contains("The last backup failed"))
     #expect(Say.serverTitle(wrong).hasSuffix("things are wrong"))
