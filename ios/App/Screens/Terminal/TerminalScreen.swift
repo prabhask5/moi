@@ -47,7 +47,8 @@ final class TerminalScreen: TerminalView {
     self.size = size
     super.init(
       frame: .zero, font: Self.letters(size),
-      options: TerminalOptions(termName: "xterm-256color", scrollback: 10_000))
+      options: TerminalOptions(
+        termName: "xterm-256color", cursorStyle: .steadyBlock, scrollback: 10_000))
     hand.screen = self
     terminalDelegate = hand
     inputAccessoryView = nil  // the row of keys is the app's own
