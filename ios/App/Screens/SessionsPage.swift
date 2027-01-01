@@ -251,7 +251,7 @@ struct WindowPage: View {
           .animation(Move.spring, value: ran.map(\.id))
         }
       } else {
-        Coming("Reading what ran", seconds: 2, since: opened)
+        OnItsWay("Reading what ran", seconds: 2, since: opened)
       }
     }
     .dock { end(w) }
@@ -279,7 +279,7 @@ struct WindowPage: View {
           }
         }
       } else {
-        Coming("Reading what it did", seconds: 2, since: opened)
+        OnItsWay("Reading what it did", seconds: 2, since: opened)
       }
       Foot("Root, secrets, an undo, an answer that is yours and data gone for good still ask you.")
     }
@@ -340,7 +340,7 @@ struct WindowPage: View {
 }
 
 /// Something is on its way, for about so many seconds.
-struct Coming: View {
+struct OnItsWay: View {
   let words: String
   let seconds: Double
   let since: Date

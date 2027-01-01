@@ -211,9 +211,9 @@ struct DevboxPage: View {
       .padding(.top, 8)
     } content: {
       if d.state == .waking {
-        Card { Coming("Waking it", seconds: 10, since: began) }
+        Card { OnItsWay("Waking it", seconds: 10, since: began) }
       } else if d.isUpdating {
-        Card { Coming("Updating it to \(d.next ?? "the newest")", seconds: 60, since: began) }
+        Card { OnItsWay("Updating it to \(d.next ?? "the newest")", seconds: 60, since: began) }
       }
       if d.state == .awake {
         Key("Put it to sleep", .main, .wide, of: .sleep, off: busy) { desk.sleep() }
