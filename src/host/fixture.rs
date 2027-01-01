@@ -70,6 +70,10 @@ pub struct FixtureHost {
     http: Mutex<Option<HttpHandler>>,
     /// Handlers for single `host:port`s; everything else stays with `http` or the `net` file.
     http_at: Mutex<BTreeMap<String, HttpHandler>>,
+    /// Real listeners of a test's own, by the `host:port` they stand in for: TLS and all.
+    tcp_at: Mutex<BTreeMap<String, std::net::SocketAddr>>,
+    /// What names a test gave addresses, before the `net` file.
+    names: Mutex<BTreeMap<String, std::net::IpAddr>>,
     /// What answers a UDP datagram sent to an `address:port`; nothing else answers.
     udp: Mutex<BTreeMap<String, UdpHandler>>,
     programs: Mutex<Option<Programs>>,
@@ -290,6 +294,8 @@ impl FixtureHost {
             }),
             http: Mutex::new(None),
             http_at: Mutex::new(BTreeMap::new()),
+            tcp_at: Mutex::new(BTreeMap::new()),
+            names: Mutex::new(BTreeMap::new()),
             udp: Mutex::new(BTreeMap::new()),
             programs: Mutex::new(None),
             unix: Mutex::new(BTreeMap::new()),
@@ -554,6 +560,17 @@ impl FixtureHost {
         self.http_at.lock().unwrap_or_else(PoisonError::into_inner).insert(authority.to_string(), handler);
     }
 
+    /// Lead connections to one `host:port` to a listener of the test's on this machine. Nothing of them is
+    /// played: the bytes are real, and so is a TLS handshake.
+    pub fn set_tcp_at(&self, authority: &str, listener: std::net::SocketAddr) {
+        self.tcp_at.lock().unwrap_or_else(PoisonError::into_inner).insert(authority.to_string(), listener);
+    }
+
+    /// Have a name lead to an address.
+    pub fn set_name(&self, name: &str, address: std::net::IpAddr) {
+        self.names.lock().unwrap_or_else(PoisonError::into_inner).insert(name.to_string(), address);
+    }
+
     /// Answer UDP datagrams sent to one `address:port` with `handler`: each answer with where it came from.
     pub fn set_udp_at(&self, authority: &str, handler: UdpHandler) {
         self.udp.lock().unwrap_or_else(PoisonError::into_inner).insert(authority.to_string(), handler);
@@ -568,6 +585,11 @@ impl FixtureHost {
     /// Answer connections to the unix socket at `path` with what `connector` returns.
     pub fn set_unix(&self, path: &Path, connector: UnixConnector) {
         self.unix.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_path_buf(), connector);
+    }
+
+    /// Answer them as before.
+    pub fn unset_unix(&self, path: &Path) {
+        self.unix.lock().unwrap_or_else(PoisonError::into_inner).remove(path);
     }
 
     /// Every request the fake Docker engine received, as `METHOD /path?query`.
@@ -1131,7 +1153,11 @@ impl Host for FixtureHost {
     }
 
     fn connect_tcp(&self, host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Conn>> {
-        let one = self.http_at.lock().unwrap_or_else(PoisonError::into_inner).get(&format!("{host}:{port}")).cloned();
+        let named = format!("{host}:{port}");
+        if let Some(at) = self.tcp_at.lock().unwrap_or_else(PoisonError::into_inner).get(&named) {
+            return Ok(Box::new(std::net::TcpStream::connect_timeout(at, timeout)?));
+        }
+        let one = self.http_at.lock().unwrap_or_else(PoisonError::into_inner).get(&named).cloned();
         match one.or_else(|| self.http.lock().unwrap_or_else(PoisonError::into_inner).clone()) {
             Some(handler) => Ok(Box::new(HandlerConn {
                 authority: format!("{host}:{port}"),
@@ -1161,6 +1187,9 @@ impl Host for FixtureHost {
     }
 
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {
+        if let Some(address) = self.names.lock().unwrap_or_else(PoisonError::into_inner).get(name) {
+            return Ok(vec![*address]);
+        }
         self.net.resolve(name, timeout)
     }
 

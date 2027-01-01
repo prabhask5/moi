@@ -73,7 +73,9 @@ pub enum May {
     Anybody,
     /// A browser that is signed in, or a token.
     User,
-    /// Only a browser that is signed in: it is about the browser itself, or about who may come in.
+    /// A browser that is signed in, or a token with the passcode in the same request: who may come in.
+    Proof,
+    /// Only a browser that is signed in: it is about the browser itself.
     Browser,
     /// It is moi-terminal's, which asks for a proof itself.
     Terminal,
@@ -95,13 +97,16 @@ pub const ROUTES: &[(&str, &str, May)] = &[
     ("GET", "approval/{id}", May::User),
     ("GET", "feed/{grant}/{kind}", May::User),
     ("POST", "act", May::User),
-    ("POST", "signout", May::Browser),
-    ("POST", "passcode", May::Browser),
+    ("POST", "signout", May::Proof),
+    ("POST", "passcode", May::Proof),
     ("POST", "passkeys", May::Browser),
     ("GET", "push", May::Browser),
     ("POST", "push", May::Browser),
     ("DELETE", "push", May::Browser),
     ("POST", "rang", May::Browser),
+    ("POST", "push/app", May::User),
+    ("DELETE", "push/app", May::User),
+    ("POST", "push/app/test", May::User),
     ("GET", "terminal/challenge", May::Terminal),
     ("POST", "terminal/open", May::Terminal),
     ("GET", "terminal/live", May::Terminal),
@@ -122,14 +127,21 @@ fn route(method: &str, rest: &[&str]) -> Result<(&'static str, May), bool> {
 pub const OPENAPI: &str = include_str!("openapi.json");
 
 /// Who sent this request: by its token where it has one, else by its cookie.
-pub fn who(here: &Here<'_>) -> Option<Who> {
+///
+/// # Errors
+/// When moi.db cannot say it now: nobody is shut out for that.
+pub fn who(here: &Here<'_>) -> Result<Option<Who>, String> {
+    let cannot = |e: rusqlite::Error| e.to_string();
     if let Some(given) = here.req.header("authorization") {
-        let token = given.split_once(' ').filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer"))?.1.trim();
-        let found = devices::token(&here.db, token, here.now)?;
-        return Some(Who::Token { id: found.id, name: found.name });
+        let Some((_, token)) = given.split_once(' ').filter(|(kind, _)| kind.eq_ignore_ascii_case("bearer")) else {
+            return Ok(None);
+        };
+        let found = devices::token(&here.db, token.trim(), here.now).map_err(cannot)?;
+        return Ok(found.map(|t| Who::Token { id: t.id, name: t.name }));
     }
-    let cookie = here.req.cookie(COOKIE)?;
-    devices::session(&here.db, cookie, here.loaded.config.app.signed_in, here.now).map(Who::Browser)
+    let Some(cookie) = here.req.cookie(COOKIE) else { return Ok(None) };
+    let days = here.loaded.config.app.signed_in;
+    Ok(devices::session(&here.db, cookie, days, here.now).map_err(cannot)?.map(Who::Browser))
 }
 
 /// What there is at this address, for whoever has no token yet: nothing of the user's.
@@ -148,6 +160,10 @@ fn instance(here: &Here<'_>) -> Value {
         "passkeys": passkeys,
         "pages": if here.loaded.config.app.pages == Pages::Mcp { "mcp" } else { "all" },
         "demo": here.loaded.config.app.demo,
+        // what an iPhone app names to its relay: only who signs with it rings the phone
+        "push_key": super::push::public(&here.db).ok(),
+        // what a token may send as its proof, for what it may not do alone
+        "proof": ["passcode"],
     })
 }
 
@@ -158,7 +174,10 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         Err(true) => return refuse(405, "this address takes another method: /api/v1/openapi.json says which"),
         Err(false) => return refuse(404, "moi's API has no such address: /api/v1/openapi.json describes it"),
     };
-    if here.req.method == "POST" && !here.req.body.is_empty() && !here.req.json().is_object() {
+    if matches!(here.req.method.as_str(), "POST" | "DELETE")
+        && !here.req.body.is_empty()
+        && !here.req.json().is_object()
+    {
         return refuse(400, "what was sent is no JSON object");
     }
     let arg = |i: usize| rest.get(i).copied().unwrap_or_default();
@@ -173,12 +192,11 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         "grant" => return auth::grant(here),
         _ => {}
     }
-    let Some(who) = who(here) else {
-        let words = match here.req.header("authorization") {
-            Some(_) => "this token is no good any more: make another in moi, Settings, API tokens",
-            None => "sign in first",
-        };
-        return refuse(401, words);
+    let who = match who(here) {
+        Ok(Some(who)) => who,
+        Ok(None) if here.req.header("authorization").is_some() => return auth::stopped(),
+        Ok(None) => return refuse(401, "sign in first"),
+        Err(e) => return auth::untold(&e),
     };
     if may == May::Browser && who.session().is_none() {
         return Response::refused(
@@ -186,6 +204,12 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
             "not_for_tokens",
             "a token can't do this: it is done in moi itself, in Settings",
         );
+    }
+    if may == May::Proof
+        && who.session().is_none()
+        && let Err(refused) = auth::by_passcode(here, &here.req.json()["proof"])
+    {
+        return refused;
     }
     let answer = match (here.req.method.as_str(), path) {
         (_, "state") => {
@@ -202,7 +226,10 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
         ("POST", "push") => super::push::subscribe(here, &who),
         ("DELETE", "push") => super::push::hush(here, &who),
         (_, "rang") => super::push::rang(here, &who),
-        (_, "passcode") => return auth::change(here),
+        ("POST", "push/app") => return super::phones::register(here, &who),
+        (_, "push/app") => return super::phones::unregister(here, &who),
+        (_, "push/app/test") => return super::phones::test(here, &who),
+        (_, "passcode") => return auth::change(here, who.session().is_none()),
         (_, "passkeys") => return auth::passkey(here),
         (_, "signout") => return signout(here, &who),
         (_, "act") => return act(here, &who),
@@ -214,17 +241,27 @@ pub fn handle(here: &Here<'_>, rest: &[&str]) -> Response {
     }
 }
 
-/// Sign this browser out, or every one that is signed in. Tokens go on working.
+/// Sign this browser out, or every one that is signed in. Tokens go on working. For an app its token is
+/// the sign-in: signing out stops it.
 fn signout(here: &Here<'_>, who: &Who) -> Response {
-    if here.req.json()["everywhere"] == true {
-        devices::sign_out_all(&here.db);
+    let out = if here.req.json()["everywhere"] == true {
+        devices::sign_out_all(&here.db)
     } else {
-        devices::sign_out(&here.db, who.session().unwrap_or_default());
+        match who {
+            Who::Browser(s) => devices::sign_out(&here.db, &s.hash),
+            Who::Token { id, .. } => devices::remove_token(&here.db, id).map(|_| ()),
+        }
+    };
+    if let Err(e) = out {
+        return refuse(503, &e);
     }
     super::terminal::close_all(here);
     here.cx.live.stir();
-    Response::json(200, &json!({ "ok": true }))
-        .header("set-cookie", format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"))
+    let done = Response::json(200, &json!({ "ok": true }));
+    if who.session().is_none() {
+        return done;
+    }
+    done.header("set-cookie", format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"))
 }
 
 /// What the stream is sent as: what holds the connection knows it by this.
@@ -258,14 +295,19 @@ fn act(here: &Here<'_>, who: &Who) -> Response {
     if !acts::ALL.contains(&what) {
         return refuse(404, "moi knows no such button: /api/v1/openapi.json has them all");
     }
-    if acts::OWNER.contains(&what) && who.session().is_none() {
+    let token = who.session().is_none();
+    if acts::BROWSER.contains(&what) && token {
         return Response::refused(
             403,
             "not_for_tokens",
             "a token can't do this: it is done in moi itself, in Settings",
         );
     }
-    if let Some(purpose) = acts::risky(what, about)
+    if acts::OWNER.contains(&what) && token {
+        if let Err(refused) = auth::by_passcode(here, &body["proof"]) {
+            return refused;
+        }
+    } else if let Some(purpose) = acts::risky(what, about)
         && let Err(refused) = auth::proven(here, &purpose, &body["proof"])
     {
         return refused;

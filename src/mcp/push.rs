@@ -11,13 +11,16 @@ use serde_json::Value;
 use super::app::Here;
 use super::store::{Approval, Grant, Window};
 use crate::app::devices::{self, Session};
+use crate::app::phones;
 use crate::app::push::{self, Push, send};
 use crate::state::StateDir;
 
 fn ring(here: &Here<'_>, push: &Push) -> Vec<String> {
     let needs = here.store().waiting(here.now).map_or(0, |w| w.len());
-    let sent = send(&here.cx.host, &here.db, &here.party.origin, push, false, needs);
+    let phones = phones::ring(&here.cx.host, &here.loaded.config, &here.db, &here.party.origin, push, needs);
+    let mut sent = send(&here.cx.host, &here.db, &here.party.origin, push, false, needs);
     here.cx.live.stir();
+    sent.extend(phones);
     sent
 }
 
@@ -35,6 +38,7 @@ pub fn approval(here: &Here<'_>, a: &Approval, plan: &Value, grant: &Grant) -> V
         go: format!("/approve/{}", a.id),
         about: format!("approval {}", a.id),
         lasts: a.until - here.now,
+        urgent: true,
     };
     ring(here, &push)
 }
@@ -47,6 +51,7 @@ pub fn locked(here: &Here<'_>) {
         go: "/settings/devices".into(),
         about: "passcode".into(),
         lasts: 3600,
+        urgent: true,
     };
     ring(here, &push);
 }
@@ -63,13 +68,15 @@ pub fn signed_in(here: &Here<'_>, session: &Session) {
         go: "/settings/devices".into(),
         about: format!("sign-in {}", session.id()),
         lasts: 12 * 3600,
+        urgent: true,
     };
     push::noted(&here.db, &push);
+    let needs = here.store().waiting(here.now).map_or(0, |w| w.len());
+    phones::ring(&here.cx.host, &here.loaded.config, &here.db, &here.party.origin, &push, needs);
     if devices::all(&here.db).is_empty() {
         return;
     }
     let (cx, origin) = (here.cx.clone(), here.party.origin.clone());
-    let needs = here.store().waiting(here.now).map_or(0, |w| w.len());
     let state = StateDir::new(PathBuf::from(&here.loaded.config.state.dir));
     let sends = move || {
         let Ok(db) = state.open_db(cx.host.as_ref()) else { return };
@@ -107,6 +114,7 @@ pub fn windows(here: &Here<'_>) {
             go: format!("/mcp-sessions/{}/{}", w.grant, if root { "root" } else { "writes" }),
             about: format!("window {}", w.id),
             lasts: 600,
+            urgent: true,
         };
         ring(here, &push);
     }
@@ -129,6 +137,7 @@ pub fn ended(here: &Here<'_>, w: &Window) {
         go: if root { "/mcp-sessions".into() } else { "/server/logs".into() },
         about: format!("window {}", w.id),
         lasts: 3600,
+        urgent: false,
     };
     ring(here, &push);
 }

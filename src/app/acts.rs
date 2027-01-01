@@ -68,8 +68,12 @@ pub const ALL: &[&str] = &[
     "window root",
 ];
 
-/// The buttons of a browser that is signed in: a token doesn't let others in or out.
-pub const OWNER: &[&str] = &["device out", "passkey remove", "push down", "token make", "token stop"];
+/// The buttons that let others in or out: a token alone doesn't press them, only with the passcode in the
+/// same request. A passkey's answer is none here: an app has no page to ask for one.
+pub const OWNER: &[&str] = &["device out", "passkey remove", "token make", "token stop"];
+
+/// The buttons about the browser that presses them, which no token has.
+pub const BROWSER: &[&str] = &["push down"];
 
 /// What is not done a second time while the very same is at work, whoever pressed again and on whichever device: a
 /// command that takes a while, and answers with nothing that a second one would need.
@@ -281,7 +285,7 @@ fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> 
             let id = text("id")?;
             let all = devices::sessions(&here.db);
             let one = all.iter().find(|s| s.id() == id).ok_or("no device with this id is signed in")?;
-            devices::sign_out(&here.db, &one.hash);
+            devices::sign_out(&here.db, &one.hash)?;
             super::terminal::close_all(here);
             live.stir();
             ok
@@ -293,7 +297,7 @@ fn done(here: &Here<'_>, who: &Who, what: &str, about: &Value, doing: Doing) -> 
             Ok(json!({ "id": made.id, "name": made.name, "token": token, "address": here.party.origin }))
         }
         "token stop" => {
-            if !devices::remove_token(&here.db, text("id")?) {
+            if !devices::remove_token(&here.db, text("id")?)? {
                 return Err("moi has no such token".into());
             }
             super::terminal::close_all(here);

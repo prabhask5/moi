@@ -42,6 +42,22 @@ pub struct Push {
     pub about: String,
     /// How long it is worth delivering, in seconds.
     pub lasts: i64,
+    /// Whether it is lost when it is read late: on an iPhone it breaks through a Focus.
+    #[serde(default)]
+    pub urgent: bool,
+}
+
+/// The test: what a device gets to show that it rings.
+#[must_use]
+pub fn the_test() -> Push {
+    Push {
+        title: "moi".into(),
+        words: "This is the test. It works.".into(),
+        go: "/settings".into(),
+        about: "test".into(),
+        lasts: 300,
+        urgent: false,
+    }
 }
 
 fn key_pair(db: &Db) -> Result<EcdsaKeyPair, String> {
@@ -61,10 +77,17 @@ fn key_pair(db: &Db) -> Result<EcdsaKeyPair, String> {
     db.setting(KEY).as_deref().and_then(read).ok_or_else(|| "moi's key for pushes could not be kept".into())
 }
 
+/// moi's own key, as a browser asks its push service with it, and an app its relay.
+///
+/// # Errors
+/// It could not be made or kept.
+pub fn public(db: &Db) -> Result<String, String> {
+    key_pair(db).map(|pair| b64::url(pair.public_key().as_ref()))
+}
+
 /// `GET /api/push`: the key a browser asks its push service with.
 pub fn key(here: &Here<'_>) -> Result<Value, String> {
-    let pair = key_pair(&here.db)?;
-    Ok(json!({ "key": b64::url(pair.public_key().as_ref()) }))
+    public(&here.db).map(|key| json!({ "key": key }))
 }
 
 /// Whether an address is one of a push service.
@@ -144,14 +167,7 @@ pub fn rang(here: &Here<'_>, who: &Who) -> Result<Value, String> {
 pub fn test(host: &Arc<dyn Host>, db: &Db, origin: &str, device: &str) -> Result<(), String> {
     let all = devices::all(db);
     let one = all.iter().find(|d| d.id == device).ok_or("that device doesn't ring any more")?;
-    let push = Push {
-        title: "moi".into(),
-        words: "This is the test. It works.".into(),
-        go: "/settings".into(),
-        about: "test".into(),
-        lasts: 300,
-    };
-    deliver(host, db, origin, one, &push, 0)
+    deliver(host, db, origin, one, &the_test(), 0)
 }
 
 /// The pushes sent lately, the last one last.
@@ -193,7 +209,7 @@ fn deliver(host: &Arc<dyn Host>, db: &Db, origin: &str, to: &Device, push: &Push
         ("TTL".to_string(), push.lasts.max(0).to_string()),
         ("Urgency".to_string(), "high".to_string()),
         // the same thing said again takes the place of the first, also where neither was delivered yet
-        ("Topic".to_string(), crate::mcp::store::hash(&push.about)[..32].to_string()),
+        ("Topic".to_string(), topic(&push.about)),
     ];
     let client = crate::net::Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(10));
     let answer = client.send("POST", &to.endpoint, &headers, Some(&sealed));
@@ -213,8 +229,13 @@ fn deliver(host: &Arc<dyn Host>, db: &Db, origin: &str, to: &Device, push: &Push
     }
 }
 
+/// What a push is about, as a push service takes it (RFC 8030): 32 signs at the most.
+pub(super) fn topic(about: &str) -> String {
+    crate::mcp::store::hash(about)[..32].to_string()
+}
+
 /// Who sends it (RFC 8292): a token for this push service, signed with moi's key.
-fn signed(db: &Db, origin: &str, endpoint: &str, now: i64) -> Result<String, String> {
+pub(super) fn signed(db: &Db, origin: &str, endpoint: &str, now: i64) -> Result<String, String> {
     let pair = key_pair(db)?;
     let service: String = endpoint.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
     let head = b64::url(br#"{"typ":"JWT","alg":"ES256"}"#);

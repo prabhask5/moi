@@ -57,7 +57,15 @@ Each is a command of moi, with the same name, and `/openapi.json` has every one 
 
 **What is risky needs a proof each time**, in the same request, also with a token: `"proof": {"passcode": "…"}`. Without one the answer is `403` with `needs_proof`, so ask for the passcode then. It is never kept on the phone. `/openapi.json` marks these: `approve`, `secret show`, `secret set` and `terminal` among them.
 
-**What a token can't do**: sign in or out, change the passcode or the passkeys, make or stop tokens, or say whether a browser rings (`not_for_tokens`). These are in moi itself.
+**What a token can't do alone** is let others in or out: `token make`, `token stop`, `device out`, `passkey remove`, `POST /passcode` with `new`, and `POST /signout`. With the passcode in the same request it can:
+
+```json
+{"what": "token make", "about": {"name": "Watch"}, "proof": {"passcode": "…"}}
+```
+
+The passcode goes only into the body, never into an address or a header. Wrong ones are counted together with everybody's. Signing out stops the token that asks; with `everywhere` every browser is signed out, and tokens go on. The token that asks is the one with `this` in `settings.tokens`. `proof` of `GET /instance` says that this server takes it. Never send such a request a second time by yourself: a second one makes a second token.
+
+**What stays a browser's** (`not_for_tokens`, with the passcode too): signing in, making a passkey, and whether that browser rings.
 
 **With no signal nothing can be done, and nothing is kept for later.** A restart that comes an hour late would be wrong. Show the last state in gray with how old it is, and the buttons gray too.
 
@@ -86,4 +94,45 @@ No answer at all, while the phone has signal: the server isn't reached. Nothing 
 
 ## 7. Ringing
 
-moi rings browsers and Home Screen apps, through Web Push, which iOS gives to no other app. An app with a token hears of everything while it is open, and has no push of its own.
+moi rings browsers and Home Screen apps through Web Push. iOS gives that to no other app, so an iPhone app of its own rings through the standards dashboard it was installed from: that one has the key from Apple, and gives the app an address of its own. For moi it is one more Web Push subscription. What rings is sealed for the phone, and neither the dashboard nor Apple can read it. There is nothing to set up in moi.
+
+**Register**, on every launch and whenever the address changes. `push_key` of `GET /instance` is what the app names to its dashboard as who may ring it:
+
+```json
+POST /push/app
+{"endpoint": "https://ci.example.com/hooks/apps/push/…", "keys": {"p256dh": "…", "auth": "…"}, "wants": ["asks", "window", "who", "down"]}
+```
+
+The answer is `{"ok": true}`. The last one counts, whole. It belongs to the API token it came with, and is gone with it. `DELETE /push/app` with `{"endpoint": "…"}` forgets it, and `POST /push/app/test` sends the test and says what became of it, once in five seconds. A token keeps the last 4 phones and 16 activities it registered.
+
+| `wants` | What rings |
+|---|---|
+| `asks` | A session waits for your yes |
+| `window` | A write or root window ends in 10 minutes, or has ended |
+| `who` | A new sign-in, five wrong passcodes |
+| `down` | Something is down, is up again, or did not come back after a reboot |
+
+**What is sealed** has the words of what a browser gets:
+
+```json
+{"title": "Claude, checks asks", "body": "Remove photos.example.com: 3 changes. Tap to see it.", "url": "/approve/…", "kind": "asks", "about": "approval …", "thread": "asks", "category": "asks", "level": "time-sensitive", "badge": 1}
+```
+
+`url` is the page it leads to, `kind` the word of `wants`, and `about` what it is about: a later one about the same takes its place. What is lost when it is read late is `time-sensitive`. `badge` is only there when something waits for you.
+
+**Live Activities.** What goes on can stand on the lock screen: `approval`, `window`, `update`, `backup` and `boot`. iOS draws these without asking the app, so they can't be sealed: the dashboard and Apple could read their words, which are those of your lock screen. The attributes are the Swift type `MoiActivityAttributes`:
+
+```json
+{"what": "backup", "about": "backup", "url": "/server/backups"}
+```
+
+and the content state, whole each time:
+
+```json
+{"state": "running", "title": "Backing up", "text": "To Cloudflare", "done": 0.62, "started_at": 1798700400, "ends_at": 1798700700, "version": 1798700460000}
+```
+
+- `about` is `approval:<id>`, `window:<id>`, `update:<app>`, `backup` or `boot`; `state` is `waits`, `open`, `running`, `done`, `failed` or `ended`; `done` and the two times are null where nobody knows. Read the times as `Int`, not as `Date`.
+- An activity that the app starts is registered with `"kind": "activity"`, its address and its `about`. From then on moi sends what changes, and its end.
+- With `"kind": "activity_start"`, and in `wants` what may start, moi starts one when it begins. The app then registers its address as above.
+- `version` grows. One that isn't higher than what is shown is old.

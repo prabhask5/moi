@@ -151,6 +151,29 @@ pub fn worked(id: &str, well: bool) {
     super::live::stir_all();
 }
 
+/// The apps that are being updated now, each with how far it is. Docker is asked only while there is one.
+/// `None`: nobody can say now which they are, since Docker does not answer, or has no container of one of
+/// them for the moment in which it is made anew.
+#[must_use]
+pub fn being_updated(
+    host: &std::sync::Arc<dyn crate::host::Host>,
+    loaded: &crate::config::Loaded,
+    db: &crate::state::db::Db,
+) -> Option<Vec<(App, Work)>> {
+    let all: Vec<(String, Work)> =
+        working().iter().filter(|(_, w)| w.over.is_none()).map(|(k, w)| (k.clone(), w.clone())).collect();
+    if all.is_empty() {
+        return Some(Vec::new());
+    }
+    let list = list(host, loaded, db).ok()?;
+    all.into_iter()
+        .map(|(key, work)| {
+            let mine = |a: &&App| a.id == key || a.service == key || a.parts.contains(&key);
+            Some((list.iter().find(mine)?.clone(), work))
+        })
+        .collect()
+}
+
 /// Put what is being done now over how the apps were found. What only moi needs to know of an app, its
 /// containers by name, does not go to the page.
 pub fn overlay(list: &mut Value) {
