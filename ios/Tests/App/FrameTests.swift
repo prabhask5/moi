@@ -289,12 +289,12 @@ nonisolated struct Nowhere: Vault {
     async let came = desk.prove("A token?", "", deed)
     try #require(await Connected.soon { desk.over != nil })
     let ask = try ask(desk)
-    async let looked: Void = ask.look("123456")
+    let looked = Task { await ask.look("123456") }
     try await Task.sleep(for: .milliseconds(100))
     #expect(!desk.closes() && desk.over != nil)
     // another question has to wait, and says so to who asked it
     #expect(await desk.prove("Another?", "", .undo("7f3a")) == nil)
-    await looked
+    await looked.value
     #expect(await came?.isDone == true)
     #expect(desk.over == nil)
   }
@@ -317,11 +317,11 @@ nonisolated struct Nowhere: Vault {
     async let came = desk.prove("A token?", "", deed)
     try #require(await Connected.soon { desk.over != nil })
     let ask = try ask(desk)
-    async let looked: Void = ask.look("000000")
+    let looked = Task { await ask.look("000000") }
     try await Task.sleep(for: .milliseconds(100))
     desk.drops()
     #expect(desk.over == nil)
-    await looked
+    await looked.value
     #expect(await came?.isDone != true)
   }
 
