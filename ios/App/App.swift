@@ -25,10 +25,10 @@ enum Made {
     moi.onNews = { [weak desk] in desk?.tells($0) }
     moi.onTrouble = { [weak desk] _, words in desk?.refused(words) }
     moi.onForget = { [weak desk] in desk?.forgets() }
-    moi.onState = { [weak choices] in Outside.shows($0, activities: choices?.activities ?? false) }
     return desk
   }()
   static let signal = Signal { desk.moi.signal($0) }
+  static let outside = Outside(desk)
 }
 
 /// The app itself, or in a test and a preview the step it was opened with.
@@ -49,7 +49,7 @@ struct Start: View {
   private var app: some View {
     Root(desk: Made.desk, opens: true)
       .task {
-        _ = Made.signal
+        _ = (Made.signal, Made.outside)
         await Made.desk.moi.start()
         await Made.desk.ringer.renews()
       }
@@ -65,10 +65,32 @@ struct Start: View {
         default: break
         }
       }
+      .onChange(of: Made.desk.moi.goings) { Made.outside.follows() }
+      .onChange(of: Made.desk.moi.needs, initial: true) { Made.outside.follows() }
       .onOpenURL { url in
         // moi://open/apps/photos, from a widget or an activity
         Made.desk.open(path: url.path())
       }
+  }
+}
+
+/// Something of the icon's menu was chosen.
+final class Window: NSObject, UIWindowSceneDelegate {
+  func windowScene(
+    _ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem
+  ) async -> Bool {
+    Self.does(item.type)
+    return true
+  }
+  static func does(_ type: String) {
+    let desk = Made.desk
+    guard type == "backup" else { return desk.open(path: type) }
+    desk.open(path: "/server/backups")
+    Task {
+      await desk.moi.start()
+      for _ in 0..<50 where !desk.moi.canAsk { try? await Task.sleep(for: .milliseconds(100)) }
+      desk.backUp()
+    }
   }
 }
 
@@ -80,6 +102,13 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
   ) -> Bool {
     let center = UNUserNotificationCenter.current()
     center.delegate = self
+    // (a button outside moi may have started it, without a window)
+    _ = Made.outside
+    application.shortcutItems = [
+      Self.item("/", "Needs you", "phone.fill"), Self.item("/apps", "Apps", "shippingbox.fill"),
+      Self.item("/terminal", "Terminal", "apple.terminal.fill"),
+      Self.item("backup", "Back up", "externaldrive.fill"),
+    ]
     let see = UNNotificationAction(identifier: "see", title: "See it", options: .foreground)
     let deny = UNNotificationAction(
       identifier: "deny", title: "Deny", options: [.authenticationRequired, .destructive])
@@ -98,6 +127,24 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
   func application(
     _ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error
   ) { Made.desk.ringer.gets(nil) }
+
+  /// Held on the icon.
+  private static func item(_ type: String, _ title: String, _ image: String)
+    -> UIApplicationShortcutItem
+  {
+    UIApplicationShortcutItem(
+      type: type, localizedTitle: title, localizedSubtitle: nil,
+      icon: UIApplicationShortcutIcon(systemImageName: image))
+  }
+  func application(
+    _ application: UIApplication, configurationForConnecting session: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    let how = UISceneConfiguration(name: nil, sessionRole: session.role)
+    how.delegateClass = Window.self
+    if let item = options.shortcutItem { Window.does(item.type) }
+    return how
+  }
 
   /// Upright, and nothing else.
   func application(
@@ -143,18 +190,5 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
     }
     guard action != UNNotificationDismissActionIdentifier else { return }
     desk.open(path: path)
-  }
-}
-
-/// What is seen of moi while it is closed: widgets, the number on its icon.
-@MainActor
-enum Outside {
-  private static var last: Everything?
-  static func shows(_ all: Everything, activities: Bool) {
-    let badge = all.needs.count
-    if last?.needs.count != badge {
-      UNUserNotificationCenter.current().setBadgeCount(badge)
-    }
-    last = all
   }
 }
