@@ -49,6 +49,7 @@ public final class Moi {
     public var chase = Duration.seconds(2)
     public var write = Duration.seconds(5)
     public var live = Live.Rules(lookWithout: .seconds(30))
+    public var line = Line.Rules()
     public var limits = Connection.Limits()
     public init() {
       limits.read = .seconds(12)
@@ -102,9 +103,14 @@ public final class Moi {
   /// The token is gone: the app forgets whatever else it kept of this server.
   @ObservationIgnored public var onForget: (@MainActor () -> Void)?
 
+  /// Terminal.
+  @ObservationIgnored public private(set) lazy var shell = Shell(
+    self, sockets: sockets, rules: pace.line)
+
   // MARK: Inside
 
   @ObservationIgnored let transport: any Transport
+  @ObservationIgnored private let sockets: any Sockets
   @ObservationIgnored let vault: any Vault
   @ObservationIgnored let pace: Pace
   @ObservationIgnored private let last: LastState
@@ -140,9 +146,11 @@ public final class Moi {
 
   /// `folder` is the app's own and in no backup; `vault` is what the app and its widgets share.
   public init(
-    transport: any Transport = Network(), vault: any Vault, folder: URL, pace: Pace = Pace()
+    transport: any Transport = Network(), sockets: any Sockets = NetworkSockets(), vault: any Vault,
+    folder: URL, pace: Pace = Pace()
   ) {
     self.transport = transport
+    self.sockets = sockets
     self.vault = vault
     self.pace = pace
     last = LastState(in: folder, every: pace.write)
@@ -239,6 +247,7 @@ public final class Moi {
     for it in waiting.values { it.ends.resume(returning: .signedOut) }
     waiting = [:]
     early = [:]
+    shell.end()
     show(Everything())
     everything = nil
     approvals = [:]
@@ -267,7 +276,10 @@ public final class Moi {
     hasSignal = has
     guard connection != nil else { return }
     heard(reached.signal(has, now: Date()))
-    if has { tryNow() }
+    if has {
+      tryNow()
+      if shell.line?.state != .open { shell.line?.again() }
+    }
   }
   /// *Try now*.
   public func tryNow() { Task { [live] in await live?.now() } }
@@ -603,7 +615,10 @@ public final class Moi {
       accepted()
       guard let deed else { return .done(Answer(it)) }
       if let words = early[slot]?.words { return .refused(words) }
-      return await isOver(deed, Answer(it), turn: it.whole("turn"), isSure: true)
+      // what was asked for is the answer itself
+      let answer = Answer(it)
+      if answer.isAll { return .done(answer) }
+      return await isOver(deed, answer, turn: it.whole("turn"), isSure: true)
     } catch {
       guard life == mine else { return .signedOut }
       if let no = refuses(error) { return no }
@@ -734,6 +749,18 @@ public final class Moi {
     if about?.takesPasscode == false { return .older }
     let said = body.data
     return await once(path) { await self.send(path, said, for: nil, {}) }
+  }
+
+  /// What the app asks for itself: where it can be rung. No button, so nothing waits for it.
+  public func ask(_ method: String, _ path: String, _ body: JSON? = nil) async throws(Trouble) -> JSON {
+    guard let connection else { throw .signedOut }
+    let mine = life
+    do throws(Trouble) {
+      return JSON(parsing: try await connection.act(method, path, body: body?.data)) ?? .null
+    } catch {
+      if error == .signedOut, life == mine { closed() }
+      throw error
+    }
   }
 
   // MARK: What is read where it is shown

@@ -141,6 +141,8 @@ public struct Answer: Sendable, Equatable {
   public var address: String?
   public var pass: String?
   public init() {}
+  /// It has what was asked for, and there is nothing more to wait for.
+  var isAll: Bool { value != nil || link != nil || token != nil || pass != nil }
 }
 
 extension Answer: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
