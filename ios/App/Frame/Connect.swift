@@ -1,5 +1,6 @@
 import Core
 import SwiftUI
+import Wire
 
 /// The first screen: where, and with what. The television's static thins as each field is right, and moi is behind its
 /// glass.
@@ -13,14 +14,17 @@ struct ConnectPage: View {
   @State private var token = ""
   @State private var saysAddress = ""
   @State private var saysToken = ""
-  @State private var goodAddress = false
+  /// The moi that answered at the address.
+  @State private var found: Door.Found?
   @State private var asks = false
   @State private var away = false
   @FocusState private var at: Field?
   private enum Field { case address, token }
 
-  private var goodToken: Bool { Connecting.isToken(token) }
-  private var ready: Bool { Connecting.isAddress(address) && goodToken }
+  private let door = Door()
+  private var goodAddress: Bool { found != nil }
+  private var goodToken: Bool { Account.token(typed: token, begins: "moi_") != nil }
+  private var ready: Bool { (try? Address(typed: address)) != nil && goodToken }
 
   var body: some View {
     ZStack(alignment: .bottom) {
@@ -31,19 +35,16 @@ struct ConnectPage: View {
     .background { Paper().opacity(away ? 0 : 1) }
     .onTapGesture { at = nil }
     .onChange(of: address) {
-      goodAddress = Connecting.isAddress(address)
+      found = nil
       saysAddress = ""
       tunes()
     }
     .onChange(of: token) {
-      saysToken = ""
+      saysToken = Door.wrong(token: token) ?? ""
       tunes()
     }
     .onChange(of: at) { was, _ in
       if was == .address { Task { await looksAtAddress() } }
-      if was == .token, !token.isEmpty, !goodToken {
-        saysToken = "A token of moi's begins with moi_."
-      }
     }
   }
 
@@ -113,14 +114,20 @@ struct ConnectPage: View {
   private func tunes() { set.signal = (goodAddress ? 0.5 : 0) + (goodToken ? 0.5 : 0) }
 
   /// As the field is left: whether a moi answers there. The token is not sent.
-  private func looksAtAddress() async {
+  @discardableResult private func looksAtAddress() async -> Door.Found? {
     let typed = address
-    guard !typed.isEmpty else { return }
-    let wrong = await desk.moi.looks(at: typed)
-    guard typed == address else { return }
-    saysAddress = wrong ?? ""
-    goodAddress = wrong == nil
-    tunes()
+    guard !typed.isEmpty else { return nil }
+    if let found { return found }
+    do {
+      let it = try await door.look(at: typed)
+      guard typed == address else { return nil }
+      (found, saysAddress) = (it, "")
+      tunes()
+      return it
+    } catch {
+      if typed == address { saysAddress = error.words }
+      return nil
+    }
   }
 
   private func connects() async {
@@ -128,14 +135,15 @@ struct ConnectPage: View {
     at = nil
     asks = true
     defer { asks = false }
-    switch await desk.moi.connect(address: address, token: token) {
-    case nil: break
-    case .address(let words):
-      saysAddress = words
-      goodAddress = false
-      return refused()
-    case .token(let words):
-      saysToken = words
+    guard let found = await looksAtAddress() else { return refused() }
+    do {
+      let account = try await door.ask(found, token: token)
+      guard await desk.moi.enter(account, found.about) else {
+        saysAddress = "The iPhone could not write it down."
+        return refused()
+      }
+    } catch {
+      if error.isToken { saysToken = error.words } else { saysAddress = error.words }
       return refused()
     }
     token = ""

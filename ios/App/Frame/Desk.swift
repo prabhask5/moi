@@ -82,7 +82,14 @@ final class Desk {
 
   /// A place of the bar.
   func turn(to place: Place) {
-    if place == .terminal, !isOpen { return terminal() }
+    if place == .terminal, top.place != .terminal { return terminal() }
+    turns(to: place)
+  }
+  private func turns(to place: Place) {
+    if top.place == .terminal, place != .terminal {
+      shell.leave()
+      types = false
+    }
     if tab == place, leaves.first?.place == place {
       guard leaves.count > 1 else {
         Feel.play(.tick, .paper)
@@ -307,51 +314,42 @@ final class Desk {
 
   // MARK: Terminal
 
-  /// The server's shell while it is open.
-  private(set) var shell: Shell?
-  /// What Terminal shall have typed already, not sent. Taken once.
-  var typedBefore: String?
-  @ObservationIgnored private var left: Date?
-  /// A pass is there, and Terminal was not left for longer than the server allows.
-  var isOpen: Bool {
-    guard shell != nil else { return false }
-    return left.map { Date.now.timeIntervalSince($0) < Double(moi.terminalLock) } ?? true
-  }
+  /// The server's shell. Its pass is good while Terminal is shown and for a quarter of an hour after it.
+  var shell: Shell { moi.shell }
 
+  /// Terminal, with a command typed already and not sent. The passcode is asked for where the pass is no good any more.
   func terminal(_ command: String? = nil) {
-    typedBefore = command
-    if isOpen { return turn(to: .terminal) }
-    let was = shell != nil
-    forgetsShell()
+    guard top.place != .terminal else {
+      if let command { shell.command = command }
+      return
+    }
+    guard shell.needsPasscode else {
+      shell.command = command
+      Task { says(await shell.open()) }
+      return turns(to: .terminal)
+    }
     prove(
       "Open Terminal?",
-      was ? "You were away for more than 15 minutes." : "It is the server's own shell.",
-      stay: "Not now", off: { self.typedBefore = nil }
+      wasAtTerminal
+        ? "You were away for more than 15 minutes." : "It is the server's own shell.",
+      stay: "Not now"
     ) { passcode, accepted in
-      let (shell, how) = await self.moi.openShell(passcode: passcode)
-      if let shell {
-        self.shell = shell
-        self.left = nil
+      let how = await self.shell.open(passcode: passcode)
+      switch how {
+      case .wrongPasscode, .wait: break
+      case .done:
+        self.shell.command = command
+        self.wasAtTerminal = true
         accepted()
-        self.turn(to: .terminal)
+        self.turns(to: .terminal)
+      default:
+        accepted()
+        self.says(how)
       }
       return how
     }
   }
-  func forgetsShell() {
-    shell?.close()
-    shell = nil
-  }
-  /// Called when the page that is there changes, and when the app leaves the screen.
-  func isAtTerminal(_ there: Bool) {
-    if there {
-      if left != nil, !isOpen { forgetsShell() }
-      left = nil
-    } else if shell != nil, left == nil {
-      left = .now
-      types = false
-    }
-  }
+  @ObservationIgnored private var wasAtTerminal = false
 }
 
 extension Move {
