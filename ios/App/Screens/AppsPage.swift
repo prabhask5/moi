@@ -316,7 +316,7 @@ struct AppPage: View {
         LastDay(app: app)
         Ends("last 30 days", Say.share(app.up30, 2)).padding(.top, 2)
       }
-      ForEach([Metric.ping, .amem, .acpu].filter { !app.without.contains($0) }) { m in
+      ForEach([Metric.ping, .amem, .acpu].filter { !app.without.contains($0) }, id: \.self) { m in
         GraphCard(
           m, of: app.id,
           line: m == .ping ? (app.state == .unwatched ? "not asked now" : "asked every minute") : ""
