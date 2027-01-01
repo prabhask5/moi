@@ -15,7 +15,8 @@ struct TerminalPane: View {
   @State private var box = Box()
   @State private var missed: Int?
   @State private var ctrl = false
-  @State private var keyboard = false
+  /// How much of the screen the keyboard takes.
+  @State private var keyboard = 0.0
   @State private var shut = true
   @State private var bright = true
   @AppStorage("terminal.size") private var size = 14.0
@@ -38,7 +39,7 @@ struct TerminalPane: View {
       }
       .padding(.horizontal, 10)
       .padding(.top, 8)
-      .padding(.bottom, keyboard ? 8 : under)
+      .padding(.bottom, keyboard > 0 ? keyboard + 8 : under)
       .disabled(line.state != .open)
     }
     .onAppear {
@@ -47,16 +48,18 @@ struct TerminalPane: View {
     }
     .onChange(of: phase) { _, now in line.seen(now == .active) }
     .onReceive(
-      NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
-    ) { _ in rises(true) }
-    .onReceive(
-      NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
-    ) { _ in rises(false) }
+      NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
+    ) { note in
+      let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+      let screen = (note.object as? UIScreen)?.bounds.height ?? 0
+      rises(to: max(0, screen - (frame?.minY ?? screen)))
+    }
   }
 
-  private func rises(_ up: Bool) {
-    withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.38)) { keyboard = up }
-    typing(up)
+  private func rises(to height: Double) {
+    guard height != keyboard else { return }
+    withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.38)) { keyboard = height }
+    typing(height > 0)
   }
 
   private var newest: some View {

@@ -4,20 +4,27 @@ import SwiftUI
 /// The server's own shell, from edge to edge.
 struct TerminalPage: View {
   @Environment(Desk.self) private var desk
-  @Environment(\.colorScheme) private var scheme
   @Environment(\.screen) private var screen
+
+  /// By day its ground is blue. The frame is dark over it all the same, for the clock: what iOS itself has counts.
+  private var isNight: Bool {
+    let scene = UIApplication.shared.connectedScenes.first
+    return desk.choices.night
+      ?? ((scene as? UIWindowScene)?.traitCollection.userInterfaceStyle != .light)
+  }
 
   var body: some View {
     let line = desk.shell.line
+    let look = Self.look(night: isNight)
     ZStack {
-      Ink.terminal.ignoresSafeArea()
+      Color(uiColor: .of(look.ground)).ignoresSafeArea()
       if let line {
         switch line.state {
         case .failed(let why): Closed(why: why) { line.again() }
         case .locked, .closed: asks
         default:
           TerminalPane(
-            line: line, look: Self.look(night: scheme == .dark), under: desk.hasBar ? 92 : 24,
+            line: line, look: look, under: desk.hasBar ? 92 : 24,
             copied: { desk.done("Copied.") }, ticks: { Feel.play(.tick) },
             typing: { desk.types = $0 }
           )
@@ -31,7 +38,7 @@ struct TerminalPage: View {
         asks
       }
     }
-    .foregroundStyle(Ink.onTerminal)
+    .foregroundStyle(Color(uiColor: .of(look.words)))
     .onAppear { Feel.play(.tube) }
     .onChange(of: line?.state) { was, now in
       if now == .lost {
