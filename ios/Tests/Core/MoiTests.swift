@@ -439,7 +439,7 @@ import Wire
     #expect(graph.values.count == 97 && graph.max == 16)
     await it.world.behave(.gone)
     #expect(await it.moi.graph(.mem, .day) == .kept(graph))
-    guard case .failed = await it.moi.graph(.cpu, .day) else { return #expect(Bool(false)) }
+    guard case .failed = await it.moi.graph(.disk, .week) else { return #expect(Bool(false)) }
     let bare = try await Hand.connected("server/without-beszel")
     #expect(await bare.moi.graph(.mem, .week) == .none)
   }
