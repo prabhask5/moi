@@ -38,6 +38,11 @@ const partOf = (m) => {
   const next = parts.findIndex((p) => p.moments[0] > m);
   return (next < 0 ? parts.length : Math.max(1, next)) - 1;
 };
+/** A phone on its side asks to be turned, and nothing is seen of the journey: it waits, as it does where somebody
+ * stopped it. Asked at every turn, and whenever a journey begins. */
+const side = matchMedia("(orientation: landscape) and (min-width: 540px) and (max-height: 500px) and (pointer: coarse)");
+const stands = () => now && hold(side.matches || (now.held && !now.going));
+side.addEventListener("change", stands);
 const spent = () => (now?.going ? 0 : watched() - began);
 const at = () => Math.min(goal ?? now?.moment ?? 0, lengths.length - 1);
 
@@ -144,6 +149,7 @@ const begin = async (j, to) => {
   if (!mineStill()) return;
   hand.begin();
   skipping = rush(mine);
+  stands();
   try {
     await goesOn(stage(J));
   } catch (e) {
@@ -166,7 +172,7 @@ const begin = async (j, to) => {
     uncards();
     began = watched();
     says({ moment: m, going: false });
-    if (now.held) hold(true);
+    stands();
     if (!J.opens || m) await hand.rest(FADE);
   };
   const took = (told.took[J.name] = told.took[J.name] || []);

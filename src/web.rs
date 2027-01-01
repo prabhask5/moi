@@ -42,6 +42,7 @@ const OPENS_WITH: &[&str] = &[
     "patch.js",
     "server.js",
     "stamp.js",
+    "upright.js",
     "words.js",
     "style.css",
     "pictures.bin",
@@ -113,6 +114,7 @@ static FILES: LazyLock<Vec<File>> = LazyLock::new(|| {
         "sign.js",
         "stamp.js",
         "terminal.js",
+        "upright.js",
         "way.js",
         "words.js",
         "world.js"

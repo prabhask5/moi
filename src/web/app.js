@@ -2,6 +2,7 @@
    becomes the next, and what every button does. ARCHITECTURE.md § The app.
    Pages are functions of what the server sends (pages.js, asking.js). Where it comes from is `source`:
    the server (server.js), or in the demo an invented one in this tab (demo.js). */
+import "./upright.js";
 import { atDusk, load, night, print, prints, rest, restAll, shows } from "./dots.js";
 import { $, $$, OUT, POP, SPRING, after, back, beats, calm, develop, edges, gone as lifted, ink, isMoving, lift, lines, morph, mv, near, no, pause, puff, put, ring, rows, seal, slip, stop, titles, touch, types, wait } from "./moves.js";
 import { Graph, again } from "./graph.js";
@@ -18,7 +19,8 @@ import { capital, clock, esc, plural, roughly } from "./words.js";
 export const BASE = location.pathname === "/demo" || location.pathname.startsWith("/demo/") ? "/demo" : "";
 const HERE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const stage = $("#stage"), rail = $("#rail");
-const computer = matchMedia("(min-width: 900px)");
+// (A phone on its side is none: there it asks to be turned, and what is under that stays as it was.)
+const computer = matchMedia("(min-width: 900px) and (min-height: 501px), (min-width: 900px) and (pointer: fine), (min-width: 1000px)");
 const agent = navigator.userAgent, phone = /iPhone/.test(agent), pad = /iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 export const ui = {
   choice: { range: 1, mcp: 0, logs: 0, window: 0, root: 1 },
