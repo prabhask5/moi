@@ -1,12 +1,16 @@
+import QuartzCore
 import SwiftUI
 
 /// What the padlock of the lock does.
 @Observable
 final class LockMotion {
   @ObservationIgnored private var came = CACurrentMediaTime()
-  @ObservationIgnored private var was = 0.0, turned = 0.0, dipped = -9.0
-  @ObservationIgnored private var refusedAt = -9.0, looksFrom: Double?
-  private(set) fileprivate var opened: Double?
+  @ObservationIgnored private var was = 0.0
+  @ObservationIgnored private var turned = 0.0
+  @ObservationIgnored private var dipped = -9.0
+  @ObservationIgnored private var refusedAt = -9.0
+  @ObservationIgnored private var looksFrom: Double?
+  fileprivate private(set) var opened: Double?
   @ObservationIgnored fileprivate let model = PadlockModel()
   /// The lock has gone through: it is large and clear.
   fileprivate(set) var through = false
@@ -102,7 +106,9 @@ struct Padlock3D: View {
 /// The television of Connect.
 @Observable
 final class TelevisionMotion {
-  @ObservationIgnored private var was = 1.0, turned = 0.0, hopped = -9.0
+  @ObservationIgnored private var was = 1.0
+  @ObservationIgnored private var turned = 0.0
+  @ObservationIgnored private var hopped = -9.0
   @ObservationIgnored private var dived: Double?
   @ObservationIgnored fileprivate let model = TelevisionModel()
   init() {}
