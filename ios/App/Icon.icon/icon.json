@@ -1,0 +1,159 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.00000,0.00000,0.00000,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "planet-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "planet-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "planet-night.svg"
+            }
+          ],
+          "name": "planet"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.6
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.2
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "screen-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "screen-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "screen-night.svg"
+            }
+          ],
+          "name": "screen"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.4
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "dots-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "dots-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "dots-night.svg"
+            }
+          ],
+          "name": "dots"
+        },
+        {
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "set-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "set-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "set-night.svg"
+            }
+          ],
+          "name": "set"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.25
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "legs-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "legs-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "legs-night.svg"
+            }
+          ],
+          "name": "legs"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

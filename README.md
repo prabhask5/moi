@@ -53,6 +53,8 @@ moi is for people who run their own server, at home or rented, with Docker or wi
 - **Notifications** reach your phone when something is down, when a chat asks for something, and when a new device signs in.
 - **[An API](docs/api.md)** opens all of it to an app or a script of yours, with changes as they happen.
 
+**On an iPhone** the same is an app of its own, with widgets, the Dynamic Island, Face ID and Shortcuts. It needs your server's address and an API token (*Settings → API tokens*), and is built from [`ios/`](ios) by [standards](https://github.com/prabhask5/standards/blob/main/docs/iphone.md), which also installs it, without the App Store.
+
 ## Claude and ChatGPT
 
 `moi init mcp` makes moi a connector (an [MCP](https://modelcontextprotocol.io) server) for a chat with Claude or ChatGPT. Then you can ask "why is the server slow?" or "give the new app a public name".

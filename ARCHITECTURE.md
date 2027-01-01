@@ -178,6 +178,7 @@ Code comments cite an area by its title, as `ARCHITECTURE.md §` and the name, w
 | [Init](docs/architecture/init.md) | `moi init`: the groups of questions, and where every key comes from |
 | [How moi talks](docs/architecture/how-moi-talks.md) | The shape of a question, a step and a change |
 | [The app](docs/architecture/the-app.md) | moi on a phone and in a browser: its pages, its look and movements, the demo |
+| [The iPhone app](docs/architecture/the-iphone-app.md) | `ios/`: what it is made of, how it stays current, its lock, notifications |
 | [The connector](docs/architecture/the-connector.md) | Claude and ChatGPT using moi: grants, tiers, approvals, windows, moi's own pages |
 | [The terminal](docs/architecture/the-terminal.md) | Live output, and what never changes when it is piped |
 | [The screen](docs/architecture/the-screen.md) | `moi` alone: the server at a glance |
