@@ -73,6 +73,7 @@ final class Desk {
     if Place.tabs.contains(place) { return turn(to: place) }
     Feel.play(.tap, .squeegee)
     closes()
+    leavesTerminal()
     isTurn = false
     side = 1
     firstDelay = 0.12
@@ -86,10 +87,7 @@ final class Desk {
     turns(to: place)
   }
   private func turns(to place: Place) {
-    if top.place == .terminal, place != .terminal {
-      shell.leave()
-      types = false
-    }
+    if place != .terminal { leavesTerminal() }
     if tab == place, leaves.first?.place == place {
       guard leaves.count > 1 else {
         Feel.play(.tick, .paper)
@@ -130,6 +128,7 @@ final class Desk {
     withAnimation(Move.back) { _ = leaves.removeLast() }
     if let tab = top.place.tab { self.tab = tab }
     isSmall = false
+    comesToTerminal()
   }
 
   /// A page in the place of the one that is there, without a movement: the steps of setting up.
@@ -329,7 +328,8 @@ final class Desk {
 
   /// Terminal, with a command typed already and not sent. The passcode is asked for where the pass is no good any more.
   func terminal(_ command: String? = nil) {
-    guard top.place != .terminal else {
+    let isShut = shell.line == nil || shell.line?.state == .locked
+    guard top.place != .terminal || isShut else {
       if let command { shell.command = command }
       return
     }
@@ -358,6 +358,17 @@ final class Desk {
       }
       return how
     }
+  }
+  /// Another page is shown, also one over it: the pass runs out from now on.
+  private func leavesTerminal() {
+    guard top.place == .terminal else { return }
+    shell.leave()
+    types = false
+  }
+  /// Back at it from a page that was over it.
+  private func comesToTerminal() {
+    guard top.place == .terminal, shell.line == nil else { return }
+    if shell.needsPasscode { terminal() } else { Task { says(await shell.open()) } }
   }
   @ObservationIgnored private var wasAtTerminal = false
 }

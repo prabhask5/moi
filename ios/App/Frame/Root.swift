@@ -37,7 +37,7 @@ struct Root: View {
     }
     .ignoresSafeArea(.keyboard)
     .environment(desk)
-    .preferredColorScheme(desk.choices.scheme)
+    .preferredColorScheme(desk.top.place == .terminal && !desk.lock.isLocked ? .dark : desk.choices.scheme)
     .statusBarHidden(desk.isle.shown.map { $0.mark != .face } ?? false)
     .onReceive(
       NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
@@ -298,6 +298,24 @@ private struct NothingAnswers: View {
         }
       }
       Key("Connect to another server", .plain, .wide) { desk.disconnects() }
+    }
+  }
+}
+
+/// What stands in front of moi answers, and moi does not.
+private struct StoppedPage: View {
+  @Environment(Desk.self) private var desk
+  var body: some View {
+    let command = "sudo systemctl restart moi"
+    Page(
+      "moi has stopped",
+      sub:
+        "The server runs, and so do your apps. moi itself doesn't: nothing is watched, backed up or approved.",
+      art: .one(Print(.computer, .ghost, cell: 4.6, fit: 1.02), height: 200), bare: true
+    ) {
+      Says("Start it again", "On the server, this does it:") {
+        Held(command) { desk.copy(command) }
+      }
     }
   }
 }
