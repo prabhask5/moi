@@ -48,7 +48,6 @@ struct RealTests {
   @Test func whatNeedsThePasscodeIsDoneWithIt() async throws {
     let (moi, _) = try await connected()
     #expect(await moi.press(.makeToken("Watch"), passcode: "000000") == .wrongPasscode)
-    try await Task.sleep(for: .milliseconds(450))
     let over = await moi.press(.makeToken("Watch"), passcode: passcode)
     guard case .done(let answer) = over else { return #expect(Bool(false), "\(over)") }
     #expect(answer.token?.hasPrefix("moi_") == true)

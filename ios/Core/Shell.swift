@@ -87,11 +87,11 @@ public final class Shell {
     }
     return Line.Talk(
       hello: { ["pass": .text(pass), "size": size($0)] }, resized: { ["size": size($0)] },
-      another: ["new": true]
-    ) {
-      if $0.flag("ended") { return .ended }
-      return $0.words("error").map { .failed(Self.sentence($0)) } ?? .nothing
-    }
+      another: ["new": true],
+      hears: {
+        if $0.flag("ended") { return .ended }
+        return $0.words("error").map { .failed(Self.sentence($0)) } ?? .nothing
+      })
   }
   private nonisolated static func sentence(_ words: String) -> String {
     let it = Say.capital(words)

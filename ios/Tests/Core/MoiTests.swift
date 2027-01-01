@@ -338,8 +338,6 @@ import Wire
     let it = try await Hand.connected()
     for _ in 0..<5 {
       #expect(await it.moi.press(.show(secret: "github"), passcode: "000000") == .wrongPasscode)
-      #expect(await eventually { !it.moi.isAtWork(.show(secret: "github")) })
-      try await Task.sleep(for: .milliseconds(20))
     }
     guard
       case .wait(let until) = await it.moi.press(
@@ -393,7 +391,6 @@ import Wire
     let it = try await Hand.connected()
     #expect(await it.moi.signOutHere(passcode: "000000") == .wrongPasscode)
     #expect(it.moi.stage == .open)
-    try await Task.sleep(for: .milliseconds(450))
     #expect(await it.moi.signOutHere(passcode: World.passcode).isDone)
     #expect(it.moi.stage == .connect)
     #expect(Account.kept(in: it.vault) == nil)

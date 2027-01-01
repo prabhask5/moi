@@ -539,8 +539,14 @@ public final class Moi {
       guard let (body, _) = try await connection.read("state", etag: nil) else { return false }
       let all = await Self.understood(body)
       guard life == mine, let all else { return false }
-      // (where the line was quicker it knows more)
-      if states == came {
+      // What is on its way over the line may be older than this, and would take the app back for a moment. So the line
+      // alone is believed while it is there, unless it says nothing of what is waited for.
+      let isNeeded =
+        !hasLine
+        || waiting.contains { id, it in
+          id <= asked && (it.wasOver || !it.isSure) && !all.doing.contains(it.deed.key)
+        }
+      if states == came, isNeeded {
         take(all, body)
         if !hasLine {
           answersWithout = true
@@ -549,7 +555,7 @@ public final class Moi {
           heard(wasAway ? .back : nil)
         }
       }
-      settle(byLine: false, asked: asked)
+      settle(byLine: false, asked: asked, in: all)
       readAgain()
       return true
     } catch {
@@ -622,14 +628,15 @@ public final class Moi {
   private func once(_ key: String, _ work: @escaping @MainActor () async -> Outcome) async
     -> Outcome
   {
-    await withCheckedContinuation { ends in
-      let began = presses.press(key) {
-        self.mine.insert(key)
+    guard mine.insert(key).inserted else { return .busy }
+    // (the sign of the press before it stays for its 400 ms, and that one is over)
+    while presses.isBusy(key) { try? await Task.sleep(for: .milliseconds(20)) }
+    return await withCheckedContinuation { ends in
+      presses.press(key) {
         let outcome = await work()
         self.mine.remove(key)
         ends.resume(returning: outcome)
       }
-      if !began { ends.resume(returning: .busy) }
     }
   }
 
@@ -724,8 +731,9 @@ public final class Moi {
   }
 
   /// A state came: what it has is over. One that was asked for knows only of what was sent before (`asked`).
-  private func settle(byLine: Bool, asked: Int = .max) {
-    for (id, it) in waiting where !doing.contains(it.deed.key) {
+  private func settle(byLine: Bool, asked: Int = .max, in all: Everything? = nil) {
+    guard let all = all ?? everything else { return }
+    for (id, it) in waiting where !all.doing.contains(it.deed.key) {
       let isSameLine = it.round == round && hasLine
       if byLine {
         // where nobody knows whether it was done, the state is asked for
@@ -741,7 +749,7 @@ public final class Moi {
       }
       waiting[id] = nil
       // over the one line every failure would have been told; else what is shown has to say it
-      let isDone = it.isSure && isSameLine || everything.flatMap(it.deed.isDone) == true
+      let isDone = it.isSure && isSameLine || it.deed.isDone(in: all) == true
       it.ends.resume(returning: isDone ? .done(it.answer) : .unsure)
     }
   }

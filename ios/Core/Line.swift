@@ -233,7 +233,7 @@ public final class Line {
     guard let it = now else { return }
     now = nil
     it.out.finish()
-    it.work.forEach { $0.cancel() }
+    for task in it.work { task.cancel() }
     it.socket.close()
   }
 
@@ -251,7 +251,8 @@ public final class Line {
     one.work = [
       Task.detached {
         for await frame in frames {
-          do { try await socket.send(frame) } catch { return }  // the end is heard where it is listened
+          // (the end is heard where it is listened)
+          do { try await socket.send(frame) } catch { return }
         }
       },
       Task.detached { [weak self, came = one.came] in
