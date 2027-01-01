@@ -19,7 +19,8 @@ import { capital, clock, esc, plural, roughly } from "./words.js";
 export const BASE = location.pathname === "/demo" || location.pathname.startsWith("/demo/") ? "/demo" : "";
 const HERE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const stage = $("#stage"), rail = $("#rail");
-const computer = matchMedia("(min-width: 900px)");
+// (A phone on its side is none: there it asks to be turned, and what is under that stays as it was.)
+const computer = matchMedia("(min-width: 900px) and (min-height: 501px), (min-width: 900px) and (pointer: fine)");
 const agent = navigator.userAgent, phone = /iPhone/.test(agent), pad = /iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 export const ui = {
   choice: { range: 1, mcp: 0, logs: 0, window: 0, root: 1 },
