@@ -184,6 +184,7 @@ struct TerminalKeys: View {
         )
         .frame(minWidth: key == .paste ? 58 : 0)
         .accessibilityLabel(name(key))
+        .accessibilityIdentifier(key.rawValue)
         .accessibilityAddTraits(key == .ctrl && ctrl ? .isSelected : [])
       }
     }
