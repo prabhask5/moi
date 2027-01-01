@@ -192,7 +192,9 @@ private final class Shop {
       for _ in 0..<5 {
         let voice = AVAudioPlayerNode()
         engine.attach(voice)
-        do { try engine.connectNode(voice, to: engine.mainMixerNode, format: format) } catch { continue }
+        do { try engine.connectNode(voice, to: engine.mainMixerNode, format: format) } catch {
+          continue
+        }
         voices.append(voice)
       }
     }
