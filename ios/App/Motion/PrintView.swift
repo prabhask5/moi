@@ -473,7 +473,8 @@ final class PlatesView: UIView {
     CATransaction.commit()
   }
 
-  /// The handset by itself while it rings; whole while it rests, so that no seam shows.
+  /// The handset by itself while it rings; whole while it rests, so that no seam shows. The rest goes on a little under
+  /// it: no gap opens where it is lifted.
   private func splits(_ apart: Bool) {
     for hand in [handColours, handDots] { hand.pane.isHidden = !apart }
     guard apart, let print, let f = framing, let hand = print.picture.hand else {
@@ -487,7 +488,7 @@ final class PlatesView: UIView {
       mask.frame =
         upper
         ? CGRect(x: -40, y: -40, width: f.width + 80, height: y + 40)
-        : CGRect(x: -40, y: y, width: f.width + 80, height: f.full - y + 40)
+        : CGRect(x: -40, y: y - 0.06 * side, width: f.width + 80, height: f.full - y + 40 + 0.06 * side)
       p.plate.mask = mask
     }
   }
