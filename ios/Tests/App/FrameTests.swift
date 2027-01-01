@@ -108,6 +108,20 @@ nonisolated struct Nowhere: Vault {
   }
 }
 
+/// iOS asks for a colour on whatever thread it draws on. One that only the main thread may answer ends the app.
+@Suite struct InkTests {
+  @Test func anInkIsReadOnAnyThread() async {
+    let seen = await Task.detached {
+      [UIUserInterfaceStyle.light, .dark].map { style in
+        [Ink.paper, Ink.text, Ink.terminal].map { ink in
+          UIColor(ink).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor
+        }
+      }
+    }.value
+    #expect(seen[0] != seen[1])
+  }
+}
+
 @MainActor @Suite struct LockTests {
   private final class Pocket: Vault, @unchecked Sendable {
     var all: [String: Data] = [:]

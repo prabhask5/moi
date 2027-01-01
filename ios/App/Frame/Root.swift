@@ -137,9 +137,25 @@ struct Root: View {
           startPoint: .top, endPoint: .bottom
         )
         .frame(height: size.top + 53)
-        .opacity(desk.isUnder && desk.top.place != .terminal ? 0.86 : 0)
+        .opacity(desk.isUnder && desk.top.place != .terminal ? 0.96 : 0)
         .animation(.easeOut(duration: 0.25), value: desk.isUnder)
         .allowsHitTesting(false)
+        // and before the bar or a page's own keys it dissolves, higher where a message stands over them
+        Paper()
+          .mask {
+            LinearGradient(
+              stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black.opacity(0.8), location: 0.38),
+                .init(color: .black.opacity(0.94), location: 1),
+              ], startPoint: .top, endPoint: .bottom)
+          }
+          .frame(height: saidOver + (desk.said.shown == nil ? 30 : 96))
+          .frame(maxHeight: .infinity, alignment: .bottom)
+          .opacity(desk.top.place == .terminal ? 0 : 1)
+          .animation(.easeOut(duration: 0.25), value: desk.said.shown == nil)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
         Top().padding(.top, size.top - 1)
         Bar()
           .padding(.horizontal, 16)

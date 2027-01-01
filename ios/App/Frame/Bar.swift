@@ -51,7 +51,7 @@ struct Bar: View {
     .animation(
       calm ? .easeOut(duration: 0.16) : .spring(response: 0.42, dampingFraction: 0.78), value: tab
     )
-    .glassEffect(.regular.tint(Ink.paper.opacity(0.45)).interactive(), in: .capsule)
+    .glassEffect(.regular.tint(Ink.paper.opacity(0.7)).interactive(), in: .capsule)
     .scaleEffect(x: small ? 0.84 : 1, y: small ? 0.78 : 1)
     .offset(y: small ? 12 : 0)
     .accessibilityElement(children: .contain)

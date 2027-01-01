@@ -88,11 +88,11 @@ struct Sheets: View {
       VStack(spacing: 20) {
         Words2(title: it.title, line: it.line)
         Two {
-          Key("Stay", .plain, .wide) { desk.closes() }
           Key(it.verb, .red, .wide) {
             desk.closes()
             it.yes()
           }
+          Key("Stay", .plain, .wide) { desk.closes() }
         }
       }
     }

@@ -82,7 +82,7 @@ struct SaidView: View {
     .overlay(alignment: .bottomLeading) { Left(said: said, whole: it.button == nil ? 4 : 6) }
     .clipShape(.rect(cornerRadius: 27, style: .continuous))
     .glassEffect(
-      .regular.tint(Ink.paper.opacity(0.6)).interactive(),
+      .regular.tint(Ink.paper.opacity(0.82)).interactive(),
       in: .rect(cornerRadius: 27, style: .continuous))
   }
 
