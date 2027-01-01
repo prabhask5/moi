@@ -325,7 +325,7 @@ struct ApprovalPage: View {
           bare = true
           typed = [:]
           Task {
-            await stamp.falls()
+            await falls(dry: false)
             try? await Task.sleep(for: .milliseconds(800))
             if desk.top.place == .approval(id), desk.moi.approvals[id]?.state != .done {
               desk.isle.say(
