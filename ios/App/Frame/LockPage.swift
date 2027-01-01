@@ -171,6 +171,7 @@ struct ChoosePage: View {
   }
   let steps: Steps
   let leaves: () -> Void
+  @Environment(\.screen) private var screen
   @Environment(\.accessibilityReduceMotion) private var calm
   @State private var padlock = LockMotion()
   @State private var typing = Typing()
@@ -222,6 +223,7 @@ struct ChoosePage: View {
       .foregroundStyle(Ink.text)
       .glassEffect(.regular.interactive(), in: .circle)
       .padding(.leading, 14)
+      .padding(.top, screen.top + 2)
       .opacity(away ? 0 : 1)
       .accessibilityLabel("Close")
     }
