@@ -2,6 +2,7 @@
    becomes the next, and what every button does. ARCHITECTURE.md § The app.
    Pages are functions of what the server sends (pages.js, asking.js). Where it comes from is `source`:
    the server (server.js), or in the demo an invented one in this tab (demo.js). */
+import "./upright.js";
 import { atDusk, load, night, print, prints, rest, restAll, shows } from "./dots.js";
 import { $, $$, OUT, POP, SPRING, after, back, beats, calm, develop, edges, gone as lifted, ink, isMoving, lift, lines, morph, mv, near, no, pause, puff, put, ring, rows, seal, slip, stop, titles, touch, types, wait } from "./moves.js";
 import { Graph, again } from "./graph.js";
