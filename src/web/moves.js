@@ -157,7 +157,9 @@ export const falls = (cv, from) => {
     const up = part(t, 0, 0.2), fall = part(t, 0.2, 0.42), then = part(t, 0.42, 1), lies = fall >= 1, e = then - 1;
     const turned = lies ? (then >= 1 ? 1 : 1 + 3.4 * e ** 3 + 2.4 * e ** 2) : 0, off = part(then, 0.25, 0.9);
     const at = { y: -0.12 * Math.sin((up * Math.PI) / 2) * (1 - fall * fall) + (lies ? FELL.y + 0.05 * settle(then, 1.6, 6) * (then < 1 ? 1 : 0) : 0), rz: lies ? FELL.rz * turned : -5 * up * (1 - fall) };
-    draw(cv, { ...o, v: from.v, at, pull: [1 - both(off), 1 - both(off), 1] });
+    // what it is without its colour is under it, where the colour runs off
+    draw(cv, { ...o, at, pull: [1, 1, 0] });
+    draw(cv, { ...o, v: from.v, at, keep: true, pull: [1 - both(off), 1 - both(off), 1] });
   }, () => (o.wait ? wait(cv) : rest(cv)));
 };
 /** Not answering: picture and inks look for each other, come almost together, and part again. */

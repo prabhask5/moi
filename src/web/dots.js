@@ -97,6 +97,8 @@ const dark = (name, x, y) => {
 };
 /** What stands out of an object by itself, and where its lower edge is: the handset of the telephone. */
 const HAND = { phone: 0.46 };
+/** The rest goes on under it by so much: no gap opens where it is lifted. */
+const UNDER = 0.06;
 /** How what has fallen over lies. */
 export const FELL = { y: 0.03, rz: -13 };
 /** Where (u, v) of a picture was before the object was moved: `m` {x, y} in parts of the picture, rz in degrees, s. */
@@ -246,7 +248,7 @@ export const draw = (cv, o) => {
     if (at_) [u, v] = before(at_, u, v);
     if (!hand) return dark(o.n, u, v);
     const [a, b] = before(hand, u, v), up = b < HAND[o.n] ? dark(o.n, a, b) : 0;
-    return Math.max(up, v >= HAND[o.n] ? dark(o.n, u, v) : 0);
+    return Math.max(up, v >= HAND[o.n] - UNDER ? dark(o.n, u, v) : 0);
   };
   const colour = (set, i) => (set[i] === "faint" ? (isNight ? "#8488B0" : null) : set[i] && P[set[i]]);
   const inside = (p, paint) => {
@@ -298,7 +300,7 @@ export const draw = (cv, o) => {
     if (at_) stands(at_);
     if (hand) {
       const edge = HAND[n] * 100;
-      for (const [top, tall, m] of [[edge, 200, null], [-100, 100 + edge, hand]]) {
+      for (const [top, tall, m] of [[edge - 100 * UNDER, 200, null], [-100, 100 + edge, hand]]) {
         x.save();
         if (m) stands(m);
         x.beginPath();

@@ -24,17 +24,19 @@ type Tap = [at: number, design: string, app: string];
  * much later the app begins: its page turns softly into the opening's first picture, where the design has no page.
  */
 type Look = { scene: string; page: string; at: number[]; most?: number; taps?: Tap[]; before?: string; later?: number };
+// A telephone that rings hops as a whole, and what is down lies on its side: both were designed anew after this
+// design, for the iPhone app and for this one. Three looks may differ by as much as that is.
 const PHONE: Look[] = [
   { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.7, later: 220 },
   { scene: "home", page: "home", at: [60, 200, 400, 700, 3000] },
-  { scene: "home", page: "home", at: [2700, 3100], taps: [[2000, '.nold [data-do="oldkeep"]', '[data-do="answer:no"]']] },
-  { scene: "home", page: "home", at: [2200, 2600], taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
+  { scene: "home", page: "home", at: [2700, 3100], most: 1, taps: [[2000, '.nold [data-do="oldkeep"]', '[data-do="answer:no"]']] },
+  { scene: "home", page: "home", at: [2200, 2600], most: 2.3, taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
   { scene: "home-phone", page: "noring", at: [2500] },
   { scene: "stopped", page: "daemon", at: [2500] },
   { scene: "apps", page: "apps", at: [300, 3000] },
   { scene: "apps", page: "apps", at: [2100, 2250, 2500, 3500], most: 1.1, taps: [[2000, '[data-go="app:Photos"]', '[data-go="/apps/photos"]']] },
   { scene: "app-page", page: "app:Photos", at: [3000] },
-  { scene: "app-down", page: "app:Media", at: [3000] },
+  { scene: "app-down", page: "app:Media", at: [3000], most: 1.4 },
   { scene: "ask-moved", page: "changed", at: [2500] },
   { scene: "ask-late", page: "expired", at: [400, 2500] },
   { scene: "ask-denied", page: "denied", at: [300, 800, 1200, 1600, 3000] },
