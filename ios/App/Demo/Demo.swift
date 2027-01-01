@@ -79,6 +79,7 @@
       }
       if how.connected, let address = try? Address(typed: World.address) {
         Account(address: address, token: World.token).keep(in: pocket)
+        if how.manner != .well { await world.behave(how.manner) }
         await moi.start()
         for _ in 0..<200 where moi.stage != .open && how.waits {
           try? await Task.sleep(for: .milliseconds(10))
@@ -114,6 +115,8 @@
       var path: String?
       var connected = true
       var waits = true
+      /// How the server behaves from the start.
+      var manner = World.Manner.well
       var news = false
       /// Locked: with Face ID, or without.
       var lock: Bool?
@@ -125,7 +128,8 @@
       _ scene: String?, _ path: String, then: (@MainActor (Desk, World) async -> Void)? = nil
     ) -> Step { Step(scene: scene, path: path, then: then) }
 
-    static let all: [String: Step] = {
+    static let all = made()
+    private static func made() -> [String: Step] {
       var all: [String: Step] = [
         "home": at(nil, "/"),
         "opening": at(nil, "/"),
@@ -136,10 +140,10 @@
         "lock-not-recognised": Step(path: "/", lock: true, face: false),
         "lock-keys": Step(path: "/", lock: false),
         "choose-passcode": at(nil, "/settings/lock") { desk, _ in desk.choosing = .lock },
-        "slow": Step(waits: false) { _, world in await world.behave(.silent) },
-        "nothing-answers": Step(waits: false) { _, world in await world.behave(.gone) },
+        "slow": Step(waits: false, manner: .silent),
+        "nothing-answers": Step(waits: false, manner: .gone),
         "no-signal": Step(path: "/") { desk, _ in desk.moi.signal(false) },
-        "stopped": Step(waits: false) { _, world in await world.behave(.stopped) },
+        "stopped": Step(waits: false, manner: .stopped),
         "mute": at(nil, "/apps") { desk, _ in
           if let app = desk.moi.apps.first { desk.mute(app) }
         },
@@ -180,7 +184,7 @@
         all[scene.replacing("/", with: "-")] = at(scene, path)
       }
       return all
-    }()
+    }
 
     /// The board's scenes, and the page each of them is.
     private static let scenes: [(String, String)] = [
