@@ -80,7 +80,7 @@ final class FingerTests: XCTestCase {
     app.buttons["Terminal"].tap()
     sees(app, "Open Terminal?")
     types(app, "123456")
-    XCTAssertTrue(app.buttons["esc"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Escape"].waitForExistence(timeout: 10))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
     app.typeText("ls\n")
     app.swipeDown()

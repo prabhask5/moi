@@ -145,7 +145,7 @@ final class Desk {
   /// From a notification, a widget, a link, or the icon.
   func open(path: String) {
     let place = Place(path: path)
-    over = nil
+    closes()
     if Place.tabs.contains(place) { return place == top.place ? () : turn(to: place) }
     guard place != top.place else { return }
     let root = place.tab ?? .home

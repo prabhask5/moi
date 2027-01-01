@@ -158,10 +158,7 @@
         "restart": at(nil, "/apps") { desk, _ in
           if let app = desk.moi.apps.first { desk.restart(app) }
         },
-        "passcode-sheet": at(nil, "/terminal-asked") { desk, _ in
-          desk.replaces(.home)
-          desk.terminal()
-        },
+        "passcode-sheet": at(nil, "/") { desk, _ in desk.terminal() },
         "stamp": at("questions/the-question", "/approve/photos") { desk, _ in
           desk.stamp.hangs()
           desk.prove(
