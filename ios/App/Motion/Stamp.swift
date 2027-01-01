@@ -181,6 +181,7 @@ private struct GivesWay: ViewModifier {
 
 /// The mark the stamp leaves. With a `StampTool` it is where that one falls, and is not there before.
 struct StampMark: View {
+  typealias Kind = Word
   enum Word: String { case approved = "APPROVED", denied = "DENIED" }
   let word: Word
   let line: String
