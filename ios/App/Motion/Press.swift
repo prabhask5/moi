@@ -213,7 +213,7 @@ final class Press {
     )
   }
 
-  /// What the first pass draws into; each view has its own.
+  /// What the first drawing goes into; each view has its own.
   final class Targets {
     fileprivate let width: Int, height: Int
     fileprivate let many: [any MTLTexture], depth: any MTLTexture
@@ -244,7 +244,7 @@ final class Press {
   }
 
   /// Draws one picture. `scale` is how many points of the chip make one of the screen; `fine` how much of that the
-  /// first pass has.
+  /// first drawing has.
   func draw(
     _ p: Pressing, into texture: any MTLTexture, points: CGSize, targets: inout Targets?,
     fine: Double,
@@ -401,7 +401,7 @@ struct PressView: UIViewRepresentable {
     private var link: CADisplayLink?
     private var began: CFTimeInterval?
     private var targets: Press.Targets?
-    /// An old chip draws the first pass with half the points. The dots stay as fine as the screen.
+    /// An old chip draws the first drawing with half the points. The dots stay as fine as the screen.
     private static let fine = (Press.shared?.device.supportsFamily(.apple8) ?? false) ? 0.67 : 0.5
 
     private final class Turns {

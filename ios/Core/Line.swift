@@ -197,7 +197,7 @@ public final class Line {
     return true
   }
 
-  /// A command another page asked for: it is typed once the prompt stands there. The return is the owner's to press.
+  /// A command another page asked for: it is typed once the prompt stands there. The return is the user's to press.
   public func types(_ command: String) {
     // (a line break in it would be that return)
     toType = command.split(whereSeparator: \.isNewline).joined(separator: " ")

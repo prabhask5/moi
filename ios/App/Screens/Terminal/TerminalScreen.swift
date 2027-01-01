@@ -131,10 +131,11 @@ final class TerminalScreen: TerminalView {
     frames?.isPaused = false
   }
 
+  private static let clear = "\u{1B}[H\u{1B}[J\u{1B}[3J"  // words-ok: a terminal's "clear"
   /// As before any program changed it, and empty.
   private static let anew = Data(
     ("\u{1B}[?1049l\u{1B}[r\u{1B}[?6l\u{1B}[?7h\u{1B}[?1l\u{1B}>\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l"
-      + "\u{1B}[?1006l\u{1B}[?2004l\u{1B}[?25h\u{1B}[0m\u{1B}[H\u{1B}[J\u{1B}[3J").utf8)
+      + "\u{1B}[?1006l\u{1B}[?2004l\u{1B}[?25h\u{1B}[0m" + clear).utf8)
 
   fileprivate func takesIn() {
     guard !coming.isEmpty else {

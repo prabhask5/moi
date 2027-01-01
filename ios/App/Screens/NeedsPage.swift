@@ -1,7 +1,7 @@
 import Core
 import SwiftUI
 
-/// Home: what needs the owner, how the server is, and what was last.
+/// Home: what needs the user, how the server is, and what was last.
 struct HomePage: View {
   @Environment(Desk.self) private var desk
   @State private var rings = 0
@@ -75,7 +75,7 @@ extension Numbers {
   }
 }
 
-/// One thing that needs the owner.
+/// One thing that needs the user.
 struct NeedRow: View {
   let need: Need
   @Environment(Desk.self) private var desk

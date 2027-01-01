@@ -15,7 +15,7 @@ public struct Sign: Hashable, Sendable, Codable {
   }
 }
 
-/// Something that needs the owner.
+/// Something that needs the user.
 public struct Need: Identifiable, Hashable, Sendable {
   public enum Kind: Hashable, Sendable {
     /// A session asks. Opens `/approve/<id>`.
@@ -463,7 +463,7 @@ public struct Approval: Identifiable, Hashable, Sendable {
     public let link: String?
     public var id: String { name }
   }
-  /// What the session answered in the owner's place.
+  /// What the session answered in the user's place.
   public struct Answered: Hashable, Sendable {
     public let question: String
     public let answer: String

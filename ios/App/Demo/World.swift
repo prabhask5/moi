@@ -838,6 +838,7 @@
     var closedWith: Int? { code.value }
     private let code = Code()
 
+    private static let clear = "\u{1B}[H\u{1B}[J\u{1B}[3J"  // words-ok: a terminal's "clear"
     private func print(_ text: String) { tap.yield(.data(Data(text.utf8))) }
 
     func send(_ frame: Frame) async throws {
@@ -855,9 +856,9 @@
             return
           }
           await state.lets(true)
-          print("\u{1B}[H\u{1B}[J\u{1B}[3J" + Self.prompt)
+          print(Self.clear + Self.prompt)
         } else if it["new"] == true {
-          print("\u{1B}[H\u{1B}[J\u{1B}[3J" + Self.prompt)
+          print(Self.clear + Self.prompt)
         }
       case .data(let bytes):
         for letter in String(decoding: bytes, as: UTF8.self) {
