@@ -407,12 +407,14 @@ fn poured(cx: &Cx, req: &Request, out: &mut dyn Write) -> std::io::Result<()> {
     let mut stirred = false;
     event(out, "ready", "{}")?;
     loop {
-        let mut now = None;
+        let mut now = Ok(None);
         within(cx, req, |here| {
-            now = super::api::who(here).map(|who| (super::state::whole(here, &who), who.key().to_string()));
+            now = super::api::who(here)
+                .map(|who| who.map(|who| (super::state::whole(here, &who), who.key().to_string())));
             crate::mcp::http::Response::default()
         });
-        let Some((state, device)) = now else { return Ok(()) };
+        // (ended too where nobody can say who it is: it comes again, and hears it then)
+        let Ok(Some((state, device))) = now else { return Ok(()) };
         // what went wrong is told before the state that says that nothing is at work any more
         let looked = Instant::now();
         let troubles = cx.live.troubles(&device, told);

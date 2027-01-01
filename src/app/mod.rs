@@ -5,6 +5,7 @@
 //! JSON object ([`state`]); every button is a moi command ([`acts`]), run with the same lock, the same
 //! line in the log and the same undo as at the terminal.
 
+pub mod activity;
 pub mod acts;
 pub mod alerts;
 pub mod api;
@@ -13,6 +14,7 @@ pub mod devices;
 pub mod live;
 pub mod metrics;
 pub mod passcode;
+pub mod phones;
 pub mod push;
 pub mod session;
 pub mod state;

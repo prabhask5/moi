@@ -14,7 +14,7 @@ use rusqlite::Connection;
 
 use super::push::{Push, send};
 use super::state::QUIET;
-use super::{apps, devices};
+use super::{apps, devices, phones};
 use crate::docker::Docker;
 use crate::mcp::app::{Cx, hostname};
 use crate::state::StateDir;
@@ -72,7 +72,8 @@ impl Watch {
         let Ok(loaded) = crate::config::load(cx.host.as_ref(), &cx.paths) else { return };
         let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
         let Ok(db) = state.open_db(cx.host.as_ref()) else { return };
-        if !loaded.config.monitors.kuma.enabled || devices::all(&db).is_empty() {
+        let nobody = devices::all(&db).is_empty() && !phones::rings(&db);
+        if !loaded.config.monitors.kuma.enabled || nobody {
             return;
         }
         let Some(name) = hostname(&loaded) else { return };
@@ -91,7 +92,10 @@ impl Watch {
             return;
         }
         *version = counter;
-        let ring = |push: &Push| send(&cx.host, &db, &origin, push, true, 0);
+        let ring = |push: &Push| {
+            phones::ring(&cx.host, &loaded.config, &db, &origin, push, 0);
+            send(&cx.host, &db, &origin, push, true, 0);
+        };
         let list = || apps::list(&cx.host, &loaded, &db).unwrap_or_default();
         if owes {
             db.set_setting(TOLD, &boot.to_string());
@@ -225,6 +229,7 @@ pub fn tells(turn: &Turn, list: &[apps::App], db: &Db, now: i64) -> Option<Push>
         go: app.map_or_else(|| "/server".into(), |a| format!("/apps/{}", a.id)),
         about: format!("monitor {}", turn.monitor),
         lasts: 3600,
+        urgent: !turn.up,
     })
 }
 
@@ -248,5 +253,6 @@ pub fn not_back(down: &[Turn], list: &[apps::App], db: &Db, now: i64) -> Option<
         go: "/".into(),
         about: "boot".into(),
         lasts: 3600,
+        urgent: true,
     })
 }

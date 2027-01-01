@@ -36,6 +36,9 @@ fn protocol(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
+/// The longest head of an answer.
+const HEAD: u64 = 64 * 1024;
+
 /// What to send. `target` is the request target (`/path?query`), `host` the `Host` header.
 pub(crate) struct Request<'a> {
     pub method: &'a str,
@@ -79,7 +82,9 @@ pub(crate) fn request(mut conn: Box<dyn Conn>, req: &Request<'_>) -> io::Result<
 
     let mut reader = BufReader::new(conn);
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    // whoever answers may be nobody moi knows: a head has an end
+    let mut head = std::io::Read::take(&mut reader, HEAD);
+    head.read_line(&mut line)?;
     let mut parts = line.split_whitespace();
     let status = match (parts.next(), parts.next().and_then(|s| s.parse::<u16>().ok())) {
         (Some(version), Some(status)) if version.starts_with("HTTP/1.") => status,
@@ -88,8 +93,8 @@ pub(crate) fn request(mut conn: Box<dyn Conn>, req: &Request<'_>) -> io::Result<
     let mut headers = Vec::new();
     loop {
         line.clear();
-        if reader.read_line(&mut line)? == 0 {
-            return Err(protocol("connection closed in the response headers"));
+        if head.read_line(&mut line)? == 0 {
+            return Err(protocol("connection closed in the response headers, or they have no end"));
         }
         let trimmed = line.trim_end();
         if trimmed.is_empty() {

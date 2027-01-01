@@ -660,6 +660,9 @@
     "summary": "Sign this browser out, or every one. Tokens go on working.",
     "security": [
      {
+      "token": []
+     },
+     {
       "cookie": []
      }
     ],
@@ -681,7 +684,10 @@
       "$ref": "#/components/responses/SignedOut"
      },
      "403": {
-      "$ref": "#/components/responses/NotForTokens"
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
      }
     },
     "requestBody": {
@@ -694,18 +700,27 @@
          "everywhere": {
           "type": "boolean",
           "description": "Every browser, this one too."
+         },
+         "proof": {
+          "$ref": "#/components/schemas/Proof",
+          "description": "Needed with a token, left out by a browser."
          }
         }
        }
       }
      }
-    }
+    },
+    "x-proof": "passcode",
+    "description": "With a token, which sends the passcode as `proof`: without `everywhere` the token itself is stopped, with it every browser is signed out and tokens go on."
    }
   },
   "/api/v1/passcode": {
    "post": {
     "summary": "Choose another passcode.",
     "security": [
+     {
+      "token": []
+     },
      {
       "cookie": []
      }
@@ -728,7 +743,7 @@
       "$ref": "#/components/responses/SignedOut"
      },
      "403": {
-      "$ref": "#/components/responses/NotForTokens"
+      "$ref": "#/components/responses/NotAllowed"
      },
      "429": {
       "$ref": "#/components/responses/Wait"
@@ -755,7 +770,9 @@
        }
       }
      }
-    }
+    },
+    "x-proof": "passcode",
+    "description": "Nobody is signed out by it, and tokens go on working. A token sends the passcode there is as `proof`."
    }
   },
   "/api/v1/passkeys": {
@@ -965,6 +982,196 @@
     }
    }
   },
+  "/api/v1/push/app": {
+   "post": {
+    "summary": "An iPhone app says where it is reached while it is closed: the address its standards dashboard gave it. The last one counts.",
+    "security": [
+     {
+      "token": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "It is kept.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Done"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "endpoint": {
+          "type": "string",
+          "pattern": "^https://[A-Za-z0-9.-]+/hooks/apps/push/[A-Za-z0-9_-]{43}$",
+          "description": "The address, as the dashboard gave it."
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "device",
+           "activity",
+           "activity_start"
+          ],
+          "default": "device",
+          "description": "`device`: notifications. `activity`: one Live Activity that is shown. `activity_start`: lets moi start them."
+         },
+         "keys": {
+          "type": "object",
+          "description": "Of `device`, and needed there: what a notification is sealed with (RFC 8291).",
+          "properties": {
+           "p256dh": {
+            "type": "string",
+            "description": "The app's P-256 key, 65 bytes as base64url."
+           },
+           "auth": {
+            "type": "string",
+            "description": "16 random bytes as base64url."
+           }
+          },
+          "required": [
+           "p256dh",
+           "auth"
+          ]
+         },
+         "wants": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Of `device`: `asks`, `window`, `who`, `down`. Of `activity_start`: `approval`, `window`, `update`, `backup`, `boot`. Left out: all. A word moi doesn't know does nothing."
+         },
+         "about": {
+          "type": "string",
+          "description": "Of `activity`, and needed there: which one it is, as its attributes have it."
+         }
+        },
+        "required": [
+         "endpoint"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "It is not reached there any more. Also right where it never was.",
+    "security": [
+     {
+      "token": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "It is forgotten.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Done"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/NotUnderstood"
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "endpoint": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "endpoint"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/push/app/test": {
+   "post": {
+    "summary": "The test, to every iPhone registered with this token; answered once its dashboard has answered. Once in five seconds.",
+    "security": [
+     {
+      "token": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "What became of it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "sent": {
+           "type": "integer"
+          },
+          "failed": {
+           "type": "integer"
+          },
+          "removed": {
+           "type": "integer",
+           "description": "Its dashboard doesn't know them any more: ask it for another address."
+          },
+          "error": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "description": "Why the last that failed did, as a sentence to show."
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotAllowed"
+     },
+     "429": {
+      "$ref": "#/components/responses/Wait"
+     }
+    }
+   }
+  },
   "/api/v1/terminal/challenge": {
    "get": {
     "summary": "What a browser needs to open Terminal with a passkey.",
@@ -1098,7 +1305,7 @@
     }
    },
    "NotAllowed": {
-    "description": "Not without a proof: `needs_proof` (send one), `wrong_passcode`, or `not_allowed`.",
+    "description": "Not without a proof: `needs_proof` (send one), `wrong_passcode`, or `not_allowed`; `not_for_tokens` for what is a browser's alone.",
     "content": {
      "application/json": {
       "schema": {
@@ -1377,6 +1584,20 @@
      "demo": {
       "type": "boolean",
       "description": "Whether /demo is open."
+     },
+     "push_key": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "moi's own key for pushes, 65 bytes as base64url: an iPhone app names it to its standards dashboard as who may ring it."
+     },
+     "proof": {
+      "type": "array",
+      "items": {
+       "const": "passcode"
+      },
+      "description": "What a token may send as its proof for what it may not do alone."
      }
     },
     "required": [
@@ -1655,7 +1876,7 @@
      },
      {
       "type": "object",
-      "description": "Sign a device out. Not for a token.",
+      "description": "Sign a device out. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about"
@@ -1675,8 +1896,12 @@
         "required": [
          "id"
         ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",
@@ -1839,7 +2064,7 @@
      },
      {
       "type": "object",
-      "description": "Remove a passkey; whoever came in with it is signed out. Its proof is made for `passkey remove:<id>`. Not for a token.",
+      "description": "Remove a passkey; whoever came in with it is signed out. Its proof is made for `passkey remove:<id>`. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about",
@@ -1864,7 +2089,8 @@
        "proof": {
         "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",
@@ -1972,7 +2198,7 @@
      },
      {
       "type": "object",
-      "description": "Make a token. The answer has `token`, this once. Its proof is made for `token make`. Not for a token.",
+      "description": "Make a token. The answer has `token`, this once. Its proof is made for `token make`. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about",
@@ -1994,11 +2220,12 @@
        "proof": {
         "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",
-      "description": "Stop a token: its streams end at once. Not for a token.",
+      "description": "Stop a token: its streams end at once. With a token only with the passcode as `proof`.",
       "required": [
        "what",
        "about"
@@ -2018,8 +2245,12 @@
         "required": [
          "id"
         ]
+       },
+       "proof": {
+        "$ref": "#/components/schemas/Proof"
        }
-      }
+      },
+      "x-proof": "passcode"
      },
      {
       "type": "object",

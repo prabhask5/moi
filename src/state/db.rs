@@ -459,6 +459,23 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE mcp_boards ADD COLUMN stops INTEGER;
     ",
     },
+    Migration {
+        version: 23,
+        name: "iPhone apps that ring",
+        sql: "
+        -- where an iPhone app is reached while it is closed: an address of the dashboard it came from
+        CREATE TABLE app_phones (
+            endpoint TEXT PRIMARY KEY,                 -- a phone, or an activity on its lock screen
+            kind     TEXT NOT NULL,                    -- device, activity, activity_start
+            p256dh   TEXT NOT NULL,                    -- what a push to a device is sealed with
+            auth     TEXT NOT NULL,
+            wants    TEXT,                             -- JSON: the kinds it wants; null: all
+            about    TEXT NOT NULL,                    -- which activity it is
+            app      TEXT NOT NULL,                    -- the API token it came with, and goes with
+            made     INTEGER NOT NULL
+        );
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.
