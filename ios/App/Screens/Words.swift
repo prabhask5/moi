@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Standards
 
 // What only the pages say. Times, sizes and the titles are Core's `Say`.
 extension Say {
@@ -35,4 +36,13 @@ extension [String?] {
   func dotted() -> String {
     compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
   }
+}
+
+/// How a page stands at a step that no server's state makes: its other half, something opened.
+func isStep(_ id: String) -> Bool {
+  #if STEPS
+    Standards.demo == id
+  #else
+    false
+  #endif
 }

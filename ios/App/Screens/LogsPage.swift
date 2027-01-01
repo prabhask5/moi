@@ -4,7 +4,7 @@ import SwiftUI
 /// What changed on the server, why and who asked; and what moi ran by itself.
 struct LogsPage: View {
   @Environment(Desk.self) private var desk
-  @State private var half = 0
+  @State private var half = isStep("server-jobs") ? 1 : 0
   @State private var open: String?
 
   var body: some View {
@@ -24,6 +24,7 @@ struct LogsPage: View {
         if half == 1 { jobs(logs) } else { changes(logs) }
       }
     }
+    .onAppear { if isStep("server-a-change-opened-one-undone") { open = logs.changes.first?.id } }
   }
 
   @ViewBuilder private func jobs(_ logs: Logs) -> some View {

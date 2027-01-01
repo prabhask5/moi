@@ -6,7 +6,7 @@ struct ApprovalPage: View {
   let id: String
   @Environment(Desk.self) private var desk
   @State private var hours = 0
-  @State private var denies = false
+  @State private var denies = isStep("questions-say-why-if-you-like")
   @State private var reason = ""
   @State private var typed: [String: String] = [:]
   @State private var misses = false

@@ -40,6 +40,14 @@ struct SecretsPage: View {
       }
     }
     .onDisappear { shown = nil }
+    .onAppear {
+      #if STEPS
+        if isStep("server-shown-for-half-a-minute"), let first = all.first {
+          let until = Date.now.addingTimeInterval(30)
+          shown = Shown(id: first.id, value: "FAKE7Yw3bLx9Kq2TnVb4", until: until)
+        }
+      #endif
+    }
     .task(id: shown) {
       guard let until = shown?.until else { return }
       try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
@@ -234,20 +242,23 @@ private struct Flying: View {
 
   var body: some View {
     let to = CGPoint(x: screen.width / 2, y: screen.top + 39 + 190 * 0.62)
+    let (count, began, from, pink) = (still ? 0 : count, began, from, Ink.pink)
     TimelineView(.animation(paused: still)) { time in
-      Canvas { c, _ in
-        let ms = time.date.timeIntervalSince(began) * 1000
-        for i in 0..<(still ? 0 : count) {
+      let ms = time.date.timeIntervalSince(began) * 1000
+      // (SwiftUI may draw it on a thread of its own)
+      Canvas { @Sendable c, _ in
+        for i in 0..<count {
           let t = (ms - Double(i) * 24) / 620
           guard t > 0, t < 1 else { continue }
-          c.fill(dot(i, t, to), with: .color(Ink.pink))
+          c.fill(Self.dot(i, t, from, to), with: .color(pink))
         }
       }
     }
     .accessibilityHidden(true)
   }
 
-  private func dot(_ i: Int, _ t: Double, _ to: CGPoint) -> Path {
+  private nonisolated static func dot(_ i: Int, _ t: Double, _ from: CGRect, _ to: CGPoint) -> Path
+  {
     let n = Double(i)
     let a = CGPoint(x: from.minX + 31 + n * 9, y: from.midY + 8)
     let over = CGPoint(x: (a.x + to.x) / 2 - 40 + n * 4, y: min(a.y, to.y) - 50 - n * 3)

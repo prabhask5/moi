@@ -15,7 +15,7 @@ extension Level {
 /// MCP: who may use moi, what is open now, and what they did.
 struct SessionsPage: View {
   @Environment(Desk.self) private var desk
-  @State private var half = 0
+  @State private var half = isStep("mcp-what-they-did") || isStep("mcp-no-call-yet") ? 1 : 0
   @State private var hours = 4
 
   var body: some View {
