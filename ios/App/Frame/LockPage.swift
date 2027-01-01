@@ -50,21 +50,16 @@ struct LockPage: View {
       case .looks:
         Feel.play(.tick)
         padlock.looks = true
-        desk.isle.say(Isle.News(key: "face", mark: .face, title: "Face ID"))
       case .knew:
-        desk.isle.take(back: "face")
         Task { await goes() }
       case .failed:
-        desk.isle.take(back: "face")
         padlock.refused()
         typing.says = "Not recognised."
         AccessibilityNotification.Announcement("Not recognised.").post()
       case .no:
-        desk.isle.take(back: "face")
         padlock.looks = false
       }
     }
-    .onDisappear { desk.isle.take(back: "face") }
   }
 
   private var keys: some View {

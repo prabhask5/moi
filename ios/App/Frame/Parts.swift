@@ -179,8 +179,10 @@ struct Row<Lead: View, End: View>: View {
   }
 
   var body: some View {
+    // (a switch and an arrow find room beside the largest letters, too)
+    let under = type.isAccessibilitySize && !(End.self == Toggle2.self || End.self == Arrow.self)
     let way =
-      type.isAccessibilitySize
+      under
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
       : AnyLayout(HStackLayout(spacing: 12))
     way {
@@ -235,10 +237,16 @@ struct Lead: View {
 
   var body: some View {
     Button(action: action) {
-      Row(title, line, end: { Drawn(sign, line: 1.8).frame(width: 20, height: 20).opacity(0.7) })
+      Row(title, line, end: { Arrow(sign: sign) })
     }
     .buttonStyle(Gives())
   }
+}
+
+/// Where a row leads.
+struct Arrow: View {
+  let sign: Glyph
+  var body: some View { Drawn(sign, line: 1.8).frame(width: 20, height: 20).opacity(0.7) }
 }
 
 /// A card that says one thing, and offers something.

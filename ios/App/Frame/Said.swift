@@ -81,7 +81,9 @@ struct SaidView: View {
     .frame(minHeight: 54)
     .overlay(alignment: .bottomLeading) { Left(said: said, whole: it.button == nil ? 4 : 6) }
     .clipShape(.rect(cornerRadius: 27, style: .continuous))
-    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 27, style: .continuous))
+    .glassEffect(
+      .regular.tint(Ink.paper.opacity(0.6)).interactive(),
+      in: .rect(cornerRadius: 27, style: .continuous))
   }
 
   /// The line of its time runs out. It is one movement handed over whole, and stands still while it is held.

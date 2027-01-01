@@ -21,9 +21,10 @@ struct Root: View {
   var body: some View {
     GeometryReader { room in
       // (all of the glass is the app's: what the clock and the edge take is told to the pages)
+      let edges = room.safeAreaInsets
       let size = ScreenSize(
-        width: room.size.width, height: room.size.height, top: room.safeAreaInsets.top,
-        bottom: room.safeAreaInsets.bottom)
+        width: room.size.width, height: room.size.height + edges.top + edges.bottom,
+        top: edges.top, bottom: edges.bottom)
       ZStack {
         Color.black.ignoresSafeArea()
         if let owner = Updates.shared.closed {
@@ -33,9 +34,11 @@ struct Root: View {
         }
         IsleView(isle: desk.isle)
       }
+      .frame(width: size.width, height: size.height)
+      .offset(y: -edges.top)
       .environment(\.screen, size)
     }
-    .ignoresSafeArea()
+    .ignoresSafeArea(.keyboard)
     .environment(desk)
     .preferredColorScheme(
       desk.top.place == .terminal && !desk.lock.isLocked ? .dark : desk.choices.scheme

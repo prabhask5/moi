@@ -16,12 +16,14 @@ struct Sheets: View {
           .accessibilityHidden(true)
           .transition(.opacity)
         VStack(spacing: 0) {
-          Capsule().fill(Ink.quiet.opacity(0.55)).frame(width: 38, height: 5).padding(.top, 9)
+          Capsule().fill(Ink.quiet.opacity(0.55)).frame(width: 38, height: 5)
+            .padding(.top, 9).zIndex(1)
           inside(over)
             .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 30)
         }
         .frame(maxWidth: .infinity)
         .foregroundStyle(Ink.text)
+        .clipShape(.rect(cornerRadius: 48, style: .continuous))
         .contentShape(.rect)
         .glassEffect(
           .regular.tint(Ink.paper.opacity(0.66)), in: .rect(cornerRadius: 48, style: .continuous)

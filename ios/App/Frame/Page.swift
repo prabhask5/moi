@@ -72,7 +72,7 @@ struct Page<Content: View, End: View>: View {
         .padding(.top, art.isNone ? screen.top + 63 : 18)
         .padding(.horizontal, 20)
         .padding(.bottom, dock > 0 ? dock + 34 : bare ? 60 : 132)
-        .frame(maxWidth: .infinity, minHeight: max(screen.height - 150, 0), alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: max(screen.height - 150, 0), alignment: .topLeading)
         .background { Paper() }
         .zIndex(1)
       }

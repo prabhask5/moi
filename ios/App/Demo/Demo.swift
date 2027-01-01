@@ -67,7 +67,8 @@
       let world = World(how.scene, still: Standards.still)
       let pocket = Pocket()
       let folder = URL.temporaryDirectory.appending(path: "step-\(UUID().uuidString)")
-      let moi = Moi(transport: world, sockets: world, vault: pocket, folder: folder)
+      let moi = Moi(
+        transport: world, sockets: world, vault: pocket, folder: folder, pace: how.pace)
       let choices = Choices(in: nil)
       let ringer = Ringer(choices)
       let lock = Lock(in: pocket, rounds: 1000, biometry: Faces(knows: how.face))
@@ -118,6 +119,8 @@
       /// How the server behaves from the start.
       var manner = World.Manner.well
       var news = false
+      /// How soon it says that nothing answers.
+      var pace = Moi.Pace()
       /// Locked: with Face ID, or without.
       var lock: Bool?
       var face: Bool?
@@ -129,6 +132,11 @@
     ) -> Step { Step(scene: scene, path: path, then: then) }
 
     static let all = made()
+    private static var quick: Moi.Pace {
+      var it = Moi.Pace()
+      (it.old, it.nothing) = (.milliseconds(100), .milliseconds(200))
+      return it
+    }
     private static func made() -> [String: Step] {
       var all: [String: Step] = [
         "home": at(nil, "/"),
@@ -141,7 +149,7 @@
         "lock-keys": Step(path: "/", lock: false),
         "choose-passcode": at(nil, "/settings/lock") { desk, _ in desk.choosing = .lock },
         "slow": Step(waits: false, manner: .silent),
-        "nothing-answers": Step(waits: false, manner: .gone),
+        "nothing-answers": Step(waits: false, manner: .gone, pace: quick),
         "no-signal": Step(path: "/") { desk, _ in desk.moi.signal(false) },
         "stopped": Step(waits: false, manner: .stopped),
         "mute": at(nil, "/apps") { desk, _ in
@@ -154,7 +162,13 @@
           desk.replaces(.home)
           desk.terminal()
         },
-        "stamp": at("questions/the-stamp-hangs-over-it", "/approve/photos"),
+        "stamp": at("questions/the-question", "/approve/photos") { desk, _ in
+          desk.stamp.hangs()
+          desk.prove(
+            "Approve it?", "Claude, checks asked: 3 changes.", stay: "Not yet",
+            digits: { desk.stamp.digits = $0 }, off: { desk.stamp.goes() }
+          ) { _, _ in .wrongPasscode }
+        },
         "terminal": at(nil, "/") { desk, _ in
           if await desk.shell.open(passcode: World.passcode).isDone { desk.replaces(.terminal) }
         },

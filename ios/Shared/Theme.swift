@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// moi's inks. Each is two colours, by night and by day; views take them as `Ink.pink`, `Ink.text`.
-enum Ink {
+nonisolated enum Ink {
   static let paper = two(0x17181F, 0xF5F0E6)
   static let text = two(0xE6E3F4, 0x2B3A8F)
   static let quiet = two(0xA8A6C2, 0x56608F)
@@ -29,8 +29,11 @@ enum Ink {
   static let onTerminal = two(0xE6E3F4, 0xF5F0E6)
 
   static func two(_ night: UInt32, _ day: UInt32, _ a: Double = 1, _ b: Double = 1) -> Color {
+    // (SwiftUI asks for it on the thread that draws)
     Color(
-      uiColor: UIColor { $0.userInterfaceStyle == .dark ? .of(night, a) : .of(day, b) })
+      uiColor: UIColor { @Sendable (traits: UITraitCollection) -> UIColor in
+        traits.userInterfaceStyle == .dark ? .of(night, a) : .of(day, b)
+      })
   }
 }
 
