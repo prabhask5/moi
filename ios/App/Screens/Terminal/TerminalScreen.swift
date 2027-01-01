@@ -54,6 +54,7 @@ final class TerminalScreen: TerminalView {
     // (it would drop what is selected at each new line; a tap is told below)
     allowMouseReporting = false
     linkReporting = .none
+    caretViewTracksFocus = false  // (whole, also while the keyboard is away)
     keyboardAppearance = .dark
     keyboardDismissMode = .interactive
     contentInsetAdjustmentBehavior = .never

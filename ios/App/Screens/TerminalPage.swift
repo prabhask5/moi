@@ -10,7 +10,7 @@ struct TerminalPage: View {
   private var isNight: Bool {
     let scene = UIApplication.shared.connectedScenes.first
     return desk.choices.night
-      ?? ((scene as? UIWindowScene)?.traitCollection.userInterfaceStyle != .light)
+      ?? ((scene as? UIWindowScene)?.screen.traitCollection.userInterfaceStyle != .light)
   }
 
   var body: some View {
