@@ -363,7 +363,8 @@ import Wire
     let files = try FileManager.default.contentsOfDirectory(
       at: it.folder, includingPropertiesForKeys: nil)
     #expect(!files.isEmpty)
-    for file in files {
+    // (what is being written has another name for a moment)
+    for file in files where !file.lastPathComponent.hasPrefix(".") {
       let text = String(decoding: try Data(contentsOf: file), as: UTF8.self)
       #expect(!text.contains("FAKE-example-value") && !text.contains(World.token))
       #expect(!text.contains("\"" + World.passcode + "\""))
