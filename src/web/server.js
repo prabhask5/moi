@@ -8,11 +8,11 @@ const raw = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g,
 const failed = (message, more) => Object.assign(new Error(message), more);
 
 /** Ask moi. What stands in front of it may want its own sign-in again: the page is loaded anew for that. */
-const ask = async (path, body, at = API) => {
+const ask = async (path, body, at = API, method = body === undefined ? "GET" : "POST") => {
   let r;
   try {
     // a phone that was asleep may still hold a connection nothing comes over any more
-    r = await fetch(at + path, { signal: AbortSignal.timeout(body === undefined ? 12000 : 25000), method: body === undefined ? "GET" : "POST", credentials: "same-origin", redirect: "manual", headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    r = await fetch(at + path, { signal: AbortSignal.timeout(body === undefined ? 12000 : 25000), method, credentials: "same-origin", redirect: "manual", headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw failed("moi can't be reached", { away: true });
   }
@@ -190,6 +190,12 @@ export const rings = async () => {
   const took = await rang;
   await ask("/rang", {});
   return took;
+};
+/** It rings no more, and its push service forgets it. */
+export const hush = async () => {
+  await ask("/push", undefined, API, "DELETE");
+  const worker = await navigator.serviceWorker?.getRegistration();
+  await (await worker?.pushManager?.getSubscription())?.unsubscribe().catch(() => {});
 };
 
 // ------------------------------------------------------------------ pages nobody is signed in for

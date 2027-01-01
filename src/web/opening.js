@@ -5,6 +5,8 @@ import { INK, both, clamp, lerp, night, out, part } from "./dots.js";
 import { calm, run, stop } from "./moves.js";
 
 const DOT = 90, LINE = 170, WIDE = 290, TALL = 400, CALM = 700, PLANET = 800, STARS = 980, PLANET_THERE = 1260, NEAR = 1500, OPENS = 1820, THERE = 2020, END = 2360;
+/** So long the page turns into the first picture, with the television on it; then it is switched on. */
+const COMES = 220;
 const PITCH = 20;
 let tv = null;
 /** Fetch what it is drawn from. */
@@ -124,7 +126,7 @@ export const opens = (page) => {
   run(cv, 1, 0, (at) => {
     if (built) lost += Math.max(0, at - built - 34);
     built = 0;
-    const ms = at - lost;
+    const ms = Math.max(0, at - lost - COMES);
     if (ms >= END) return end();
     if (ms >= OPENS && !there) {
       home();

@@ -19,10 +19,13 @@ test.afterAll(() => s.stop());
 
 /** A tap in the design and the same one in the app, `at` a moment. */
 type Tap = [at: number, design: string, app: string];
-/** The scene, the design's page, when to look, how much may differ (%), taps, what the design is told first. */
-type Look = { scene: string; page: string; at: number[]; most?: number; taps?: Tap[]; before?: string };
+/**
+ * The scene, the design's page, when to look, how much may differ (%), taps, what the design is told first, and how
+ * much later the app begins: its page turns softly into the opening's first picture, where the design has no page.
+ */
+type Look = { scene: string; page: string; at: number[]; most?: number; taps?: Tap[]; before?: string; later?: number };
 const PHONE: Look[] = [
-  { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.7 },
+  { scene: "opens", page: "open", at: [120, 240, 350, 600, 900, 1200, 1700, 1900, 2300, 3500], most: 0.7, later: 220 },
   { scene: "home", page: "home", at: [60, 200, 400, 700, 3000] },
   { scene: "home", page: "home", at: [2700, 3100], taps: [[2000, '.nold [data-do="oldkeep"]', '[data-do="answer:no"]']] },
   { scene: "home", page: "home", at: [2200, 2600], taps: [[2000, '[data-do="ctx"]', '[data-do="link"]']] },
@@ -104,6 +107,7 @@ test.describe("on a phone", () => {
       await design.evaluate(([page, before]) => new Function("page", `Q={...W0S(),unlocked:1};${before};page==="open"?(document.querySelector("#ph").replaceChildren(),opens()):go(page)`)(page), [look.page, look.before ?? ""]);
       await play(app, look.scene);
       await app.waitForTimeout(120);
+      if (look.later) await goOn(app, look.later);
       let now = 0;
       for (const at of [...new Set([...look.at, ...(look.taps ?? []).map((t) => t[0])])].sort((x, y) => x - y)) {
         await Promise.all([goOn(design, at - now), goOn(app, at - now)]);

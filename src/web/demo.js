@@ -161,6 +161,12 @@ export const rings = async () => {
   sends();
   return 1.2;
 };
+export const hush = async () => {
+  await here(pause(calm() ? 0 : 400));
+  W.settings.here_rings = false;
+  W.settings.ringing = W.settings.ringing.filter((d) => !d.here);
+  sends();
+};
 export const grant = async (g, proof) => {
   if (!g) return app.go("/mcp-sessions");
   await right_(proof);

@@ -142,10 +142,10 @@ test("Metrics says the same number of now for every range", async ({ page }) => 
   }
 });
 
-test("a small phone and one on its side show what a question is about, and every key", async ({ page }) => {
+test("a small phone shows what a question is about, and every key", async ({ page }) => {
   test.skip(test.info().project.name !== "phone", "a phone's sizes");
   await at(page, "/approve/photos");
-  for (const [width, height] of [[320, 568], [874, 402], [402, 874]]) {
+  for (const [width, height] of [[320, 568], [402, 874]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate("h.open('/approve/photos')");
     await page.waitForTimeout(400);

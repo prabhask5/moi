@@ -903,6 +903,35 @@
       }
      }
     }
+   },
+   "delete": {
+    "summary": "This browser takes no more pushes.",
+    "security": [
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "None goes to it any more.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/SignedOut"
+     },
+     "403": {
+      "$ref": "#/components/responses/NotForTokens"
+     },
+     "409": {
+      "$ref": "#/components/responses/NotDone"
+     }
+    }
    }
   },
   "/api/v1/rang": {

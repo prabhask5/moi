@@ -1117,6 +1117,21 @@ fn a_device_that_is_gone_rings_no_more_and_settings_says_so() {
     assert_eq!((&settings(&s)["here_rings"], &settings(&s)["none_rings"]), (&json!(false), &json!(true)));
 }
 
+/// One switch in Settings: nothing goes to this browser any more, and moi doesn't ask for it back.
+#[test]
+fn a_browser_that_wants_none_gets_none_and_is_not_asked_again() {
+    let (mut s, _) = signed_in("app-hush", "");
+    let ring = rings(&mut s, "201 Created");
+    let cookie = s.cookie.clone().unwrap();
+    let headers = [("origin", ORIGIN), ("cookie", cookie.as_str())];
+    assert_eq!(s.send("DELETE", "/api/v1/push", &headers, b"").status, 200);
+    let settings = s.json("/api/v1/state")["settings"].clone();
+    assert_eq!((&settings["here_rings"], &settings["none_rings"]), (&json!(false), &json!(false)));
+    assert_eq!(settings["ringing"], json!([]));
+    let sent = ring.sent.lock().unwrap().len();
+    assert_eq!(sent, 1, "the test when it was switched on, and nothing since");
+}
+
 const SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 const CHROME: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 

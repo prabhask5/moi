@@ -101,5 +101,8 @@ test("the journeys show everything that moi can show", async ({ browser }) => {
   // nothing stands in the list that a journey shows by now
   expect(UNSHOWN.filter((u) => !used.has(u.join())).map((u) => u.slice(0, 2).join(": "))).toEqual([]);
   const style = readFileSync(join(__dirname, "../../src/web/style.css"), "utf8");
-  expect([...style.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]).filter((n) => !seen.moves.has(n))).toEqual([]);
+  const names = [...style.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]);
+  expect(names.filter((n) => !seen.moves.has(n))).toEqual([]);
+  // of two with the same name the later one counts in the whole page, and the other is never seen
+  expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
 });
