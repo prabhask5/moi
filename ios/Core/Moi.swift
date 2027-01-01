@@ -510,7 +510,7 @@ public final class Moi {
         take(all, body)
         if !hasLine {
           answersWithout = true
-          let wasAway = reached.state == .notAnswering || reached.state == .noSignal
+          let wasAway = reached.since != nil
           reached = Reach()
           heard(wasAway ? .back : nil)
         }
