@@ -210,6 +210,9 @@ private struct Pages: View {
                 active: Away(leaf: leaf.id, on: true), identity: Away(leaf: leaf.id, on: false)))
       }
     }
+    .overlay {
+      if let it = desk.grows, it.leaf == desk.top.id { GrowingPrint(it: it).id(it.leaf) }
+    }
     .overlay(alignment: .leading) {
       if leaves.count > 1 || !Place.tabs.contains(desk.top.place) {
         Color.clear.frame(width: 24).contentShape(.rect).gesture(pull)

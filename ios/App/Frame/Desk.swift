@@ -65,6 +65,24 @@ final class Desk {
   private var next = 1
   private var justCame: (at: ContinuousClock.Instant, words: String)?
 
+  /// The picture of a card that grows into the one of the page that comes.
+  private(set) var grows: Growing?
+  /// From a card: its picture, where it stands, becomes the page's own, which is so high.
+  func go(_ place: Place, out of: CGRect, _ print: Print, height: Double) {
+    guard !UIAccessibility.isReduceMotionEnabled, of.width > 0, place != top.place else {
+      return go(place)
+    }
+    go(place)
+    // it is there already when the page is: it gives a little as it lies
+    leaves[leaves.count - 1].lays = PrintCue(.pressed, id: top.id, delay: 0.44)
+    let it = Growing(leaf: top.id, from: of, print: print, height: height)
+    grows = it
+    Task {
+      try? await Task.sleep(for: .milliseconds(500))
+      if grows == it { grows = nil }
+    }
+  }
+
   func go(_ place: Place) {
     guard place != top.place else {
       toTop += 1

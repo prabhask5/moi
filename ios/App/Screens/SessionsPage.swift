@@ -17,6 +17,9 @@ struct SessionsPage: View {
   @Environment(Desk.self) private var desk
   @State private var half = isStep("mcp-what-they-did") || isStep("mcp-no-call-yet") ? 1 : 0
   @State private var hours = 4
+  @Environment(\.leaf) private var leaf
+  @State private var swells = 0
+  private var cue: PrintCue? { swells > 0 ? PrintCue(.swells, id: swells) : nil }
 
   var body: some View {
     let s = desk.all.sessions
@@ -26,6 +29,7 @@ struct SessionsPage: View {
         if half == 0 { sessions(s) } else { activity(s) }
       }
     }
+    .task { await desk.rests(leaf) { swells += 1 } }
   }
 
   private func title(_ s: Sessions) -> String {
@@ -56,12 +60,12 @@ struct SessionsPage: View {
         Self.kinds.enumerated().map { i, k in
           i < s.calls.count
             ? Print(s.calls[i].sign.picture, s.calls[i].sign.inks) : Print(k, .ghost)
-        })
+        }, cue: cue)
     }
     if s.grants.isEmpty {
       return .row([Print(.loupe, .ghost), Print(.pencil, .ghost), Print(.match, .ghost)])
     }
-    return .row(s.grants.prefix(8).map(\.level.print))
+    return .row(s.grants.prefix(8).map(\.level.print), cue: cue)
   }
 
   @ViewBuilder private func sessions(_ s: Sessions) -> some View {

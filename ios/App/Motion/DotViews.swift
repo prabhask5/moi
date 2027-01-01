@@ -183,12 +183,15 @@ private struct Dots: View, Animatable {
 struct DotMeter: View {
   let value: Double
   var count = 38
+  @State private var there = false
+  @Environment(\.accessibilityReduceMotion) private var still
   init(_ value: Double, count: Int = 38) { (self.value, self.count) = (value, count) }
   var body: some View {
-    Dots(value: value, count: count, pitch: 8) { [count] i, v in
+    Dots(value: there || still ? value : 0, count: count, pitch: 8) { [count] i, v in
       (3.6 * (0.22 + 0.78 * Curve.clamp(v * Double(count) - Double(i))), Ink.text)
     }
     .animation(.timingCurve(0.2, 1.3, 0.3, 1, duration: 0.45), value: value)
+    .onAppear { withAnimation(.easeOut(duration: 0.56).delay(0.16)) { there = true } }
   }
 }
 
@@ -196,14 +199,17 @@ struct DotMeter: View {
 struct TimeLeftDots: View {
   let value: Double
   var count = 40
+  @State private var there = false
+  @Environment(\.accessibilityReduceMotion) private var still
   init(_ value: Double, count: Int = 40) { (self.value, self.count) = (value, count) }
   var body: some View {
-    Dots(value: value, count: count) { [count] i, v in
+    Dots(value: there || still ? value : 0, count: count) { [count] i, v in
       let k = Curve.clamp(v) * Double(count) - Double(i)
       let q = Curve.clamp(k)
       return (0.9 + 3.1 * q, q > 0 && k <= 1 ? Ink.pink : Ink.text)
     }
     .animation(.linear(duration: 0.4), value: value)
+    .onAppear { withAnimation(.easeOut(duration: 0.56).delay(0.16)) { there = true } }
   }
 }
 
@@ -277,39 +283,57 @@ struct DotField: View {
 /// The last 24 hours, the oldest first: 1 up, 0 down at some moment (a cross), nil where nobody looked.
 struct DayDots: View {
   let hours: [Int?]
+  @State private var there = false
+  @Environment(\.accessibilityReduceMotion) private var still
   init(_ hours: [Int?]) { self.hours = hours }
   var body: some View {
-    Canvas { @Sendable [hours] c, size in
-      let unit = size.width / (Double(max(1, hours.count)) * 13)
-      for (i, hour) in hours.enumerated() {
-        let x = (Double(i) + 0.5) * 13 * unit
-        let y = size.height / 2
-        if hour == 0 {
-          let k = 4 * unit
-          var cross = Path()
-          cross.move(to: CGPoint(x: x - k, y: y - k))
-          cross.addLine(to: CGPoint(x: x + k, y: y + k))
-          cross.move(to: CGPoint(x: x + k, y: y - k))
-          cross.addLine(to: CGPoint(x: x - k, y: y + k))
-          c.stroke(
-            cross, with: .color(Ink.bad), style: .init(lineWidth: 3.2 * unit, lineCap: .round))
-        } else {
-          let k = (hour == nil ? 1.3 : 4.9) * unit
-          c.fill(
-            Path(ellipseIn: CGRect(x: x - k, y: y - k, width: 2 * k, height: 2 * k)),
-            with: .color(hour == nil ? Ink.quiet : Ink.up))
-        }
-      }
-    }
-    .aspectRatio(Double(max(1, hours.count)), contentMode: .fit)
-    .accessibilityElement()
-    .accessibilityLabel(words)
+    Hours(hours: hours, part: there || still ? 1 : 0)
+      .onAppear { withAnimation(.linear(duration: 0.7).delay(0.16)) { there = true } }
+      .aspectRatio(Double(max(1, hours.count)), contentMode: .fit)
+      .accessibilityElement()
+      .accessibilityLabel(words)
   }
   private var words: String {
     let bad = hours.count { $0 == 0 }
     return bad == 0
       ? "Up in every hour it was watched"
       : "Down in \(bad) \(bad == 1 ? "hour" : "hours") of the last 24"
+  }
+}
+
+/// The dots of a day fill one after another, `part` of them so far.
+private struct Hours: View, Animatable {
+  let hours: [Int?]
+  var part: Double
+  var animatableData: Double {
+    get { part }
+    set { part = newValue }
+  }
+  var body: some View {
+    Canvas { @Sendable [hours, part] c, size in
+      let unit = size.width / (Double(max(1, hours.count)) * 13)
+      for (i, hour) in hours.enumerated() {
+        let own = Curve.spring(Curve.clamp(part * Double(hours.count + 8) / 8 - Double(i) / 8))
+        let x = (Double(i) + 0.5) * 13 * unit
+        let y = size.height / 2
+        if hour == 0 {
+          let k = 4 * unit * own
+          var cross = Path()
+          cross.move(to: CGPoint(x: x - k, y: y - k))
+          cross.addLine(to: CGPoint(x: x + k, y: y + k))
+          cross.move(to: CGPoint(x: x + k, y: y - k))
+          cross.addLine(to: CGPoint(x: x - k, y: y + k))
+          c.stroke(
+            cross, with: .color(Ink.bad),
+            style: .init(lineWidth: 3.2 * unit * max(0, min(1, own)), lineCap: .round))
+        } else {
+          let k = max(0, (hour == nil ? 1.3 : 4.9) * unit * own)
+          c.fill(
+            Path(ellipseIn: CGRect(x: x - k, y: y - k, width: 2 * k, height: 2 * k)),
+            with: .color(hour == nil ? Ink.quiet : Ink.up))
+        }
+      }
+    }
   }
 }
 

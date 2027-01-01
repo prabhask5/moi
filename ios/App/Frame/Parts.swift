@@ -154,7 +154,7 @@ struct Card<Content: View>: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(inside)
       .foregroundStyle(Ink.text)
-      .acetate()
+      .acetate().comes()
   }
 }
 
@@ -201,7 +201,7 @@ struct Row<Lead: View, End: View>: View {
     .padding(.vertical, 11)
     .frame(maxWidth: .infinity, minHeight: 64)
     .foregroundStyle(Ink.text)
-    .acetate()
+    .acetate().comes()
   }
 }
 
@@ -300,7 +300,7 @@ struct Facts: View {
     .padding(.vertical, 4)
     .frame(maxWidth: .infinity)
     .foregroundStyle(Ink.text)
-    .acetate()
+    .acetate().comes()
   }
 }
 

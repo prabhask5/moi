@@ -31,6 +31,9 @@ struct Page<Content: View, End: View>: View {
   @Environment(\.screen) private var screen
   @State private var at = ScrollPosition(edge: .top)
   @State private var low = false
+  /// Its rows are still on their way.
+  @State private var coming = Coming(side: 1)
+  @Environment(\.accessibilityReduceMotion) private var calm
   @Environment(\.seen) private var seen
   @Environment(\.keyboard) private var keyboard
   @State private var place = Place2()
@@ -56,6 +59,8 @@ struct Page<Content: View, End: View>: View {
       VStack(spacing: 0) {
         if !art.isNone {
           prints
+            // (on its way out of a card it is drawn over the page)
+            .opacity(desk.grows?.leaf == leaf ? 0 : 1)
             .frame(maxWidth: .infinity)
             .visualEffect { view, g in
               let y = -g.frame(in: .scrollView).minY
@@ -67,6 +72,7 @@ struct Page<Content: View, End: View>: View {
           head
           content
         }
+        .environment(\.coming, coming)
         .foregroundStyle(Ink.text)
         .offset(y: low ? 26 : 0)
         .opacity(low ? 0 : 1)
@@ -110,10 +116,20 @@ struct Page<Content: View, End: View>: View {
     .onChange(of: desk.arrivals) {
       guard desk.top.id == leaf else { return }
       pressed = 0
+      guard !calm else { return }
       low = true
-      withAnimation(Move.spring.delay(0.06)) { low = false }
+      coming = Coming(below: 1)
+      withAnimation(Move.spring.delay(0.06)) {
+        low = false
+        coming = Coming()
+      }
     }
     .onAppear {
+      if calm {
+        coming = Coming()
+      } else if coming.side > 0 {
+        withAnimation(Move.spring.delay(desk.firstDelay / 2)) { coming = Coming() }
+      }
       desk.looks(leaf, Look(bare: bare, goesBack: back != nil), back: back)
     }
     .onChange(of: Look(bare: bare, goesBack: back != nil)) { desk.looks(leaf, $1, back: back) }
@@ -175,7 +191,9 @@ struct Page<Content: View, End: View>: View {
   private var words: some View {
     VStack(alignment: .leading, spacing: 8) {
       if let title {
-        Text(Broken.at(title)).face(31, .semibold, .serif, most: 1.3).tracking(-0.2).slipped()
+        Text(Broken.at(title)).face(31, .semibold, .serif, most: 1.3).tracking(-0.2)
+          // its pink slides under it
+          .slipped(2 + 14 * (coming.side + coming.below))
           .contentTransition(.numericText())
           .accessibilityLabel(title)
           .accessibilityAddTraits(.isHeader)

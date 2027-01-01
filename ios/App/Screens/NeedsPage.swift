@@ -39,6 +39,7 @@ struct HomePage: View {
         let lie = desk.prints(leaf)?.lie(Self.telephones(desk.all.needs.count).count) ?? 0
         try? await Task.sleep(for: .seconds(lie + 0.12))
         if !Task.isCancelled, !desk.all.needs.isEmpty { does(.rings) }
+        await desk.rests(leaf) { does(.swells) }
       }
       .onChange(of: Set(all.needs.map(\.id))) { was, now in
         if !now.subtracting(was).isEmpty {
@@ -72,6 +73,18 @@ private struct ServerNow: View {
     if first { Heading("The server").padding(.top, -14) } else { Heading("The server") }
     GraphCard(.mem, line: n.ofMemory) { desk.opened = .mem }
     GraphCard(.cpu, line: n.ofCores) { desk.opened = .cpu }
+  }
+}
+
+extension Desk {
+  /// Every ten seconds in which nothing else happens on a page that is looked at.
+  func rests(_ leaf: Int, _ act: () -> Void) async {
+    while !Task.isCancelled {
+      try? await Task.sleep(for: .seconds(10))
+      if !Task.isCancelled, top.id == leaf, over == nil, opened == nil, !lock.isLocked, !away {
+        act()
+      }
+    }
   }
 }
 

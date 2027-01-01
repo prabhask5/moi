@@ -42,6 +42,9 @@ extension ServerApp {
       fell: state == .down, waits: state == .starting || state == .updating)
   }
 
+  /// On its own page.
+  var portrait: Print { box(cell: 4.2, fit: 1.06) }
+
   /// The one thing to say of it, or nothing.
   func line(_ now: Int) -> String? {
     if state == .stopped { return "You stopped it. Nobody can open it." }
@@ -153,6 +156,8 @@ private struct AtWork: View {
 struct AppCard: View {
   let app: ServerApp
   @Environment(Desk.self) private var desk
+  /// Where its picture stands on the screen.
+  @State private var picture = CGRect.zero
 
   var body: some View {
     let now = desk.now
@@ -160,6 +165,11 @@ struct AppCard: View {
     Card {
       HStack(alignment: .top, spacing: 12) {
         SmallPrint(app.box(cell: 1.9), size: 52, done: app.work?.done)
+          .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+          } action: {
+            picture = $0
+          }
         ViewThatFits(in: .horizontal) {
           HStack(alignment: .top, spacing: 8) {
             name
@@ -194,8 +204,7 @@ struct AppCard: View {
     }
     .contentShape(.contextMenuPreview, .rect(cornerRadius: 22, style: .continuous))
     .onTapGesture {
-      Feel.play(.tap, .paper)
-      desk.go(.app(app.id))
+      desk.go(.app(app.id), out: picture, app.portrait, height: AppPage.height)
     }
     .contextMenu { AppMenu(app: app).environment(desk) }
     .accessibilityElement(children: .contain)
@@ -292,6 +301,7 @@ private struct AppMenu: View {
 
 /// One app, whole.
 struct AppPage: View {
+  static let height = 170.0
   let id: String
   @Environment(Desk.self) private var desk
 
@@ -307,7 +317,7 @@ struct AppPage: View {
   private func page(_ app: ServerApp) -> some View {
     Page(
       app.name, sub: sub(app),
-      art: .one(app.box(cell: 4.2, fit: 1.06), height: 170, done: app.work?.done)
+      art: .one(app.portrait, height: Self.height, done: app.work?.done)
     ) {
       StateWords(app.lamp.0, app.lamp.1).padding(.top, 10)
     } content: {

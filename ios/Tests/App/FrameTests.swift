@@ -112,6 +112,24 @@ import Wire
     for end in ends { #expect(end.x > 188 && end.x < 370 && end.y > 0 && end.y < 450) }
   }
 
+  @Test func rowsComeOneAfterAnother() {
+    let coming = Coming(side: 1)
+    let ways = [200.0, 276, 352, 2000, 3000].map { coming.offset(at: $0).width }
+    #expect(ways[0] < ways[1] && ways[1] < ways[2] && ways[3] == ways[4])
+    #expect(Coming().offset(at: 400) == .zero)
+  }
+
+  /// The picture of a card leaves from the card, and ends exactly where the page has its own.
+  @Test func aPictureGrowsFromItsCardIntoItsPage() {
+    let card = CGRect(x: 34, y: 420, width: 52, height: 52)
+    let first = Grown.at(0, from: card, width: 402, height: 170, rises: 98)
+    #expect(abs(first.seen.width * first.scale - 52) < 0.01)
+    #expect(first.middle == CGPoint(x: card.midX, y: card.midY))
+    let last = Grown.at(1, from: card, width: 402, height: 170, rises: 98)
+    #expect(last.scale == 1 && last.seen == CGSize(width: 402, height: 268))
+    #expect(last.middle == CGPoint(x: 201, y: 183))
+  }
+
   @Test func whatArrivesIsLaidAnew() {
     let desk = Steps2.desk()
     let before = desk.prints(desk.top.id)

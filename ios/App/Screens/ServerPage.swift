@@ -67,7 +67,7 @@ struct ServerPage: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .foregroundStyle(Ink.text)
       .clipShape(.rect(cornerRadius: 22, style: .continuous))
-      .acetate()
+      .acetate().comes()
     }
     .buttonStyle(Gives())
     .accessibilityElement(children: .combine)
