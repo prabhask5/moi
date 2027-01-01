@@ -155,16 +155,24 @@ public enum Say {
   public static func needs(_ n: Int) -> String {
     n == 0 ? "Nothing needs you" : n == 1 ? "1 thing needs you" : "\(count(n)) things need you"
   }
+  /// Down, or on its way back from it.
+  private static func wasDown(_ app: ServerApp) -> Bool {
+    app.state == .down || (app.work != nil && app.since != nil)
+  }
+  /// Nobody can open it, or nobody looks, or it starts for the first time.
+  private static func isOff(_ app: ServerApp) -> Bool {
+    app.state == .stopped || app.state == .unwatched || (app.state == .starting && !wasDown(app))
+  }
   /// Under it: `One app is down. The rest is well.`
   public static func well(_ apps: [ServerApp]) -> String {
-    let down = apps.count { $0.state == .down }
+    let down = apps.count(where: wasDown)
     if down == 0 { return "The server is well." }
     return (down == 1 ? "One app is" : "\(down) apps are") + " down. The rest is well."
   }
   public static func appsTitle(_ apps: [ServerApp]) -> String {
     let all = apps.count
-    let down = apps.count { $0.state == .down }
-    let off = apps.count { $0.state == .stopped || $0.state == .unwatched }
+    let down = apps.count(where: wasDown)
+    let off = apps.count { isOff($0) }
     if all == 0 { return "No app has a name yet" }
     if all == 1, off == 0 { return down == 1 ? "It is down" : "It is up" }
     if down > 0 { return "\(down) of \(all) \(down == 1 ? "is" : "are") down" }
@@ -174,13 +182,17 @@ public enum Say {
   /// Under it: `Radio is stopped. 2 updates are ready`.
   public static func appsNote(_ apps: [ServerApp]) -> String {
     var out = ""
-    if !apps.contains(where: { $0.state == .down }) {
-      let stopped = apps.filter { $0.state == .stopped }
-      let unwatched = apps.filter { $0.state == .unwatched }
-      if stopped.count + unwatched.count == 1, let one = (stopped + unwatched).first {
-        out = "\(one.name) is \(one.state == .stopped ? "stopped" : "not watched"). "
-      } else if stopped.count + unwatched.count > 1 {
-        let parts = [(stopped.count, "stopped"), (unwatched.count, "not watched")]
+    if !apps.contains(where: wasDown) {
+      let off = apps.filter { isOff($0) }
+      let words = { (state: ServerApp.State) in
+        state == .stopped ? "stopped" : state == .starting ? "starting" : "not watched"
+      }
+      if off.count == 1 {
+        out = "\(off[0].name) is \(words(off[0].state)). "
+      } else if off.count > 1 {
+        let parts = [ServerApp.State.stopped, .starting, .unwatched].map { state in
+          (off.count { $0.state == state }, words(state))
+        }
         out =
           parts.filter { $0.0 > 0 }.map { "\($0.0) \($0.0 == 1 ? "is" : "are") \($0.1)" }
           .joined(separator: ", ") + ". "

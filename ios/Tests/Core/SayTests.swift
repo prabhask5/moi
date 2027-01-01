@@ -91,6 +91,9 @@ import Wire
     #expect(Say.appsTitle(up.apps) == "All 6 are up")
     #expect(Say.appsNote(up.apps) == "Everything is up to date")
     #expect(Say.serverTitle(up) == "The server is well")
+    // one that comes back from being down is not up yet
+    let busy = try await scene("apps/at-work")
+    #expect(Say.appsTitle(busy.apps) != "All 6 are up")
     let one = try await scene("apps/one-app-only")
     #expect(Say.appsTitle(one.apps) == "It is up")
     #expect(Say.appsTitle([]) == "No app has a name yet")
