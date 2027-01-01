@@ -6,7 +6,7 @@ import Wire
 /// glass.
 struct ConnectPage: View {
   /// It is connected, and the page behind may come.
-  let opens: () -> Void
+  let opens: (_ ends: @escaping () -> Void) -> Void
   @Environment(Desk.self) private var desk
   @Environment(\.accessibilityReduceMotion) private var calm
   @State private var set = TelevisionMotion()
@@ -151,7 +151,7 @@ struct ConnectPage: View {
     Feel.play(.success, .open)
     set.signal = 1
     await set.dives()
-    opens()
+    opens {}
   }
   private func refused() {
     Feel.play(.error, .no)

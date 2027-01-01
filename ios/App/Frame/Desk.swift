@@ -59,7 +59,7 @@ final class Desk {
   /// How long after a page begins to come its prints are laid.
   private(set) var firstDelay = 0.12
   /// Counts the taps on the place one is at: the page goes to its top.
-  private(set) var toTop = 0
+  var toTop = 0
   private var next = 1
   private var justCame: (at: ContinuousClock.Instant, words: String)?
 
@@ -178,6 +178,16 @@ final class Desk {
   let stamp = StampTool()
   /// A metric, opened as a week.
   var opened: Metric?
+
+  /// *Play the opening again* was pressed so many times.
+  var film = 0
+
+  /// The page under its other inks, while the squeegee is pulled over it.
+  var oldPage: UIImage?
+  /// A passcode is being chosen, over everything.
+  var choosing: Chooses?
+  /// The signal is back so many times: the prints are pressed.
+  var presses = 0
 
   /// Counts the sheets of acetate that are lifted off the page, for the context link.
   var lifts = 0

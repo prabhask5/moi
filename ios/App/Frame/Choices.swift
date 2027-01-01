@@ -27,6 +27,9 @@ final class Choices {
   /// *Let it ring* was shown once.
   var wasAsked: Bool { didSet { kept?.set(wasAsked, forKey: "rings.asked") } }
 
+  var sound = Feel.sound { didSet { Feel.sound = sound } }
+  var haptics = Feel.haptics { didSet { Feel.haptics = haptics } }
+
   var scheme: ColorScheme? { night.map { $0 ? .dark : .light } }
 
   /// With the server all of it goes but how the app looks.

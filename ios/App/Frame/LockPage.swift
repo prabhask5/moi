@@ -160,6 +160,8 @@ struct ChoosePage: View {
     /// Whether it is the right one, where that can be said at once; nil: it is tried with the new one.
     var knows: ((String) async -> Lock.Answer)?
     var new: (title: String, line: String)
+    /// It ends once the one there is was right.
+    var isOnlyNow = false
     /// Does it: nil when it is done, else what stands under the dots, and the first step comes again.
     let done: (_ now: String?, _ new: String) async -> Wrong?
     enum Wrong { case now(String), rests(Date), new(String), over }
@@ -245,6 +247,7 @@ struct ChoosePage: View {
           return
         }
       }
+      if steps.isOnlyNow { return await ends() }
       was = typed
       to(1, digits: 6)
     case 1:
@@ -258,10 +261,7 @@ struct ChoosePage: View {
       }
       switch await steps.done(was, typed) {
       case nil:
-        await padlock.opens()
-        withAnimation(.easeOut(duration: calm ? 0.16 : 0.42)) { away = true }
-        try? await Task.sleep(for: .milliseconds(calm ? 160 : 400))
-        leaves()
+        await ends()
       case .now(let words):
         padlock.refused()
         (was, first) = (nil, nil)
@@ -278,5 +278,11 @@ struct ChoosePage: View {
       case .over: leaves()
       }
     }
+  }
+  private func ends() async {
+    await padlock.opens()
+    withAnimation(.easeOut(duration: calm ? 0.16 : 0.42)) { away = true }
+    try? await Task.sleep(for: .milliseconds(calm ? 160 : 400))
+    leaves()
   }
 }
