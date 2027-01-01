@@ -12,6 +12,8 @@ struct ApprovalPage: View {
   @State private var misses = false
   /// What was answered here: the page shows it from the moment the server took it, and the stamp falls on it.
   @State private var given: Approval.State?
+  /// The mark is not there before the stamp is on its way to it.
+  @State private var bare = false
 
   var body: some View {
     Group {
@@ -296,6 +298,7 @@ struct ApprovalPage: View {
 
   private func theMark(_ kind: StampMark.Kind, _ line: String) -> some View {
     StampMark(kind, line: line, stamp: given == nil ? nil : desk.stamp)
+      .opacity(bare ? 0 : 1)
       .frame(maxWidth: .infinity)
       .padding(.top, 14).padding(.bottom, 20)
   }
@@ -319,6 +322,7 @@ struct ApprovalPage: View {
         wrong: { stamp.wrong() },
         accepted: {
           given = .applying
+          bare = true
           typed = [:]
           Task {
             await stamp.falls()
@@ -335,15 +339,28 @@ struct ApprovalPage: View {
     if case .done = how { return }
     // the server refuses after all: the plan stands there again, and the sentence says why
     given = nil
+    bare = false
     stamp.goes()
     desk.says(how)
   }
 
   private func deny(_ it: Approval) async {
-    guard await desk.deny(it, reason: reason) else { return }
+    bare = true
+    guard await desk.deny(it, reason: reason) else {
+      bare = false
+      return
+    }
     given = .denied
     denies = false
-    await desk.stamp.falls(dry: true)
+    await falls(dry: true)
+  }
+
+  private func falls(dry: Bool) async {
+    let stamp = desk.stamp
+    let way = Task { await stamp.falls(dry: dry) }
+    await Task.yield()
+    bare = false
+    await way.value
   }
 }
 
