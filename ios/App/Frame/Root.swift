@@ -114,7 +114,7 @@ struct Root: View {
       switch desk.moi.stage {
       case .reading: Slow()
       case .nothing: NothingAnswers()
-      case .stopped where desk.top.place != .terminal: Stopped()
+      case .stopped where desk.top.place != .terminal: StoppedPage()
       default:
         Pages()
           .saturation(desk.moi.isOld ? 0 : 1)
@@ -254,22 +254,12 @@ private struct PageOf: View {
     case .about: AboutSettings()
     case .ring: RingPage()
     case .offer: OfferPage()
-    case .missing: Missing()
+    case .missing: NoSuchPage()
     }
   }
 }
 
 // MARK: When there is nothing to show
-
-private struct Missing: View {
-  @Environment(Desk.self) private var desk
-  var body: some View {
-    Page(
-      "moi has no such page", sub: "The link may be old.",
-      art: .one(Print(.plug, .ghost, cell: 4.6), height: 200)
-    ) { Key("To Home", .main, .wide) { desk.turn(to: .home) } }
-  }
-}
 
 /// The first answer is on its way: nothing for 320 ms, then a drum of prints.
 private struct Slow: View {
@@ -308,27 +298,6 @@ private struct NothingAnswers: View {
         }
       }
       Key("Connect to another server", .plain, .wide) { desk.disconnects() }
-    }
-  }
-}
-
-private struct Stopped: View {
-  @Environment(Desk.self) private var desk
-  var body: some View {
-    Page(
-      "moi has stopped",
-      sub:
-        "The server runs, and so do your apps. moi itself doesn't: nothing is watched, backed up or approved.",
-      art: .one(Print(.computer, .ghost, cell: 4.6, fit: 1.02), height: 200), bare: true
-    ) {
-      Says("Terminal still works", "On the server, this starts it again:") {
-        VStack(spacing: 12) {
-          Held("sudo systemctl restart moi") { desk.copy("sudo systemctl restart moi") }
-          if desk.moi.settings.digits != nil {
-            Key("Open in Terminal", .main, .wide) { desk.terminal("sudo systemctl restart moi") }
-          }
-        }
-      }
     }
   }
 }
