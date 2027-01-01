@@ -263,3 +263,13 @@ export const using = (sets, does, ends, looks) => {
   over = does;
   ended = ends;
 };
+
+// A phone on its side asks to be turned, and nothing is seen of the journey: it waits. (It would not find its way
+// either: a large one is laid out as a computer then.)
+const side = matchMedia("(orientation: landscape) and (min-width: 540px) and (max-height: 500px) and (pointer: coarse)");
+let waits = false;
+side.addEventListener("change", () => {
+  if (side.matches ? !now || now.held : !waits) return;
+  waits = side.matches;
+  player.stand(waits);
+});
