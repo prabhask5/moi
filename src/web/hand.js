@@ -11,7 +11,7 @@ const tick = async (ms) => {
 };
 /** Waits, as long as a person would. */
 export const rest = tick;
-export const isWide = () => matchMedia("(min-width: 900px) and (min-height: 501px), (min-width: 900px) and (pointer: fine)").matches; // (as in app.js)
+export const isWide = () => matchMedia("(min-width: 900px) and (min-height: 501px), (min-width: 900px) and (pointer: fine), (min-width: 1000px)").matches; // (as in app.js)
 const seen = (e) => e.getClientRects().length > 0 && !e.closest("[inert],[data-over]") && getComputedStyle(e).visibility !== "hidden";
 const all = (what) => $$(what, document.body).filter(seen);
 /** What is asked for comes, or the journey says that it did not. */

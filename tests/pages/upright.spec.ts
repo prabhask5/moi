@@ -64,7 +64,7 @@ test("a phone on its side is asked to be turned, and finds the app as it was", a
 test("a phone on its side takes nothing, not from a keyboard either, and has its cursor back", async ({ page }) => {
   test.skip(!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)), "a computer's window may be as low as it likes");
   test.slow();
-  const turned = (side: boolean) => page.setViewportSize(side ? { width: 874, height: 402 } : { width: 402, height: 874 });
+  const turned = (side: boolean) => page.setViewportSize(side ? { width: 956, height: 440 } : { width: 440, height: 956 });
   await turned(false);
   await page.goto(`${s.origin}/demo`);
   await expect(page.locator("#stage .view h1").last()).toBeVisible();
@@ -73,15 +73,17 @@ test("a phone on its side takes nothing, not from a keyboard either, and has its
   await page.evaluate(() => {
     const field = Object.assign(document.createElement("input"), { id: "its-field" });
     const sheet = Object.assign(document.createElement("div"), { id: "its-sheet", tabIndex: -1 });
+    field.style.cssText = "position: fixed; top: 0; left: 0; z-index: 2147483647";
     document.body.append(field, sheet);
     const all = window as unknown as { heard: string[]; told: string[] };
     Object.assign(all, { heard: [], told: [] });
     addEventListener("keydown", (event) => {
       all.heard.push((event as KeyboardEvent).key);
     });
-    addEventListener("pointerdown", () => {
-      all.heard.push("a tap");
-    });
+    for (const word of ["pointerdown", "mousedown", "touchstart", "click"])
+      addEventListener(word, () => {
+        all.heard.push(word);
+      });
     for (const word of ["blur", "focusout", "change"])
       field.addEventListener(word, () => {
         all.told.push(word);
@@ -91,8 +93,17 @@ test("a phone on its side takes nothing, not from a keyboard either, and has its
   const field = page.locator("#its-field");
   const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
   const told = () => page.evaluate(() => (window as unknown as { told: string[] }).told);
-  await field.press("1"); // (it takes the cursor itself: a page that still opens may have it)
-  await expect(field).toHaveValue("1");
+  // (A page that still opens may have the cursor, and the first key.)
+  await expect
+    .poll(async () => {
+      if ((await field.inputValue()) !== "1") await field.press("1");
+      return field.inputValue();
+    })
+    .toBe("1");
+  await field.focus();
+  await page.evaluate(() => {
+    Object.assign(window, { heard: [], told: [] });
+  });
   await turned(true);
   // (WebKit without a window tells of a turn only once it draws, so there is something to draw.)
   const hasCursor = async () => {
@@ -104,13 +115,19 @@ test("a phone on its side takes nothing, not from a keyboard either, and has its
   await page.keyboard.press("Control+k");
   await page.keyboard.press("ControlOrMeta+z");
   await page.mouse.click(200, 200);
+  await page.touchscreen.tap(200, 200);
+  // (The page asks for the cursor a moment after the turn: it does not get it, and so no text either.)
+  await field.evaluate((e) => {
+    e.focus();
+  });
+  expect(await hasCursor()).toBe(false);
   // (A sheet takes the cursor for itself when it is laid out anew.)
   await page.locator("#its-sheet").focus();
   await turned(false);
   await expect.poll(hasCursor, { timeout: 20_000 }).toBe(true);
   await page.keyboard.type("4");
   await expect(field).toHaveValue("14");
-  expect(await heard()).toEqual(["1", "4"]);
+  expect(await heard()).toEqual(["4"]);
   expect(await told()).toEqual([]); // (an editor that closes when it is left stays open)
   await field.evaluate((e) => {
     e.blur();
@@ -128,6 +145,26 @@ test("a phone on its side takes nothing, not from a keyboard either, and has its
   });
   await page.keyboard.type("5");
   expect(await heard()).toEqual([]);
+  // A field of the app's own: the page is not made anew, however wide it is meanwhile.
+  await turned(false);
+  await page.goto(`${s.origin}/demo/server/secrets/cloudflare`);
+  const secret = page.locator("#stage input").last();
+  await secret.fill("half");
+  await secret.focus();
+  await turned(true);
+  await expect.poll(() => page.evaluate(() => innerWidth > innerHeight), { timeout: 20_000 }).toBe(true);
+  await turned(false);
+  await expect.poll(async () => (await page.mouse.move(Math.random() * 90 + 5, 5), secret.evaluate((e) => e === document.activeElement)), { timeout: 20_000 }).toBe(true);
+  await expect(secret).toHaveValue("half");
+  // A tablet whose window is made low keeps its page too.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
+  await secret.fill("half");
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await expect.poll(() => page.evaluate(() => innerHeight), { timeout: 20_000 }).toBe(480);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect.poll(() => page.evaluate(() => innerHeight), { timeout: 20_000 }).toBe(800);
+  await expect(secret).toHaveValue("half");
 });
 
 test("a journey of the demo waits while the phone is on its side, and goes on", async ({ page }) => {
