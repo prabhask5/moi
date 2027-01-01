@@ -24,9 +24,24 @@ extension Desk {
     case .wrongPasscode: refused("Not that one.")
     case .wait(let until):
       refused(Core.Say.tooMany(Int(until.timeIntervalSinceNow)))
-    case .unsure, .needsPasscode, .busy, .signedOut: break
+    case .unsure: notKnown()
+    case .needsPasscode, .busy, .signedOut: break
     }
     return nil
+  }
+  /// The same for where no page is: a notification, a shortcut. Nil where it is done.
+  static func words(_ outcome: Outcome) -> String? {
+    switch outcome {
+    case .done: nil
+    case .unsure: "No answer came. Open moi to see how it stands."
+    case .busy: "It is at work already."
+    case .refused(let sentence): sentence
+    case .noSignal: "No signal."
+    case .signedOut: "moi isn't connected."
+    case .older: Core.Say.older
+    case .wait(let until): Core.Say.tooMany(Int(until.timeIntervalSinceNow))
+    default: "Your server isn't answering."
+    }
   }
 
   private func sure(_ title: String, _ line: String, _ verb: String, yes: @escaping () -> Void) {
@@ -52,8 +67,8 @@ extension Desk {
       title, line, stay: stay, length: length,
       look: { [weak self] typed in
         guard let self, let ask else { return }
-        let how = await work(typed) { self.accepted(ask) }
-        guard !ask.isOver else { return }
+        let how = await self.tries(ask) { await work(typed) { self.accepted(ask) } }
+        guard let how else { return }
         switch how {
         case .wrongPasscode:
           wrong()
@@ -247,15 +262,28 @@ extension Desk {
   @discardableResult
   func link() async -> Bool {
     guard let answer = await does(.link), let address = answer.link else { return false }
-    UIPasteboard.general.setItems(
-      [["public.utf8-plain-text": address]],
-      options: [.expirationDate: Date.now.addingTimeInterval(3600)])
+    keepsForAnHour(address)
     Feel.play(.success, .register)
     undo("Copied: the context link, open for an hour.", label: "End it") {
       guard let id = answer.id ?? self.all.settings.link?.id else { return }
       if await self.does(.end(link: id)) != nil {
         self.done("Ended.", "The link shows nothing until you copy it again.")
       }
+    }
+    return true
+  }
+  /// On the clipboard, for as long as the link is open.
+  func keepsForAnHour(_ link: String) {
+    UIPasteboard.general.setItems(
+      [["public.utf8-plain-text": link]],
+      options: [.expirationDate: Date.now.addingTimeInterval(3600)])
+  }
+  /// Whether the lock is open, or was opened in that time.
+  func isOpened(within time: Duration) async -> Bool {
+    let end = ContinuousClock.now + time
+    while lock.isDue {
+      guard ContinuousClock.now < end else { return false }
+      try? await Task.sleep(for: .milliseconds(200))
     }
     return true
   }
@@ -349,6 +377,16 @@ extension Desk {
       {
         Feel.play(.thud, .peel)
       }
+    }
+  }
+}
+
+extension Outcome {
+  /// The passcode was not taken, and another can be typed.
+  var isAnotherTry: Bool {
+    switch self {
+    case .wrongPasscode, .wait: true
+    default: false
     }
   }
 }

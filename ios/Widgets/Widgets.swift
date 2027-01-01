@@ -277,7 +277,7 @@ private struct LineView: View {
     VStack(alignment: .leading, spacing: 3) {
       Text("Memory \(Say.fixed(entry.it?.memory)) GB")
         .font(.system(size: 14, weight: .semibold)).monospacedDigit()
-      Canvas { c, size in
+      Canvas { @Sendable c, size in
         let (columns, rows) = (19, 5)
         let step = min(size.width / Double(columns), size.height / Double(rows))
         for x in 0..<columns {
@@ -352,8 +352,9 @@ private struct Aged<Content: View>: View {
 private struct Hours: View {
   let day: [Bool?]
   var body: some View {
+    let day = day
     let (up, bad, none) = (Ink.up, Ink.bad, Ink.quiet)
-    Canvas { c, size in
+    Canvas { @Sendable c, size in
       guard !day.isEmpty else { return }
       let step = size.width / Double(day.count)
       for (i, v) in day.enumerated() {
@@ -380,11 +381,14 @@ private struct DayCurve: View {
   let day: [Double?]
   let warm: Bool
   var body: some View {
+    let day = day
     let (ink, second) = (Ink.text, warm ? Ink.pink : Ink.soft)
-    Canvas { c, size in
+    Canvas { @Sendable c, size in
       guard day.count > 1, size.width > 0 else { return }
       let pitch = 5.0
       let s = pitch * 0.7071
+      // three inks, and a path for each: iOS keeps a widget as a list of what is drawn, and a dot each is too long a one
+      var (faint, first, under) = (Path(), Path(), Path())
       for i in 0...Int(size.width / s) {
         let at = min(
           Int((Double(i) * s / size.width * Double(day.count - 1)).rounded()), day.count - 1)
@@ -394,10 +398,19 @@ private struct DayCurve: View {
           let on = min(1, max(0, (y - top) / pitch + 0.8))
           let q = min(1, max(0, (y - top) / max(size.height - top, 1)))
           let r = 0.5 + (pitch * (0.62 - 0.4 * pow(q, 0.7)) - 0.5) * on
-          let color = on == 0 ? ink.opacity(0.4) : q < 0.16 + 3 * pitch / size.height ? ink : second
-          c.fill(Path.dot(CGPoint(x: Double(i) * s, y: y), r), with: .color(color))
+          let dot = CGRect(x: Double(i) * s - r, y: y - r, width: 2 * r, height: 2 * r)
+          if on == 0 {
+            faint.addEllipse(in: dot)
+          } else if q < 0.16 + 3 * pitch / size.height {
+            first.addEllipse(in: dot)
+          } else {
+            under.addEllipse(in: dot)
+          }
         }
       }
+      c.fill(faint, with: .color(ink.opacity(0.4)))
+      c.fill(under, with: .color(second))
+      c.fill(first, with: .color(ink))
     }
     .accessibilityHidden(true)
   }

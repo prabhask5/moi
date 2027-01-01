@@ -73,15 +73,31 @@ final class Ringer {
     try await registers()
     try await test()
   }
-  func off() async {
-    choices.rings = false
-    await looks()
-    guard let kept = Kept.all, let moi else { return }
-    for one in kept.endpoints.values {
-      _ = try? await moi.ask("DELETE", "push/app", ["endpoint": .text(one)])
-      await Relay.forgets(one)
+  /// It is off once the server or the dashboard has let go of each address: before that it would go on ringing.
+  func off() async throws(Silent) {
+    for one in Kept.all.map({ Array($0.endpoints.values) }) ?? [] {
+      let (server, dashboard) = (await forgot(one), await Relay.forgets(one))
+      guard server || dashboard else {
+        throw Silent(why: "Nobody answered, so this iPhone still rings. Try again later.")
+      }
     }
     Kept.forgets()
+    for task in following.values { task.cancel() }
+    following = [:]
+    choices.rings = false
+    await looks()
+    if stand == .on { stand = .off }
+  }
+  private func forgot(_ endpoint: String) async -> Bool {
+    guard let moi else { return false }
+    do throws(Trouble) {
+      _ = try await moi.ask("DELETE", "push/app", ["endpoint": .text(endpoint)])
+      return true
+    } catch {
+      // (one that it does not have rings no more either)
+      if case .refused(let no) = error { return no.status == 404 }
+      return false
+    }
   }
   /// The server is none of ours any more.
   func forgets() {
@@ -271,8 +287,9 @@ private enum Relay {
     default: throw .init(why: "Your dashboard didn't answer. Try again.")
     }
   }
-  static func forgets(_ endpoint: String) async {
-    _ = await ask("DELETE", ["endpoint": .text(endpoint)])
+  @discardableResult static func forgets(_ endpoint: String) async -> Bool {
+    guard let (status, _) = await ask("DELETE", ["endpoint": .text(endpoint)]) else { return false }
+    return (200..<300).contains(status) || status == 404
   }
 
   private static func ask(_ method: String, _ body: JSON) async -> (Int, JSON)? {

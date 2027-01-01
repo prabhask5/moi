@@ -49,11 +49,8 @@ struct Sheets: View {
     DragGesture(minimumDistance: 6)
       .onChanged { pulled = $0.translation.height }
       .onEnded {
-        if $0.translation.height > 90 || $0.velocity.height > 700 {
-          desk.closes()
-        } else {
-          withAnimation(Move.spring) { pulled = 0 }
-        }
+        let goes = $0.translation.height > 90 || $0.velocity.height > 700
+        if !goes || !desk.closes() { withAnimation(Move.spring) { pulled = 0 } }
       }
   }
 

@@ -260,6 +260,12 @@ final class TerminalScreen: TerminalView {
     case paste = "Paste"
   }
 
+  /// The lock lies over it, or a question: it takes no key, and a keyboard's go nowhere.
+  var isShut = false {
+    didSet { if isShut, isFirstResponder { _ = resignFirstResponder() } }
+  }
+  override var canBecomeFirstResponder: Bool { !isShut && super.canBecomeFirstResponder }
+
   func presses(_ key: Key) {
     let arrow = { (letter: String) in
       (self.getTerminal().applicationCursor ? "\u{1B}O" : "\u{1B}[") + letter

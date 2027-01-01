@@ -70,6 +70,11 @@ extension Desk {
       }
     }
   }
+  func keepsQuiet() {
+    Task {
+      do throws(Ringer.Silent) { try await ringer.off() } catch { refused(error.why) }
+    }
+  }
   /// Setting up is over.
   func opensHome() {
     choices.wasAsked = true
@@ -222,7 +227,7 @@ extension Desk {
 
   /// The server is another, or none: nothing of it stays on the screen or on the phone.
   func forgets() {
-    over.map { _ in closes() }
+    drops()
     replaces(.home)
     opened = nil
     lock.switchOff()

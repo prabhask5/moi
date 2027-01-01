@@ -16,7 +16,9 @@ struct LockPage: View {
   @State private var isOpening = false
   @State private var away = false
 
-  private var looks: Bool { lock.face == .looks || lock.face == .knew }
+  private var looks: Bool {
+    lock.face == .looks || lock.face == .knew || lock.waitsForFace && !isOpening
+  }
 
   var body: some View {
     ZStack(alignment: .top) {
@@ -56,7 +58,7 @@ struct LockPage: View {
         padlock.refused()
         typing.says = "Not recognised."
         AccessibilityNotification.Announcement("Not recognised.").post()
-      case .no:
+      case .no, .keys:
         padlock.looks = false
       }
     }

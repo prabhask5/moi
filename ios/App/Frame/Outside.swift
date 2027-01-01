@@ -10,7 +10,8 @@ import WidgetKit
 final class Outside {
   private let desk: Desk
   private var badge = -1
-  private var shown: [String: Going] = [:]
+  /// Nil until the server said for the first time what goes on: what was kept is no reason to begin or to end anything.
+  private var shown: [String: Going]?
   private var version = 0
 
   init(_ desk: Desk) {
@@ -36,9 +37,10 @@ final class Outside {
   /// The app begins what goes on and keeps it current while it runs; then the server does, in the same words.
   private func goings() {
     guard desk.choices.activities, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+    guard desk.moi.canAsk, desk.moi.reach == .fine else { return }
     let now = Dictionary(desk.moi.goings.map { ($0.about, $0) }, uniquingKeysWith: { $1 })
     guard now != shown else { return }
-    let before = shown
+    let before = shown ?? [:]
     shown = now
     let running = Activity<MoiActivityAttributes>.activities
     for (about, it) in now where before[about] != it {
@@ -46,7 +48,7 @@ final class Outside {
       // (a minute after its end nobody knows better)
       let stale = it.endsAt.map { Date(timeIntervalSince1970: Double($0) + 60) }
       let content = ActivityContent(state: state, staleDate: stale)
-      let mine = running.filter { $0.attributes.about == about && $0.activityState == .active }
+      let mine = running.filter { $0.attributes.about == about && Self.runs($0) }
       if let one = mine.first {
         // two can begin at once, here and by the server: the younger goes
         for other in mine.dropFirst() { Self.end(other.id, nil, .immediate) }
@@ -61,9 +63,12 @@ final class Outside {
           attributes: what, content: content, pushType: desk.ringer.stand == .on ? .token : nil)
       }
     }
-    for one in running where now[one.attributes.about] == nil && one.activityState == .active {
+    for one in running where now[one.attributes.about] == nil && Self.runs(one) {
       Self.end(one.id, nil, .immediate)
     }
+  }
+  private static func runs(_ one: Activity<MoiActivityAttributes>) -> Bool {
+    one.activityState == .active || one.activityState == .stale
   }
   private func state(_ it: Going) -> MoiActivityAttributes.ContentState {
     version = max(version + 1, Int(Date.now.timeIntervalSince1970 * 1000))
@@ -87,9 +92,15 @@ final class Outside {
   }
 
   /// For a button outside moi. What needs the passcode is none of them.
-  private func does(_ ask: Ways.Ask) async -> String? {
+  /// With a lock that is shut it waits until moi was opened; what only takes something back does not.
+  func does(_ ask: Ways.Ask, waits: Duration = .seconds(25)) async -> String? {
     let moi = desk.moi
     await moi.start()
+    switch ask {
+    case .deny, .ends: break
+    default:
+      guard await desk.isOpened(within: waits) else { return "moi is locked. Open it first." }
+    }
     for _ in 0..<50 where !moi.canAsk { try? await Task.sleep(for: .milliseconds(100)) }
     let deed: Deed =
       switch ask {
@@ -100,15 +111,10 @@ final class Outside {
       case .update(let id): .update(id)
       case .link: .link
       }
-    switch await moi.press(deed) {
-    case .done(let answer):
-      if ask == .link, let link = answer.link { UIPasteboard.general.string = link }
-      return nil
-    case .unsure, .busy: return nil
-    case .refused(let words): return words
-    case .noSignal: return "No signal."
-    case .signedOut: return "moi isn't connected."
-    default: return "Your server isn't answering."
+    let how = await moi.press(deed)
+    if ask == .link, case .done(let answer) = how, let link = answer.link {
+      desk.keepsForAnHour(link)
     }
+    return Desk.words(how)
   }
 }

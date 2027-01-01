@@ -159,7 +159,10 @@ struct TerminalPane: View {
       return screen
     }
 
-    func updateUIView(_ screen: TerminalScreen, context: Context) { screen.wears(look) }
+    func updateUIView(_ screen: TerminalScreen, context: Context) {
+      screen.wears(look)
+      screen.isShut = !context.environment.isEnabled
+    }
 
     static func dismantleUIView(_ screen: TerminalScreen, coordinator: ()) { screen.closes() }
   }

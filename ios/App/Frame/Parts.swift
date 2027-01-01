@@ -52,8 +52,8 @@ struct Key: View {
       .opacity(works ? 0 : 1)
       .overlay { if works { WaitingDots() } }
     }
-    .buttonStyle(KeyLook(style: style, size: size))
-    .opacity(barred && !works ? 0.38 : 1)
+    .buttonStyle(KeyLook(style: barred && !works && style == .main ? .plain : style, size: size))
+    .opacity(barred && !works ? style == .main ? 0.62 : 0.38 : 1)
     .accessibilityLabel(words)
     .accessibilityValue(works ? "at work" : barred ? "not now" : "")
   }

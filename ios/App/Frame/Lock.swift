@@ -21,6 +21,8 @@ import Wire
   }
   enum Looking: Equatable, Sendable {
     case no, looks, knew
+    /// Put away for the keys.
+    case keys
     /// It did not know the face, was put away, or is not allowed: the keys are there.
     case failed
   }
@@ -65,9 +67,12 @@ import Wire
     self.key = key
     self.rounds = rounds
     self.biometry = biometry
-    let found = vault.data(for: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
+    let found = Self.read(vault, key)
     kept = found
     isLocked = found != nil
+  }
+  private static func read(_ vault: any Vault, _ key: String) -> Kept? {
+    vault.data(for: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
   }
 
   var isOn: Bool { kept != nil }
@@ -128,9 +133,19 @@ import Wire
   func goesAway() { if left == nil { left = .now } }
   /// Locked from the first frame that is seen, when it was long enough.
   func comesBack() {
-    defer { left = nil }
-    guard isOn, let left, after != .never else { return }
-    if ContinuousClock.now - left >= .seconds(after.rawValue) { close() }
+    // (before the iPhone was unlocked for the first time its keychain could not be read)
+    if kept == nil, let found = Self.read(vault, key) {
+      kept = found
+      close()
+    }
+    if isDue { close() }
+    left = nil
+  }
+  /// It is locked, or will be as soon as it is looked at.
+  var isDue: Bool {
+    guard isOn else { return false }
+    guard !isLocked, let left else { return isLocked }
+    return after != .never && ContinuousClock.now - left >= .seconds(after.rawValue)
   }
   func close() {
     guard isOn else { return }
@@ -155,7 +170,9 @@ import Wire
     if knew { forgive() }
   }
   /// The keys instead.
-  func useKeys() { if face == .looks { face = .failed } }
+  func useKeys() { if face == .looks || face == .no { face = .keys } }
+  /// It will look by itself: no keys until it did.
+  var waitsForFace: Bool { usesFace && hasFace && face == .no }
 
   /// Whether it is the right one. It does not open by itself: the picture has its ending first.
   func enter(_ code: String) async -> Answer {

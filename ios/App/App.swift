@@ -66,6 +66,7 @@ struct Start: View {
         }
       }
       .onChange(of: Made.desk.moi.goings) { Made.outside.follows() }
+      .onChange(of: Made.desk.moi.reach) { Made.outside.follows() }
       .onChange(of: Made.desk.moi.needs, initial: true) { Made.outside.follows() }
       .onOpenURL { url in
         // moi://open/apps/photos, from a widget or an activity
@@ -87,9 +88,8 @@ final class Window: NSObject, UIWindowSceneDelegate {
     guard type == "backup" else { return desk.open(path: type) }
     desk.open(path: "/server/backups")
     Task {
-      await desk.moi.start()
-      for _ in 0..<50 where !desk.moi.canAsk { try? await Task.sleep(for: .milliseconds(100)) }
-      desk.backUp()
+      guard let wrong = await Made.outside.does(.backUp, waits: .seconds(120)) else { return }
+      desk.refused(wrong)
     }
   }
 }
@@ -157,14 +157,25 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
   ) async -> UNNotificationPresentationOptions {
     let content = notification.request.content
     let (kind, title, words) = (content.categoryIdentifier, content.title, content.body)
-    await MainActor.run {
-      guard kind == "test" else { return }
-      Feel.play(.warning, .bell)
-      Made.desk.isle.say(
-        Isle.News(
-          key: "test", mark: .print(Print(.phone, .a)), title: title, words: words, stays: 4))
-    }
-    return []
+    let path = content.userInfo["url"] as? String
+    return await MainActor.run { Self.comes(kind, title, words, path) }
+  }
+  /// What the app finds out by itself it says itself: a question, an app that is down. The rest is known only from here,
+  /// and stays in Notification Center, too.
+  static func comes(
+    _ kind: String, _ title: String, _ words: String, _ path: String?, at desk: Desk? = nil
+  ) -> UNNotificationPresentationOptions {
+    guard !["asks", "down"].contains(kind) else { return [] }
+    let desk = desk ?? Made.desk
+    Feel.play(.warning, .bell)
+    let print = kind == "test" ? Print(.phone, .a) : Print(.bell, .b)
+    let isTest = kind == "test"
+    desk.isle.say(
+      Isle.News(
+        key: kind + title, mark: .print(print), title: title, words: words,
+        button: isTest || path == nil ? nil : "See", stays: isTest ? 4 : 8, asks: !isTest
+      ) { if !isTest, let path { desk.open(path: path) } })
+    return isTest ? [] : [.list]
   }
 
   nonisolated func userNotificationCenter(
@@ -181,8 +192,10 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
     if action == "deny", case .approval(let id) = Place(path: path) {
       let how = await desk.moi.press(.deny(id))
       let said = UNMutableNotificationContent()
-      said.title = how.isDone ? "Denied." : "That was not done."
-      if case .refused(let words) = how { said.body = words }
+      said.title =
+        how.isDone
+        ? "Denied." : how == .unsure ? "Nobody knows whether that was done." : "That was not done."
+      said.body = Desk.words(how) ?? ""
       said.userInfo = ["url": path]
       try? await UNUserNotificationCenter.current().add(
         UNNotificationRequest(identifier: "denied \(id)", content: said, trigger: nil))

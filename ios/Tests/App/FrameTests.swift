@@ -256,3 +256,221 @@ nonisolated struct Nowhere: Vault {
     #expect(!pocket.all.values.contains { String(decoding: $0, as: UTF8.self).contains("824651") })
   }
 }
+
+/// A passcode goes out once, for what is on the sheet, and not after *Not now*.
+@MainActor @Suite struct PasscodeTests {
+  private let world = World()
+  private func connected() async throws -> Desk {
+    let (desk, _) = try await Connected.desk(world)
+    return desk
+  }
+  private func ask(_ desk: Desk) throws -> Desk.Ask {
+    guard case .keypad(let ask) = desk.over else { throw Connected.NotThere() }
+    return ask
+  }
+  private var deed: Deed { .makeToken("Watch") }
+
+  /// It was done all the same, and the app ended.
+  @Test func whatWasCalledOffIsNotDone() async throws {
+    let desk = try await connected()
+    async let came = desk.prove("A token?", "", deed)
+    try #require(await Connected.soon { desk.over != nil })
+    let ask = try ask(desk)
+    desk.closes()
+    await ask.look("123456")
+    #expect(await came == nil)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(!desk.moi.settings.tokens.contains { $0.name == "Watch" })
+  }
+
+  @Test func whatIsUnderWayIsNotCalledOff() async throws {
+    let desk = try await connected()
+    await world.behave(.slow(.milliseconds(400)))
+    async let came = desk.prove("A token?", "", deed)
+    try #require(await Connected.soon { desk.over != nil })
+    let ask = try ask(desk)
+    async let looked: Void = ask.look("123456")
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!desk.closes() && desk.over != nil)
+    // another question has to wait, and says so to who asked it
+    #expect(await desk.prove("Another?", "", .undo("7f3a")) == nil)
+    await looked
+    #expect(await came?.isDone == true)
+    #expect(desk.over == nil)
+  }
+
+  @Test func anotherTryAfterAWrongOne() async throws {
+    let desk = try await connected()
+    async let came = desk.prove("A token?", "", deed)
+    try #require(await Connected.soon { desk.over != nil })
+    let ask = try ask(desk)
+    await ask.look("000000")
+    #expect(desk.over != nil && !ask.isOver)
+    await ask.look("123456")
+    #expect(await came?.isDone == true)
+  }
+
+  /// The server is forgotten while it has the passcode: who waits is told once.
+  @Test func whatIsDroppedEndsOnce() async throws {
+    let desk = try await connected()
+    await world.behave(.slow(.milliseconds(300)))
+    async let came = desk.prove("A token?", "", deed)
+    try #require(await Connected.soon { desk.over != nil })
+    let ask = try ask(desk)
+    async let looked: Void = ask.look("000000")
+    try await Task.sleep(for: .milliseconds(100))
+    desk.drops()
+    #expect(desk.over == nil)
+    await looked
+    #expect(await came?.isDone != true)
+  }
+
+  @Test func terminalStaysShutAfterNotNow() async throws {
+    let desk = try await connected()
+    desk.terminal()
+    let ask = try ask(desk)
+    desk.closes()
+    await ask.look("123456")
+    #expect(desk.top.place == .home && desk.shell.line == nil)
+  }
+}
+
+/// What is outside the app, and what is under its lock.
+@MainActor @Suite(.serialized) struct LockedTests {
+  /// A command typed on a keyboard went through the lock to the server.
+  @Test func nothingIsTypedThroughTheLock() async throws {
+    let (desk, lock) = try await Connected.desk(World())
+    #expect(await lock.choose("123456"))
+    let scene = try #require(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIHostingController(rootView: Root(desk: desk))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let field = UITextField(frame: CGRect(x: 0, y: 0, width: 100, height: 40))
+    window.rootViewController?.view.addSubview(field)
+    try #require(field.becomeFirstResponder())
+    lock.close()
+    #expect(await Connected.soon { !field.isFirstResponder })
+
+    let look = TerminalLook(ground: 0, words: 0xFFFFFF, cursor: 0xFFFFFF, colours: [])
+    let screen = TerminalScreen(size: 14, look: look)
+    screen.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+    window.rootViewController?.view.addSubview(screen)
+    #expect(screen.becomeFirstResponder())
+    screen.isShut = true
+    #expect(!screen.isFirstResponder && !screen.becomeFirstResponder())
+    screen.isShut = false
+    #expect(screen.becomeFirstResponder())
+    screen.closes()
+  }
+
+  @Test func aShortcutWaitsForTheLock() async throws {
+    let (desk, lock) = try await Connected.desk(World())
+    let outside = Outside(desk)
+    #expect(await lock.choose("123456"))
+    lock.close()
+    let words = await outside.does(.restart("photos"), waits: .milliseconds(100))
+    #expect(words == "moi is locked. Open it first.")
+    #expect(!desk.moi.isAtWork(.restart("photos")))
+    // and it goes on when it was opened meanwhile
+    async let later = outside.does(.backUp, waits: .seconds(5))
+    try await Task.sleep(for: .milliseconds(100))
+    lock.opened()
+    #expect(await later == nil)
+  }
+
+  @Test func whatCanNotBeKnownIsSaid() {
+    #expect(Desk.words(.done(Answer())) == nil)
+    for how in [Outcome.unsure, .busy, .noSignal, .signedOut, .older, .notAnswering] {
+      #expect(Desk.words(how)?.isEmpty == false)
+    }
+  }
+
+  /// It said that it was quiet, and went on ringing.
+  @Test func itIsNotQuietUntilSomebodyAnswered() async throws {
+    let world = World()
+    let (desk, _) = try await Connected.desk(world)
+    var kept = Kept(key: Data([1]), auth: Data([2]))
+    kept.endpoints = ["device": "https://ring.example.com/FAKE"]
+    kept.keeps()
+    defer { Kept.forgets() }
+    desk.choices.rings = true
+    await world.behave(.gone)
+    await #expect(throws: Ringer.Silent.self) { try await desk.ringer.off() }
+    #expect(desk.choices.rings && Kept.all != nil)
+  }
+
+  @Test func aNewSignInIsSaidWhileMoiIsOpen() async throws {
+    let (desk, _) = try await Connected.desk(World())
+    let how = Delegate.comes("who", "A new sign-in", "Safari, a Mac", "/settings/devices", at: desk)
+    #expect(how == .list)
+    #expect(desk.isle.shown?.title == "A new sign-in")
+    desk.isle.shown?.act?()
+    #expect(desk.top.place == .devices)
+    #expect(Delegate.comes("asks", "Claude asks", "", nil, at: desk) == [])
+  }
+
+  @Test func noKeysBeforeFaceIDLooked() async throws {
+    struct Face: Biometry {
+      var isThere: Bool { true }
+      func knows(_ why: String) async -> Bool { true }
+    }
+    let pocket = Connected.Pocket()
+    let lock = Lock(in: pocket, rounds: 10, biometry: Face())
+    #expect(await lock.choose("123456"))
+    #expect(await lock.useFace(true, why: ""))
+    lock.close()
+    #expect(lock.waitsForFace)
+    lock.useKeys()
+    #expect(lock.face == .keys && !lock.waitsForFace)
+  }
+  /// The keychain could not be read as the app was started in the background.
+  @Test func aLockThatCouldNotBeReadIsReadAgain() async throws {
+    let pocket = Connected.Pocket()
+    #expect(await Lock(in: pocket, rounds: 10).choose("123456"))
+    let all = pocket.all
+    pocket.all = [:]
+    let lock = Lock(in: pocket, rounds: 10)
+    #expect(!lock.isLocked)
+    pocket.all = all
+    lock.comesBack()
+    #expect(lock.isLocked)
+  }
+}
+
+@MainActor enum Connected {
+  struct NotThere: Error {}
+  final class Pocket: Vault, @unchecked Sendable {
+    nonisolated(unsafe) var all: [String: Data] = [:]
+    nonisolated func data(for key: String) -> Data? { all[key] }
+    nonisolated func set(_ data: Data?, for key: String) -> Bool {
+      all[key] = data
+      return true
+    }
+    nonisolated init() {}
+  }
+  static func desk(_ world: World) async throws -> (Desk, Lock) {
+    let pocket = Pocket()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let moi = Moi(transport: world, sockets: world, vault: pocket, folder: folder)
+    let address = try Address(typed: World.address)
+    #expect(Account(address: address, token: World.token).keep(in: pocket))
+    let (lock, choices) = (Lock(in: pocket, rounds: 10), Choices(in: nil))
+    let ringer = Ringer(choices)
+    let desk = Desk(moi, lock: lock, choices: choices, ringer: ringer)
+    ringer.begins(with: moi)
+    await moi.start()
+    guard await soon({ moi.canAsk && moi.about != nil && moi.settings.digits != nil }) else {
+      throw NotThere()
+    }
+    return (desk, lock)
+  }
+  static func soon(_ it: () -> Bool) async -> Bool {
+    for _ in 0..<500 {
+      if it() { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return it()
+  }
+}

@@ -67,7 +67,8 @@ struct DotLine: View {
     (self.value, self.count, self.left) = (value, count, left)
   }
   var body: some View {
-    Canvas { c, size in
+    let (value, count, left) = (value, count, left)
+    Canvas { @Sendable c, size in
       let pitch = size.width / Double(count)
       let unit = pitch / 9
       for i in 0..<count {
@@ -96,7 +97,8 @@ struct DotRing: View {
     (self.value, self.count, self.color) = (value, count, color)
   }
   var body: some View {
-    Canvas { c, size in
+    let (value, count, color) = (value, count, color)
+    Canvas { @Sendable c, size in
       let unit = min(size.width, size.height) / 72
       for i in 0..<count {
         let a = Double(i) / Double(count) * 2 * .pi - .pi / 2

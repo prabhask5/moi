@@ -32,7 +32,7 @@ struct Root: View {
         } else {
           inside(size)
         }
-        IsleView(isle: desk.isle)
+        if !isShut { IsleView(isle: desk.isle) }
       }
       .frame(width: size.width, height: size.height)
       .offset(y: -edges.top)
@@ -44,7 +44,8 @@ struct Root: View {
     .preferredColorScheme(
       desk.top.place == .terminal && !desk.lock.isLocked ? .dark : desk.choices.scheme
     )
-    .statusBarHidden(desk.isle.shown.map { $0.mark != .face } ?? false)
+    .statusBarHidden(!isShut && desk.isle.shown.map { $0.mark != .face } ?? false)
+    .onChange(of: desk.lock.isLocked, initial: true) { if desk.lock.isLocked { desk.locks() } }
     .onReceive(
       NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
     ) { note in
@@ -86,6 +87,10 @@ struct Root: View {
         ChoosePage(steps: desk.steps(what)) { desk.choosing = nil }
           .id(what)
       }
+    }
+    // (keys of a keyboard go to what has them, whatever lies over it)
+    .disabled(locked)
+    Group {
       if hasConnect {
         ConnectPage { ends in
           let asks = !desk.choices.wasAsked && !desk.moi.isForSessionsOnly
@@ -175,8 +180,11 @@ struct Root: View {
 
   /// With a lock nothing of moi is seen in the switcher. While iOS asks for a face the lock's own page is there.
   private var isCovered: Bool {
-    phase != .active && desk.lock.isOn && !desk.lock.isLocked && desk.lock.face == .no
+    phase != .active && !desk.lock.isLocked
+      && (desk.lock.isOn && desk.lock.face == .no || desk.isSecret)
   }
+  /// What arrives tells what is behind the lock and the cover.
+  private var isShut: Bool { desk.lock.isLocked || isCovered }
 }
 
 /// The pages of the place one is at, one over the other.

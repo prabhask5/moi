@@ -288,6 +288,8 @@ final class Desk {
     let digits: (Int) -> Void
     let off: () -> Void
     fileprivate(set) var isOver = false
+    /// A request with the passcode is under way: what it does can't be called off any more.
+    fileprivate(set) var isOut = false
     init(
       _ title: String, _ line: String, stay: String, length: Int,
       look: @escaping (String) async -> Void, digits: @escaping (Int) -> Void,
@@ -301,17 +303,42 @@ final class Desk {
   private(set) var over: Over?
 
   func asks(_ it: Over) {
-    closes()
+    guard closes() else {
+      if case .keypad(let ask) = it {
+        ask.isOver = true
+        ask.off()
+      }
+      return
+    }
     withAnimation(Move.sheet) { over = it }
   }
-  /// *Stay*, a tap beside it, or pulled down.
-  func closes() {
-    guard let it = over else { return }
+  /// *Stay*, a tap beside it, or pulled down. False while the server has the passcode: the sheet stays until it answered.
+  @discardableResult func closes() -> Bool {
+    guard let it = over else { return true }
+    if case .keypad(let ask) = it, ask.isOut { return false }
     withAnimation(Move.leave) { over = nil }
     if case .keypad(let ask) = it, !ask.isOver {
       ask.isOver = true
       ask.off()
     }
+    return true
+  }
+  /// The server is none of ours any more: the sheet goes in any case, and whoever waits hears it from the request.
+  func drops() {
+    guard !closes(), case .keypad(let ask) = over else { return }
+    ask.isOver = true
+    over = nil
+  }
+  /// All digits are typed. What was called off before is not sent any more.
+  func tries(_ ask: Ask, _ work: () async -> Outcome) async -> Outcome? {
+    guard !ask.isOver, !ask.isOut else { return nil }
+    ask.isOut = true
+    let how = await work()
+    ask.isOut = false
+    guard ask.isOver else { return how }
+    // (it was dropped meanwhile, and nobody will type again)
+    if how.isAnotherTry { ask.off() }
+    return nil
   }
   /// The passcode was right: the sheet goes, and nothing is called off.
   func accepted(_ ask: Ask) {
@@ -319,6 +346,14 @@ final class Desk {
     if case .keypad(let it) = over, it.id == ask.id {
       withAnimation(Move.leave) { over = nil }
     }
+  }
+
+  /// A passcode or a token stands on the page: the switcher gets no picture of it.
+  var isSecret = false
+  /// The lock is there: nothing takes keys any more, and no question waits under it.
+  func locks() {
+    closes()
+    Screen.window?.endEditing(true)
   }
 
   // MARK: What is said
@@ -344,6 +379,19 @@ final class Desk {
       .stays(
         "That was not done.", about: sentence, key: key,
         button: again.map { Messages.Button("Try again", run: $0) }))
+    Task {
+      try? await Task.sleep(for: .seconds(12))
+      said.take(back: key)
+    }
+  }
+  /// The server took it, or may have, and its answer was lost.
+  func notKnown() {
+    Feel.play(.warning, .paper)
+    let key = "bad " + UUID().uuidString
+    said.say(
+      .stays(
+        "Nobody knows whether that was done.",
+        about: "No answer came. What you see is how it stands now.", key: key, button: nil))
     Task {
       try? await Task.sleep(for: .seconds(12))
       said.take(back: key)

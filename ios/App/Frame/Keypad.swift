@@ -135,6 +135,7 @@ struct Keypad: View {
         .contentShape(.rect)
     }
     .buttonStyle(Pops())
+    .opacity(typing.checking ? 0.36 : 1)
   }
 
   /// *Too many tries. Again in 28 seconds.*, counting down.

@@ -285,7 +285,11 @@ struct TokensSettings: View {
       Field("iPhone app", text: $name, name: "What is the new one for?")
       Key("Make a token", .main, .wide, of: .makeToken(wanted)) { make(wanted) }
     }
-    .onDisappear { made = nil }
+    .onChange(of: made != nil) { desk.isSecret = made != nil }
+    .onDisappear {
+      made = nil
+      desk.isSecret = false
+    }
   }
 
   private func card(_ made: Made) -> some View {
@@ -356,7 +360,7 @@ struct NotificationsSettings: View {
           })
       }
       if rings {
-        Key("Keep this iPhone quiet", .plain, .wide) { Task { await ringer.off() } }
+        Key("Keep this iPhone quiet", .plain, .wide) { desk.keepsQuiet() }
       } else if ringer.stand == .off {
         Key(
           "Let this iPhone ring", moi.settings.ringing.isEmpty ? .main : .plain, .wide,
