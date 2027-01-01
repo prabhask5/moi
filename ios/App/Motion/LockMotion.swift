@@ -230,7 +230,7 @@ struct Pins3D: View {
     let (s, c) = (up / long, back / long)
     let (dy, dz) = (at.y - 27, at.z - 35)
     let (y, far) = (dy * c - dz * s, -(dy * s + dz * c))
-    let f = size.height / 2 / tan(15 * Double.pi / 180)
+    let f = Double(size.height) / 2 / tan(15 * Double.pi / 180)
     return CGPoint(x: size.width / 2 + at.x / far * f, y: size.height / 2 - y / far * f)
   }
 
