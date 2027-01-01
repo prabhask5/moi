@@ -33,7 +33,9 @@ private struct Always: Transport {
 
   @Test func aMoiIsFoundHoweverItsAddressIsTyped() async throws {
     let world = World(still: true)
-    for typed in ["moi.example.com", " https://moi.example.com/settings ", "HTTPS://Moi.Example.com"] {
+    for typed in [
+      "moi.example.com", " https://moi.example.com/settings ", "HTTPS://Moi.Example.com",
+    ] {
       let found = try await Door(transport: world).look(at: typed)
       #expect(found.address.name == "moi.example.com")
       #expect(found.about.digits == 6)
@@ -218,7 +220,10 @@ private struct Always: Transport {
     let it = try await Hand.connected()
     #expect(await eventually { Glance.kept(in: it.vault)?.days.count == 3 })
     let glance = try #require(Glance.kept(in: it.vault))
-    #expect(glance.needs == ["Remove photos.example.com", "Media is down", "An old nightly job still runs"])
+    #expect(
+      glance.needs == [
+        "Remove photos.example.com", "Media is down", "An old nightly job still runs",
+      ])
     #expect(glance.up == 5 && glance.apps.count == 6)
     #expect(glance.day(.mem).count == 97)
     #expect(glance.day(.mem).allSatisfy { ($0 ?? 0) >= 0 && ($0 ?? 0) <= 1 })

@@ -132,7 +132,8 @@ extension Sessions {
         guard let id = $0.text("id") else { return nil }
         // one that may more than this app knows is not said to be harmless
         return Grant(
-          id: id, name: $0.text("name") ?? "", level: Level(rawValue: $0.text("level") ?? "") ?? .exec,
+          id: id, name: $0.text("name") ?? "",
+          level: Level(rawValue: $0.text("level") ?? "") ?? .exec,
           until: $0.whole("until") ?? 0)
       },
       windows: it.rows("windows") {
@@ -160,7 +161,8 @@ extension Ran {
   init?(_ it: JSON) {
     guard let id = it.text("id"), let at = it.whole("at") else { return nil }
     self.init(
-      id: id, sign: Sign(it), command: it.text("command") ?? "", at: at, exit: it.whole("exit") ?? 0,
+      id: id, sign: Sign(it), command: it.text("command") ?? "", at: at,
+      exit: it.whole("exit") ?? 0,
       isRunning: it.flag("running"), note: it.words("note"), undo: it.words("undo"))
   }
   static func all(_ body: Data) -> [Ran]? { JSON(parsing: body)?.list?.compactMap(Ran.init) }
@@ -170,8 +172,10 @@ extension Check {
   init?(_ it: JSON) {
     guard let name = it.text("name") else { return nil }
     self.init(
-      name: name, says: it.text("says") ?? "", state: State(rawValue: it.text("state") ?? "") ?? .off,
-      up: it.number("up"), why: it.words("why"), isSeldom: it.flag("seldom"), last: it.whole("last"),
+      name: name, says: it.text("says") ?? "",
+      state: State(rawValue: it.text("state") ?? "") ?? .off,
+      up: it.number("up"), why: it.words("why"), isSeldom: it.flag("seldom"),
+      last: it.whole("last"),
       next: it.whole("next"))
   }
 }
@@ -350,7 +354,8 @@ extension Approval {
     changes = it.rows("changes") {
       guard let id = $0.text("id") else { return nil }
       return Change(
-        id: id, icon: $0.text("icon") ?? "", what: $0.text("what") ?? "", note: $0.text("note") ?? "",
+        id: id, icon: $0.text("icon") ?? "", what: $0.text("what") ?? "",
+        note: $0.text("note") ?? "",
         undo: $0.words("undo"), isMade: $0.flag("made"), hasFailed: $0.flag("failed"),
         isDropped: $0.flag("dropped"))
     }

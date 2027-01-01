@@ -306,7 +306,9 @@ import Wire
       let it = try await Hand.connected(pace: 20)
       async let over = it.moi.press(.stop("radio")) { it.accepted += 1 }
       #expect(
-        await eventually { it.moi.doing.contains("apps stop:radio") && (it.accepted == 1) == isAnswered })
+        await eventually {
+          it.moi.doing.contains("apps stop:radio") && (it.accepted == 1) == isAnswered
+        })
       await it.world.restart()
       #expect(await over == .unsure)
       #expect(it.app("radio")?.state == .up)

@@ -73,7 +73,9 @@ public struct Door: Sendable {
   /// As the token is typed or pasted: what is wrong with it already, or nil.
   public static func wrong(token typed: String) -> String? {
     let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-    if text.isEmpty || "moi_".hasPrefix(text) || "bearer ".hasPrefix(text.lowercased()) { return nil }
+    if text.isEmpty || "moi_".hasPrefix(text) || "bearer ".hasPrefix(text.lowercased()) {
+      return nil
+    }
     return Account.token(typed: text, begins: "moi_") == nil ? beginning : nil
   }
   private static let beginning = "A token of moi's begins with moi_."
@@ -104,7 +106,9 @@ public struct Door: Sendable {
   }
 
   private static func gone(_ error: any Error) -> No {
-    let codes: [URLError.Code] = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff]
+    let codes: [URLError.Code] = [
+      .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+    ]
     let isHere = (error as? URLError).map { codes.contains($0.code) } == true
     return No(words: isHere ? "No signal." : "Nothing answers there.")
   }

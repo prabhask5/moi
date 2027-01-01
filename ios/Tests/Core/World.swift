@@ -221,7 +221,8 @@ actor World: Transport, Sockets {
       return Self.no(503, "stopped", "moi has stopped on this server", ["Retry-After": "1"])
     case .gate:
       return Reply(
-        status: 302, headers: ["Content-Type": "text/html", "Location": "https://login.example.com"])
+        status: 302,
+        headers: ["Content-Type": "text/html", "Location": "https://login.example.com"])
     }
     if request.url?.path == "/api/v1/instance" { return nil }
     let given = request.value(forHTTPHeaderField: "Authorization")
@@ -745,9 +746,11 @@ actor World: Transport, Sockets {
       return Self.no(409, "not_done", "7 and 30 days need Beszel")
     }
     let one = all["apps"]?.list?.first { $0["id"]?.text == of("of") }
-    let scale = metric == .amem ? one?["memory"]?.number : metric == .acpu ? one?["cpu"]?.number : nil
+    let scale =
+      metric == .amem ? one?["memory"]?.number : metric == .acpu ? one?["cpu"]?.number : nil
     let values = Self.readings(metric, past, scale: scale, at: Double(now - start))
-    let top = scale.map { max($0 * 2.4, metric == .acpu ? 8 : 0.4) } ?? Self.shapes[metric]?.max ?? 1
+    let top =
+      scale.map { max($0 * 2.4, metric == .acpu ? 8 : 0.4) } ?? Self.shapes[metric]?.max ?? 1
     return Self.yes(["values": .list(values.map(JSON.double)), "max": .double(top)])
   }
   private struct Shape {

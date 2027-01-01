@@ -100,7 +100,8 @@ import Wire
     let down = try await scene("server/it-doesnt-answer")
     #expect(Say.serverTitle(down) == "devbox doesn't answer")
     let root = try await scene("mcp/it-has-root")
-    #expect(Say.chip(root.sessions.windows, Int(root.sessions.windows[0].until) - 60) == "root is on")
+    #expect(
+      Say.chip(root.sessions.windows, Int(root.sessions.windows[0].until) - 60) == "root is on")
   }
 
   @Test func mutedAndDown() async throws {
@@ -119,15 +120,19 @@ import Wire
   }
 
   @Test func whatGoesOn() async throws {
-    let all = Going.all(try await scene(nil), now: try #require(try await scene(nil).upSince) + 41 * 86_400)
+    let all = Going.all(
+      try await scene(nil), now: try #require(try await scene(nil).upSince) + 41 * 86_400)
     #expect(all.map(\.what) == [.approval, .window])
     #expect(all.map(\.url) == ["/approve/photos", "/mcp-sessions/laptop/writes"])
-    let backup = Going.all(try await scene("server/backing-up"), now: now).first { $0.what == .backup }
+    let backup = Going.all(try await scene("server/backing-up"), now: now).first {
+      $0.what == .backup
+    }
     #expect(backup?.title == "Backing up" && backup?.done != nil)
     let update = Going.all(try await scene("apps/being-updated"), now: now).first
     #expect(update?.title == "Photos 2.3 → 2.4" && update?.about == "update:photos")
     let boot = Going.all(try await scene("home/the-server-is-starting"), now: now).first
-    #expect(boot?.title == "The server is starting" && boot?.text == "Recipes and Code are still away")
+    #expect(
+      boot?.title == "The server is starting" && boot?.text == "Recipes and Code are still away")
     #expect(boot?.done == 0.6)
   }
 }

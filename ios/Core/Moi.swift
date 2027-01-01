@@ -196,7 +196,8 @@ public final class Moi {
     reached = Reach()
     let known = await last.last("instance")
     if about == nil { about = known.flatMap { JSON(parsing: $0.body) }.flatMap(About.init) }
-    if let kept = await last.last("state"), let it = await Self.understood(kept.body), life == mine {
+    if let kept = await last.last("state"), let it = await Self.understood(kept.body), life == mine
+    {
       heardAt = Int(kept.at.timeIntervalSince1970)
       show(it)
       // what was at work then says nothing of now
@@ -457,7 +458,9 @@ public final class Moi {
     Task {
       var days: [String: [Double?]] = [:]
       for metric in Glance.metrics {
-        if case .graph(let it) = await graph(metric, .day) { days[metric.rawValue] = Glance.share(it) }
+        if case .graph(let it) = await graph(metric, .day) {
+          days[metric.rawValue] = Glance.share(it)
+        }
       }
       guard var it = glanced, !days.isEmpty, connection != nil else { return }
       it.days.merge(days) { $1 }
@@ -783,7 +786,9 @@ public final class Moi {
   }
 
   /// What the app asks for itself: where it can be rung. No button, so nothing waits for it.
-  public func ask(_ method: String, _ path: String, _ body: JSON? = nil) async throws(Trouble) -> JSON {
+  public func ask(_ method: String, _ path: String, _ body: JSON? = nil) async throws(Trouble)
+    -> JSON
+  {
     guard let connection else { throw .signedOut }
     let mine = life
     do throws(Trouble) {

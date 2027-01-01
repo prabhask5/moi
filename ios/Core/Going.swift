@@ -53,10 +53,12 @@ public struct Going: Identifiable, Hashable, Sendable {
       out.append(
         Going(
           what: .update, about: "update:\(app.id)", url: "/apps/\(app.id)", state: "running",
-          title: app.name + versions, text: work.step, done: work.done, startedAt: nil, endsAt: nil))
+          title: app.name + versions, text: work.step, done: work.done, startedAt: nil, endsAt: nil)
+      )
     }
     if let running = it.backups?.running {
-      let step = running.steps.indices.contains(running.done) ? running.steps[running.done].name : ""
+      let step =
+        running.steps.indices.contains(running.done) ? running.steps[running.done].name : ""
       let sent = running.bytes.flatMap { $0 > 0 ? ", " + Say.sizes($0, running.bytesAll) : nil }
       out.append(
         Going(

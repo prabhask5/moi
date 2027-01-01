@@ -64,7 +64,9 @@ public struct Glance: Codable, Equatable, Sendable {
 
   /// For a widget whose time has come: how it stands now, or what is kept where no answer comes. It never forgets the
   /// server: that is the app's to do.
-  public static func read(in vault: some Vault, transport: any Transport = Network()) async -> Glance? {
+  public static func read(in vault: some Vault, transport: any Transport = Network()) async
+    -> Glance?
+  {
     let before = kept(in: vault)
     guard let account = Account.kept(in: vault) else { return nil }
     var limits = Connection.Limits()
