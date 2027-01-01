@@ -7,9 +7,9 @@ Day and night follow the SwiftUI `colorScheme`.
 ## Prints
 
 ```swift
-PrintView(Print(.box, .a), height: 200)                 // one print
+PrintView(Print(.box, .a), height: 200)                 // one print; `Print("box", "a")` from the server's words
 PrintRow([Print(.phone, .a), Print(.phone)], height: 130, rises: 98)  // edge to edge; `rises`: how far it goes up behind the clock
-PrintView(.small(.bell, .e))                            // 44 × 44, in a row
+SmallPrint(Print("bell", "e"))                          // 44 × 44, in a row; `size: 52` on an app's card
 ```
 
 A print that gets another `Print` moves to it by itself: other inks are laid on it, `.ghost` lifts the colour off, `fell: true` drops it, `waits: true` leaves dots that swell. Keep the identity of the view (the same place in a `ForEach` by the thing's id).
@@ -17,7 +17,7 @@ A print that gets another `Print` moves to it by itself: other inks are laid on 
 What happens once is a cue. A new `id` plays it:
 
 ```swift
-PrintView(print, height: 200, cue: PrintCue(.rings, id: rung))   // .lays .rings .pressed .leaves(.leading) .seeks (goes on)
+PrintView(print, height: 200, cue: PrintCue(.rings, id: rung))   // .lays() .rings .pressed .leaves(side: -1) .seeks (goes on)
 ```
 
 A tap on a print presses it. `Picture.inks` are the inks a picture has where nothing else says so.
@@ -65,19 +65,18 @@ Opening(home: { /* the page may arrive now */ }, end: { /* take it away */ })
 
 ## Sound and haptics
 
-`Feel.play(.stamp)` plays the haptic and the sound that belong together. `Feel.sound` and `Feel.haptics` are the switches of Settings, kept by it. Sounds follow the silent switch and go beside music.
+`Feel.play(.tap, .paper)`: a haptic, a sound, or both; `Feel.play(.warning)`, `Feel.play(.paper)` one alone. `Feel.sound` and `Feel.haptics` are the switches of Settings, kept by it. `Feel.ready()` once at the start.
 
-| | |
+| When | |
 |---|---|
-| `.tick` | a selection moves |
-| `.press` | a key, a row, a switch |
-| `.turn` | another page |
-| `.land` | prints snap in |
-| `.digit` | a digit of a passcode |
-| `.stamp`, `.dryStamp` | approved, denied |
-| `.ring` | something needs you |
-| `.tube`, `.dive` | the opening |
-| `.open`, `.refused` | the lock |
-| `.down`, `.up` | an app went down, is up |
-| `.peel` | something left a list |
-| `.done` | it is done |
+| A choice, a key of Terminal, a reading under the finger | `.tick, .paper` |
+| A button, a row, a switch | `.tap, .paper` |
+| Another place / a page | `.tick, .squeegee` / `.tap, .squeegee` |
+| A digit | `.tap, .ink` |
+| Something needs you / is down | `.warning, .bell` / `.warning, .down` |
+| It is up, a backup is made, an undo went through | `.success, .up` |
+| Wrong, refused | `.error, .no` |
+| It leaves a list, is hidden, the signal goes | `.thud, .peel` |
+| The signal is back | `.success, .register` |
+
+Prints that land, the stamp, the lock, the television and the opening play their own.
