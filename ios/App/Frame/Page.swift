@@ -89,6 +89,7 @@ struct Page<Content: View, End: View>: View {
     }
     .scrollPosition($at)
     .scrollIndicators(.hidden)
+    .scrollEdgeEffectHidden(true, for: .all)
     .scrollDismissesKeyboard(.interactively)
     .ignoresSafeArea(.container)
     .onScrollGeometryChange(for: Double.self) {
@@ -237,8 +238,9 @@ private struct Docked<Keys: View>: ViewModifier {
   func body(content: Content) -> some View {
     content
       .overlay(alignment: .bottom) {
-        ZStack {
+        ZStack(alignment: .bottom) {
           if there {
+            Dissolves().frame(height: desk.dock(leaf) + 30)
             VStack(spacing: 10) { keys }
               .frame(maxWidth: .infinity)
               .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 18)
@@ -258,6 +260,22 @@ private struct Docked<Keys: View>: ViewModifier {
       }
       .onChange(of: there) { if !there { desk.docks[leaf] = nil } }
       .onDisappear { desk.docks[leaf] = nil }
+  }
+}
+
+/// The page goes into its paper before what floats over its end, so that no words are read through the glass.
+struct Dissolves: View {
+  var body: some View {
+    Paper()
+      .mask {
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0), .init(color: .black.opacity(0.85), location: 0.38),
+            .init(color: .black, location: 0.8),
+          ], startPoint: .top, endPoint: .bottom)
+      }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 }
 

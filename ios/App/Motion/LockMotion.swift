@@ -277,13 +277,17 @@ struct Pins3D: View {
         }
       )
       .overlay(alignment: .topLeading) {
+        // one under the other, beside the row that comes out furthest: over the pins no name can be read
+        let ends = names.indices.map {
+          Self.end(of: $0, of: names.count, turned: swing, in: box.size)
+        }
+        let right = ends.map(\.x).max() ?? 0
         ForEach(Array(names.enumerated()), id: \.offset) { i, name in
-          let at = Self.end(of: i, of: names.count, turned: swing, in: box.size)
           Text(name)
             .foregroundStyle(i == picked.day ? Ink.text : Ink.quiet)
             .fixedSize()
             .alignmentGuide(.top) { $0.height / 2 }
-            .offset(x: at.x + 5, y: at.y)
+            .offset(x: right + 5, y: ends[i].y)
         }
         .animation(.easeOut(duration: 0.4), value: swing)
         .allowsHitTesting(false)
