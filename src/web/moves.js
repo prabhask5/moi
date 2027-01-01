@@ -1,6 +1,6 @@
 /* How things move. Everything rests where it ends; a movement only plays the way there.
    ARCHITECTURE.md § The app (Motion). With Reduce Motion nothing travels: the end is simply there. */
-import { both, clamp, draw, lerp, night, out, part, prints, rest, shows, watch } from "./dots.js";
+import { FELL, both, clamp, draw, lerp, night, out, part, prints, rest, shows, watch } from "./dots.js";
 
 export const $ = (s, r = document) => r?.querySelector(s) ?? null;
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -123,12 +123,15 @@ export const morph = (cv, from, delay = 0, ms = 760, side = 0) => {
     draw(cv, { ...o, n: from.n, v: from.wait ? "ghost" : from.v, n2: o.n, v2: o.v, m: t, from: [side, 0.5], thin: lerp(from.thin || 0, o.thin || 0, t), off: [1.6 + 5 * slip, 1.2 + 3 * slip] });
   }, () => rest(cv));
 };
-/** Something needs the user: the inks shake out of register and come back, twice, and the dots swell. */
+/** What is left of a blow: 1 at the beginning, swinging to nothing. */
+const settle = (t, turns, damp) => (t >= 1 ? 0 : Math.exp(-damp * t) * Math.cos(turns * Math.PI * 2 * t));
+/** Something needs the user: twice the whole telephone hops and its handset jumps in the cradle. */
 export const ring = (cv, delay = 0) => {
-  const o = shows(cv), off = o.off || [1.6, 1.2];
-  run(cv, 1900, delay, (t) => {
-    const k = (t * 2) % 1, on = t < 1 ? Math.pow(1 - k, 2) : 0;
-    draw(cv, { ...o, off: [off[0] + 9 * on * Math.sin(k * 34), off[1] + 4 * on * Math.cos(k * 29)], from: [0.5, 0.55], puff: t < 1 ? k : null });
+  const o = shows(cv);
+  run(cv, 1500, delay, (t) => {
+    const k = (t * 2) % 1, on = t < 1 && k < 0.62 ? Math.sin((k / 0.62) * Math.PI) : 0;
+    if (!on) return draw(cv, o);
+    draw(cv, { ...o, at: { y: -0.03 * Math.abs(Math.sin(t * 75)) * on, rz: 2.6 * Math.sin(t * 150) * on }, hand: { y: -0.065 * Math.abs(Math.sin(t * 150 + 0.6)) * on, rz: 3.4 * Math.sin(t * 150 + 1) * on } });
   }, () => rest(cv));
 };
 /** One swell through the dots. */
@@ -147,18 +150,23 @@ export const lift = (cv, from, delay = 0) => {
   const o = shows(cv), thin = o.thin || 0;
   run(cv, 700, delay, (t) => draw(cv, { ...o, v: from.v, thin: thin * both(t), pull: [1 - both(part(t, 0.15, 1)), 1 - both(part(t, 0, 0.75)), 1] }), () => (o.wait ? wait(cv) : rest(cv)));
 };
-/** It went down: a shake, and then the colour is gone. */
+/** It went down: it hops, drops, lands crooked and lies there; the colour runs off it last. */
 export const falls = (cv, from) => {
   const o = shows(cv);
-  run(cv, 520, 0, (t) => draw(cv, { ...o, v: from.v, off: [1.6 + 10 * (1 - t) * Math.sin(t * 32), 1.2] }), () => lift(cv, from));
+  run(cv, 980, 0, (t) => {
+    const up = part(t, 0, 0.2), fall = part(t, 0.2, 0.42), then = part(t, 0.42, 1), lies = fall >= 1, e = then - 1;
+    const turned = lies ? (then >= 1 ? 1 : 1 + 3.4 * e ** 3 + 2.4 * e ** 2) : 0, off = part(then, 0.25, 0.9);
+    const at = { y: -0.12 * Math.sin((up * Math.PI) / 2) * (1 - fall * fall) + (lies ? FELL.y + 0.05 * settle(then, 1.6, 6) * (then < 1 ? 1 : 0) : 0), rz: lies ? FELL.rz * turned : -5 * up * (1 - fall) };
+    draw(cv, { ...o, v: from.v, at, pull: [1 - both(off), 1 - both(off), 1] });
+  }, () => (o.wait ? wait(cv) : rest(cv)));
 };
-/** Not answering: the inks come almost together, and slide off again. */
+/** Not answering: picture and inks look for each other, come almost together, and part again. */
 export const slip = (cv) => {
   const o = shows(cv);
   run(cv, 1, 0, (ms) => {
     const k = (ms % 3400) / 3400;
     const near = k < 0.35 ? both(k / 0.35) : k < 0.5 ? 1 - 0.3 * Math.sin(((k - 0.35) / 0.15) * Math.PI * 2) : 1 - both((k - 0.5) / 0.4);
-    draw(cv, { ...o, off: [22 - 17 * near, 13 - 10 * near], thin: 0.12 });
+    draw(cv, { ...o, off: [22 - 17 * near, 13 - 10 * near], at: { x: -0.05 * (1 - near), y: -0.015 * (1 - near), rz: -3 * (1 - near) }, thin: 0.12 });
   }, null, true);
 };
 /** Answering again: the inks lock into register, and a swell goes out. */
@@ -184,14 +192,14 @@ export const seal = (cv) => {
     draw(cv, { ...o, v: "ghost", keep: true, pull: [0, 0, 1] });
   }, () => rest(cv));
 };
-const NEXT = ["a", "b", "c", "d", "g", "e", "h", "f"];
-/** Touched: its inks change. It means nothing. */
+/** Touched: it is pressed, and springs back. Its inks tell it from others, so they stay. */
 export const touch = (cv) => {
-  const was = shows(cv);
-  if (was.wait) return;
-  if (was.v[0] === "p" || was.v === "ghost") return puff(cv, 0, [0.5, 0.5], 700);
-  put(cv, { v: NEXT[(NEXT.indexOf(was.v) + 1) % NEXT.length] });
-  ink(cv, was);
+  const o = shows(cv), off = o.off || [1.6, 1.2], lies = o.fell ? FELL : {};
+  if (o.wait) return;
+  run(cv, 620, 0, (t) => {
+    const q = t < 0.18 ? out(t / 0.18) : settle(part(t, 0.18, 1), 1.8, 4.6);
+    draw(cv, { ...o, at: { ...lies, s: 1 - 0.1 * q }, off: [off[0] + 5 * q, off[1] + 3 * q] });
+  }, () => rest(cv));
 };
 /** A print that is to show something else: the movement that fits what changed. */
 export const turn = (cv, was) => {

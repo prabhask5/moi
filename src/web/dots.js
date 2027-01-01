@@ -2,7 +2,8 @@
    and only while it moves. ARCHITECTURE.md § The app (The look).
    A canvas says what it shows in data-p: n the picture, v its inks, cell how far apart the dots stand,
    fit, cx and cy how it is framed, off how far the colours are out of register, thin the dots gone,
-   pull how far the ground, the colours and the dots are down, wait set while only dots stand there. */
+   pull how far the ground, the colours and the dots are down, wait set while only dots stand there, fell set
+   where it lies on its side: what it stands for is down. */
 export const INK = {
   day: { paper: "#F5F0E6", white: "#FBF8F1", sky: "#D5D8EC", soft: "#8FA0EA", pink: "#FF7EB6", rose: "#FDC2D9", blue: "#2B3A8F", bare: "#FBF8F1", dim: "#F5F0E6" },
   night: { paper: "#17181F", white: "#E6E3F4", sky: "#2C3052", soft: "#7E8FE8", pink: "#FF8CC0", rose: "#A8587F", blue: "#17181F", bare: "#22243A", dim: "#8488B0" },
@@ -93,6 +94,15 @@ const dark = (name, x, y) => {
   const v = Math.min(SIDE - 1.001, Math.max(0, y * SIDE - 0.5));
   const a = u | 0, b = v | 0, p = u - a, q = v - b, o = b * SIDE + a;
   return (f[o] * (1 - p) + f[o + 1] * p) * (1 - q) + (f[o + SIDE] * (1 - p) + f[o + SIDE + 1] * p) * q;
+};
+/** What stands out of an object by itself, and where its lower edge is: the handset of the telephone. */
+const HAND = { phone: 0.46 };
+/** How what has fallen over lies. */
+export const FELL = { y: 0.03, rz: -13 };
+/** Where (u, v) of a picture was before the object was moved: `m` {x, y} in parts of the picture, rz in degrees, s. */
+const before = (m, u, v) => {
+  const a = (-(m.rz || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), x = u - 0.5 - (m.x || 0), y = v - 0.5 - (m.y || 0), k = 1 / (m.s || 1);
+  return [(x * c - y * s) * k + 0.5, (x * s + y * c) * k + 0.5];
 };
 /** How large a dot is where the picture is this dark. */
 export const radius = (d, pitch) => (d < 0.05 ? 0 : d > 0.93 ? 0.76 * pitch : pitch * (0.12 + 0.6 * Math.pow(d, 0.85)));
@@ -217,7 +227,8 @@ export const shows = (cv) => JSON.parse(cv.dataset.p);
 /**
  * Draw one print: `o` is what it shows, and of a movement: n2 and v2 what it turns into and m how far;
  * dev how far its dots have developed; from where a wave starts, puff how far a swell has gone; gone the
- * dots going; keep to draw over what is there; inked to give the dots their last ink at once.
+ * dots going; at how the object stands, the screen of dots standing still, and hand how its handset does;
+ * keep to draw over what is there; inked to give the dots their last ink at once.
  */
 export const draw = (cv, o) => {
   // two pixels to a point are enough while it moves; at rest it gets all the screen has
@@ -229,6 +240,14 @@ export const draw = (cv, o) => {
   const S = Math.min(w, h) * (o.fit || 1), X = (o.cx ?? 0.5) * w - S / 2, Y = (o.cy ?? 0.5) * h - S / 2;
   const m = clamp(o.m || 0), dev = o.dev ?? 1, pull = o.pull || [1, 1, 1], off = o.off || REGISTER;
   if (!o.keep) x.clearRect(0, 0, w, h);
+  const at_ = o.at || (o.fell && !o.wait ? FELL : null), hand = o.hand && HAND[o.n] ? o.hand : null;
+  // the handset lies over the rest, and where it was there is nothing
+  const seen = (u, v) => {
+    if (at_) [u, v] = before(at_, u, v);
+    if (!hand) return dark(o.n, u, v);
+    const [a, b] = before(hand, u, v), up = b < HAND[o.n] ? dark(o.n, a, b) : 0;
+    return Math.max(up, v >= HAND[o.n] ? dark(o.n, u, v) : 0);
+  };
   const colour = (set, i) => (set[i] === "faint" ? (isNight ? "#8488B0" : null) : set[i] && P[set[i]]);
   const inside = (p, paint) => {
     if (p <= 0) return;
@@ -263,12 +282,32 @@ export const draw = (cv, o) => {
     x.globalAlpha = alpha;
     x.translate(X + off[0], Y + off[1]);
     x.scale(S / 100, S / 100);
-    ["a", "b", "l"].forEach((ink, i) => {
-      const c = colour(set, i + 1);
-      if (!shapes[ink] || !c) return;
-      x.fillStyle = c;
-      x.fill(shapes[ink], "evenodd");
-    });
+    const stands = (m) => {
+      x.translate(50 + 100 * (m.x || 0), 50 + 100 * (m.y || 0));
+      x.rotate(((m.rz || 0) * Math.PI) / 180);
+      x.scale(m.s || 1, m.s || 1);
+      x.translate(-50, -50);
+    };
+    const inks = () =>
+      ["a", "b", "l"].forEach((ink, i) => {
+        const c = colour(set, i + 1);
+        if (!shapes[ink] || !c) return;
+        x.fillStyle = c;
+        x.fill(shapes[ink], "evenodd");
+      });
+    if (at_) stands(at_);
+    if (hand) {
+      const edge = HAND[n] * 100;
+      for (const [top, tall, m] of [[edge, 200, null], [-100, 100 + edge, hand]]) {
+        x.save();
+        if (m) stands(m);
+        x.beginPath();
+        x.rect(-100, top, 300, tall);
+        x.clip();
+        inks();
+        x.restore();
+      }
+    } else inks();
     x.restore();
   };
   inside(pull[0], () => {
@@ -288,7 +327,7 @@ export const draw = (cv, o) => {
     for (let i = 0; i < g.length; i += 2) {
       const gx = g[i], gy = g[i + 1], u = (gx - X) / S, v = (gy - Y) / S;
       const far = wave ? Math.sqrt((gx - fx) * (gx - fx) + (gy - fy) * (gy - fy)) / reach : 0;
-      let r = radius(dark(o.n, u, v), pitch);
+      let r = radius(at_ || hand ? seen(u, v) : dark(o.n, u, v), pitch);
       if (o.n2) {
         const e = both(m * 1.55 - far * 0.55);
         r = lerp(r, radius(dark(o.n2, u, v), pitch), e) * (1 - 0.35 * Math.sin(Math.PI * e));

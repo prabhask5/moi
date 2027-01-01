@@ -33,16 +33,13 @@ export const way = (host, wide) => {
     el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: "forwards" }).onfinish = () => el.remove();
   };
 };
-/** The bulb: on, a flicker, out; one more try; dark. */
+/** The bulb: on, a flicker, and out. */
 export const dark = (cv) => {
   if (calm()) return rest(cv);
-  let was = null;
-  run(cv, 1, 0, (ms) => {
-    const t = ms % 5200;
-    const on = t < 1300 ? 1 : t < 1380 ? 0 : t < 1500 ? 1 : t < 1560 ? 0 : t < 1800 ? 1 : t < 3300 ? Math.max(0, 1 - (t - 1800) / 420) : t < 3380 ? 0.7 : t < 3460 ? 0 : t < 3560 ? 0.9 : t < 3900 ? Math.max(0, 1 - (t - 3560) / 300) : 0;
-    const k = on.toFixed(2);
-    if (k === was) return;
-    was = k;
+  // on, a flicker, out: and it stays out beside what there is to read
+  const LIT = [[0, 1], [300, 0], [380, 1], [520, 0], [560, 1]];
+  run(cv, 980, 0, (t) => {
+    const ms = t * 980, on = ms < 560 ? LIT.findLast(([at]) => ms >= at)[1] : Math.max(0, 1 - (ms - 560) / 420);
     draw(cv, on >= 1 ? { n: "bulb", v: "yes", cell: 4.6 } : on <= 0 ? { n: "bulb", v: "ghost", cell: 4.6, thin: 0.12 } : { n: "bulb", v: "yes", n2: "bulb", v2: "ghost", m: 1 - on, cell: 4.6, from: [0.5, 0.4] });
-  }, null, true);
+  }, () => rest(cv));
 };

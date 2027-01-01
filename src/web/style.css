@@ -347,7 +347,8 @@ body:has(.shade) { background-color: color-mix(in srgb, var(--paper), rgb(11, 10
 /* the end of a page can be moved out from under it */
 #stage:has(> .say) > .view .scroll::after { content: ""; display: block; height: 76px; }
 /* with no signal: what was there last, in gray, and what needs the server waits */
-.away #stage > .view:not(.gate), .away #rail { filter: grayscale(1); opacity: .72; }
+#stage > .view, #rail { transition: filter .25s, opacity .25s; }
+.away #stage > .view:not(.gate), .away #rail { filter: grayscale(1); opacity: .72; transition-duration: .7s; }
 .away [aria-disabled="true"], [aria-disabled="true"]:not([aria-busy]) { opacity: .4; cursor: default; }
 [aria-disabled="true"][aria-busy]:active { opacity: 1; }
 .chip.off { color: var(--ink2); border-color: currentColor; }

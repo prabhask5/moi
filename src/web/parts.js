@@ -1,7 +1,7 @@
 /* The pieces every page is made of, as HTML. Whatever comes from the server goes through `esc`. */
 import { print } from "./dots.js";
 import { digits } from "./graph.js";
-import { capital, dayAndClock, esc, plural, roughly, soon, span } from "./words.js";
+import { capital, dayAndClock, esc, plural, roughly, share, soon, span } from "./words.js";
 
 const LINES = {
   home: "M4 8.5Q4 4 12 4T20 8.5V10q0 1-1 1H16.5q-1 0-1-1V9q-3.5-1-7 0v1q0 1-1 1H5q-1 0-1-1ZM7 12.5Q12 10.5 17 12.5L19 19q.2 1-1 1H6q-1.2 0-1-1ZM12 14.6a1.7 1.7 0 1 0 .01 0",
@@ -108,7 +108,7 @@ export const check = (c, now) => {
   // what runs once a night has no share of the day: when it last ran, and when it first will
   const ran = `<span class="quiet small ran">${c.last ? capital(dayAndClock(c.last, now)) : "not yet"}</span>`;
   const says = c.state === "down" && c.last !== null ? c.why || "it fails" : c.seldom && !c.last && c.next ? `the first ${soon(c.next, now)}` : c.says;
-  return row(dot(c.seldom && !c.last ? "off" : c.state), esc(c.name), esc(says), c.seldom ? ran : `<b class="serif share">${c.up == null ? "–" : `${+(c.up * 100).toFixed(1)} %`}</b>`, { key: `check-${c.name}` });
+  return row(dot(c.seldom && !c.last ? "off" : c.state), esc(c.name), esc(says), c.seldom ? ran : `<b class="serif share">${c.up == null ? "–" : share(c.up)}</b>`, { key: `check-${c.name}` });
 };
 
 // ------------------------------------------------------------------ graphs

@@ -97,8 +97,8 @@ export const imprint = (cv, { wet = 0, show = true } = {}) => {
   }
   x.fill();
   if (!o.line) return;
-  x.font = `600 10px ${SANS}`;
-  spaced(x, o.line, w, h * 0.795, 2.4, (c, a, b) => x.fillText(c, a, b));
+  x.font = `700 12px ${SANS}`;
+  spaced(x, o.line, w, h * 0.805, 1.7, (c, a, b) => x.fillText(c, a, b));
 };
 const FALL = 400, PRESS = 500, LIFT = 640, GONE = 1120, DRY = 1500;
 /** The shadow under it, in dots, gathers as it comes. */
